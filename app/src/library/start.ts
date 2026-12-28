@@ -20,6 +20,9 @@ const materials: readonly (readonly [id: string, name: string, priority: number,
   ['m-keramik', 'Keramik', 100, 'none', '#dfe3e2'],
   ['m-batualam', 'Batu alam tempel', 100, 'cross', '#9c948a'],
   ['m-cat', 'Cat', 100, 'none', '#f7f6f2'],
+  ['m-aluminium', 'Aluminium kusen', 90, 'none', '#c3c7ca'],
+  ['m-kusen-kayu', 'Kayu kusen dan daun', 90, 'none', '#a87f58'],
+  ['m-kaca', 'Kaca', 80, 'none', '#a9c3d8'],
 ];
 
 const skin = (role: Skin['role']) => (mat: string, t: number): Skin => ({ mat: `m-${mat}`, t, role });

@@ -2,6 +2,7 @@ import type { Box, Deg, ElementRecord, Id, Mm, ModelView, PartRef, Piece, Pt, Re
 import { band } from '../geo/band';
 import { boxesTouch, boxOf, growBox } from '../geo/region';
 import { elementsOf, gap, layerOf, minus, nameOf, no, piecesOf, plus, show } from './transform';
+import { pullHole } from './holes';
 
 // ───────────── lines
 
@@ -288,6 +289,7 @@ export function besideLine(look: ModelView, el: ElementRecord, part: string | un
 export function stretch(tx: Tx, handle: PartRef, to: Pt, attached: boolean, look: ModelView): Refusal | void {
   const el = tx.element(handle.el), bad = flat(el, handle.el);
   if (bad || !el) return bad;
+  if (el.shape.base === 'hole' && !el.shape.outline) return pullHole(tx, el, handle.part, to, look);
   if (el.shape.base === 'point' || el.shape.base === 'hole') return no('not-for-this-element', `${nameOf(el)} has no edge to pull here. Change its size in the settings.`);
   const spot = spotOf(el, handle.part);
   if (!spot || spot.at === 'whole') return no('not-found', `Name an end, a corner or an edge of ${nameOf(el)}, such as "${el.id}:${el.shape.base === 'path' ? 'end.end' : 'corner.0'}".`);

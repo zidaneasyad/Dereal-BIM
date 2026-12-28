@@ -45,6 +45,12 @@ export function renameInSet(el: ElementRecord, modules: ModuleSet, f: (id: Id, e
 export const flipHold = (s: HoleShape): Partial<HoleShape> =>
   s.outline ? {} : s.hold === 'middle' ? { dist: -(s.dist ?? 0) } : { hold: s.hold === 'end' ? 'start' : 'end' };
 
+/** Settings of an opening that name an end of its host, such as the hinge, when start and end swap. sides: left and right swap too. */
+export function swapEnds(tx: Pick<Tx, 'get'>, el: ElementRecord, modules: ModuleSet, sides: boolean): Settings {
+  const other: Record<string, string> = { start: 'end', end: 'start', left: 'right', right: 'left' };
+  return Object.fromEntries((modules.get(el.k)?.settings ?? []).filter(d => !d.per && (d.type === 'end' || (sides && d.type === 'side'))).map(d => [d.key, other[String(valueOf(tx, el, d))]!]));
+}
+
 /** The same change seen from the other end of an edge of length L. */
 export function turnRound(c: EdgeChange, L: Mm): EdgeChange {
   if ('slope' in c) return { slope: [c.slope[1], c.slope[0]] };
@@ -92,7 +98,7 @@ export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi,
     if (!m.by) return no('not-for-this-element', `${nameOf(el)} sits in ${s.host} and turns with it. Select ${s.host} instead, or move ${nameOf(el)} along it.`);
     const host = tx.element(s.host)?.shape;
     if (host?.base !== 'path') return s.outline ? moveShape(s, m) as HoleShape : s;
-    const first = piecesOf(host, false)[0]!, u = band.directionAt(first, band.length(first) / 2);
+    const first = piecesOf(host, false)[0]!, L = band.length(first), u = band.directionAt(first, s.hold === 'end' ? L - (s.dist ?? 0) : s.hold === 'middle' ? L / 2 + (s.dist ?? 0) : s.dist ?? 0);
     const along = m.by[0] * u[0] + m.by[1] * u[1], dist = (s.dist ?? 0) + (s.hold === 'end' ? -along : along);
     if (s.hold !== 'middle' && (dist < 0 || dist > lengthOf(host))) return no('out-of-range', `${nameOf(el)} would leave ${s.host}. It can move ${show(s.dist ?? 0)} toward the end that holds it.`);
     return { ...s, dist };
@@ -110,7 +116,7 @@ export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi,
         const alone = el.shape.base === 'hole' && !all.includes(el.shape.host);
         const shape = alone ? slide(tx, el, el.shape as HoleShape, m) : moveShape(el.shape, m);
         if ('refused' in shape) return shape;
-        const set: Record<string, Json> = { ...el.set, ...(keep && renameInSet(el, modules, to)) };
+        const set: Record<string, Json> = { ...el.set, ...(keep && renameInSet(el, modules, to)), ...(m.mirror !== undefined && el.shape.base === 'hole' && swapEnds(tx, el, modules, false)) };
         let edges = el.edges;
         if (m.mirror !== undefined && el.shape.base === 'path') {
           for (const d of modules.get(el.k)?.settings ?? []) {
@@ -121,7 +127,8 @@ export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi,
           edges = edges && Object.fromEntries(Object.entries(edges).map(([part, c]) => [part, turnRound(c, L)]));
         }
         const { label, ...rest } = el;
-        const next: ElementRecord = { ...rest, ...(!keep && label !== undefined && { label }), id: to(el.id), shape: shape.base === 'hole' ? { ...shape, host: to(shape.host) } : shape, set, ...(edges && { edges }),
+        // The label of an opening is its type mark, so a copy has the same one.
+        const next: ElementRecord = { ...rest, ...((!keep || el.shape.base === 'hole') && label !== undefined && { label }), id: to(el.id), shape: shape.base === 'hole' ? { ...shape, host: to(shape.host) } : shape, set, ...(edges && { edges }),
           ...(el.links && { links: Object.fromEntries(Object.entries(el.links).map(([n, r]): [string, PartRef] => [n, { ...r, el: to(r.el) }])) }) };
         if (keep) tx.add(next);
         else {

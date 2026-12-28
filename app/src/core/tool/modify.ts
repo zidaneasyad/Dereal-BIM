@@ -46,7 +46,7 @@ export const modifyTools: readonly ToolSpec[] = [
     return k.points.centre && angle ? call('edit.multiply', { els: k.selection, how: { way: 'around', centre: k.points.centre as unknown as Json, angle, count: k.numbers.count ?? 2, spacing: 'each' } }) : null;
   }, 'around'),
 
-  finish('edit.stretch', [{ key: 'part', ask: 'part', only: { base: ['path', 'area'] }, prompt: 'Which end, corner or edge?' }, point('to', 'New place: click, or type the distance', 'part', 'distance', 'angle')], (k, c) => {
+  finish('edit.stretch', [{ key: 'part', ask: 'part', only: { base: ['path', 'area', 'hole'] }, prompt: 'Which end, corner or edge?' }, point('to', 'New place: click, or type the distance', 'part', 'distance', 'angle')], (k, c) => {
     const to = k.points.to ?? c, p = ref(k.parts.part);
     return p && to ? call('edit.stretch', { part: p, to }) : null;
   }),

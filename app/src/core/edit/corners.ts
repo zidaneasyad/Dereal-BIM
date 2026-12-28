@@ -1,8 +1,9 @@
 import type { Deg, EdgeChange, ElementRecord, HoleShape, Id, Json, Mm, ModelView, PartRef, PathShape, Piece, Pt, Refusal, Ring, Tx } from '../../contracts';
 import { band } from '../geo/band';
-import { elementsOf, flipHold, gap, lengthOf, nameOf, newIdFor, no, piecesOf, plus, pointsAway, renameInSet, show, valueOf } from './transform';
+import { elementsOf, flipHold, gap, lengthOf, nameOf, newIdFor, no, piecesOf, plus, pointsAway, renameInSet, show, swapEnds, valueOf } from './transform';
 import { across, centreOf, flat, linksOf, Moves, reland, ringOf, spotOf, writeRing } from './stretch';
 import { cutPath } from './cut';
+import { holdFor, hostOf } from './holes';
 
 const single = (el: ElementRecord, look: ModelView) => el.shape.base === 'path' && el.shape.pts.length === 2 && look.modules.get(el.k)?.shapeRule.segments === 'one';
 const lineOf = (el: ElementRecord): Piece => piecesOf(el.shape as Ring, false)[0]!;
@@ -56,15 +57,20 @@ function join(tx: Tx, a: ElementRecord, i: 0 | 1, b: ElementRecord, j: 0 | 1, lo
     const own = valueOf(tx, a, d) as Json[], far = (valueOf(tx, b, d) as Json[])[1 - j]!;
     set[d.key] = i ? [own[0]!, far] : [far, own[1]!];
   }
+  // The faces at the two ends that stay, measured on the new line.
+  const [endA, endB] = [[a, La, i], [b, Lb, j]].map(([e, len, k]) => { const h = hostOf(look.derive, (e as ElementRecord).id)?.ends ?? [0, len as Mm]; return k ? h[0] : (len as Mm) - h[1]; }) as [Mm, Mm];
+  const ends = i ? [endA, L - endB] as const : [endB, L - endA] as const;
   tx.patchShape(a.id, { pts, turns: [whole] });
   tx.patchSettings(a.id, set);
   tx.following(() => {
     for (const e of elementsOf(look.store)) {
       const s = e.shape;
       if (s.base === 'hole' && (s.host === a.id || s.host === b.id) && !s.outline) {
-        const onB = s.host === b.id, h: HoleShape = onB && i === j ? { ...s, ...flipHold(s) } : s, len = onB ? Lb : La;
+        const onB = s.host === b.id, turned = onB && i === j, h: HoleShape = turned ? { ...s, ...flipHold(s) } : s, len = onB ? Lb : La;
         // Where its part begins on the new line.
-        const start = onB === !!i ? sj : 0, dist = h.dist ?? 0;
+        const start = onB === !!i ? sj : 0, dist = h.dist ?? 0, at = look.derive.of(e.id)?.placed.hole?.s;
+        if (turned) tx.patchSettings(e.id, swapEnds(tx, e, look.modules, true));
+        if (at) { tx.patchShape(e.id, { host: a.id, ...holdFor(turned ? [start + len - at[1], start + len - at[0]] : [start + at[0], start + at[1]], h.hold ?? 'start', ends) }); continue; }
         tx.patchShape(e.id, { host: a.id, ...(h.hold && { hold: h.hold }), dist: h.hold === 'middle' ? start + len / 2 + dist - L / 2 : h.hold === 'end' ? (start || onB === !!i ? dist : L - sj + dist) : start + dist });
       }
       if (e.id === a.id || e.id === b.id) continue;

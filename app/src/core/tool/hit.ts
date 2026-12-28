@@ -47,10 +47,15 @@ export const hit: HitApi = {
       }
       if (edge) out.push({ ...edge, size });
       if (inBody(d, p)) out.push({ id, what: 'body', dist: 0, size });
+      else if (d.placed.hole) {
+        // The leaf and its swing are part of a door as well.
+        const dist = Math.min(...d.plans.flatMap(c => c.items.flatMap(i => i.t === 'line' ? i.pieces.map(x => distTo(x, p)) : [])));
+        if (dist <= radius / 2) out.push({ id, what: 'body', dist, size });
+      }
     }
     const rank = { handle: 0, edge: 1, body: 2 };
     // Of two bodies on top of each other, the smaller one is meant.
-    return out.sort((a, c) => rank[a.what] - rank[c.what] || a.dist - c.dist || a.size - c.size).map(({ size: _, ...h }) => h);
+    return out.sort((a, c) => rank[a.what] - rank[c.what] || Math.round((a.dist - c.dist) * 10) || a.size - c.size).map(({ size: _, ...h }) => h);
   },
   box(b, touch, look) {
     return shown(look, 'all').filter(({ id }) => {

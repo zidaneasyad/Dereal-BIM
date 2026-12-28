@@ -1,6 +1,7 @@
 import { computed, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import type { CommandCall, ElementRecord, Id, Json, Kind, ModuleSpec, Pt, ResolvedElement, Ring, SettingDef, Shape, ToolInput } from '../contracts';
+import { heldAt } from '../core/edit/holes';
 import { region } from '../core/geo/region';
 import { CompositeField } from './composite';
 import { Field, Num, Pick, Row, Seg, Switch, type Choice } from './fields';
@@ -17,6 +18,7 @@ const WORDS: Record<string, string> = {
   refLine: 'Reference', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
   outside: 'Outside face', inside: 'Inside face', core: 'Core face',
   wrap: 'Plaster wraps', flush: 'Stops flush', bare: 'Bare core', auto: 'Automatic', apart: 'Not joined',
+  toTop: 'To the top of the wall', side: 'Opens to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', ledge: 'Sill outside', nearer: 'Nearer wall',
 };
 const word = (t: string) => WORDS[t] ?? human(t);
 
@@ -160,6 +162,13 @@ function Place({ t }: { t: Target }) {
     <Num label={axis} value={common(points.map((p) => p.at[k]!), near)}
       set={(v) => change((id, i) => { const d = v - points[i]!.at[k]!; return call('edit.move', { els: [id], by: k ? [0, d] : [d, 0] }); })} />
   </Row>)}</>;
+  if (shapes[0]?.base === 'hole' && has(`${t.kind}.hold`)) {
+    const held = t.els.map((e) => heldAt(app, e.id)), hold = common(held.map((h) => h?.hold ?? null)), put = (more: { hold: string } | { dist: number }) => !!run(call(`${t.kind}.hold`, { els: t.els.map((e) => e.id), ...more }))?.ok;
+    return <>
+      <Row label="Held from"><Pick label="Held from" value={hold} list={(['nearer', 'start', 'end', 'middle'] as const).map((v) => ({ v, name: word(v) }))} set={(v) => put({ hold: v })} /></Row>
+      <Row label="Distance"><Num label="Distance" value={common(held.map((h) => h?.dist ?? null), (a, b) => a !== null && b !== null && near(a, b))} set={(v) => put({ dist: v })} /></Row>
+    </>;
+  }
   if (areas.length) return <Row label="Area"><span class="say">
     {(areas.reduce((n, a) => n + region.area([pieces(a.outline), ...(a.holes ?? []).map(pieces)]), 0) / 1e6).toFixed(2)} m²
   </span></Row>;

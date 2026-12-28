@@ -1,0 +1,218 @@
+/** What everything that sits in a host shares: its place, its problems, its commands and its tools. A module adds only what it looks like. */
+import type { ArgValue, Ask, Built, CommandSpec, ElementRecord, HoleShape, Id, Issue, Json, LayerRecord, ModelView, ModuleSpec, Placed, PlanItem, Pt, Refusal, ResolvedElement, SettingDef, Settings, Solid, ToolInput, ToolSpec, ToolStep, Tx, ZRange } from '../../contracts';
+import { ensureDefaults } from '../../library/start';
+import { checkSet, idsOf, model } from '../command/list';
+import { band } from '../geo/band';
+import { boxOf } from '../geo/region';
+import { type Fit, type Host, type Hold, type Local, type Seat, endAt, fitAt, freeAt, holdFor, holdOfFit, hostOf, localOf, seatOf, spanOf } from './holes';
+import { elementsOf, nameOf, newIdFor, no, show, valueOf } from './transform';
+
+type Run = readonly [number, number];
+
+// ───────────── for the modules
+
+export const positionSettings: readonly SettingDef[] = [
+  { key: 'side', type: 'side', initial: 'left', group: 'position' },
+  { key: 'hinge', type: 'end', initial: 'start', group: 'position' },
+];
+export const sizeSettings = (width: number, height: number, sill: number): SettingDef[] => [
+  { key: 'sill', type: 'mm', initial: sill, min: -20000, max: 30000, group: 'position' },
+  { key: 'width', type: 'mm', initial: width, min: 100, max: 20000, group: 'shape' },
+  { key: 'height', type: 'mm', initial: height, min: 100, max: 20000, group: 'shape' },
+];
+export const frameSettings = (depthAt: string): SettingDef[] => [
+  { key: 'frame', type: 'choice', choices: ['aluminium', 'wood'], initial: 'aluminium', group: 'build-up' },
+  // 0 = the usual profile of that material.
+  { key: 'frameWidth', type: 'mm', initial: 0, min: 0, max: 500, group: 'build-up' },
+  { key: 'frameDepth', type: 'mm', initial: 0, min: 0, max: 1000, group: 'build-up' },
+  { key: 'framePlace', type: 'choice', choices: ['opening side', 'centre', 'other side'], initial: depthAt, group: 'build-up' },
+];
+const PROFILES = { aluminium: [45, 100, 'm-aluminium'], wood: [60, 120, 'm-kusen-kayu'] } as const;
+
+export interface Spot {
+  readonly span: Run;
+  readonly z: ZRange;
+  /** Across the host. */
+  readonly t: Run;
+  readonly hostZ: ZRange;
+  readonly line: Host['line'];
+  /** Why it can't be cut here. */
+  readonly why: string | null;
+}
+/** Where it is and whether it fits. All three steps of a module ask this, so they always agree. placed: already known to fit, which saves most questions. */
+export function spotIn(el: ResolvedElement, ask: Ask, placed?: Placed): Spot {
+  const shape = el.shape as HoleShape, h = ask.of(shape.host, 'hosting');
+  if (h?.axis.length !== 1) throw new Error('what it sits in is missing or has no straight or curved line');
+  const line = h.axis[0]!, L = band.length(line), clear = (side: 'left' | 'right', s: number) => ask.clearRun(shape.host, side, s);
+  if (placed?.hole?.fits) return { span: placed.hole.s!, z: placed.z, t: h.across, hostZ: h.z, line, why: null };
+  const width = el.set.width as number, { hold } = shape, span = spanOf(shape, width, [hold === 'end' ? 0 : endAt(clear, false, L), hold === 'end' || hold === 'middle' ? endAt(clear, true, L) : L]), free = freeAt(clear, L, (span[0] + span[1]) / 2);
+  const low = ask.story.level, z0 = low + (el.set.sill as number), z: ZRange = [z0, el.set.toTop ? h.z[1] : z0 + (el.set.height as number)];
+  const out = free ? Math.max(free[0] - span[0], span[1] - free[1]) : 0, room = free ? free[1] - free[0] : 0, it = `This ${el.kind}`, mm = (v: number) => show(Math.ceil(v - 0.05));
+  const why = !free ? `${it} stands where another wall meets this one, or past the end. Move it along the wall.`
+    : room < width - 0.05 ? `${it} is ${show(width)} wide and there is only ${show(Math.floor(room + 0.05))} between the walls here. Make it narrower, or move it.`
+    : out > 0.05 ? `${it} runs ${mm(out)} past the free part of the wall. Move it ${mm(out)} back, or make it narrower.`
+    : z[1] > h.z[1] + 0.05 ? `${it} reaches ${show(z[1] - low)} and the wall stops at ${show(h.z[1] - low)}. Make it lower, or the wall higher.`
+    : z[0] < h.z[0] - 0.05 ? `${it} starts at ${show(z[0] - low)} and the wall only at ${show(h.z[0] - low)}. Raise it.`
+    : z[1] - z[0] < 1 ? `${it} has no height left below the top of the wall. Lower its sill.` : null;
+  return { span, z, t: h.across, hostZ: h.z, line, why };
+}
+export function placeIn(el: ResolvedElement, s: Spot, reach: readonly Pt[] = []): Placed {
+  const l = localOf(s.line, s.span, 0), [x0, y0, x1, y1] = boxOf([l.along(s.t[0]), l.along(s.t[1])]), xs = reach.map(p => p[0]), ys = reach.map(p => p[1]);
+  return { box: [Math.min(x0, ...xs), Math.min(y0, ...ys), Math.max(x1, ...xs), Math.max(y1, ...ys)], z: s.z, hole: { id: el.id, s: s.span, z: s.z, fits: !s.why }, offers: {} };
+}
+export function buildIn(el: ResolvedElement, s: Spot, volume: readonly Solid[]): Built {
+  const mid = (s.t[0] + s.t[1]) / 2, l = localOf(s.line, s.span, mid), jamb = (u: number) => ({ a: l.p(u, s.t[0]), b: l.p(u, s.t[1]), turn: 0 }), c = (s.span[0] + s.span[1]) / 2;
+  const middle = band.at(s.line, c, mid), issues: Issue[] = s.why ? [{ code: 'hole-does-not-fit', level: 'warning', els: [el.id], at: middle, say: s.why }] : [];
+  return {
+    offers: { volume }, issues,
+    parts: [{ name: 'jamb.start', at: jamb(0) }, { name: 'jamb.end', at: jamb(l.w) }, { name: 'side.left', at: l.along(s.t[1]) }, { name: 'side.right', at: l.along(s.t[0]) }, { name: 'middle', at: middle }],
+    handles: [{ name: 'middle', at: middle, kind: 'middle' }, { name: 'jamb.start', at: l.p(0, mid), kind: 'edge' }, { name: 'jamb.end', at: l.p(l.w, mid), kind: 'edge' }],
+    quantities: [{ key: 'count', unit: 'count', value: 1 }, { key: 'area', unit: 'm2', value: (s.span[1] - s.span[0]) * (s.z[1] - s.z[0]) / 1e6 }],
+  };
+}
+
+export interface Frame { readonly w: number; readonly t: Run; readonly mat: Id; /** 1 when it opens to the left of the host. */ readonly to: 1 | -1; /** The face of the frame on the side it opens to. */ readonly front: number; readonly local: Local }
+export function frameIn(el: ResolvedElement, s: Spot): Frame {
+  const [w0, d0, mat] = PROFILES[el.set.frame as keyof typeof PROFILES], w = Math.min((el.set.frameWidth as number) || w0, (s.span[1] - s.span[0]) / 3), d = (el.set.frameDepth as number) || d0;
+  const to = el.set.side === 'left' ? 1 : -1, [t0, t1] = s.t, where = el.set.framePlace, mid = (t0 + t1) / 2;
+  const left = where === 'centre' ? mid - d / 2 : (where === 'opening side') === (to > 0) ? t1 - d : t0, t: Run = [left, left + d], front = to > 0 ? t[1] : t[0];
+  return { w, t, mat, to, front, local: localOf(s.line, s.span, (t[0] + t[1]) / 2) };
+}
+/** Jambs and head; with a sill also the piece at the bottom. */
+export function frameSolids(f: Frame, z: ZRange, bottom: boolean): Solid[] {
+  const { w, t, mat, local: l } = f, bar = (u0: number, u1: number, z0: number, z1: number): Solid => ({ solid: 'prism', region: [l.box(u0, u1, t[0], t[1])], z: [z0, z1], mat }), low = z[0] + (bottom ? w : 0);
+  return [bar(0, w, low, z[1] - w), bar(l.w - w, l.w, low, z[1] - w), bar(0, l.w, z[1] - w, z[1]), ...(bottom ? [bar(0, l.w, z[0], low)] : [])];
+}
+
+/** The gap in the host, seen from above. Clicking it takes the opening, not the floor. */
+export function gapItem(s: Spot, mat: Id): PlanItem {
+  return { t: 'fill', region: [localOf(s.line, s.span, 0).strip(s.t[0], s.t[1])], fill: 'white', mat };
+}
+/** The drawing for this cut: as given when it goes through, dashed beside the wall when it is higher, thin when lower, in the problem pen when it doesn't fit. */
+export function drawIn(s: Spot, fits: boolean, cut: number, items: () => PlanItem[]): PlanItem[] {
+  const around = (by: number) => localOf(s.line, s.span, 0).strip(s.t[0] - by, s.t[1] + by);
+  if (!fits) return [{ t: 'line', pieces: around(0), pen: 'problem' }, ...items().flatMap((i): PlanItem[] => i.t === 'line' && i.when !== 'merged' ? [{ t: 'line', pieces: i.pieces, pen: 'problem' }] : [])];
+  // Just outside the wall, where its own heavy line doesn't cover it.
+  if (s.z[0] > cut) return [{ t: 'line', pieces: around(50), pen: 'above' }];
+  if (s.z[1] <= cut) return [{ t: 'line', pieces: around(0), pen: 'below' }];
+  return items();
+}
+
+// ───────────── commands
+
+const failed = (r: object): r is Refusal => 'refused' in r;
+type Args = Record<string, any>;
+
+export function openingCommands(spec: Pick<ModuleSpec, 'kind' | 'settings' | 'idPrefix' | 'labelPrefix' | 'defaultLayer'>): CommandSpec[] {
+  const K = spec.kind, has = (key: string) => spec.settings.some(d => d.key === key), def = (key: string) => spec.settings.find(d => d.key === key)!;
+  const sizing = spec.settings.filter(d => d.group === 'shape' || d.group === 'build-up');
+  /** The type mark: the same size and make has the same one, "P1". */
+  const markFor = (tx: Tx, look: ModelView, set: Settings): string => {
+    const key = (s: Settings | undefined) => JSON.stringify(sizing.map(d => valueOf(tx, { k: K, set: s } as ElementRecord, d))), own = elementsOf(look.store).filter(e => e.k === K);
+    const used = own.flatMap(e => e.label?.startsWith(spec.labelPrefix) ? Number(/^\d+$/.exec(e.label.slice(spec.labelPrefix.length))?.[0] ?? 0) : []);
+    return own.find(e => e.label && key(e.set) === key(set))?.label ?? `${spec.labelPrefix}${Math.max(0, ...used) + 1}`;
+  };
+  const each = (go: (s: Seat, tx: Tx, a: Args, look: ModelView) => Refusal | void) => (tx: Tx, a: Args, look: ModelView): Refusal | void => {
+    for (const id of idsOf(a.els)) {
+      const el = tx.element(id)!;
+      if (el.k !== K) return no('not-for-this-element', `${nameOf(el)} isn't ${/^[aeiou]/.test(K) ? 'an' : 'a'} ${K}.`);
+      const s = seatOf(look, id), r = s ? go(s, tx, a, look) : no('not-for-this-element', `${nameOf(el)} has no wall it sits in.`);
+      if (r) return r;
+    }
+  };
+  const swap = (key: string, x: string, y: string) => (tx: Tx, a: Args): Refusal | void => {
+    for (const id of idsOf(a.els)) {
+      const el = tx.element(id)!;
+      if (el.k !== K) return no('not-for-this-element', `${nameOf(el)} isn't a ${K}.`);
+      tx.patchSettings(id, { [key]: valueOf(tx, el, def(key)) === x ? y : x });
+    }
+  };
+  /** n places with the same distance between them and to the walls at both sides. */
+  const spread = ([r0, r1]: Run, width: number, n: number): Run[] | Refusal => {
+    const space = (r1 - r0 - n * width) / (n + 1);
+    if (n < 1 || n > 200) return no('out-of-range', 'count must be from 1 to 200.');
+    return space < 0 ? no('out-of-range', `${n} times ${show(width)} doesn't fit in ${show(r1 - r0)}. There is room for ${Math.floor((r1 - r0) / width)}.`)
+      : Array.from({ length: n }, (_, i) => { const a = r0 + space * (i + 1) + width * i; return [a, a + width]; });
+  };
+  const put = (h: Host, span: Run, free: Run) => { const f: Fit = { span, free, side: span[0] - free[0] <= free[1] - span[1] ? 'start' : 'end' }; return { host: h.id, ...holdFor(span, holdOfFit(h, f, false), h.ends) }; };
+
+  return [
+    ...(has('side') ? [model(`${K}.flip`, 'els:elements', swap('side', 'left', 'right'))] : []),
+    ...(has('hinge') ? [model(`${K}.hinge`, 'els:elements', swap('hinge', 'start', 'end'))] : []),
+    model(`${K}.centre`, 'els:elements', each((s, tx) => {
+      const m = (s.free[0] + s.free[1]) / 2, w = (s.span[1] - s.span[0]) / 2;
+      tx.patchShape(s.el.id, put(s.host, [m - w, m + w], s.free));
+    })),
+    /**
+     * at: near this point of the host. dist: exactly this far from the closer meeting wall. toward: a point on the side it opens to, near the hinge.
+     * Without at: hold and dist count from the walls at the ends of the host. count: several with equal distances between the meeting walls.
+     */
+    model(`${K}.place`, 'host:element at?:point dist?:mm hold?:choice=nearer|start|end|middle toward?:point count?:count step?:mm layer?:layer label?:text set?:settings', (tx, a, look) => {
+      const h = hostOf(look.derive, a.host.el), host = look.store.element(a.host.el)!, given = (a.set ?? {}) as Settings, bad = checkSet({ ...spec, kind: K } as ModuleSpec, given);
+      if (bad) return bad;
+      if (!h) return no('not-for-this-element', `${nameOf(host)} can't hold ${/^[aeiou]/.test(K) ? 'an' : 'a'} ${K}. Choose a wall.`);
+      const layer = look.store.get(a.layer ?? spec.defaultLayer) as LayerRecord | undefined;
+      if (layer?.hidden || layer?.locked) return no('locked', `The layer ${layer.name} is ${layer.hidden ? 'hidden' : 'locked'}. ${layer.hidden ? 'Show' : 'Unlock'} it, or use another layer.`);
+      ensureDefaults(tx, { kind: K, settings: spec.settings });
+      const width = valueOf(tx, { k: K, set: given } as ElementRecord, def('width')) as number, s = a.at ? band.st(h.line, a.at)[0] : null;
+      let spans: Run[], shapes: Omit<HoleShape, 'base'>[];
+      if (a.count !== undefined) {
+        const free = freeAt(h.clear, h.L, s ?? h.L / 2) ?? h.ends, r = spread(free, width, a.count);
+        if (failed(r)) return r;
+        spans = r;
+        shapes = r.map(x => put(h, x, free));
+      } else if (s !== null) {
+        const f = fitAt(h, s, width, { dist: a.dist, step: a.step }), hold: Hold = a.hold && a.hold !== 'nearer' ? a.hold : holdOfFit(h, f, a.dist !== undefined);
+        spans = [f.span];
+        shapes = [{ host: h.id, ...holdFor(f.span, hold, h.ends) }];
+      } else {
+        const shape = { base: 'hole' as const, host: h.id, hold: a.hold && a.hold !== 'nearer' ? a.hold as Hold : 'start' as const, dist: a.dist ?? 0 };
+        spans = [spanOf(shape, width, h.ends)];
+        shapes = [shape];
+      }
+      const set: Record<string, Json> = { ...given }, label = a.label ?? markFor(tx, look, given);
+      if (a.toward) {
+        const [u, t] = band.st(h.line, a.toward), middle = spans.reduce((n, x) => n + x[0] + x[1], 0) / spans.length / 2;
+        if (has('side')) set.side = t > (h.across[0] + h.across[1]) / 2 ? 'left' : 'right';
+        if (has('hinge')) set.hinge = u < middle ? 'start' : 'end';
+      }
+      for (const shape of shapes) tx.add({ k: K, id: tx.newId(spec.idPrefix), story: host.story, label, ...(a.layer && { layer: a.layer }), shape: { ...shape, base: 'hole' }, set });
+    }),
+    // The distance counts from the wall that meets the host on that side, also halfway along it.
+    model(`${K}.hold`, 'els:elements hold?:choice=nearer|start|end|middle dist?:mm', each((s, tx, a) => {
+      const w = s.span[1] - s.span[0], [r0, r1] = s.free, hold: Hold = a.hold === 'nearer' ? (s.span[0] - r0 <= r1 - s.span[1] ? 'start' : 'end') : a.hold ?? s.shape.hold ?? 'start';
+      const from = a.dist === undefined ? s.span[0] : hold === 'end' ? r1 - a.dist - w : hold === 'middle' ? (r0 + r1 - w) / 2 + a.dist : r0 + a.dist;
+      tx.patchShape(s.el.id, holdFor([from, from + w], hold, s.host.ends));
+    })),
+    model(`${K}.repeat`, 'els:elements count:count', each((s, tx, a, look) => {
+      const r = spread(s.free, s.span[1] - s.span[0], a.count);
+      if (failed(r)) return r;
+      r.forEach((x, i) => {
+        const shape = put(s.host, x, s.free);
+        if (i) tx.add({ ...s.el, id: newIdFor(tx, s.el, look.modules), shape: { ...shape, base: 'hole' } }); else tx.patchShape(s.el.id, shape);
+      });
+    })),
+  ];
+}
+
+// ───────────── tools
+
+/** turns: a second click says which way it opens. */
+export function openingTools(K: string, turns: boolean): ToolSpec[] {
+  const at: ToolStep = { key: 'at', ask: 'point', only: { base: ['path'] }, fields: ['distance'], prompt: 'Point at a wall. Type the distance to the wall beside it' };
+  const calls: ToolSpec['calls'] = (k: ToolInput, cursor) => {
+    const host = k.parts.at?.el, p = k.points.at ?? cursor, toward = k.points.at && turns ? k.points.side ?? cursor : null, { set, layer } = k.settings, { distance, count } = k.numbers;
+    if (!host || !p) return null;
+    const args: Record<string, ArgValue | undefined> = {
+      host, at: p, set, ...(layer && { layer }), ...(count !== undefined ? { count } : { step: 10, ...(distance !== undefined && { dist: distance }) }), ...(toward && { toward }),
+    };
+    return [{ cmd: `${K}.place`, args: args as Record<string, ArgValue> }];
+  };
+  const tool = (mode: string, steps: readonly ToolStep[], own = calls): ToolSpec => ({ id: `${K}.${mode.replace(/ /g, '-')}`, command: `${K}.place`, mode, then: 'again', steps, calls: own });
+  const quick = tool('one click', [at], (k, c) => calls({ ...k, points: { at: k.points.at ?? c ?? undefined } }, null));
+  return [
+    ...(turns ? [tool('place', [at, { key: 'side', ask: 'point', prompt: 'Which way does it open? Click on that side, near the hinge' }])] : []),
+    quick,
+    tool('row', [{ key: 'at', ask: 'point', only: { base: ['path'] }, prompt: 'Point at a wall' }, { key: 'count', ask: 'number', fields: ['count'], prompt: 'How many, with equal distances?' }], (k, c) => calls({ ...k, points: { at: k.points.at ?? c ?? undefined }, numbers: { count: k.numbers.count ?? 3 } }, null)),
+  ];
+}

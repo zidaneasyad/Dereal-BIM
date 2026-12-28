@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
-import type { CommandApi, CommandCall, DeriveApi, ElementRecord, Id, ModelView, ModuleHost, PartRef, Pt, Refusal, SessionApi, SnapHit, Store, ToolInput, ToolRunner, ToolSpec, ToolState, ToolStep, TrackerField, Vec } from '../../contracts';
+import type { CommandApi, CommandCall, DeriveApi, ElementRecord, Id, ModelView, ModuleHost, PartRef, Pt, Refusal, SessionApi, SettingDef, SnapHit, Store, ToolInput, ToolRunner, ToolSpec, ToolState, ToolStep, TrackerField, Vec } from '../../contracts';
 import { createLook } from '../command/run';
+import { type Host, fitAt, freeAt, hostAt, hostOf } from '../edit/holes';
 import { besideLine, centreOf, ringOf, spotOf } from '../edit/stretch';
 import { gap, minus, no, piecesOf, plus, valueOf } from '../edit/transform';
 import { band } from '../geo/band';
@@ -46,7 +47,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   let fixed: Partial<Record<TrackerField, number>> = {}, typing: string | null = null, active = 0;
   let pointer: Pt | null = null, held: SnapHit | null = null, lock: Vec | null = null;
   let own = false, refusal: Refusal | null = null, stopWatching: (() => void) | null = null;
-  let shown: { key: string; rev: number; preview: DeriveApi | null; refusal: Refusal | null } | null = null;
+  let shown: { key: string; rev: number; preview: DeriveApi | null; made: Id | undefined; refusal: Refusal | null } | null = null;
+  let carrier: Host | null = null; // what an opening would sit in here
   /** Values used last, so a tool starts with what I typed the time before. */
   const last = new Map<string, number>();
 
@@ -55,8 +57,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   const settings = (): ToolInput['settings'] => session()?.picked.value ?? { set: {} };
   const fieldsOf = (s: ToolStep | undefined): readonly TrackerField[] => {
     const all = s?.fields ?? [], p = s?.from ? parts[s.from] : undefined, el = p && store.element(p.el);
-    // An edge only moves sideways, so there is no angle to ask for.
-    return el && spotOf(el, p.part)?.at === 'edge' ? all.filter(f => f !== 'angle') : all;
+    // An edge only moves sideways and an opening along its host, so there is no angle to ask for.
+    return el && (el.shape.base === 'hole' || spotOf(el, p.part)?.at === 'edge') ? all.filter(f => f !== 'angle') : all;
   };
   const read = (f: TrackerField, t: string): number | null =>
     f === 'angle' ? sum(t.replace('°', '')) : f === 'count' ? (n => n === null ? null : Math.round(n))(sum(t)) : units.parse(t, session()?.settings.get('units.length') ?? 'mm');
@@ -85,10 +87,38 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     return points[spec!.steps[step - 1]?.key ?? ''] ?? null;
   };
 
+  /** An opening that is being pulled. */
+  const pulled = (s: ToolStep | undefined) => { const p = s?.from ? parts[s.from] : undefined, el = p && store.element(p.el); return el?.shape.base === 'hole' && !el.shape.outline ? { el, jamb: p!.part === 'jamb.start' ? 0 : p!.part === 'jamb.end' ? 1 : null, span: derive.of(el.id)?.placed.hole?.s ?? [0, 0] } as const : null; };
+  /** A step that asks for a place in a host: only what can carry an opening counts, and the point lies on its line. */
+  const inHost = (s: ToolStep | undefined) => s?.ask === 'point' && (!!s.only || !!pulled(s));
+  function aimHost(s: ToolStep): { at: Pt | null; snap: SnapHit | null } {
+    const p = pulled(s), v = typed().distance, own = p && p.jamb !== null ? hostOf(derive, (p.el.shape as { host: Id }).host) : null;
+    const story = p?.el.story ?? storyNow(), found = own ? { host: own, s: band.st(own.line, pointer!)[0] } : hostAt(look, pointer!, radius() * 1.5, story);
+    carrier = found?.host ?? null;
+    if (!found) return { at: null, snap: null };
+    const { host: h } = found, on = (s: number) => band.at(h.line, s, (h.across[0] + h.across[1]) / 2), free = freeAt(h.clear, h.L, found.s);
+    if (p && p.jamb !== null) { const from = p.span[p.jamb]!; return { at: on(v === undefined ? found.s : from + (found.s < from ? -v : v)), snap: null }; }
+    const mid = free && (free[0] + free[1]) / 2;
+    if (v === undefined && mid !== null && (session()?.snapOn.value ?? true) && Math.abs(found.s - mid) <= radius()) return { at: on(mid), snap: { at: on(mid), kind: 'middle' } };
+    if (!p) return { at: on(found.s), snap: null };
+    const [a, b] = fitAt(h, found.s, p.span[1] - p.span[0], { step: 10, ...(v !== undefined && { dist: v }) }).span;
+    return { at: on((a + b) / 2), snap: null };
+  }
+  /** From the frame of the opening in the preview to the closer meeting wall, or how far a jamb has moved. */
+  function besideHost(s: ToolStep, at: Pt | null): number {
+    const p = pulled(s), h = carrier && hostOf(shown?.preview ?? derive, carrier.id), id = p?.el.id ?? shown?.made;
+    if (p && p.jamb !== null) return h && at ? Math.abs(band.st(h.line, at)[0] - p.span[p.jamb]!) : 0;
+    const span = id && (shown?.preview ?? derive).of(id)?.placed.hole?.s, free = h && span && freeAt(h.clear, h.L, (span[0] + span[1]) / 2);
+    return span && free ? Math.max(0, Math.min(span[0] - free[0], free[1] - span[1])) : 0;
+  }
+
   /** The snap marker and the point a click would give. Typed values always win. */
   function aim(): { at: Pt | null; snap: SnapHit | null } {
     const s = now();
     if (!pointer || s?.ask !== 'point') return { at: pointer, snap: null };
+    if (inHost(s)) return aimHost(s);
+    // After a place in a host only the side of the pointer counts.
+    if (inHost(spec!.steps[0]) && !s.fields) return { at: pointer, snap: null };
     const from = origin(s), r = radius(), on = session()?.snapOn.value ?? true, prev = chain.length > 1 ? minus(chain.at(-1)!, chain.at(-2)!) : null, L = prev && Math.hypot(...prev);
     let found = snap.find(pointer, r, from, look, { on, lockDirection: lock, skip: [], lastDirection: prev && L ? [prev[0] / L, prev[1] / L] : null });
     if (on && !lock) {
@@ -121,6 +151,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     const v = typed()[f];
     if (v !== undefined) return v;
     if (s.ask === 'number') return start(s, f);
+    if (inHost(s)) return besideHost(s, at);
     if (!at) return 0;
     const from = origin(s), side = edgeOf(s), turned = turnFrom(s);
     if (f === 'radius') {
@@ -146,6 +177,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       const el = store.element(h.id)!, want = s.only?.part, base = el.shape.base;
       if ((s.only?.base && !s.only.base.includes(base)) || Object.values(parts).some(p => p?.el === h.id)) continue;
       if (s.ask === 'element') return { el: h.id };
+      if (base === 'hole') { if (want) continue; return { el: h.id, part: h.what === 'handle' ? h.part! : 'middle' }; }
       const spot = spotOf(el, h.part);
       if (want === 'end' || want === 'corner') {
         if (spot?.at === 'end' || spot?.at === 'corner') return { el: h.id, part: h.part! };
@@ -171,8 +203,10 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (s?.ask === 'point' && at) Object.assign(n, along(s.key, at));
     if (s?.ask === 'number') { delete n[s.fields?.[0] ?? '']; n[s.key] = measure(s.fields![0]!, s, at); }
     if ((s?.ask === 'part' || s?.ask === 'element') && !p[s.key]) p[s.key] = pick(s) ?? undefined;
-    return { points, parts: p, numbers: n, chain, settings: settings(), story: session()?.view.value.story || [...store.project.records.values()].find(r => r.k === 'story')?.id || '', selection };
+    if (s?.only && inHost(s) && at && carrier) p[s.key] = { el: carrier.id };
+    return { points, parts: p, numbers: n, chain, settings: settings(), story: storyNow(), selection };
   }
+  function storyNow(): Id { return session()?.view.value.story || [...store.project.records.values()].find(r => r.k === 'story')?.id || ''; }
 
   function show(): void {
     const s = now();
@@ -184,7 +218,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     // The same question at the same state of the drawing has the same answer.
     if (shown?.key !== key || shown.rev !== store.rev) {
       const r = calls && commands.preview(calls), quiet = r && !r.result.ok && r.result.refused === 'zero-size';
-      shown = { key, rev: store.rev, preview: r?.result.ok ? r.derive : null, refusal: r && !r.result.ok && !quiet ? r.result : null };
+      shown = { key, rev: store.rev, preview: r?.result.ok ? r.derive : null, made: r?.result.ok ? r.result.created[0]?.id : undefined, refusal: r && !r.result.ok && !quiet ? r.result : null };
     }
     state.value = {
       tool: spec.id, step, prompt: s.prompt, snap: marker, preview: shown.preview, refusal: refusal ?? shown.refusal,
@@ -228,7 +262,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       // The click didn't work out: stay at the same question and say why.
       refusal = r;
       const s = now();
-      if (s) { delete points[s.key]; delete parts[s.key]; delete numbers[s.key]; }
+      if (s) { delete points[s.key]; delete parts[s.key]; delete numbers[s.key]; for (const f of s.fields ?? []) delete numbers[f]; }
       // A tool without questions stays until Esc or a click, so its answer can be read.
       return s ? show() : void (state.value = { ...IDLE, tool: spec!.id, refusal: r });
     }
@@ -261,9 +295,10 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     refusal = null;
     const { at } = aim();
     if (s.ask === 'point') {
-      if (!at) return;
+      if (!at) { if (inHost(s)) { refusal = no('not-found', `There is nothing here it can sit in. ${s.prompt}`); show(); } return; }
       const v = typed();
       points[s.key] = at;
+      if (s.only && carrier) parts[s.key] = { el: carrier.id };
       Object.assign(numbers, along(s.key, at));
       for (const f of fieldsOf(s)) if (v[f] !== undefined) numbers[f] = v[f];
       fixed = v;
@@ -288,6 +323,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     step--;
     const s = now()!;
     delete points[s.key]; delete parts[s.key]; delete numbers[s.key]; delete numbers[`${s.key}.along`];
+    for (const f of s.fields ?? []) delete numbers[f];
     held = null; lock = null;
     show();
   }
@@ -353,7 +389,12 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       if (k === ' ') {
         // Turns the preview round, for tools whose element has a flip setting.
         const own = [...host.modules.values()].find(m => m.tools.includes(spec!)), set = settings();
-        if (own?.settings.some(d => d.key === 'flip')) { session()?.setPicked({ ...set, set: { ...set.set, flip: !set.set.flip } }); show(); }
+        const put = (more: ToolInput['settings']['set']) => { session()?.setPicked({ ...set, set: { ...set.set, ...more } }); show(); };
+        if (own?.settings.some(d => d.key === 'flip')) return put({ flip: !set.set.flip });
+        // An opening goes round its positions: the other hinge first, then the other side.
+        const end = own?.settings.find(d => d.type === 'end' && !d.per), side = own?.settings.find(d => d.type === 'side' && !d.per), is = (d: SettingDef) => valueOf(store, { k: own!.kind, set: set.set } as ElementRecord, d);
+        if (side && (!end || is(end) === 'end')) return put({ [side.key]: is(side) === 'left' ? 'right' : 'left', ...(end && { [end.key]: 'start' }) });
+        if (end) put({ [end.key]: 'end' });
         return;
       }
       if (!fields.length) return;

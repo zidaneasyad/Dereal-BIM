@@ -2,6 +2,7 @@ import type { EdgeChange, ElementRecord, HoleShape, Id, Json, Mm, ModelView, Par
 import { band } from '../geo/band';
 import { elementsOf, gap, layerOf, nameOf, newIdFor, no, piecesOf, pointsAway, renameInSet, show, valueOf } from './transform';
 import { across, between, crossings, flat, nearest, pushEdges, ringOf, spotOf, writeRing } from './stretch';
+import { endsOf, holdFor, hostOf } from './holes';
 
 // ───────────── split
 
@@ -21,7 +22,7 @@ export function cutPath(tx: Tx, id: Id, k: number, s: Mm, look: ModelView): Id |
   const P = look.num.pt(band.at(p, s, 0)), f = s / Lk, h = shape.heights;
   // Holes are decided first, so that nothing is written when the cut goes through one.
   const holes = new Map<Id, Partial<HoleShape>>();
-  const second = newIdFor(tx, el, look.modules);
+  const second = newIdFor(tx, el, look.modules), host = hostOf(look.derive, id);
   for (const o of elementsOf(look.store).map(e => tx.element(e.id))) {
     if (o?.shape.base !== 'hole' || o.shape.host !== id) continue;
     const { hold, dist = 0 } = o.shape, span = look.derive.of(o.id)?.placed.hole?.s;
@@ -29,10 +30,9 @@ export function cutPath(tx: Tx, id: Id, k: number, s: Mm, look: ModelView): Id |
     if (span && span[0] < cut - 0.05 && span[1] > cut + 0.05) return no('in-use', `The cut would go through ${nameOf(o)}. Cut beside it, or move ${nameOf(o)} first.`);
     const at = hold === 'end' ? L - dist : hold === 'middle' ? L / 2 + dist : dist;
     const right = span ? (span[0] + span[1]) / 2 > cut : hold === 'end' ? at > cut : at >= cut;
-    holes.set(o.id, {
-      ...(right && { host: second }),
-      ...(hold === 'middle' ? { dist: at - (right ? (cut + L) / 2 : cut / 2) } : hold === 'end' ? (right ? {} : { dist: cut - at }) : right ? { dist: at - cut } : {}),
-    });
+    // It stays where it is; only what it is measured from changes. A wall that lands right at the cut counts for both halves.
+    const [from, to] = right ? [cut, L] : [0, cut], ends = span && host ? endsOf(host.clear, to, from) : [from, to] as const;
+    holes.set(o.id, { ...(right && { host: second }), dist: holdFor(span ?? [at, at], hold ?? 'start', ends).dist });
   }
   const own = { set: {} as Record<string, Json>, next: { ...el.set } as Record<string, Json> };
   for (const d of look.modules.get(el.k)?.settings ?? []) {
