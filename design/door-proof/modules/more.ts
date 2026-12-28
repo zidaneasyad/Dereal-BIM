@@ -1,0 +1,9 @@
+import type { Built, ModuleSpec, Placed, Solid } from '../../contracts';
+const nil: Placed = { box: [0, 0, 0, 0], z: [0, 0], offers: {} }; const empty: Built = { offers: {}, parts: [], handles: [], quantities: [], issues: [] };
+const base = { api: 1, plan: () => [], version: 1, commands: [], tools: [], settings: [], offers: [] } as const;
+export const door: ModuleSpec = { ...base, kind: 'door', base: 'hole', shapeRule: {}, idPrefix: 'd', labelPrefix: 'P', defaultLayer: 'l-pintu',
+  place(el, ask) { if (el.shape.base !== 'hole') return nil; const h = ask.of(el.shape.host, 'hosting'), run = ask.clearRun(el.shape.host, 'right', 0); if (!h || !run) return nil; const a = run[0] + (el.shape.dist ?? 0), b = a + Number(el.set['width']); return { ...nil, hole: { id: el.id, s: [a, b], z: [0, 2100], fits: b <= run[1] } }; }, build: () => empty };
+export const dimension: ModuleSpec = { ...base, kind: 'dimension', base: 'path', shapeRule: {}, idPrefix: 'n', labelPrefix: 'D', defaultLayer: 'l-dimensi', links: [{ name: 'to', many: true, whenGone: 'let-go' }], place: () => nil,
+  build: () => empty, plan(el, _p, _j, _c, ask) { const p = Object.values(el.links).map(l => ask.part(l)); return p.flatMap(q => q && !('a' in q.at) ? [{ t: 'text' as const, at: q.at, text: '1', size: 2.5, angle: 0, align: 'centre' as const }] : []); } };
+export const roof: ModuleSpec = { ...base, kind: 'roof', base: 'area', shapeRule: {}, idPrefix: 'a', labelPrefix: 'A', defaultLayer: 'l-atap', offers: ['volume'], place: () => nil,
+  build() { const v: Solid = { solid: 'prism', region: [], z: [3500, 5000], top: { at: [0, 0], z: 3600, rise: [0, 0.577] }, bottom: { at: [0, 0], z: 3500, rise: [0, 0.577] }, mat: 'm' }, bar: Solid = { solid: 'rod', line: [[0, 0, 0]], diameter: 13, mat: 'm-baja' }; return { ...empty, offers: { volume: [v, bar] } }; } };

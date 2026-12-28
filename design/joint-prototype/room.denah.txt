@@ -1,0 +1,19 @@
+{"denah":1,"name":"Kamar contoh","next":9,"modules":{"wall":1}}
+{"k":"story","id":"s1","name":"Lantai 1","level":0,"height":3500}
+{"k":"layer","id":"l-dinding","name":"Dinding"}
+{"k":"material","id":"m-merah","name":"Bata merah","priority":500,"hatch":"brick","colour":"#c98a6b"}
+{"k":"material","id":"m-plester","name":"Plester-aci","priority":150,"hatch":"none","colour":"#eeeae2"}
+{"k":"material","id":"m-ringan","name":"Bata ringan","priority":480,"hatch":"diagonal","colour":"#d9dde2"}
+{"k":"composite","id":"c-merah","name":"Bata merah 1/2 bata","for":["wall"],"skins":[["m-plester",20,"finish"],["m-merah",110,"core"],["m-plester",20,"finish"]]}
+{"k":"composite","id":"c-ringan-100","name":"Bata ringan 100","for":["wall"],"skins":[["m-plester",15,"finish"],["m-ringan",100,"core"],["m-plester",15,"finish"]]}
+{"k":"defaults","id":"d-wall","for":"wall","type":"c-ringan-100","set":{"baseOffset":0,"endFinish":["wrap","wrap"],"flip":false,"height":3500,"joint":["auto","auto"],"refLine":"outside","refOffset":0,"role":"interior","showLines":true}}
+{"k":"combo","id":"b-arsitektur","name":"Denah arsitektur","hidden":[],"locked":[]}
+{"k":"scene","id":"scene","set":{"scene.groundLevel":-150}}
+{"k":"guide","id":"g8","at":[0,1500],"angle":0}
+{"k":"wall","id":"w1","story":"s1","label":"W-001","path":[[0,0],[0,3260]],"set":{"role":"exterior"}}
+{"k":"wall","id":"w2","story":"s1","label":"W-002","path":[[0,3260],[4260,3260]],"set":{"role":"exterior"}}
+{"k":"wall","id":"w3","story":"s1","label":"W-003","path":[[4260,3260],[4260,0]],"set":{"role":"exterior"}}
+{"k":"wall","id":"w4","story":"s1","label":"W-004","path":[[4260,0],[0,0]],"set":{"role":"exterior"}}
+{"k":"wall","id":"w5","story":"s1","label":"W-005","note":"Dinding KM","path":[[2695,3260],[2695,0]],"set":{"refLine":"centre"}}
+{"k":"wall","id":"w6","story":"s1","label":"W-006","type":"c-merah","path":[[0,1500],[900,1500]],"set":{"height":1000,"refLine":"centre"}}
+{"k":"wall","id":"w7","story":"s1","label":"W-007","path":[[4260,3260],[5760,4760]],"turns":[90],"set":{"endFinish":["wrap","bare"],"refLine":"centre"}}

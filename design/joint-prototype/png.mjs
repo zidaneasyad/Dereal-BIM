@@ -1,0 +1,16 @@
+import zlib from 'node:zlib';import fs from 'node:fs';
+export const COL={beton:[90,90,95],merah:[205,120,90],ringan:[170,190,215],gypsum:[225,210,140],spesi:[150,150,120],plester:[245,170,60],keramik:[120,200,170]};
+export class Img{constructor(w,h){this.w=w;this.h=h;this.d=Buffer.alloc(w*h*3,255)}
+ set(x,y,c){x|=0;y|=0;if(x<0||y<0||x>=this.w||y>=this.h)return;const i=(y*this.w+x)*3;this.d[i]=c[0];this.d[i+1]=c[1];this.d[i+2]=c[2]}
+ line(a,b,c,t=0){const n=Math.ceil(Math.max(Math.abs(a[0]-b[0]),Math.abs(a[1]-b[1])))+1;for(let i=0;i<=n;i++){const x=a[0]+(b[0]-a[0])*i/n,y=a[1]+(b[1]-a[1])*i/n;for(let u=-t;u<=t;u++)for(let v=-t;v<=t;v++)this.set(x+u,y+v,c)}}
+ save(f){const raw=Buffer.alloc((this.w*3+1)*this.h);for(let y=0;y<this.h;y++)this.d.copy(raw,y*(this.w*3+1)+1,y*this.w*3,(y+1)*this.w*3);
+  const crcT=[...Array(256)].map((_,n)=>{let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;return c>>>0});const crc=b=>{let c=0xffffffff;for(const x of b)c=crcT[(c^x)&255]^(c>>>8);return(c^0xffffffff)>>>0};
+  const ch=(t,b)=>{const l=Buffer.alloc(4);l.writeUInt32BE(b.length);const x=Buffer.concat([Buffer.from(t),b]),k=Buffer.alloc(4);k.writeUInt32BE(crc(x));return Buffer.concat([l,x,k])};
+  const h=Buffer.alloc(13);h.writeUInt32BE(this.w,0);h.writeUInt32BE(this.h,4);h[8]=8;h[9]=2;fs.writeFileSync(f,Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),ch('IHDR',h),ch('IDAT',zlib.deflateSync(raw)),ch('IEND',Buffer.alloc(0))]))}}
+export function flat(lp,V){const o=[];for(const e of lp){const a=e.pa,b=e.pb;o.push(a);if(e.arc){const g0=Math.atan2(a[1]-e.arc.c[1],a[0]-e.arc.c[0]);let g=Math.atan2(b[1]-e.arc.c[1],b[0]-e.arc.c[0])-g0;while(g>Math.PI)g-=2*Math.PI;while(g<-Math.PI)g+=2*Math.PI;const n=Math.max(2,Math.ceil(Math.abs(g)*e.arc.r/15));for(let i=1;i<n;i++)o.push([e.arc.c[0]+e.arc.r*Math.cos(g0+g*i/n),e.arc.c[1]+e.arc.r*Math.sin(g0+g*i/n)])}}return o}
+export function inside(p,poly){let c=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const a=poly[i],b=poly[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
+export function polys(r){return r.out.flatMap(o=>{const m=new Map();for(const l of o.loops){const f=flat(l.edges);if(!m.has(l.i))m.set(l.i,{id:o.id,i:l.i,mat:l.mat,rings:[]});m.get(l.i).rings.push(f)}return[...m.values()]})}
+export function draw(im,r,cx,cy,scale,ox,oy,S){const ps=polys(r);for(let y=0;y<S;y++)for(let x=0;x<S;x++){const p=[cx+(x-S/2)/scale,cy-(y-S/2)/scale];let k=0,c=null;for(const q of ps){let n=0;for(const g of q.rings)if(inside(p,g))n++;if(n%2){k++;c=COL[q.mat]}}if(k>1)c=[255,0,0];if(c)im.set(ox+x,oy+y,c)}
+ const m=p=>[ox+(p[0]-cx)*scale+S/2,oy-(p[1]-cy)*scale+S/2];const inn=p=>p[0]>=ox&&p[1]>=oy&&p[0]<ox+S&&p[1]<oy+S;
+ for(const o of r.out)for(const s of o.strokes){if(s.kind==='none')continue;const f=flat([{pa:s.a,pb:s.b,arc:s.arc}]);f.push(s.b);for(let i=1;i<f.length;i++){const a=m(f[i-1]),b=m(f[i]);const n=Math.ceil(Math.hypot(a[0]-b[0],a[1]-b[1]))+1;for(let k=0;k<=n;k++){const q=[a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n];if(inn(q)){im.set(q[0],q[1],s.kind==='cut'?[0,0,0]:[110,60,0]);if(s.kind==='cut'){im.set(q[0]+1,q[1],[0,0,0])}}}}}
+ for(let i=0;i<S;i++){im.set(ox+i,oy,[200,200,200]);im.set(ox,oy+i,[200,200,200])}}

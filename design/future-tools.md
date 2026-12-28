@@ -1,0 +1,133 @@
+# My own tools, for later
+
+My ideas from 28 December 2026. **None of these is being built now.** They're here so nothing is forgotten, and so the architecture leaves room for them. The numbers are the ones I used.
+
+"Earliest" is the milestone that has to be finished first. See [milestones.md](../milestones.md).
+
+## The list
+
+### Structure
+
+**1. Steel connections.** Plates, bolts and welds where profiled steel members meet, detailed properly.
+- *Builds on:* beams and columns that say where they run and what their profile is.
+- *Earliest:* after M6.
+- *Keep in mind:* start with a few standard connections. An engineer approves the sizes.
+
+**2. Rebar documentation.** Rebar that understands how beam, slab, column and foundation connect, using civil engineering knowledge or a basic standard. **Shown in 2D only**, so 3D stays light.
+- *Builds on:* the same meeting points as steel connections, and the foundation tool.
+- *Earliest:* after M6 and the foundation tool.
+- *Keep in mind:* the relation between elements is the main part. The rules come from a standard such as SNI 2847 (check the current edition), and an engineer approves the result.
+
+### Plan and site
+
+**3. Custom plan cut-out for a mezzanine.** An area on the plan with its own cut height.
+- *Builds on:* stories.
+- *Earliest:* after stories, inside M6.
+
+**10. Railing that also makes fences and gates.** One tool, with a gate as an opening in the fence.
+- *Builds on:* the railing tool in M6. Fences and gates are part of its design from the start.
+- *Earliest:* M6.
+
+**11. Slope tool.** Ramps that run straight, along an arc, or in full circles.
+- *Builds on:* paths that carry heights.
+- *Earliest:* after M4. More useful after stories.
+
+**14. Location, sun and wind.** The project knows where it is and where north is.
+- *Builds on:* the 3D view.
+- *Earliest:* sun after M1, useful from M6.
+- *Keep in mind:* sun and shadows can be calculated exactly. Wind would show the usual direction and strength from weather data. It wouldn't simulate air flowing around the building.
+
+### Walls and finishes
+
+**7. Parametric walls with unusual shapes.** Wavy, twisted, leaning or stepped, controlled by numbers.
+- *Builds on:* a wall path with its own solid and its own look in plan.
+- *Earliest:* after M6.
+- *Keep in mind:* a wall shaped by numbers slides in. A wall shaped freely by hand, like clay, needs a change in the core.
+
+**8. Painted or cladded walls with their own area.** I draw the area on the wall and choose the finish.
+- *Builds on:* shapes that lie on a wall face, and elevations to draw them in.
+- *Earliest:* after elevations, inside M6.
+
+**9. Plinth tool.** A dedicated tool. It follows the walls of a room and stops at the doors.
+- *Builds on:* rooms and wall faces.
+- *Earliest:* after M4.
+
+### Systems
+
+**4. Rainwater system.** A dedicated tool for beautiful gutters that control how water flows: roof, gutter, outlet, downpipe, drain.
+- *Builds on:* roof edges that know how much roof drains to them.
+- *Earliest:* after roofs, inside M6.
+- *Keep in mind:* it can warn when a gutter is too small or doesn't fall towards its outlet. Rainfall figures and sizing rules need a source.
+
+**5. Electrical tool with a live diagram.** Switches, lamps and sockets that are really connected, and the notes are connected too. I see at once which switch turns on which lamp.
+- *Builds on:* links between elements, and symbols.
+- *Earliest:* after M5.
+- *Keep in mind:* one connection drives the plan, the notes and the diagram, so they can't disagree.
+
+### Library, cost and checks
+
+**6. Google Drive library for assets.** Surfaces, CAD blocks, products of one brand, and ready-made elements such as windows and doors. Example: I see a marble tile on a website and tell my AI to add it. It fills in the brand, price, size, picture and hatch by itself.
+- *Builds on:* product information on every material, own hatches, and the AI connection.
+- *Earliest:* after M3 and M5.
+- *Keep in mind:* every price keeps its source and date. The AI shows me the filled-in card before saving.
+
+**12. Publisher settings.** Named sets of sheets with their own size, order and file name.
+- *Builds on:* sheets.
+- *Earliest:* a simple version in M5.
+
+**13. Clash audit.** A list of elements that run through each other, with a click to go there.
+- *Builds on:* the solids that 3D already uses.
+- *Earliest:* after M6.
+
+**15. Quantities and price estimate.** The AI looks up current prices and module sizes, counts waste, and uses the current AHSP.
+- *Builds on:* quantities from every element, and the Drive library.
+- *Earliest:* after M5. Better with the library.
+- *Keep in mind:* AHSP is revised from time to time, so the edition and region are always shown. Prices are estimates until I confirm them.
+
+**16. Still thinking.** New ideas go here.
+
+### Already planned as later tools
+
+Ceiling (plafon) and foundation.
+
+## Easiest to hardest
+
+Claude's judgement on 28 December 2026, assuming M1 to M6 are finished. Nothing here is measured.
+
+| Rank | Tool | Level | What makes it easy or hard |
+|---|---|---|---|
+| 1 | 12 Publisher settings | Easy | Only saved lists and choices. A simple version is in M5 |
+| 2 | 9 Plinth | Easy | Follows walls and stops at doors, which the app already knows |
+| 3 | 3 Mezzanine cut-out | Easy | One area with its own cut height. Planned in M6 |
+| 4 | 10 Fences and gates | Easy | A variation of the railing. Planned in M6 |
+| 5 | 14 Sun and wind | Easy to medium | Sun is known mathematics. Wind needs weather data |
+| 6 | 8 Cladding and paint areas | Medium | Drawn on a wall face, around windows and corners |
+| 7 | 11 Slope | Medium | Straight is easy. Arcs, full circles and landings are harder |
+| 8 | 13 Clash audit | Medium | Finding overlaps is easy. Ignoring the intended ones is the work |
+| 9 | 6 Drive library | Medium | Storing is easy. Reading any website correctly isn't |
+| 10 | 5 Electrical | Medium to hard | Links are easy. Tidy wires and an automatic diagram are harder |
+| 11 | 4 Rainwater | Hard | Falls, corners and outlets must work together, and look beautiful |
+| 12 | 7 Parametric walls | Hard | Plan, section, openings and joints must all handle an unusual shape |
+| 13 | 15 Prices with AHSP | Hard | Quantities are easy. Current prices, AHSP items and waste are hard to get right |
+| 14 | 1 Steel connections | Very hard | Many connection types, each with its own details and rules |
+| 15 | 2 Rebar | Very hard | Every element affects the others, and mistakes are a safety matter |
+
+**Suggested first one:** the plinth. It's small, useful in every project, and a good test of whether a new tool really slides in.
+
+## Is the door open?
+
+I checked every idea against the architecture. The connecting method held up, but ten things were closed and are now open. Each idea has a small typed version that passes the check. They only prove that the parts fit, not that the tools work.
+
+| Idea | Slides in? |
+|---|---|
+| 1 Steel connections, 2 Rebar | Yes, if beams, columns and slabs share their section from the start. That's now a rule |
+| 3 Mezzanine cut-out | Yes, as an area that sets its own cut height |
+| 4 Rainwater, 5 Electrical | Yes |
+| 6 Drive library | Yes |
+| 7 Unusual walls | Yes when shaped by numbers. No when shaped freely by hand |
+| 8 Cladding, 9 Plinth | Yes |
+| 10 Fences and gates, 11 Slope | Yes |
+| 12 Publisher settings | Yes |
+| 13 Clash, 14 Sun and wind, 15 Prices | Yes, as tools that read the whole project |
+
+The technical list is in [architecture.md](architecture.md), section 23.

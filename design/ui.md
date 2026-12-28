@@ -1,0 +1,619 @@
+# Interface design
+
+For [Personal Web BIM](../personal-web-bim-pitch.md). Covers every tool in [tool-trees.md](tool-trees.md). Version 3, 28 December 2026: view buttons, zoom, 3D and Isometric, Settings, and a Grid button of its own.
+
+See it: open [ui-mock.html](ui-mock.html) in Chrome or Edge. Zoom, pan, select, draw a wall, turn it in 3D, change the settings. All colours and sizes are in [tokens.css](tokens.css).
+
+## 1. The idea
+
+**The drawing is the interface.** Two slim docks float over it: tools on top, view settings at the bottom. Both collapse. The panel is there only when it has something to say.
+
+Three choices give the app its own character:
+
+1. **Selection is ink, not a box.** A selected wall is redrawn in blue, with its hatch, plaster and joints. A preview is drawn the same way, so what I see before clicking is what I get.
+2. **Composites are drawn, never just named.** Wherever a build-up appears, it is a small true section. All of them share one scale, so a 180 wall looks thicker than a 130 wall in the list.
+3. **Tool icons are small pieces of a plan.** Cut parts are heavy or solid, seen parts are light, as in the drawing.
+
+**Learned from others.** From Rayon's public page: a near-white canvas, a very faint grid, smooth corners and one strong colour. From Synaps' public page: thin blue selection lines and small quiet labels on a white canvas. Synaps shows more than twenty icons in one column, which is what the groups below avoid. I saw only their public pages, not the apps in use.
+
+## 2. The screen
+
+```text
+┌──────────────────────────────────────────────────────────────┐
+│ Rumah A ↶ ↷ Saved    ┌ tools ───────────── ^ ┐   ┌──────────┐ │
+│                      └───────────────────────┘   │ Wall     │ │
+│                                                  │ Position │ │
+│                                                  │ Shape    │ │
+│                    the drawing                   │ Build-up │ │
+│                                                  │ Look     │ │
+│                                                  │ Info     │ │
+│                                                  └──────────┘ │
+│       ┌ [2D|3D|Iso] Lantai 1  1:50  layers  style  snap  v ┐ ⚙ │
+└──────────────────────────────────────────────────────────────┘
+```
+
+| Place | What is there |
+|---|---|
+| **Top centre** | Tool dock: drawing tools, or modify tools when something is selected |
+| **Bottom centre** | View dock: 2D, 3D and Isometric buttons, then story and view, scale, layers, drawing style, snap, guide lines |
+| **Right, top** (or left, by choice) | The settings panel, 272 px wide, as tall as its content. Absent when nothing is selected and no tool runs |
+| **Top left** | Project name, undo, redo, save state. Plain text on the plan. In 3D it gets a small surface, so it stays readable on any sky |
+| **Bottom right** | Settings, one quiet gear. Always there, also when both docks are collapsed |
+| **Everywhere else** | Drawing |
+
+### The two docks
+
+They share one style and work like Archicad's toolbox and Quick Options bar, only smaller.
+
+| | Open | Collapsed | Collapsed shows | Shortcut |
+|---|---|---|---|---|
+| **Top** | 44 px | 30 px | The active tool | `Ctrl+↑` |
+| **Bottom** | 36 px | 26 px | 2D, 3D, Isometric, story and scale, all still usable | `Ctrl+↓` |
+
+Each sits 8 px from the window edge. Open, they use 96 of 720 px together. Collapsed, 72.
+
+- **Handle:** a small arrow at the right end of each dock. In the collapsed top dock, clicking the tool icon opens it too.
+- **They only change when I ask.** Never on their own, not while drawing and not when the pointer comes near. The choice is remembered on this computer.
+- **The drawing doesn't move** when a dock changes. Neither does the panel. All tool keys work while the dock is collapsed.
+- **Lists** open downwards from the top dock and upwards from the bottom dock. They scroll if the window is short, and never cover a dock.
+- **The arrow button and the handle stay in the same place** when the top dock switches between drawing and modify tools, whenever the whole dock fits.
+
+**Fit leaves room for everything.** Zoom to fit centres the drawing between the two open docks and beside the panel's strip, even when they are collapsed or absent. So nothing that appears can cover what I fitted.
+
+### 2D, 3D and Isometric
+
+Three joined buttons at the left end of the bottom dock. One click each, and the current one is dark. They stay in the collapsed dock.
+
+| Button | Shows | Shortcut |
+|---|---|---|
+| **2D** | The plan | `F2` |
+| **3D** | Perspective, turned freely | `F3` |
+| **Iso** | Parallel projection from one of four corners | `F4`; again for the next corner |
+
+- **The buttons say how I look. The story control beside them says what I look at.** So 3D is no longer in the story list. When a section, sheet or schedule is open, none of the three is marked, and clicking one goes back to the building.
+- Switching keeps the selection, the zoom and the middle of the screen. If the whole building was fitted, it's fitted again.
+- **In 3D and Isometric I look, select, change settings and delete.** Drawing and moving happen in the plan. Tools that need the plan are greyed, and so are scale, snap and guide lines.
+
+### Settings
+
+The gear, or `Ctrl+,`. Settings use the same panel place as everything else, so there's never a second panel. The gear, `Esc` or the cross closes it. If something was selected, its settings come back.
+
+| Group | Settings | Starts as |
+|---|---|---|
+| **Workspace** | Top dock, bottom dock, panel side, size (compact, normal) | Both open, right, normal |
+| **Theme** | Light, dark, computer | Light |
+| **Units** | Length in mm, cm or m; decimals; angles are in degrees | mm, 0 |
+| **Background grid** | Off, dots or lines; spacing; strength; snap to it | Dots, 1000, mid, off |
+| **3D** | Sky: plain, soft or a colour. Ground: on or off, colour, level. Shadows | Soft, on, neutral, -300, on |
+
+- Every change shows at once. There is no Save or Apply button.
+- In 2D the 3D group starts closed. In 3D the Background grid group does.
+- **Units change typing and reading only.** The file stays in mm. Choosing cm sets 1 decimal and m sets 3, so no millimetre is hidden unless I ask. Dimensions on the drawing follow the drawing style, not this setting.
+- Six ready colours each for sky and ground, no colour wheel.
+- **Compact** makes docks, rows and text a little smaller. It is meant for small screens.
+- Panel on the left: it starts under the project name.
+
+### Small windows
+
+| Window | What changes |
+|---|---|
+| About 1130 px and wider | Nothing. Dock in the centre, panel at the top right |
+| Narrower | The panel starts under the top dock |
+| Under about 1070 px | The top dock moves right, so it clears the project name |
+| When buttons still don't fit | The last ones go into one "more" button at the end, as a list with icon, name and key. The same for the bottom dock |
+
+At 770 x 480 only Pick up and Delete go into "more", and only while something is selected. The panel ends above the bottom dock and scrolls.
+
+Drawing text smaller than about 7 px on screen isn't drawn. It returns when I zoom in.
+
+### The four states
+
+| State | Top dock | Panel | Canvas |
+|---|---|---|---|
+| **Nothing selected** | Drawing tools | None | Drawing only |
+| **Drawing a wall** | Wall is blue | Wall settings for the next wall, with drawing methods on top | Preview, snap marker, guide line, tracker |
+| **One wall selected** | Modify tools | That wall's settings | Wall in blue ink, handles; small palette after a second click |
+| **Several selected** | Modify tools | Tabs by kind ("3 walls", "1 door"); different values show "Various" | All in blue ink, no handles |
+
+### How 22 drawing tools and 14 modify tools fit in the top dock
+
+The top dock has two faces and shows the one that can be used:
+
+- **Nothing selected: drawing tools.** 13 buttons hold all 22 tools. A small corner mark means the button holds a group. Clicking it starts the tool shown and opens the group as a list with icon, name and key. The button remembers the last tool used.
+- **Something selected: modify tools.** 12 buttons plus "Done". Settings is the panel itself, and Find sits in the Select group.
+
+| Button | Group | Room for later |
+|---|---|---|
+| Select | Select, Find and select | |
+| **Grid** | Grid: structural axes with bubbles | |
+| Wall | Wall, Curtain wall | |
+| Door | Door | |
+| Window | Window, Opening | |
+| Column | Column, Beam | Foundation, Rebar |
+| Slab | Slab, Roof | Ceiling |
+| Stair | Stair, Railing | |
+| Zone | Zone | |
+| Object | Object | |
+| Dimension | Dimension, Level mark | |
+| Text | Text, Label, Line, Fill | |
+| Section | Section, Elevation | |
+
+Later tools join a group, so the dock doesn't grow. Step 5 adds one button for Ask AI and one group, "Mine", for elements added by AI. The dock is then 15 buttons, about 620 px wide.
+
+**Grid is not the background grid.** Grid is a tool: it makes axes that belong to the building, get printed and carry dimensions. The background grid is only a pattern on the canvas and lives in Settings. The interface always uses the full name "Background grid".
+
+**About "greyed, never hidden".** Inside each face nothing is ever removed: with a door selected, Rotate, Split, Trim, Offset and Corners stay in place, greyed. The drawing tools do leave while something is selected, because everything else is locked then. Their keys still work: `W` clears the selection and starts a wall.
+
+**Before their build step,** tools aren't in the dock at all. A greyed tool always means "not for this selection", never "not built yet".
+
+## 3. Components
+
+### Docks
+- Top: buttons 34 px, icons 20 px. A running tool is solid blue. Blue is used nowhere else in either dock.
+- Bottom: 28 px controls that show their current value as text. Only layers and drawing style carry an icon, because their names look alike. Snap and guide lines are icons only.
+- Snap on has a grey background, snap off has none.
+- Resting on a button for 0.35 s shows its name and key. This is the only hint in the app. It disappears on a click and never shows while that button's list is open.
+
+### Settings panel
+- Five groups in fixed order: Position, Shape, Build-up, Look, Info. The same for every element, so the hand learns the places.
+- Position and Build-up start open. A closed group shows its value on the right ("Straight", "From material"), so most checks need no click. Each group stays as I left it.
+- In mm there are no unit labels. In cm or m a small unit stands at the right end of each field. Angles show the degree sign.
+- When a modify tool runs, its options appear at the top of the panel, such as "Keep original".
+- Too tall for the space: the panel scrolls, the title stays. It never runs under a dock.
+- The star opens Favorites for that element.
+
+### Number field
+- One click selects the whole value, so typing replaces it. A second click places the caret.
+- Empty is allowed while typing. Leaving it empty brings the old value back.
+- Sums work: `1200+150`, `3000/2`. So does another unit typed after the number: `60cm`, `1.2m`. Comma and point both work.
+- `Tab` applies and moves on, `Enter` applies and stays, `Esc` restores.
+- Up and down arrows change by 10, with `Shift` by 100.
+- Mixed values show "Various". Typing sets them all. One entry is one undo step.
+- The mock's fields work this way. Try them.
+
+### Lists
+Our own list, never the browser's. Same look as every other menu. Arrow keys and typing the first letter work.
+
+### Composite picker
+- Opens to the left of the panel, beside the wall.
+- Each row: drawn section, name by block thickness, finished thickness on the right.
+- Resting on a row previews it on the selected walls. Clicking applies it.
+- "Edit this composite" opens it in the panel. Saving asks how many walls change, then previews the result.
+
+### Tracker
+- A small box below and right of the cursor. Two fields: Length and Angle. A tool can swap in others (Radius, Height, Width).
+- Typing a digit goes straight into the first field. `Tab` for the next, `Enter` places.
+- It moves to the other side of the cursor near a dock, the panel or a window edge, and never covers the snap point.
+
+### Snap markers
+
+| Snap | Marker |
+|---|---|
+| End, corner | Small square |
+| Midpoint | Triangle |
+| Crossing | X |
+| Centre | Circle with dot |
+| Edge, face, reference line, axis | Short bar along the line |
+| Direction, guide | Dotted line, with circle and cross at the cursor |
+
+One marker at a time, always blue, with its name in small text ("End", "In line with W-009").
+
+### Handles
+- Ends and corners: 9 px rounded squares. Edge middles: short bars. Hinge and outside face: a small flip arrow.
+- White fill, blue outline. They keep their size at any zoom and react within 8 px.
+- Click to pick up, click to place.
+
+### Small palette
+- Appears beside the point where a selected element is clicked. At most 6 icons, only what that spot allows. If the panel or a dock is in the way, it moves to the other side.
+
+| Clicked | Palette |
+|---|---|
+| Wall edge | Push edge, Curve, Add a corner, Split here, Slope the top, Swap outside and inside |
+| Wall end | Which wall runs through, Do not join, Reset joint, End finish |
+| Slab or roof edge | Push edge, Curve, Add a corner, Attach to wall (slab), Slope or gable (roof), Overhang (roof) |
+| Slab or zone inside | Add a hole, Move pattern start, Update boundary, Separator |
+| Any corner | Round, Chamfer, Remove |
+| Door or window | Flip hinge, Flip side, Held from, Swap type |
+| Stair turn | Move turn, Risers per flight, Landing or winders |
+
+### Layers
+- The bottom dock shows the current combination. Clicking opens one list: combinations on top, layers below with eye and lock.
+- The lock appears on hover, or always when a layer is locked. A hidden layer is grey.
+- After a manual change the name reads "Denah arsitektur, changed" and offers Update or Save as new.
+
+### Story, view and scale
+- The first control in the bottom dock opens one list: stories, sections and elevations, sheets, schedules. The view fills the canvas.
+- The same list has the switch for showing the story below.
+- Scale lists 1:20, 1:50, 1:100, 1:200. It changes line detail and text size, not the zoom.
+
+### Snap and guide lines
+- The magnet turns all snapping on or off with one click.
+- Guide lines opens a short list: place one, remove all. While placing, thin rulers show along the canvas edges: click a ruler, then click the place.
+
+### Save state
+One word beside the project name. No icon, no spinner.
+
+| Word | Meaning |
+|---|---|
+| Saved | In the Drive folder |
+| Saving | Being written |
+| Saved here | Kept on this computer; the Drive folder can't be reached |
+| Two versions | A choice is needed |
+
+### Two versions
+- "Two versions" turns bold and opens a card once. I can close it and keep drawing.
+- The card names the computer, time and number of changes for each. "Continue this one" or "Look at it". The other goes to backups. Nothing is deleted.
+
+### Gentle warning
+- The element stays exactly as I set it, drawn in red. A dashed outline shows the size it wants, and a small label says the numbers: "1100 wide, room for 970".
+- When selected, the panel says it once and offers one fix: "Make it 970".
+- No pop-up, sound or blocking. It clears itself when the wall is long enough. If it's off screen, nothing chases me. A check before publishing lists what is still red.
+
+## 4. Visual rules
+
+### Colour
+
+| Role | Light | Dark |
+|---|---|---|
+| Canvas | `#fafaf9` | `#1f1f21` |
+| Dock, panel, menus | `#ffffff` | `#2b2b2e` |
+| Text | `#1c1c1e` | `#f2f2f0` |
+| Quiet text | `#5d5d62` | `#b0b0b5` |
+| **Accent, blueprint blue** | `#2354d8` | `#86a6ff` |
+| Warning | `#bf2f1c` | `#ff9482` |
+
+- Blue means one thing: "this is what you are working on". Red means one thing: "this no longer fits".
+- All text pairs pass WCAG AA (4.5 to 1). The lowest is 4.8, quiet text on a hovered field in dark. Greyed icons are lighter on purpose.
+- The dark theme is for the screen. PDFs always use the drawing style's own colours.
+
+**No frosted glass.** The research recipe had translucent, blurred surfaces. I left it out: hatch lines showing through a panel make both harder to read, and the browser must redo the blur on every pan. Solid surfaces are calmer and lighter.
+
+### Type
+Segoe UI Variable, already in Windows 11; Segoe UI on older Windows. Nothing to download. Sizes 11.5, 13 and 15 px, in regular and semibold only. Figures all have the same width, so columns of numbers line up.
+
+The PDF needs a font file to embed. Choose it with the drawing styles in Step 3, and check Segoe's licence before embedding it.
+
+### Space and corners
+- Steps of 4 px. 16 px from the window edge.
+- Radius: surfaces 14, buttons 8, fields 6. With G2 corners these become about 20, 11 and 8, because a smooth corner looks tighter.
+- `class="g2"` turns on the smooth corner. Chrome and Edge 159 both draw it. Other browsers show a normal round corner.
+
+### Shadow
+One soft shadow for everything that floats, plus a thin edge line. No shadow inside the panel. In dark, the edge line does most of the work.
+
+### Motion
+- Hover 90 ms. Panels and lists open in 160 ms, moving 6 px. Docks fade for 160 ms when they change. That is all.
+- The drawing never animates. Previews follow the cursor in the same frame.
+- Nothing keeps running. "Reduce motion" in Windows turns all of it off.
+
+## 5. The drawing on screen
+
+Default style: DED hitam-putih.
+
+| Line | On paper | On screen | Used for |
+|---|---|---|---|
+| Cut | 0.50 | 1.7 px | Core of cut walls, columns, slabs |
+| Edge | 0.25 | 1 px | Plaster face, kusen, steps, things seen |
+| Fine | 0.13 | 0.6 px | Hatch, tiles, door swing, axes |
+
+Screen lines keep these widths at 100% zoom and closer, and get thinner when zoomed out.
+
+**At 1:50: plaster and core are both visible**
+- The heavy line goes around the core, not the plaster.
+- It is drawn on the inside of the core face. That keeps the 15 mm plaster gap clear.
+- Plaster is white with a thin outer line. It wraps free ends and returns into door and window openings.
+- The core has a pale tint under its hatch, so walls read as one shape from a distance.
+- Walls of the same material merge with no line between them.
+
+**At 1:100 and smaller:** one solid poche to the finished face. No plaster, hatch or tiles. Try it: click `1:50` in the mock.
+
+**Hatches** are measured on paper, so they stay right at any scale.
+
+| Material | Hatch |
+|---|---|
+| Bata ringan | Single 45 lines, about 1.2 mm apart |
+| Bata merah | Pairs of 45 lines, closer |
+| Beton | Solid when narrower than about 4 mm on paper, otherwise 45 lines with dots |
+| Gypsum partition | Empty with stud lines |
+| Plaster, spesi | None |
+
+**Background grid.** Starts as one very pale dot per metre. Lines are available in Settings and are as pale. The floor covers both, so they never run through a room. When I zoom out, the steps grow so they stay at least 9 px apart.
+
+**Furniture and patterns** use the fine grey, so walls always win.
+
+**Selection** as in section 1. **Preview** is the same at 85% strength.
+
+### 3D and Isometric
+
+The same drawing, standing up. It is made from the same walls and openings as the plan.
+
+- White walls, thin dark edges, one soft light. Faces away from the light are greyer. No textures.
+- **The tops of the walls are solid black, like poche in a plan.** Rooms read at once, and it ties the three views together.
+- **There is no roof in this mock.** I look into the rooms from above. When the Roof tool exists, a roof needs a quick way to hide; layers can do that.
+- Doors stand open as in the plan. Furniture is plain blocks.
+- Selected walls turn blue here too, with blue tops and edges.
+- Shadows fall on floor and ground, not on walls. Enough to feel the height.
+- The ground fades into the sky. No horizon line.
+- Edges keep about 1 px at any zoom and get thinner when far away.
+
+In the mock this is a small painter written in the page. It draws one picture when something changes, then stops. It shows the look and isn't the app's 3D engine.
+
+## 6. Keyboard and mouse
+
+**Rules**
+1. One letter starts a drawing tool. `Ctrl` with a letter changes something. The modify keys sit on one row: `D F G H J K L`.
+2. Archicad habits stay where the plan names them: `Ctrl+T, D, E, M, U`, and `Alt+click`.
+3. `Shift` with Move, Rotate or Mirror keeps the original.
+4. Letters go to a field while it has focus. Digits go to the tracker while a tool runs.
+5. Every control can be reached with `Tab` and shows a 2 px blue ring. Icons have spoken names.
+
+**Keys whose meaning depends on the moment**
+
+| Key | Nothing running | While drawing or modifying | In a field |
+|---|---|---|---|
+| `Enter` | Focus the first setting of the selection | Finish or place | Apply |
+| `Esc` | Deselect | Step back one click | Restore old value |
+| `Tab` | Step through overlapping elements under the cursor | Next tracker field | Next field |
+| `Space` | Flip the selected wall, door or window | Flip side or hinge of the preview | Not used |
+| `Shift` | Add to selection with a click | Lock direction | Bigger steps with arrows |
+
+`Space` on a door goes round its four positions: hinge left or right, swing in or out.
+
+**Mouse**
+
+| Action | 2D | 3D | Isometric |
+|---|---|---|---|
+| Wheel | Zoom at the pointer | Same | Same |
+| Middle button | Pan | Pan along the ground | Pan along the ground |
+| Middle button twice | Fit | Fit | Fit |
+| `Shift` + middle button | Pan | Turn and tilt | Next corner, every 90 px of movement |
+| `Shift` + wheel | Move sideways | Same | Same |
+| Arrow keys | Pan | Same | Same |
+
+- The middle button is the one hold-and-drag. It never touches an element.
+- Zoom stops at 1.5 px per mm close up, and when the house is about 100 px wide far away.
+- Handles, palette and tracker keep their size and follow the drawing.
+- **Touchpad:** pinch zooms, and two fingers up or down zoom too. A browser can't reliably tell a touchpad from a mouse wheel, so panning is on the arrow keys. Try this on the real laptop.
+
+**Free letters** are `P`, `V` and `J`. Suggested: `P` ceiling (plafon), `V` foundation, `J` rebar.
+
+**To test on the real computer:** `Ctrl+N` works only in the installed app. `Ctrl+M` may mute the tab in Edge.
+
+## 7. Every command and its place
+
+"Top dock" holds the tools, "bottom dock" the view settings. "Panel" is the settings panel. "Palette" is the small palette on the element.
+
+| Command | Place | Shortcut |
+|---|---|---|
+| `select.pick` | Canvas click; top dock, Select | |
+| `select.box` | Two clicks on empty canvas; kind filter in panel tabs | |
+| `select.find` | Top dock, Select group; opens in the panel | `Ctrl+F` |
+| `select.clear` | Top dock, Done; click empty canvas | `Esc` |
+| `edit.settings` | Panel | `Ctrl+T`, `Enter` |
+| `edit.move` | Top dock | `Ctrl+D`; keep original `Ctrl+Shift+D` |
+| `edit.rotate` | Top dock | `Ctrl+E`; keep original `Ctrl+Shift+E` |
+| `edit.mirror` | Top dock | `Ctrl+M`; keep original `Ctrl+Shift+M` |
+| `edit.multiply` | Top dock | `Ctrl+U` |
+| `edit.stretch` | Handle; top dock | `Ctrl+H` |
+| `edit.split` | Top dock; palette | `Ctrl+K` |
+| `edit.trim` | Top dock | `Ctrl+J` |
+| `edit.offset` | Top dock; palette | `Ctrl+G` |
+| `edit.addCorner` | Top dock, Corners; palette | |
+| `edit.removeCorner` | Palette on a corner | |
+| `edit.roundCorner` | Top dock, Corners; palette | |
+| `edit.chamferCorner` | Top dock, Corners; palette | |
+| `edit.curveEdge` | Top dock, Edge change; palette | |
+| `edit.heightChange` | Top dock, Edge change; palette; panel, Shape | |
+| `edit.verticalEdge` | Top dock, Edge change; panel, Shape | |
+| `edit.pickUp` | Top dock, Pick up | `Alt+click` |
+| `edit.apply` | Top dock, Pick up group | `Ctrl+Alt+click` |
+| `edit.delete` | Top dock | `Delete` |
+| `edit.undo` | Top left | `Ctrl+Z` |
+| `edit.redo` | Top left | `Ctrl+Y` |
+| `wall.draw` | Top dock, Wall | `W` |
+| `wall.setReference` | Panel, Position | |
+| `wall.reverse` | Palette | `Space` |
+| `wall.endFinish` | Panel, Build-up; palette on an end | |
+| `wall.jointOverride` | Palette on an end | |
+| `grid.draw` | Top dock, Grid | `G` |
+| `grid.rename` | Panel, Info; second click on a bubble | |
+| `grid.spacing` | Panel, Shape; second click on the figure between axes | |
+| `door.place` | Top dock, Door | `D` |
+| `door.flip` | Flip handle; palette; panel, Position | `Space` |
+| `window.place` | Top dock, Window | `N` |
+| `window.flip` | Flip handle; palette; panel, Position | `Space` |
+| `window.setPanel` | Panel, Build-up: small drawn elevation, click a division | |
+| `host.holdFrom` | Panel, Position; palette | |
+| `opening.draw` | Top dock, Window group | `O` |
+| `opening.depth` | Panel, Shape | |
+| `column.place` | Top dock, Column | `C` |
+| `column.anchor` | Panel, Position: nine-point picker | |
+| `slab.draw` | Top dock, Slab | `S` |
+| `slab.hole` | Palette inside the slab | |
+| `slab.attachEdge` | Palette on an edge | |
+| `slab.patternOrigin` | Palette inside the slab | |
+| `zone.place` | Top dock, Zone | `Z` |
+| `zone.update` | Palette; panel, Shape | |
+| `zone.boundaryMode` | Panel, Shape | |
+| `zone.separator` | Palette inside the zone; Zone drawing methods | |
+| `beam.draw` | Top dock, Column group | `B` |
+| `beam.endLevel` | Panel, Position | |
+| `stair.draw` | Top dock, Stair | `T` |
+| `stair.split` | Palette on the turn; panel, Shape | |
+| `stair.turn` | Palette on the turn; panel, Shape | |
+| `stair.fit` | Panel, Shape | |
+| `railing.draw` | Top dock, Stair group | `H` |
+| `railing.post` | Handle and palette on a post | |
+| `roof.draw` | Top dock, Slab group | `R` |
+| `roof.edge` | Palette on an edge; panel, Shape | |
+| `roof.hole` | Palette inside the roof | |
+| `roof.trimWall` | Panel of the wall, Position | |
+| `curtainwall.draw` | Top dock, Wall group | `U` |
+| `curtainwall.gridLine` | Handle and palette on a grid line | |
+| `curtainwall.panel` | Palette on a panel | |
+| `object.place` | Top dock, Object; blocks as pictures in the panel | `I` |
+| `object.swap` | Palette; panel, Shape | |
+| `dimension.draw` | Top dock, Dimension | `M` |
+| `dimension.editPoints` | Palette on the chain | |
+| `level.place` | Top dock, Dimension group | `E` |
+| `text.place` | Top dock, Text | `X` |
+| `label.place` | Top dock, Text group | `A` |
+| `line.draw` | Top dock, Text group | `L` |
+| `fill.draw` | Top dock, Text group | `F` |
+| `section.draw` | Top dock, Section | `K` |
+| `elevation.draw` | Top dock, Section group | `Y` |
+| `sheet.new` | Sheets view, panel | |
+| `sheet.placeView` | Open sheet, panel: list of views, then click | |
+| `sheet.reorder` | Sheets view, panel | |
+| `publish.pdf` | Project menu; Sheets view, panel | `Ctrl+P` |
+| `schedule.show` | Bottom dock, story and view, Schedules | |
+| `schedule.rab` | Bottom dock, story and view, Schedules | |
+| `schedule.rebar` | Bottom dock, story and view, Schedules | |
+| `view.plan` | Bottom dock, 2D | `F2` |
+| `view.zoom` | Mouse wheel and middle button | `Home` fits |
+| `view.guide` | Bottom dock, guide lines | `Shift+G` |
+| `view.snap` | Bottom dock, magnet | `Q` |
+| `view.3d` | Bottom dock, 3D | `F3` |
+| `view.iso` | Bottom dock, Iso; again for the next corner | `F4` |
+| `view.style` | Bottom dock, drawing style | |
+| `view.story` | Bottom dock, story and view; trace switch in the same list | `PageUp`, `PageDown`; trace `Alt+F2` |
+| `view.section` | Bottom dock, story and view; second click on a section line | |
+| `layer.set` | Bottom dock, layers | `Ctrl+L` |
+| `layer.combination` | Bottom dock, layers | |
+| `story.edit` | Bottom dock, story and view, Edit stories; opens in the panel | |
+| `library.material` | Library in the panel; from a composite's skin | |
+| `library.composite` | Library; composite picker, Edit | |
+| `library.profile` | Library; profile picker, Edit | |
+| `library.favorite` | Star in the panel title | |
+| `library.style` | Library | |
+| `library.titleBlock` | Library; panel of an open sheet | |
+| `library.block` | Library | |
+| `file.new` | Project menu | `Ctrl+N` |
+| `file.open` | Project menu | `Ctrl+O` |
+| `file.save` | Automatic | `Ctrl+S` |
+| `file.restore` | Project menu, Earlier versions; save state | |
+| `file.underlay` | Project menu | |
+| `file.exportDxf` | Project menu | |
+| `file.exportIfc` | Project menu | |
+| `settings.open` | Gear, bottom right | `Ctrl+,` |
+| `settings.set` | Settings panel; docks also by their handles | |
+| `ai.ask` | Top dock, last button; a text line opens under it | `Ctrl+/` |
+| `ai.newElement` | Same text line; the result joins the group "Mine" | |
+
+Scale is in the bottom dock.
+
+The Library opens in the settings panel with `Ctrl+B`. There is never a second panel.
+
+The docks collapse with `Ctrl+↑` (top) and `Ctrl+↓` (bottom).
+
+Sheets is `F6`. It was `F4`, which now belongs to Isometric. `F5` stays free because it reloads the page. While a sheet is open, building tools are greyed and text, line, fill and dimension stay usable.
+
+## 8. Icons
+
+### Drawing rules
+- 24 grid, shown at 20 px (16 px in menus and small controls). At least 1.5 empty at each edge.
+- Three line weights in grid units: **2.0** for cut or main parts, **1.7** for commands, **1.25** for seen parts and hatch.
+- Small cut parts, under 6 units, are solid. This is how plans treat small columns.
+- Round caps and joins. Corners of building parts stay sharp, corners of interface things are 1 to 2 units.
+- One colour, taken from the text. No greys, no second colour.
+- Plan view first. Use a section or elevation only when the plan says nothing (railing, roof, curtain wall).
+- Test: cover the name. If an architect can't name it at 20 px, redraw it.
+
+**A change from the research:** it suggested Tabler's own wall, door, stair, ruler, tag, copy and scissors. Tabler's brick wall and door leaf don't look like a plan, and mixing the two languages was part of what made the old dock unclear. So all building and drawing tools are drawn by hand, and Tabler supplies the general commands.
+
+"By hand" icons are already drawn in `ui-mock.html`, as `<symbol>` with the name shown. Copy them from there.
+
+### Drawing tools
+
+| Tool | Icon | Picture |
+|---|---|---|
+| Select | Tabler `pointer` | |
+| Find and select | Tabler `search` | |
+| Wall | by hand, `wall` | L corner in plan, heavy outline, light hatch |
+| Curtain wall | by hand, `curtain` | Elevation: frame, two mullions, one transom, glass ticks |
+| Door | by hand, `door` | Plan: two solid jambs, open leaf, light swing arc |
+| Window | by hand, `window` | Plan: two solid wall ends, three thin lines between |
+| Opening | by hand, `opening` | Plan: two solid wall ends, a light cross between |
+| Column | by hand, `column` | Solid square on two light axes |
+| Beam | by hand, `beam` | Two solid columns, dashed double line between |
+| Grid | by hand, `grid` | Two axes with bubbles |
+| Slab | by hand, `slab` | Thin plate seen from above at an angle |
+| Roof | by hand, `roof` | Heavy pitched roof with thickness on light walls |
+| Stair | by hand, `stair` | Plan flight with treads and arrow |
+| Railing | by hand, `railing` | Elevation: heavy rail and posts, light balusters |
+| Zone | by hand, `zone` | Room outline with a gap, two lines of text inside |
+| Object | Tabler `armchair` | |
+| Dimension | by hand, `dim` | Dimension line with two slashes |
+| Level mark | by hand, `level` | Half-solid triangle on a level line |
+| Text | Tabler `typography` | |
+| Label | by hand, `label` | Leader with dot and text line |
+| Line | by hand, `line` | Slanted line with open end points |
+| Fill | by hand, `fill` | Square with light hatch |
+| Section | by hand, `section` | Cut line with two arrows |
+| Elevation | by hand, `elevation` | Circle with solid pointer |
+| Ceiling, later | by hand | Dashed room outline with panel grid |
+| Foundation, later | by hand | Section: stepped footing under a wall |
+| Rebar, later | by hand | Square stirrup with four solid dots |
+
+### Modify tools
+
+| Tool | Icon | Picture |
+|---|---|---|
+| Move | Tabler `arrows-move` | |
+| Rotate | Tabler `rotate-clockwise` | |
+| Mirror | Tabler `flip-vertical` | Axis dashed |
+| Multiply | by hand, `multiply` | One solid shape, two outlined copies, arrow |
+| Stretch | by hand, `stretch` | Edge handle with arrow |
+| Split | by hand, `split` | Wall piece cut by a slanted line |
+| Trim / extend | by hand, `trim` | Line reaching a heavy boundary |
+| Offset | by hand, `offset` | Heavy curve with a light parallel |
+| Corners | by hand, `corner` | Rounded corner with its old point |
+| Edge change | by hand, `edge` | Edge pulled into a curve by its middle |
+| Slope top | by hand, `slope` | Wall face with sloped top |
+| Pick up | Tabler `color-picker` | |
+| Apply | Tabler `brush` | |
+| Delete | Tabler `trash` | |
+| Ask AI, later | by hand | Text caret inside a selection corner. No sparkles |
+
+### Views, files and small controls
+
+| Item | Icon |
+|---|---|
+| Undo, redo | Tabler `arrow-back-up`, `arrow-forward-up` |
+| Show, hide, lock, unlock | Tabler `eye`, `eye-off`, `lock`, `lock-open` |
+| Favorite | Tabler `star` |
+| Open a list, open a group | Tabler `chevron-down`, `chevron-right` |
+| Drawing methods: single, chain, rectangle, curved, on picked lines | by hand: `seg1`, `chain`, `rectm`, `arcm`, `onlines` |
+| Reference line choices | by hand: wall strip with a blue line at each position |
+| Flip | by hand, `flip` |
+| Joint: runs through, do not join, reset; end finish | by hand, not drawn yet |
+| Attach edge, add hole, pattern start, separator, chamfer | by hand, not drawn yet |
+| Layers | Tabler `stack-2` |
+| Snap | Tabler `magnet` |
+| Drawing style | by hand, `style`: square, half solid and half hatched |
+| Guide lines | by hand, `guide`: ruler with a dashed line below |
+| More | Tabler `dots` |
+| Settings | Tabler `settings`, 18 px, thin and grey |
+| Close | Tabler `x` |
+| 2D, 3D, Iso | Words only. Three cube icons look too much alike |
+| Collapse, expand | Tabler `chevron-up`, `chevron-down`, at 12 px |
+| Rows in the project, view, layer, style and library lists | Words only |
+
+## 9. Checked, and not checked
+
+**Checked** in Chrome and Edge 159, with real mouse and key events: zoom, pan, fit, select, add with `Shift`, draw walls by clicking and by typing, undo, all three views, turning, every setting, and that the settings are remembered.
+
+**Checked for overlap** from 1440 x 900 down to 620 x 480: seven states, docks open and collapsed, in 2D and 3D or Isometric, panel left and right, compact and normal, and every list opened. No script errors and no internet requests.
+
+**Not checked**
+- Speed. The mock is SVG with a small painter; the app draws on Canvas and has its own 3D.
+- 3D on a real graphics card. The screenshots came from a browser that draws without one.
+- A real touchpad and a real mouse wheel.
+- Line weights on paper. A 100 core at 1:50 is only 2 mm wide, so a 0.50 line on each side may look heavy. Compare 0.50 with 0.35 on the first printed sheet.
+- Icons for the palette marked "not drawn yet".
+- Panel designs for stair and roof, the two longest. They follow the same five groups and need a trial when they're built.
+
+**What the mock doesn't do**
+- Only the Wall tool draws, in straight chains. Other tools show their panel. Modify tools, palettes and lists mostly show how things look; Delete works on walls I drew.
+- Typed numbers are remembered but don't change the house. One exception shows the warning: select door P3 and make it wider than 970.
+- Walls I drew join simply. They don't cut the older walls, and room areas stay the same.
