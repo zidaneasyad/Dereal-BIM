@@ -1,6 +1,6 @@
 /** Door: a frame and a leaf in a hole of a wall. */
 import type { ModuleSpec, Piece, PlanItem, Pt, ResolvedElement, SettingDef, Solid } from '../../contracts';
-import { type Frame, buildIn, drawIn, frameIn, frameSettings, frameSolids, gapItem, openingCommands, openingTools, placeIn, positionSettings, sizeSettings, spotIn } from '../../core/edit/openings';
+import { type Frame, buildIn, drawIn, frameIn, frameSettings, frameSolids, gapItem, markSetting, openingCommands, openingTools, placeIn, positionSettings, sizeSettings, spotIn, typeMark } from '../../core/edit/openings';
 import { piecesOf } from '../../core/edit/transform';
 
 const KIND = 'door', LEAF = 'm-kusen-kayu';
@@ -11,6 +11,7 @@ const settings: readonly SettingDef[] = [
   { key: 'thickness', type: 'mm', initial: 40, min: 5, max: 200, group: 'build-up' },
   { key: 'angle', type: 'deg', initial: 90, min: 0, max: 180, group: 'look' },
   { key: 'threshold', type: 'yes-no', initial: true, group: 'look' },
+  markSetting,
 ];
 
 /** One flat panel: from a point of the frame, at an angle from the closed position. thin: the side it was closed against. */
@@ -54,7 +55,7 @@ function leaves(el: ResolvedElement, f: Frame): { readonly panels: Panel[]; read
 
 const base = { kind: KIND, idPrefix: 'o', labelPrefix: 'P', defaultLayer: 'l-pintu', settings };
 const spec: ModuleSpec = {
-  ...base, version: 1, api: 1, base: 'hole', shapeRule: {}, offers: ['volume'],
+  ...base, version: 1, api: 1, base: 'hole', shapeRule: {}, offers: ['volume'], typeMark: typeMark(KIND, settings, base.labelPrefix),
   place(el, ask) {
     const s = spotIn(el, ask), { panels, track } = leaves(el, frameIn(el, s));
     return placeIn(el, s, [...panels.flatMap(p => [...p.outline, ...(p.arc ? [p.arc] : [])]), ...track].flatMap(p => [p.a, p.b]));
@@ -68,7 +69,7 @@ const spec: ModuleSpec = {
   },
   plan(el, placed, _joined, cut, ask) {
     const s = spotIn(el, ask, placed);
-    return drawIn(s, placed.hole!.fits, cut.z, () => {
+    return drawIn(el, s, placed.hole!.fits, cut.z, () => {
       const f = frameIn(el, s), { w, t: [t0, t1], mat, to, local: l } = f, { panels, track } = leaves(el, f), out: PlanItem[] = [gapItem(s, mat)];
       if (el.set.threshold) out.push({ t: 'line', pieces: [l.along(to > 0 ? s.t[0] : s.t[1])], pen: 'below' });
       for (const box of [l.box(0, w, t0, t1), l.box(l.w - w, l.w, t0, t1)]) out.push({ t: 'fill', region: [box], fill: 'white', mat, when: 'fine' }, { t: 'line', pieces: box, pen: 'edge', when: 'fine' });

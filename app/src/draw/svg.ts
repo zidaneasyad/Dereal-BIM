@@ -1,7 +1,7 @@
 /** The drawing as an SVG picture, without a browser. Paper colours and true paper line widths. */
 import type { HatchId, Id, PlanItem, SvgApi } from '../contracts';
 import { merged, prepare, type Cmd, type Look, type Sheet } from './paths';
-import { fillColour, penColour, penOrder } from './style';
+import { fillColour, fillOrder, fillPass, penColour, penOrder } from './style';
 
 const n = (v: number) => String(Math.round(v * 100) / 100 + 0);
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
@@ -26,8 +26,8 @@ export function createSvg(hatchOf: Look['hatchOf'] = () => ({ id: 'diagonal' as 
 
       const sheets = [...items].map(([id, list]): [Id, Sheet] => [id, prepare(list, { scale, style, hatchOf })]);
       const out: string[] = [`<rect width="${n(w)}" height="${n(h)}" fill="#ffffff"/>`];
-      for (const kind of ['surface', 'white', 'cut'] as const)
-        for (const [id, s] of sheets) for (const f of s.fills) if (f.fill === kind && !f.over) out.push(path(id, f.cmds, `fill="${fillColour(f, 'light')}"`));
+      for (const kind of fillOrder)
+        for (const [id, s] of sheets) for (const f of s.fills) if (fillPass(f) === kind && !f.over) out.push(path(id, f.cmds, `fill="${fillColour(f, 'light')}"`));
       for (const [id, s] of sheets) for (const q of s.hatches)
         out.push(path(id, q.cmds, stroke(style.pens.hatch.colour, style.pens.hatch.width, undefined, ' stroke-linecap="round"')));
       for (const role of penOrder) {

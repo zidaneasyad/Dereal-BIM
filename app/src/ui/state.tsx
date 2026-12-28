@@ -195,6 +195,8 @@ export function start(a: App) {
     root.dataset.size = setting('workspace.size');
     document.body.classList.toggle('v3', viewName.value !== 'plan' && !onSheet.value);
   });
-  effect(() => { if (!live(session.selection).value.length || toolId.value) palette.value = null; });
+  // Stretching from a handle keeps the palette of that spot; any other start or end of a tool closes it.
+  let tool: string | null = null;
+  effect(() => { const now = toolId.value; if (!live(session.selection).value.length || (now !== tool && now !== 'edit.stretch')) palette.value = null; tool = now; });
   if (!a.store.get(session.view.value.story) && stories.value[0]) session.setView({ story: stories.value[0].id });
 }

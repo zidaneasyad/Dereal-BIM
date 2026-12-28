@@ -33,8 +33,8 @@ function partAt(p: Pt, u: Vec, story: Id, look: ModelView): { ref: PartRef; on: 
       if (Math.abs(t) >= NEAR || s < -NEAR || s > L + NEAR) continue;
       const end: On = gap(at.a, p) < NEAR ? 'a' : gap(at.b, p) < NEAR ? 'b' : s;
       const d = band.directionAt(at, Math.max(0, Math.min(L, s)));
-      // The reference line of an element counts only when there is no face.
-      offer(r.id, name, end, Math.abs(d[0] * u[0] + d[1] * u[1]) + (name === 'ref' ? 0.3 : 0) + (typeof end === 'number' ? 0.1 : 0));
+      // The reference line of an element counts only when there is no face, and the edge of a floor only when no wall stands there.
+      offer(r.id, name, end, Math.abs(d[0] * u[0] + d[1] * u[1]) + (name === 'ref' ? 0.3 : 0) + (r.shape.base === 'area' ? 0.05 : 0) + (typeof end === 'number' ? 0.1 : 0));
     }
   }
   return best;

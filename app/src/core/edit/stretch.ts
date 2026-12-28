@@ -1,4 +1,4 @@
-import type { Box, Deg, ElementRecord, Id, Mm, ModelView, PartRef, Piece, Pt, Refusal, Ring, Tx } from '../../contracts';
+import type { AreaShape, Box, Deg, ElementRecord, Handle, Id, Mm, ModelView, Part, PartRef, Piece, Pt, Refusal, Ring, Tx } from '../../contracts';
 import { band } from '../geo/band';
 import { boxesTouch, boxOf, growBox } from '../geo/region';
 import { elementsOf, gap, layerOf, minus, nameOf, no, piecesOf, plus, show } from './transform';
@@ -64,6 +64,17 @@ export function spotOf(el: ElementRecord, part: string | undefined): Spot | null
 }
 export const ringOf = (el: ElementRecord, ring: number): Ring | null =>
   el.shape.base === 'path' ? (ring < 0 ? el.shape : null) : el.shape.base === 'area' ? (ring < 0 ? el.shape.outline : el.shape.holes?.[ring] ?? null) : null;
+/** Every edge and corner of an area, holes included, under the names spotOf understands. */
+export function areaSpots(s: AreaShape): { readonly parts: Part[]; readonly handles: Handle[] } {
+  const rings = [[s.outline, ''] as const, ...(s.holes ?? []).map((h, i) => [h, `hole.${i}.`] as const)].map(([r, name]) => ({ r, name, edges: piecesOf(r, true) }));
+  return {
+    parts: rings.flatMap(({ name, edges }) => edges.map((at, i) => ({ name: `${name}edge.${i}`, at }))),
+    handles: rings.flatMap(({ r, name, edges }) => [
+      ...r.pts.map((at, i) => ({ name: `${name}corner.${i}`, at, kind: 'corner' as const })),
+      ...edges.map((p, i) => ({ name: `${name}edge.${i}`, at: band.at(p, band.length(p) / 2, 0), kind: 'edge' as const })),
+    ]),
+  };
+}
 export function writeRing(tx: Tx, el: ElementRecord, ring: number, r: Ring): void {
   const turns = r.turns?.some(t => t) ? r.turns : null;
   if (el.shape.base === 'path') tx.patchShape(el.id, { pts: r.pts, turns } as object);

@@ -23,7 +23,7 @@ export const layerOf = (store: Store, host: ModuleHost, el: ElementRecord): Laye
 export function resolve(store: Store, host: ModuleHost, el: ElementRecord): ResolvedElement {
   const spec = host.modules.get(el.k), defaults = defaultsOf(store, el.k), type = el.type ?? defaults?.type ?? spec?.typeFrom?.first;
   return {
-    id: el.id, kind: el.k, shape: el.shape, ...(type && { type }), links: el.links ?? noLinks, edges: el.edges ?? noEdges,
+    id: el.id, kind: el.k, shape: el.shape, ...(type && { type }), ...(el.label && { label: el.label }), links: el.links ?? noLinks, edges: el.edges ?? noEdges,
     set: { ...(spec && initial(spec)), ...defaults?.set, ...el.set },
   };
 }

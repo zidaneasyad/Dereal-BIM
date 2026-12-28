@@ -79,7 +79,7 @@ export function usable(item: Item): boolean {
 export function use(item: Item, spec: ToolSpec = lastSpec.get(item.id) ?? item.specs[0]!, preset?: Partial<ToolInput>, keep = false) {
   if (!usable(item)) return;
   if (!item.draws && !preset && !selected.value.length) return;
-  lastSpec.set(item.id, spec);
+  if (!preset) lastSpec.set(item.id, spec);
   batch(() => {
     stop();
     gear.value = false; palette.value = null;
@@ -89,6 +89,11 @@ export function use(item: Item, spec: ToolSpec = lastSpec.get(item.id) ?? item.s
     session.setPicked(item.draws ? lastSet.get(item.id) ?? { set: {} } : keep ? { set: { keep: true } } : null);
     app.tools.start(spec.id, preset);
   });
+  focusWords();
+}
+/** A tool that places words takes them straight from the keyboard. */
+export function focusWords() {
+  if (itemOf(toolId.value)?.id === 'text') requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#panel input[aria-label=Text]')?.focus());
 }
 /** Leaves the running tool, however many clicks it has. */
 export function stop() {
@@ -114,7 +119,7 @@ export function applyTo(id: Id) {
 }
 /** Commands of a module that need nothing but the element, such as swapping its two sides. */
 export const quickCommands = (kind: Kind) => (app.host.modules.get(kind)?.commands ?? [])
-  .filter((c) => c.scope === 'model' && c.args.some((a) => a.name === 'els' || a.name === 'el') && c.args.every((a) => a.optional || a.name === 'els' || a.name === 'el'));
+  .filter((c) => c.scope === 'model' && c.args.length === 1 && (c.args[0]!.name === 'els' || c.args[0]!.name === 'el'));
 export const runQuick = (cmd: string, ids: readonly Id[]) => {
   const many = app.commands.specs.get(cmd)?.args.some((a) => a.name === 'els');
   run(...(many ? [call(cmd, { els: ids })] : ids.map((el) => call(cmd, { el }))));

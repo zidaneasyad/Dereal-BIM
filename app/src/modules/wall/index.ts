@@ -202,11 +202,16 @@ const wall: ModuleSpec = {
       if (from < FAR) free.push([from, FAR]);
       for (const f of free) gaps.push({ s: f, sill: true });
     }
-    const clip = (r: Region) => gaps.reduce((now, g) => {
-      const next = now.regions.map(x => clipRegion(x, T, g.s[0], g.s[1], 'outside'));
-      return { regions: next.flatMap(n => n.regions), ends: [...now.ends, ...next.flatMap(n => n.ends)] };
-    }, { regions: [r] as Region[], ends: [] as Piece[] });
-    const pieces = (kind: string, open: boolean) => gaps.reduce((ps, g) => clipPieces(ps, T, g.s[0], g.s[1], 'outside'), s.lines.filter(l => l.kind === kind && l.open === open).map(l => l.piece));
+    // The stretches that are left between the gaps: each is cut out once, so many doors stay quick.
+    const left: [number, number][] = [];
+    let end = -FAR;
+    for (const { s: [a, b] } of [...gaps].sort((x, y) => x.s[0] - y.s[0])) { if (a > end) left.push([end, a]); end = Math.max(end, b); }
+    if (end < FAR) left.push([end, FAR]);
+    const clip = (r: Region) => {
+      const all = gaps.length ? left.map(([a, b]) => clipRegion(r, T, a, b, 'inside')) : [{ regions: [r], ends: [] as Piece[] }];
+      return { regions: all.flatMap(n => n.regions), ends: all.flatMap(n => n.ends) };
+    };
+    const pieces = (kind: string, open: boolean) => { const all = s.lines.filter(l => l.kind === kind && l.open === open).map(l => l.piece); return gaps.length ? left.flatMap(([a, b]) => clipPieces(all, T, a, b, 'inside')) : all; };
 
     for (const w of wholeOf(s)) {
       const c = clip(w);

@@ -102,25 +102,9 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     const e = entries.get(id), strip = e && placed(id)?.strip;
     if (!strip) return null;
     const J = joined ? joints.get(e.rec.story)?.results.get(id)?.joined : null;
-    const T = track(strip.axis), t = side === 'left' ? strip.layers.at(-1)!.t1 : strip.layers[0]!.t0;
-    if (!J) return s >= 0 && s <= T.L ? [0, T.L] : null;
-    let run: [number, number] = [-Infinity, Infinity];
-    for (const slice of J.slices) {
-      const spans = slice.lines.flatMap(({ piece, open }) => {
-        if (!open) return [];
-        const m = band.at(piece, band.length(piece) / 2, 0), ends = [piece.a, piece.b, m].map(p => { locate(T, p[0], p[1]); return [loc.s, loc.t] as const; });
-        return ends.every(x => Math.abs(x[1] - t) < 0.1) ? [[Math.min(ends[0]![0], ends[1]![0]), Math.max(ends[0]![0], ends[1]![0])] as const] : [];
-      }).sort((a, b) => a[0] - b[0]);
-      let here: [number, number] | null = null;
-      for (const [a, b] of spans) {
-        if (here && a <= here[1] + 0.1) here[1] = Math.max(here[1], b);
-        else if (here && here[1] >= s) break;
-        else here = [a, b];
-      }
-      if (!here || s < here[0] - 0.05 || s > here[1] + 0.05) return null;
-      run = [Math.max(run[0], here[0]), Math.min(run[1], here[1])];
-    }
-    return run[0] < run[1] ? run : null;
+    if (J) return freeRun(strip, J, side, s);
+    const L = track(strip.axis).L;
+    return s >= 0 && s <= L ? [0, L] : null;
   }
 
   /** Holes in this element. Where two overlap, the one with the lower number cuts. */
@@ -130,7 +114,8 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     settled.set(id, empty);
     const out: HoleCut[] = [];
     for (const h of hosted.get(id) ?? []) {
-      const cut = entries.get(h)!.hidden ? undefined : placed(h)?.hole;
+      // A door on a hidden layer isn't drawn, but its hole stays: the wall is the same in every combination.
+      const cut = placed(h)?.hole;
       if (!cut) continue;
       const hit = cut.fits && cut.s && out.some(o => o.fits && o.s && o.s[0] < cut.s![1] && cut.s![0] < o.s[1] && o.z[0] < cut.z[1] && cut.z[0] < o.z[1]);
       out.push(hit ? { ...cut, fits: false } : cut);
@@ -327,6 +312,34 @@ function keep<T extends object>(now: T, old: T | undefined): T {
     else if (k === 'offers') out[k] = keep(a as object, b as object | undefined);
   }
   return out as T;
+}
+
+/** Where the face on each side is in the open air, per slice: remembered with the finished joint. */
+const faceSpans = new WeakMap<Strip, { readonly J: Joined; readonly sides: Map<Side, readonly (readonly (readonly [number, number])[])[]> }>();
+/** Free stretch of the face on this side around s, over the full height of the strip. */
+export function freeRun(strip: Strip, J: Joined, side: Side, s: number): readonly [number, number] | null {
+  let known = faceSpans.get(strip);
+  if (known?.J !== J) faceSpans.set(strip, known = { J, sides: new Map() });
+  let all = known.sides.get(side);
+  if (!all) {
+    const T = track(strip.axis), t = side === 'left' ? strip.layers.at(-1)!.t1 : strip.layers[0]!.t0;
+    known.sides.set(side, all = J.slices.map(slice => {
+      const out: [number, number][] = [], found = slice.lines.flatMap(({ piece, open }) => {
+        if (!open) return [];
+        const m = band.at(piece, band.length(piece) / 2, 0), on = [piece.a, piece.b, m].map(p => { locate(T, p[0], p[1]); return [loc.s, loc.t] as const; });
+        return on.every(x => Math.abs(x[1] - t) < 0.1) ? [[Math.min(on[0]![0], on[1]![0]), Math.max(on[0]![0], on[1]![0])] as const] : [];
+      }).sort((a, b) => a[0] - b[0]);
+      for (const [a, b] of found) { const last = out.at(-1); if (last && a <= last[1] + 0.1) last[1] = Math.max(last[1], b); else out.push([a, b]); }
+      return out;
+    }));
+  }
+  let from = -Infinity, to = Infinity;
+  for (const slice of all) {
+    const here = slice.find(x => s >= x[0] - 0.05 && s <= x[1] + 0.05);
+    if (!here) return null;
+    from = Math.max(from, here[0]); to = Math.min(to, here[1]);
+  }
+  return from < to ? [from, to] : null;
 }
 
 /** Everything that is painted, so the canvas knows which area to redraw. */

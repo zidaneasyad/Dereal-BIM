@@ -27,6 +27,8 @@ export const frameSettings = (depthAt: string): SettingDef[] => [
   { key: 'frameDepth', type: 'mm', initial: 0, min: 0, max: 1000, group: 'build-up' },
   { key: 'framePlace', type: 'choice', choices: ['opening side', 'centre', 'other side'], initial: depthAt, group: 'build-up' },
 ];
+/** Whether the type mark is drawn beside it. */
+export const markSetting: SettingDef = { key: 'mark', type: 'yes-no', initial: true, group: 'look' };
 const PROFILES = { aluminium: [45, 100, 'm-aluminium'], wood: [60, 120, 'm-kusen-kayu'] } as const;
 
 export interface Spot {
@@ -89,7 +91,16 @@ export function gapItem(s: Spot, mat: Id): PlanItem {
   return { t: 'fill', region: [localOf(s.line, s.span, 0).strip(s.t[0], s.t[1])], fill: 'white', mat };
 }
 /** The drawing for this cut: as given when it goes through, dashed beside the wall when it is higher, thin when lower, in the problem pen when it doesn't fit. */
-export function drawIn(s: Spot, fits: boolean, cut: number, items: () => PlanItem[]): PlanItem[] {
+export function drawIn(el: ResolvedElement, s: Spot, fits: boolean, cut: number, items: () => PlanItem[]): PlanItem[] {
+  return [...bodyIn(s, fits, cut, items), ...markIn(el, s)];
+}
+/** The type mark, on the side it doesn't open to. Keeps its size and distance on paper. */
+function markIn(el: ResolvedElement, s: Spot): PlanItem[] {
+  if (!el.set.mark || !el.label) return [];
+  const k = el.set.side === 'left' ? -1 : 1, t = k < 0 ? s.t[0] : s.t[1], c = (s.span[0] + s.span[1]) / 2, at = band.at(s.line, c, t), d = band.directionAt(s.line, c), size = 2;
+  return [{ t: 'text', at: [at[0] - d[1] * k * 3.2, at[1] + d[0] * k * 3.2 - size * 0.35], text: el.label, size, angle: 0, align: 'centre', paper: at }];
+}
+function bodyIn(s: Spot, fits: boolean, cut: number, items: () => PlanItem[]): PlanItem[] {
   const around = (by: number) => localOf(s.line, s.span, 0).strip(s.t[0] - by, s.t[1] + by);
   if (!fits) return [{ t: 'line', pieces: around(0), pen: 'problem' }, ...items().flatMap((i): PlanItem[] => i.t === 'line' && i.when !== 'merged' ? [{ t: 'line', pieces: i.pieces, pen: 'problem' }] : [])];
   // Just outside the wall, where its own heavy line doesn't cover it.
@@ -103,15 +114,17 @@ export function drawIn(s: Spot, fits: boolean, cut: number, items: () => PlanIte
 const failed = (r: object): r is Refusal => 'refused' in r;
 type Args = Record<string, any>;
 
+/** The type mark: the same size and make has the same one, "P1". */
+export const typeMark = (K: string, settings: readonly SettingDef[], prefix: string): NonNullable<ModuleSpec['typeMark']> => {
+  const sizing = settings.filter(d => d.group === 'shape' || d.group === 'build-up');
+  return (store, set, others) => {
+    const key = (s: Settings | undefined) => JSON.stringify(sizing.map(d => valueOf(store, { k: K, set: s } as ElementRecord, d)));
+    const used = others.flatMap(e => e.label?.startsWith(prefix) ? Number(/^\d+$/.exec(e.label.slice(prefix.length))?.[0] ?? 0) : []);
+    return others.find(e => e.label && key(e.set) === key(set))?.label ?? `${prefix}${Math.max(0, ...used) + 1}`;
+  };
+};
 export function openingCommands(spec: Pick<ModuleSpec, 'kind' | 'settings' | 'idPrefix' | 'labelPrefix' | 'defaultLayer'>): CommandSpec[] {
   const K = spec.kind, has = (key: string) => spec.settings.some(d => d.key === key), def = (key: string) => spec.settings.find(d => d.key === key)!;
-  const sizing = spec.settings.filter(d => d.group === 'shape' || d.group === 'build-up');
-  /** The type mark: the same size and make has the same one, "P1". */
-  const markFor = (tx: Tx, look: ModelView, set: Settings): string => {
-    const key = (s: Settings | undefined) => JSON.stringify(sizing.map(d => valueOf(tx, { k: K, set: s } as ElementRecord, d))), own = elementsOf(look.store).filter(e => e.k === K);
-    const used = own.flatMap(e => e.label?.startsWith(spec.labelPrefix) ? Number(/^\d+$/.exec(e.label.slice(spec.labelPrefix.length))?.[0] ?? 0) : []);
-    return own.find(e => e.label && key(e.set) === key(set))?.label ?? `${spec.labelPrefix}${Math.max(0, ...used) + 1}`;
-  };
   const each = (go: (s: Seat, tx: Tx, a: Args, look: ModelView) => Refusal | void) => (tx: Tx, a: Args, look: ModelView): Refusal | void => {
     for (const id of idsOf(a.els)) {
       const el = tx.element(id)!;
@@ -170,7 +183,7 @@ export function openingCommands(spec: Pick<ModuleSpec, 'kind' | 'settings' | 'id
         spans = [spanOf(shape, width, h.ends)];
         shapes = [shape];
       }
-      const set: Record<string, Json> = { ...given }, label = a.label ?? markFor(tx, look, given);
+      const set: Record<string, Json> = { ...given }, label = a.label ?? typeMark(K, spec.settings, spec.labelPrefix)(tx, given, elementsOf(look.store).filter(e => e.k === K));
       if (a.toward) {
         const [u, t] = band.st(h.line, a.toward), middle = spans.reduce((n, x) => n + x[0] + x[1], 0) / spans.length / 2;
         if (has('side')) set.side = t > (h.across[0] + h.across[1]) / 2 ? 'left' : 'right';

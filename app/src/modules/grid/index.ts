@@ -62,9 +62,8 @@ const spec: ModuleSpec = {
     { key: 'name', type: 'text', initial: '', group: 'info' },
     { key: 'bubbles', type: 'choice', choices: ['start', 'end', 'both'], initial: 'both', group: 'look' },
     { key: 'bubble', type: 'mm', initial: 8, min: 4, max: 30, group: 'look' },
-    // Only the set tool reads these two.
-    { key: 'across', type: 'text', initial: '3500, 3500', group: 'shape' },
-    { key: 'up', type: 'text', initial: '3500, 3500', group: 'shape' },
+    { key: 'across', type: 'text', initial: '3500, 3500', group: 'shape', tool: 'grid.set' },
+    { key: 'up', type: 'text', initial: '3500, 3500', group: 'shape', tool: 'grid.set' },
   ],
   place(el) {
     const p = axisOf(el as unknown as ElementRecord);

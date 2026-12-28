@@ -46,6 +46,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   let selection: readonly Id[] = [];
   let fixed: Partial<Record<TrackerField, number>> = {}, typing: string | null = null, active = 0;
   let pointer: Pt | null = null, held: SnapHit | null = null, lock: Vec | null = null;
+  let rest: { at: Pt; as: Pt } | null = null; // after a repeat with a typed distance, a resting pointer keeps to the same side
   let own = false, refusal: Refusal | null = null, stopWatching: (() => void) | null = null;
   let shown: { key: string; rev: number; preview: DeriveApi | null; made: Id | undefined; refusal: Refusal | null } | null = null;
   let carrier: Host | null = null; // what an opening would sit in here
@@ -124,6 +125,15 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (on && !lock) {
       // The first point of a chain can be clicked to close it, also before anything is there.
       if (chain.length > 1 && gap(pointer, chain[0]!) <= r && !(found && POINTS.includes(found.kind) && gap(pointer, found.at) < gap(pointer, chain[0]!))) found = { at: chain[0]!, kind: 'end' };
+      // Along a direction, the place straight above or beside the first point is caught, so the last corner closes square.
+      const ray = found && from && !found.of && chain.length > 2 && found.guide ? minus(found.at, from) : null, far = ray ? Math.hypot(...ray) : 0;
+      if (ray && far > r) for (const i of [0, 1] as const) {
+        const u = ray[i] / far, off = chain[0]![i] - found!.at[i];
+        if (Math.abs(u) < 0.5 || Math.abs(off) > r) continue;
+        const at = plus(found!.at, ray, off / u / far);
+        found = { at, kind: 'guide', guide: { a: chain[0]!, b: at, turn: 0 } };
+        break;
+      }
       // A caught point holds until the pointer is clearly gone, or another point is clearly closer.
       const away = held ? gap(pointer, held.at) : Infinity;
       if (held && away <= r * 1.5 && !(found && POINTS.includes(found.kind) && gap(pointer, found.at) < away / 2)) found = held;
@@ -239,7 +249,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   const clearTyping = () => { fixed = {}; typing = null; active = 0; };
   function stop(): void {
     stopWatching?.();
-    stopWatching = null; spec = null; shown = null; refusal = null; held = null; lock = null;
+    stopWatching = null; spec = null; shown = null; refusal = null; held = null; lock = null; rest = null;
     chain = []; made = [];
     clearTyping();
     state.value = IDLE;
@@ -279,6 +289,12 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (spec!.then === 'finish') return stop();
     const lead = spec!.steps[0]!, typedLast = fixed;
     if ((lead.ask === 'part' || lead.ask === 'element') && parts[lead.key]) {
+      const side = s && edgeOf(s);
+      if (side && end && pointer && typedLast.distance !== undefined) {
+        const [along, t] = band.st(side.line, end);
+        rest = { at: pointer, as: band.at(side.line, along, 2 * t - side.t) };
+        pointer = rest.as;
+      }
       const next = r.created[0] ? { el: r.created[0].id } : parts[lead.key];
       points = {}; numbers = {}; parts = { [lead.key]: next };
       if (selection.length && r.created[0]) selection = [r.created[0].id];
@@ -362,7 +378,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
         const at = state.value.snap?.at ?? pointer ?? p, d = minus(at, from), L = Math.hypot(...d);
         if (L > 1) lock = [d[0] / L, d[1] / L];
       } else if (!shift) lock = null;
-      pointer = p;
+      if (rest && gap(p, rest.at) > radius() * 2) rest = null;
+      pointer = rest?.as ?? p;
       refusal = null;
       soon();
     },

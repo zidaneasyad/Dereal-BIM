@@ -1,6 +1,7 @@
 /** Where an opening sits in its host: distances from the faces of what meets the host, room to fit, and moving it. */
 import type { Derived, DeriveApi, ElementRecord, HoleShape, Id, Mm, ModelView, Piece, Pt, Refusal, Side, Tx, ZRange } from '../../contracts';
-import { at, band, dirAt, loc, locate, track } from '../geo/band';
+import { at, band, dirAt, track } from '../geo/band';
+import { freeRun } from '../derive';
 import { shown } from '../tool/hit';
 import { nameOf, no, show } from './transform';
 
@@ -14,34 +15,8 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /** From the finished joints of a strip; anything else is free from end to end. */
 function clearOf(d: Derived, L: Mm): Clear {
-  const strip = d.placed.strip, slices = d.joined?.slices;
-  if (!strip || !slices) return (_, s) => s >= 0 && s <= L ? [0, L] : null;
-  const T = track(strip.axis), known = new Map<Side, [Mm, Mm][][]>();
-  const spans = (side: Side) => {
-    let all = known.get(side);
-    if (all) return all;
-    const t = side === 'left' ? strip.layers.at(-1)!.t1 : strip.layers[0]!.t0;
-    known.set(side, all = slices.map(slice => {
-      const out: [Mm, Mm][] = [];
-      const found = slice.lines.flatMap(({ piece, open }) => {
-        if (!open) return [];
-        const on = [piece.a, piece.b, band.at(piece, band.length(piece) / 2, 0)].map(p => { locate(T, p[0], p[1]); return [loc.s, loc.t] as const; });
-        return on.every(x => Math.abs(x[1] - t) < 0.1) ? [[Math.min(on[0]![0], on[1]![0]), Math.max(on[0]![0], on[1]![0])] as const] : [];
-      }).sort((a, b) => a[0] - b[0]);
-      for (const [a, b] of found) { const last = out.at(-1); if (last && a <= last[1] + 0.1) last[1] = Math.max(last[1], b); else out.push([a, b]); }
-      return out;
-    }));
-    return all;
-  };
-  return (side, s) => {
-    let run: Run = [-Infinity, Infinity];
-    for (const slice of spans(side)) {
-      const here = slice.find(x => s >= x[0] - 0.05 && s <= x[1] + 0.05);
-      if (!here) return null;
-      run = [Math.max(run[0], here[0]), Math.min(run[1], here[1])];
-    }
-    return run[0] < run[1] ? run : null;
-  };
+  const strip = d.placed.strip, J = d.joined;
+  return strip && J ? (side, s) => freeRun(strip, J, side, s) : (_, s) => s >= 0 && s <= L ? [0, L] : null;
 }
 
 /** How far from an end the free stretch is looked for. The first one is past almost every meeting wall, so one question is usually enough. */

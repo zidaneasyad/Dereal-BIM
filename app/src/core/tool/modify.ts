@@ -94,15 +94,15 @@ export const modifyTools: readonly ToolSpec[] = [
     const p = ref(k.parts.part);
     return p ? call('edit.curveEdge', { part: p, turn: 0 }) : null;
   }, 'straighten'),
-  finish('edit.heightChange', [part('edge', 'The top of which side?'), number('start', 'height', 'Height at the start'), number('end', 'height', 'Height at the end')], k => {
+  finish('edit.heightChange', [part('edge', 'The top of which side?', ['path']), number('start', 'height', 'Height at the start'), number('end', 'height', 'Height at the end')], k => {
     const p = k.parts.part, { start, end } = k.numbers;
     return p && start !== undefined ? call('edit.heightChange', { part: heightPart(p), change: { slope: [start, end ?? start] } }) : null;
   }, 'slope'),
-  finish('edit.heightChange', [part('edge', 'The top of which side?'), number('start', 'height', 'Height before the step'), point('at', 'Click where the step is'), number('end', 'height', 'Height after the step')], k => {
+  finish('edit.heightChange', [part('edge', 'The top of which side?', ['path']), number('start', 'height', 'Height before the step'), point('at', 'Click where the step is'), number('end', 'height', 'Height after the step')], k => {
     const p = k.parts.part, { start, end } = k.numbers, s = k.numbers['at.along'];
     return p && start !== undefined && s !== undefined ? call('edit.heightChange', { part: heightPart(p), change: { steps: [{ s: 0, z: start }, { s, z: end ?? start }] } }) : null;
   }, 'step'),
-  finish('edit.heightChange', [part('edge', 'Which side becomes level again?')], k => {
+  finish('edit.heightChange', [part('edge', 'Which side becomes level again?', ['path'])], k => {
     const p = k.parts.part;
     return p ? call('edit.heightChange', { part: heightPart(p), change: null }) : null;
   }, 'level'),

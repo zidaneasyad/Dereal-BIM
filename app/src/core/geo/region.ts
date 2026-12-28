@@ -83,9 +83,30 @@ function splitAt(p: Piece, T: Track, cuts: readonly number[]): Piece[] {
 }
 const middle = (p: Piece, T: Track): number => { const P = track(p), m = at(P, P.L / 2, 0); locate(T, m[0], m[1]); return loc.s; };
 
+/** A straight piece that lies wholly inside or outside s0 to s1 needs no cutting. Null: it may cross. */
+function inRun(p: Piece, T: Track, s0: number, s1: number): boolean | null {
+  if (T.arc || Math.abs(p.turn) >= 1e-4) return null;
+  locate(T, p.a[0], p.a[1]);
+  const a = loc.s;
+  locate(T, p.b[0], p.b[1]);
+  const b = loc.s, e = 1e-6;
+  return (a <= s0 + e && b <= s0 + e) || (a >= s1 - e && b >= s1 - e) ? false : a >= s0 - e && b >= s0 - e && a <= s1 + e && b <= s1 + e ? true : null;
+}
+/** The pieces cut at s0 and s1, and which of the parts lie between. */
+function cutAt(ps: readonly Piece[], T: Track, s0: number, s1: number): { readonly parts: Piece[]; readonly inside: boolean[] } {
+  const parts: Piece[] = [], inside: boolean[] = [];
+  for (const p of ps) {
+    const is = inRun(p, T, s0, s1);
+    if (is !== null) { parts.push(p); inside.push(is); }
+    else for (const q of splitAt(p, T, [s0, s1])) { const s = middle(q, T); parts.push(q); inside.push(s > s0 && s < s1); }
+  }
+  return { parts, inside };
+}
+
 /** The parts of these pieces with s between s0 and s1 along T, or the parts outside it. */
 export function clipPieces(ps: readonly Piece[], T: Track, s0: number, s1: number, keep: 'inside' | 'outside'): Piece[] {
-  return ps.flatMap(p => splitAt(p, T, [s0, s1])).filter(p => { const s = middle(p, T); return (s > s0 && s < s1) === (keep === 'inside'); });
+  const { parts, inside } = cutAt(ps, T, s0, s1);
+  return parts.filter((_, i) => inside[i] === (keep === 'inside'));
 }
 
 /** Cuts a region square across T at s0 and s1. ends: the new closing lines, material on their left. */
@@ -93,7 +114,7 @@ export function clipRegion(r: Region, T: Track, s0: number, s1: number, keep: 'i
   const closed: Loop[] = [], open: Piece[][] = [];
   let cutAny = false;
   for (const loop of r) {
-    const parts = loop.flatMap(p => splitAt(p, T, [s0, s1])), kept = parts.map(p => { const s = middle(p, T); return (s > s0 && s < s1) === (keep === 'inside'); });
+    const { parts, inside } = cutAt(loop, T, s0, s1), kept = inside.map(x => x === (keep === 'inside'));
     if (kept.every(k => k)) { closed.push(loop); continue; }
     cutAny = true;
     const first = kept.findIndex((k, i) => k && !kept[(i + kept.length - 1) % kept.length]);

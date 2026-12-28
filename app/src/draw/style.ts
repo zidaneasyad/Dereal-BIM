@@ -22,6 +22,12 @@ export function onDark(colour: string): string {
   return '#' + c.map(v => (v + move).toString(16).padStart(2, '0')).join('');
 }
 
+/** A chosen fill on the dark canvas: its tint on a dark floor, so text and lines on it stay readable. */
+function tintOnDark(colour: string): string {
+  const n = parseInt(colour.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255], grey = (c[0]! + c[1]! + c[2]!) / 3;
+  return `rgb(${c.map(v => Math.round(Math.max(0, 47 + (v - grey) * 0.8))).join()})`;
+}
+
 /** Paper output passes 'light' and gets the style's own colours. */
 export const penColour = (style: DrawStyle, role: PenRole, theme: Theme): string =>
   theme === 'dark' ? onDark(style.pens[role].colour) : style.pens[role].colour;
@@ -36,9 +42,13 @@ export function fillColour(f: { fill: 'cut' | 'surface' | 'white'; solid: boolea
   const p = palettes[theme];
   if (f.fill === 'cut' && f.solid) return selected ? p.accent : p.solid;
   if (selected) return p.soft;
-  if (f.colour) return f.colour;
+  if (f.colour) return theme === 'dark' ? tintOnDark(f.colour) : f.colour;
   return f.fill === 'surface' ? p.floor : f.fill === 'white' || f.empty ? p.plaster : p.core;
 }
+
+/** Fills from bottom to top. A surface with its own colour, such as a room, lies on plain floors whichever was drawn first. */
+export const fillOrder = ['floor', 'surface', 'white', 'cut'] as const;
+export const fillPass = (f: { fill: 'cut' | 'surface' | 'white'; colour?: string }): typeof fillOrder[number] => f.fill === 'surface' && !f.colour ? 'floor' : f.fill;
 
 /** Lines from bottom to top. */
 export const penOrder: readonly PenRole[] = ['below', 'hatch', 'skin', 'edge', 'above', 'cut', 'reference', 'placeholder', 'problem'];

@@ -30,7 +30,7 @@ function crosses(b: Box, p: Pt, q: Pt): boolean {
 
 export const hit: HitApi = {
   at(p, radius, look, among) {
-    const out: (HitResult & { readonly size: number })[] = [];
+    const out: (HitResult & { readonly size: number; readonly first?: true })[] = [];
     for (const { id } of shown(look, among)) {
       const d = look.derive.of(id), b = d?.placed.box;
       if (!d || !b || !near(b, p, radius)) continue;
@@ -46,16 +46,17 @@ export const hit: HitApi = {
         if (dist <= radius && dist < (edge?.dist ?? Infinity)) edge = { id, part: x.name, what: 'edge', dist };
       }
       if (edge) out.push({ ...edge, size });
-      if (inBody(d, p)) out.push({ id, what: 'body', dist: 0, size });
+      // Inside an opening the opening is meant, not the lines of the wall that run past it.
+      if (inBody(d, p)) out.push({ id, what: 'body', dist: 0, size, ...(d.placed.hole && { first: true as const }) });
       else if (d.placed.hole) {
         // The leaf and its swing are part of a door as well.
         const dist = Math.min(...d.plans.flatMap(c => c.items.flatMap(i => i.t === 'line' ? i.pieces.map(x => distTo(x, p)) : [])));
         if (dist <= radius / 2) out.push({ id, what: 'body', dist, size });
       }
     }
-    const rank = { handle: 0, edge: 1, body: 2 };
+    const rank = { handle: 0, edge: 2, body: 3 }, of = (h: typeof out[number]) => h.first ? 1 : rank[h.what];
     // Of two bodies on top of each other, the smaller one is meant.
-    return out.sort((a, c) => rank[a.what] - rank[c.what] || Math.round((a.dist - c.dist) * 10) || a.size - c.size).map(({ size: _, ...h }) => h);
+    return out.sort((a, c) => of(a) - of(c) || Math.round((a.dist - c.dist) * 10) || a.size - c.size).map(({ size: _, first: __, ...h }) => h);
   },
   box(b, touch, look) {
     return shown(look, 'all').filter(({ id }) => {

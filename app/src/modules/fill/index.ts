@@ -1,6 +1,7 @@
 /** Fill: a coloured or hatched area added to a drawing. */
-import type { ElementRecord, LayerRecord, Loop, ModuleSpec, PlanItem, Pt, Ring, ToolInput } from '../../contracts';
+import type { AreaShape, ElementRecord, LayerRecord, Loop, ModuleSpec, PlanItem, Pt, Ring, ToolInput } from '../../contracts';
 import { checkSet, model } from '../../core/command/list';
+import { areaSpots } from '../../core/edit/stretch';
 import { gap, no, piecesOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
 import { boxOf, loopArea } from '../../core/geo/region';
@@ -33,8 +34,7 @@ const spec: ModuleSpec = {
     const region = regionOf(el.shape);
     return {
       offers: {}, issues: [],
-      parts: region.flatMap((l, r) => l.map((at, i) => ({ name: r ? `side.${r - 1}.${i}` : `side.${i}`, at }))),
-      handles: (el.shape as { outline: Ring }).outline.pts.map((at, i) => ({ name: `corner.${i}`, at, kind: 'corner' as const })),
+      ...areaSpots(el.shape as AreaShape),
       quantities: [{ key: 'area', unit: 'm2', value: region.reduce((n, l) => n + loopArea(l), 0) / 1e6 }],
     };
   },

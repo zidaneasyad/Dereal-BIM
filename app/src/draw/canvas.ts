@@ -3,7 +3,7 @@ import type { App } from '../app-types';
 import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, ElementRecord, GuideRecord, HatchRecord, Id, MaterialRecord, LayerRecord, SnapHit, ViewState } from '../contracts';
 import { createBackdrop } from './backdrop';
 import { commands, prepare, toPath2D, type Look, type Sheet } from './paths';
-import { fillColour, palettes, penColour, penOrder, penPx, type Theme } from './style';
+import { fillColour, fillOrder, fillPass, palettes, penColour, penOrder, penPx, type Theme } from './style';
 
 export interface Canvas extends CanvasApi {
   /** The element under the pointer, from hit(). */
@@ -134,10 +134,10 @@ export function createCanvas(app: App): Canvas {
     const style: DrawStyle = app.style.value, t = theme(), p = palettes[t], mpp = v.mmPerPixel;
     const width = (mm: number) => penPx(mm, v.scale, mpp, dpr) * mpp;
     const alpha = ctx.globalAlpha;
-    for (const kind of ['surface', 'white', 'cut'] as const) {
+    for (const kind of fillOrder) {
       // A selected floor is only tinted, or it would hide what stands on it.
-      ctx.globalAlpha = selected && kind === 'surface' ? alpha * 0.4 : alpha;
-      for (const e of list) for (const f of e.fills) if (f.fill === kind && !f.over) { ctx.fillStyle = fillColour(f, t, selected); ctx.fill(f.path); }
+      ctx.globalAlpha = selected && (kind === 'surface' || kind === 'floor') ? alpha * 0.4 : alpha;
+      for (const e of list) for (const f of e.fills) if (fillPass(f) === kind && !f.over) { ctx.fillStyle = fillColour(f, t, selected); ctx.fill(f.path); }
     }
     ctx.globalAlpha = alpha;
 

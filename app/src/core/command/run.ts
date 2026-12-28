@@ -159,6 +159,18 @@ export function createCommands(store: Store, derive: DeriveApi, host: ModuleHost
       }
       take(draft.commit(tx) as StoreCommit);
     }
+    // What is named by its type gets another name with another size, unless I named it myself.
+    const resized = new Map([...changes].flatMap(([id, c]) => c.before && isElement(c.before) && isElement(c.after) && c.after.label && c.after.label === c.before.label && c.after.set !== c.before.set
+      && host.modules.get(c.after.k)?.typeMark && /^\d+$/.test(c.after.label.slice(host.modules.get(c.after.k)!.labelPrefix.length)) ? [[id, c.after] as const] : []));
+    if (resized.size) {
+      const tx = draft.begin('label', 'user');
+      for (const [id, e] of [...resized]) {
+        const others = elementsOf(draft).flatMap(o => (o.k === e.k && !resized.has(o.id) ? [tx.element(o.id)!] : [])), next = host.modules.get(e.k)!.typeMark!(draft, e.set ?? {}, others);
+        resized.delete(id);
+        if (next !== e.label && others.some(o => o.label === next || o.label === e.label)) tx.patch(id, { label: next });
+      }
+      take(draft.commit(tx) as StoreCommit);
+    }
     return done(null);
   }
 

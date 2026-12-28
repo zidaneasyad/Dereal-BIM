@@ -1,7 +1,8 @@
 /** Slab: a floor with a thickness. Its top is at `level` above the story. */
 import '../../abilities/section';
-import type { CompositeRecord, ElementRecord, LayerRecord, Loop, ModuleSpec, PartRef, PlanItem, Pt, Ring, ToolInput, ToolSpec } from '../../contracts';
+import type { AreaShape, CompositeRecord, ElementRecord, LayerRecord, Loop, ModuleSpec, PartRef, PlanItem, Pt, Ring, ToolInput, ToolSpec } from '../../contracts';
 import { checkSet, checkType, model } from '../../core/command/list';
+import { areaSpots } from '../../core/edit/stretch';
 import { gap, no, piecesOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
 import { boxOf, inLoop, loopArea } from '../../core/geo/region';
@@ -80,8 +81,7 @@ const spec: ModuleSpec = {
     const half = 500, cross: Pt[] = [[-half, -t / 2], [half, -t / 2], [half, t / 2], [-half, t / 2]];
     return {
       offers: { volume, faces, section: { outline: [piecesOf({ pts: cross }, true)], cover: 20 } },
-      parts: faces.map(f => ({ name: f.part, at: f.line })),
-      handles: (el.shape as { outline: Ring }).outline.pts.map((at, i) => ({ name: `corner.${i}`, at, kind: 'corner' as const })),
+      ...areaSpots(el.shape as AreaShape),
       quantities: [{ key: 'area', unit: 'm2', value: area / 1e6 }, { key: 'volume', unit: 'm3', value: area * t / 1e9 }, { key: 'perimeter', unit: 'mm', value: around }],
       issues: [],
     };

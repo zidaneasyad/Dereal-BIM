@@ -636,6 +636,8 @@ export interface ModuleSpec {
   readonly tools: readonly ToolSpec[];
   /** From version n to n + 1. One entry for each older version. */
   readonly migrations?: readonly { readonly from: number; run(set: Settings): Settings }[];
+  /** For elements named by type, such as doors: the name one with these settings gets beside the others. Changing its size then changes its name. */
+  typeMark?(store: Pick<Store, 'get'>, set: Settings, others: readonly ElementRecord[]): string;
   /** Words this element adds for finding things, such as a room name. */
   readonly words?: readonly WordDef[];
 }
@@ -646,6 +648,8 @@ export interface ResolvedElement {
   readonly kind: Kind;
   readonly shape: Shape;
   readonly type?: Id;
+  /** The visible Element ID, such as the type mark of a door. */
+  readonly label?: string;
   readonly links: { readonly [name: string]: PartRef };
   readonly edges: { readonly [part: PartName]: EdgeChange };
   readonly set: Settings;
@@ -674,6 +678,8 @@ export interface SettingDef {
   readonly group: 'position' | 'shape' | 'build-up' | 'look' | 'info';
   /** Not in the panel: it has its own command or tool. */
   readonly quiet?: true;
+  /** Only this tool reads it, so it shows while that tool runs and never for a placed element. */
+  readonly tool?: string;
 }
 export type ValueType =
   | 'mm' | 'deg' | 'number' | 'count' | 'choice' | 'yes-no' | 'text'
