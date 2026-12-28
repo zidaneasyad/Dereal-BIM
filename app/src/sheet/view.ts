@@ -2,7 +2,7 @@
 import type { App } from '../app-types';
 import type { Box, Derived, DeriveApi, ElementRecord, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, DrawStyle, Mm, PlacedView, Pt, SheetRecord, SolidInput, Store, ViewRecord, ViewState } from '../contracts';
 import { prepare, type Cmd, type Look, type Sheet } from '../draw/paths';
-import { fillColour, penColour, penOrder } from '../draw/style';
+import { fillColour, penColour, penOrder, fillOrder, fillPass } from '../draw/style';
 import { styles } from '../library/start';
 import { drawingArea, rectCmds, textWidth, titleBlock, titleFields, type Op, type Rect } from './paper';
 
@@ -15,8 +15,8 @@ export function planOps(entries: readonly Sheet[], style: DrawStyle, scale: numb
   };
   const list = frame ? entries.filter(e => X(e.box[0]) <= frame[0] + frame[2] && X(e.box[2]) >= frame[0] && Y(e.box[1]) <= frame[1] + frame[3] && Y(e.box[3]) >= frame[1]) : entries;
   const ops: Op[] = [], core: Cmd[] = [];
-  for (const kind of ['surface', 'white', 'cut'] as const)
-    for (const e of list) for (const f of e.fills) if (f.fill === kind && !f.over) {
+  for (const kind of fillOrder)
+    for (const e of list) for (const f of e.fills) if (fillPass(f) === kind && !f.over) {
       const cmds = move(f.cmds);
       ops.push({ t: 'fill', cmds, colour: fillColour(f, 'light') });
       if (kind === 'cut') for (const c of cmds) core.push(c);

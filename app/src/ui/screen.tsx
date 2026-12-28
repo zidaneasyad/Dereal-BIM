@@ -75,6 +75,7 @@ function tips() {
 
 export function begin(app: App) {
   start(app);
+  say.value = app.notice;
   listen();
   tips();
   addEventListener('resize', () => { size.value = [innerWidth, innerHeight]; });

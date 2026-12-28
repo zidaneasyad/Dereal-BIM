@@ -34,13 +34,20 @@ export async function createApp(): Promise<App> {
   const host = createHost(findModules());
   const to = browserStore();
   let path = localStorage.getItem(LAST) ?? `Untitled${END}`;
-  let project: Project = emptyProject(path.slice(0, -END.length));
+  let project: Project = emptyProject(path.slice(0, -END.length)), notice = '';
   const file = await to.read(path).catch(() => null);
   if (file) {
     const r = await format.unzip(file.bytes).then((t) => format.read(t, host.modules), () => ({ ok: false as const, reason: 'damaged' }));
     if (r.ok) project = r.project;
     // A damaged or newer file is never written over: work goes on beside it.
-    if (!r.ok || r.readOnly) { path = await freePath(to, path.slice(0, -END.length)); localStorage.setItem(LAST, path); }
+    if (!r.ok || r.readOnly) {
+      const old = path.slice(0, -END.length);
+      path = await freePath(to, old);
+      notice = r.ok ? `"${old}" was made with a newer version of this app. It stays untouched; this is a copy named "${path.slice(0, -END.length)}".`
+        : `"${old}" couldn't be read just now. It is safe and untouched. Reload to try again, or open an earlier version from the project menu.`;
+      if (!r.ok) project = emptyProject(path.slice(0, -END.length));
+      // Not remembered as the last project: a reload tries the real one again.
+    }
   }
 
   const store = createStore(project, (k) => host.modules.get(k));
@@ -51,16 +58,26 @@ export async function createApp(): Promise<App> {
 
   /** Puts a project into the browser under a free name and opens it. */
   async function start(p: Project): Promise<void> {
-    const free = await freePath(to, p.header.name);
-    await to.write(free, await format.zip(format.write(p)), null);
     await files.saveNow();
+    const free = await freePath(to, p.header.name), named = { ...p, header: { ...p.header, name: free.slice(0, -END.length) } };
+    await to.write(free, await format.zip(format.write(named)), null);
     goTo(free);
   }
   const say = (text: string) => ({ refused: 'failed' as const, say: text });
   const fileCommands: readonly CommandSpec[] = [
-    { name: 'file.new', scope: 'file', ai: 'no', args: [{ name: 'name', type: 'text', optional: true }], runSession: (a) => start(emptyProject(String(a['name'] ?? 'Untitled'))) },
+    { name: 'file.new', scope: 'file', ai: 'no', args: [{ name: 'name', type: 'text', optional: true }], runSession: async (a) => { if ([...store.project.records.values()].some((r) => 'shape' in r)) await start(emptyProject(String(a['name'] ?? 'Untitled'))); else return say('This project is still empty, so it already is a new one.'); } },
     { name: 'file.rename', scope: 'file', ai: 'no', args: [{ name: 'name', type: 'text' }],
-      runSession: async (a) => { const name = clean(String(a['name'])); if (name !== store.project.header.name) await start({ ...store.project, header: { ...store.project.header, name } }); } },
+      async runSession(a) {
+        const name = clean(String(a['name'])), old = path.slice(0, -END.length);
+        if (name === old) return;
+        await files.saveNow();
+        const next = await freePath(to, name), base = next.slice(0, -END.length);
+        const r = await to.write(next, await format.zip(format.write({ ...store.project, header: { ...store.project.header, name: base } })), null);
+        if (!r.ok) return say('The new name could not be saved. Nothing changed.');
+        for (const f of await files.backups()) { await to.write(f.path.replace(`backups/${old} `, `backups/${base} `), (await to.read(f.path)).bytes, null); await to.drop(f.path); }
+        await to.drop(path);
+        goTo(next);
+      } },
     { name: 'file.save', scope: 'file', ai: 'no', args: [], async runSession() {
       await files.saveNow();
       const a = document.createElement('a');
@@ -80,9 +97,17 @@ export async function createApp(): Promise<App> {
     } },
   ];
 
+  const projects = async () => (await to.list()).filter((f) => !f.path.startsWith('backups/')).sort((a, b) => b.stamp.modified - a.stamp.modified);
+  async function openProject(p: string): Promise<void> {
+    await files.saveNow();
+    if (!p.startsWith('backups/')) return goTo(p);
+    const r = format.read(await format.unzip((await to.read(p)).bytes), host.modules);
+    if (r.ok) await start({ ...r.project, header: { ...r.project.header, name: `${r.project.header.name} (earlier)` } });
+  }
+
   let session: SessionApi | null = null;
   const commands = createCommands(store, derive, host, () => session, [...fileCommands], (id) => { style.value = styles.find((s) => s.id === id) ?? style.value; });
-  const live = createSession(settings, files, async (p) => { goTo(p); return { ok: false, reason: 'reloading' }; });
+  const live = createSession(settings, files, async (p) => { await openProject(p); return { ok: false, reason: 'reloading' }; });
   session = live;
   const story = [...store.project.records.values()].find((r): r is StoryRecord => r.k === 'story');
   if (story) live.setView({ story: story.id });
@@ -90,5 +115,5 @@ export async function createApp(): Promise<App> {
   const toolSpecs = [...[...host.modules.values()].flatMap((m) => m.tools), ...modifyTools];
   const backdrop = createBackdrop(settings, () => 'light');
   const tools = createRunner({ store, derive, host, commands, session: () => session, specs: toolSpecs, backdrop: (p, r) => backdrop.snap(p, r) });
-  return { store, host, derive, commands, tools, toolSpecs, session: live, files, hit, style, resolve: (el) => resolve(store, host, el) };
+  return { store, host, derive, commands, tools, toolSpecs, session: live, files, hit, style, resolve: (el) => resolve(store, host, el), projects, openProject, notice };
 }

@@ -1,4 +1,4 @@
-import { createStore, entries, get, update } from 'idb-keyval';
+import { createStore, del, entries, get, update } from 'idb-keyval';
 import type { ProjectStore, Stamp, WriteResult } from '../contracts';
 
 export async function sha256(bytes: Uint8Array): Promise<string> {
@@ -16,6 +16,7 @@ export function browserStore(): ProjectStore {
     state: ok ? 'ready' : 'unavailable',
     connect: async () => ok,
     list: async () => (await entries<string, Entry>(db)).map(([path, e]) => ({ path, stamp: e.stamp })),
+    drop: path => del(path, db),
     async read(path) {
       const e = await get<Entry>(path, db);
       if (!e) throw new Error(`No file ${path}`);

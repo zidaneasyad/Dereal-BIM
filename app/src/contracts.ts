@@ -397,6 +397,8 @@ export interface ProjectStore {
   read(path: string): Promise<{ readonly bytes: Uint8Array; readonly stamp: Stamp }>;
   /** Refuses with "changed" when the file no longer matches expected. expected null = the file must not exist yet. */
   write(path: string, bytes: Uint8Array, expected: Stamp | null): Promise<WriteResult>;
+  /** Only for renaming a project: its bytes are already safe under the new name. */
+  drop(path: string): Promise<void>;
   /** Asks for permission if needed. Call it only from a click. */
   connect(): Promise<boolean>;
   readonly state: 'ready' | 'needs-permission' | 'unavailable';
