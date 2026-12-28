@@ -1,0 +1,200 @@
+import { batch, computed, effect, signal, Signal, type ReadonlySignal } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
+import type { App } from '../app-types';
+import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Id, LayerComboRecord, LayerRecord, Mm, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, ViewRecord, ViewState, Watchable } from '../contracts';
+import { sum } from '../core/num';
+import { units } from '../core/units';
+import type { Session } from '../session';
+
+/** Set once by start(), before the first render. */
+export let app: App;
+export let session: Session;
+
+// ───────────── what the interface itself remembers
+
+export interface Menu {
+  readonly id: string;
+  readonly by: Element;
+  /** down, up: from a dock. field: under a field of the panel. side: beside the panel. */
+  readonly place: 'down' | 'up' | 'field' | 'side';
+  readonly width?: number;
+  readonly body: () => ComponentChildren;
+  /** The list takes the arrow keys and letters. Not while a tool is running behind it. */
+  readonly keys: boolean;
+}
+export const menu = signal<Menu | null>(null);
+export const gear = signal(false);
+/** The one line that says why something didn't happen. */
+export const say = signal('');
+export const size = signal<readonly [w: number, h: number]>([innerWidth, innerHeight]);
+/** Where a selected element was clicked a second time, in plan mm. */
+export const palette = signal<{ readonly id: Id; readonly part?: string; readonly at: readonly [number, number] } | null>(null);
+/** First corner of a box selection. */
+export const boxFrom = signal<readonly [number, number] | null>(null);
+/** The saved view that was opened last and is still on screen. */
+export const openView = signal<Id | null>(null);
+/** The layer combination applied last. */
+const lastCombo = signal<Id | null>(null);
+
+export function toggleMenu(m: Omit<Menu, 'keys'> & { keys?: boolean }) {
+  menu.value = menu.value?.id === m.id ? null : { keys: true, ...m };
+}
+
+// ───────────── signals from what the app gives
+
+const cache = new WeakMap<object, Signal<any>>();
+/** A Watchable as a signal, so that only the readers of a changed value render. */
+export function live<T>(w: Watchable<T>): ReadonlySignal<T> {
+  if (w instanceof Signal) return w;
+  let s = cache.get(w);
+  if (!s) {
+    cache.set(w, s = signal(w.value));
+    w.subscribe((v) => { s!.value = v; });
+  }
+  return s;
+}
+export const setting = <K extends SettingKey>(key: K): SettingKeys[K] => live(app.session.settings.watch(key)).value;
+
+/** Goes up with every commit. Reading it makes a part follow the model. */
+export const rev = signal(0);
+export const undoable = signal(0);
+export const redoable = signal(0);
+let stepping = false;
+
+export const toolId = computed(() => live(app.tools.state).value.tool);
+export const viewName = computed(() => live(session.view).value.name);
+export const scale = computed(() => live(session.view).value.scale);
+export const storyId = computed(() => live(session.view).value.story);
+export const onSheet = computed(() => { const s = live(session.stage).value; return s.at === 'sheet' ? s.sheet : null; });
+/** The plan of the model is on screen: the only place where tools work. */
+export const inPlan = computed(() => viewName.value === 'plan' && !onSheet.value);
+export const selected = computed(() => {
+  rev.value;
+  return live(session.selection).value.flatMap((id) => app.store.element(id) ?? []);
+});
+
+function records<T extends AnyRecord>(k: string) {
+  return computed(() => { rev.value; return [...app.store.project.records.values()].filter((r) => r.k === k) as unknown as T[]; });
+}
+const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.order;
+export const layers = records<LayerRecord>('layer');
+export const combos = records<LayerComboRecord>('combo');
+export const stories = records<StoryRecord>('story');
+const viewRecords = records<ViewRecord>('view'), sheetRecords = records<SheetRecord>('sheet');
+export const views = computed(() => [...viewRecords.value].sort(byOrder));
+export const sheets = computed(() => [...sheetRecords.value].sort(byOrder));
+
+/** The combination on screen, and whether layers were changed by hand since. Always a named one. */
+export const combo = computed(() => {
+  const off = layers.value.filter((l) => l.hidden).map((l) => l.id), shut = layers.value.filter((l) => l.locked).map((l) => l.id);
+  const same = (a: readonly Id[], b: readonly Id[]) => a.length === b.length && a.every((x) => b.includes(x));
+  const fits = (c: LayerComboRecord) => same(c.hidden, off) && same(c.locked, shut);
+  const last = combos.value.find((c) => c.id === lastCombo.value);
+  const is = last && fits(last) ? last : combos.value.find(fits);
+  return { is: is ?? last ?? combos.value[0], changed: !is };
+});
+
+// ───────────── doing things
+
+export const has = (cmd: string) => app.commands.specs.has(cmd);
+export const call = (cmd: string, args: { readonly [arg: string]: ArgValue } = {}): CommandCall => ({ cmd, args });
+
+/** Model commands finish before this returns, so the screen answers in the same frame. */
+export function run(...calls: CommandCall[]): RunResult | null {
+  say.value = '';
+  if (!calls.length) return null;
+  const tell = (r: RunResult) => { if (!r.ok) say.value = r.say; return r; };
+  if (app.commands.specs.get(calls[0]!.cmd)?.scope === 'model') return tell(app.commands.run(calls, { by: 'user' }));
+  app.commands.send(calls, { by: 'user' }).then(tell, (e) => { say.value = String(e?.message ?? e); });
+  return null;
+}
+export function step(back: boolean) {
+  stepping = true;
+  try {
+    const c = back ? app.store.undo() : app.store.redo();
+    if (c) batch(() => { undoable.value = Math.max(0, undoable.value + (back ? -1 : 1)); redoable.value = Math.max(0, redoable.value + (back ? 1 : -1)); });
+    else (back ? undoable : redoable).value = 0;
+  } finally { stepping = false; }
+}
+export function applyCombo(id: Id) {
+  lastCombo.value = id;
+  run(call('layer.combination', { do: 'apply', name: id }));
+}
+/** The combination and view that belong to this place, for the way back. */
+const note = () => ({ combo: combo.value.is?.id ?? null, view: openView.value, style: app.style.value.id });
+
+/** Before a jump: remembers where I am. */
+export const leave = () => session.mark(note());
+export function goBack() {
+  const now = note(), p = session.back();
+  if (!p) return;
+  batch(() => {
+    openView.value = p.note.view as Id | null;
+    if (p.note.combo && p.note.combo !== now.combo) applyCombo(p.note.combo as Id);
+    if (p.note.style && p.note.style !== now.style && has('view.style')) run(call('view.style', { style: p.note.style }));
+  });
+}
+/** The place in the model before a layout was opened. On a layout the view counts in mm of paper. */
+export let modelView: ViewState | null = null;
+export function openSaved(r: ViewRecord | SheetRecord) {
+  leave();
+  if (!onSheet.value) modelView = session.view.value;
+  batch(() => {
+    menu.value = null; palette.value = null;
+    if (r.k === 'view') { openView.value = r.id; lastCombo.value = r.combo; run(call('view.open', { view: r.id })); }
+    else { openView.value = null; run(call('sheet.open', { sheet: r.id })); }
+  });
+}
+/** PageDown and PageUp: the next one in the list that is open. */
+export function walk(by: number) {
+  const list: readonly (ViewRecord | SheetRecord)[] = onSheet.value ? sheets.value : views.value;
+  const at = list.findIndex((r) => r.id === (onSheet.value ?? openView.value));
+  const next = list[at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length];
+  if (next) openSaved(next);
+}
+
+// ───────────── numbers
+
+/** Whole metres say too little: with 0 decimals, metres show 2. */
+export const show = (v: Mm) => {
+  const u = setting('units.length'), d = setting('units.decimals');
+  return units.show(v, u, u === 'm' && !d ? 2 : d);
+};
+export const parse = (t: string) => units.parse(t, setting('units.length'));
+export const showDeg = (v: Deg) => String(Math.round(v * 100) / 100);
+export const parseDeg = (t: string) => sum(t.replace('°', ''));
+
+/** "endFinish" becomes "End finish". */
+export const human = (t: string) => {
+  const s = t.replace(/([a-z\d])([A-Z])/g, '$1 $2').replace(/[-_.]/g, ' ').toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+export const labelOf = (el: ElementRecord) => el.label ?? el.id;
+
+export const isOpen = (dock: string) => setting('workspace.docks')[dock] !== 'closed';
+export function fold(dock: string) {
+  const s = session.settings;
+  s.set('workspace.docks', { ...s.get('workspace.docks'), [dock]: isOpen(dock) ? 'closed' : 'open' });
+}
+
+export function start(a: App) {
+  app = a;
+  session = a.session as Session;
+  a.store.onCommit((c) => batch(() => {
+    if (!stepping) { undoable.value++; redoable.value = 0; }
+    if ([...c.changes.values()].some((x) => !x.after)) {
+      const left = session.selection.value.filter((id) => a.store.get(id));
+      if (left.length !== session.selection.value.length) session.select(left, 'replace');
+      if (openView.value && !a.store.get(openView.value)) openView.value = null;
+    }
+    rev.value++;
+  }));
+  effect(() => {
+    const theme = setting('theme'), root = document.documentElement;
+    if (theme === 'system') delete root.dataset.theme; else root.dataset.theme = theme;
+    root.dataset.size = setting('workspace.size');
+    document.body.classList.toggle('v3', viewName.value !== 'plan' && !onSheet.value);
+  });
+  effect(() => { if (!live(session.selection).value.length || toolId.value) palette.value = null; });
+  if (!a.store.get(session.view.value.story) && stories.value[0]) session.setView({ story: stories.value[0].id });
+}

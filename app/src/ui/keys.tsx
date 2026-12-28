@@ -1,0 +1,100 @@
+import { look, newProject, openFile, openLayers, saveFile } from './docks';
+import { app, fold, gear, goBack, has, leave, live, menu, palette, selected, session, step, toolId, viewName, walk } from './state';
+import { dropBox, fit, nextUnder, pan } from './stage';
+import { allItems, flip, remove, use } from './tools';
+
+interface Key { readonly key: string; readonly does: string; readonly run: () => void }
+
+/** Every shortcut of the app. A tool's key comes with the tool. */
+function table(): Key[] {
+  const k = (key: string, does: string, run: () => void, when = true): Key[] => (when ? [{ key, does, run }] : []);
+  return [
+    ...allItems().flatMap((i) => (i.key ? [
+      ...k(i.key, i.name, () => use(i)),
+      ...k(i.key.replace('Ctrl+', 'Ctrl+Shift+'), `${i.name}, keep original`, () => use(i, undefined, undefined, true), ['edit.move', 'edit.rotate', 'edit.mirror'].includes(i.id)),
+    ] : [])),
+    ...k('Ctrl+Z', 'Undo', () => step(true)),
+    ...k('Ctrl+Y', 'Redo', () => step(false)),
+    ...k('Ctrl+Shift+Z', 'Redo', () => step(false)),
+    ...k('Delete', 'Delete', remove),
+    ...k('Ctrl+T', 'Settings of the selection', focusPanel),
+    ...k('F2', '2D plan', () => look('plan')),
+    ...k('F3', '3D', () => look('3d')),
+    ...k('F4', 'Isometric, next corner', () => look('iso')),
+    ...k('Home', 'Fit', () => { leave(); fit(); }),
+    ...k('PageDown', 'Next view or layout', () => walk(1)),
+    ...k('PageUp', 'Previous view or layout', () => walk(-1)),
+    ...k('ArrowLeft', 'Pan', () => pan(80, 0)),
+    ...k('ArrowRight', 'Pan', () => pan(-80, 0)),
+    ...k('ArrowUp', 'Pan', () => pan(0, 80)),
+    ...k('ArrowDown', 'Pan', () => pan(0, -80)),
+    ...k('Q', 'Snap', () => session.setSnap(!live(session.snapOn).value)),
+    ...k('Ctrl+L', 'Layers', () => { if (session.settings.get('workspace.docks').bottom === 'closed') fold('bottom'); requestAnimationFrame(() => { const e = document.getElementById('opt-layers'); if (e) openLayers(e); }); }),
+    ...k('Ctrl+,', 'Settings', () => { menu.value = null; gear.value = !gear.value; }),
+    ...k('Ctrl+ArrowUp', 'Collapse or show the tools', () => fold('top')),
+    ...k('Ctrl+ArrowDown', 'Collapse or show the view bar', () => fold('bottom')),
+    ...k('Ctrl+N', 'New project', newProject, has('file.new')),
+    ...k('Ctrl+O', 'Open file', openFile, has('file.open')),
+    ...k('Ctrl+S', 'Save file', saveFile, has('file.save')),
+  ];
+}
+function focusPanel() {
+  gear.value = false;
+  requestAnimationFrame(() => document.querySelector<HTMLElement>('#panel input, #panel .body button')?.focus());
+}
+
+/** Esc: exactly one step back. */
+function back() {
+  if (menu.value) menu.value = null;
+  else if (dropBox()) return;
+  else if (gear.value) gear.value = false;
+  else if (toolId.value) app.tools.key('Escape');
+  else if (palette.value) palette.value = null;
+  else session.select([], 'replace');
+}
+
+/** Keys that belong to typing, or to the browser, while a field has the focus. */
+const TYPING = /^(Ctrl\+[ACVX]|.)$/;
+
+export function listen() {
+  const keys = table(), byKey = new Map(keys.map((k) => [k.key, k]));
+  if (import.meta.env.DEV && byKey.size < keys.length) console.warn('Shortcuts used twice:', keys.filter((k) => byKey.get(k.key) !== k).map((k) => `${k.key} (${k.does}, ${byKey.get(k.key)!.does})`));
+
+  addEventListener('keydown', (e) => {
+    if (e.isComposing) return;
+    const k = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+    const name = `${e.ctrlKey || e.metaKey ? 'Ctrl+' : ''}${e.altKey ? 'Alt+' : ''}${e.shiftKey && (k.length > 1 || e.ctrlKey) ? 'Shift+' : ''}${k}`;
+    const no = () => e.preventDefault();
+    if (e.target instanceof HTMLInputElement && (TYPING.test(name) || !/^(Ctrl|F\d|Page)/.test(name))) return;
+    if (k === 'Escape') { no(); return back(); }
+    const open = menu.value;
+    if (open?.keys && listKeys(e, k)) return no();
+    // A control reached with Tab keeps Enter and Space for itself.
+    const control = document.activeElement?.tagName === 'BUTTON';
+    if (toolId.value && !e.ctrlKey && !e.altKey) {
+      const typing = app.tools.state.value.tracker.some((f) => f.typing);
+      // While a number is being typed, m and c are units, not tools.
+      if (/^[\d.,+\-*/]$/.test(e.key) || (typing && /^[cm]$/i.test(e.key)) || k === 'Tab' || k === 'Backspace' || (!control && (k === 'Enter' || k === 'Space'))) {
+        no();
+        return app.tools.key(e.key);
+      }
+    }
+    if (!control && k === 'Enter' && selected.value.length) { no(); return focusPanel(); }
+    if (!control && k === 'Space' && selected.value.length && viewName.value === 'plan') { no(); return flip(); }
+    if (name === 'Tab' && !toolId.value && (!document.activeElement || document.activeElement === document.body)) { if (nextUnder()) no(); return; }
+    if (k === 'Backspace' && !selected.value.length) { no(); return goBack(); }
+    const hit = byKey.get(name);
+    if (!hit) return;
+    no();
+    hit.run();
+  });
+}
+/** Arrow keys and first letters inside an open list. */
+function listKeys(e: KeyboardEvent, k: string): boolean {
+  const rows = [...document.querySelectorAll<HTMLElement>('.menu [role=menuitem]:not([disabled])')], at = rows.indexOf(document.activeElement as HTMLElement);
+  if (k === 'ArrowDown' || k === 'ArrowUp') { rows[(at + (k === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + rows.length) % rows.length]?.focus(); return true; }
+  if (k.length > 1 || e.ctrlKey || e.altKey) return false;
+  const after = [...rows.slice(at + 1), ...rows.slice(0, at + 1)].find((r) => r.textContent?.trim().toUpperCase().startsWith(k));
+  after?.focus();
+  return true;
+}

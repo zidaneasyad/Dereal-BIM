@@ -1,0 +1,165 @@
+import type { TargetedMouseEvent } from 'preact';
+import { computed, signal } from '@preact/signals';
+import type { ViewName } from '../contracts';
+import { Field, Option } from './fields';
+import { Icon } from './icons';
+import { LayerList, ScaleList, StyleList, ViewMap, placeName, resetMap, styleName } from './lists';
+import { app, call, combo, fold, has, isOpen, inPlan, leave, live, menu, modelView, onSheet, openView, redoable, rev, run, say, scale, selected, session, setting, size, step, toggleMenu, toolId, undoable, viewName } from './state';
+import { dockSlots, itemOf, lastShown, remove, stop, toggle, usable, use, type Item } from './tools';
+
+// ───────────── sizes, so that nothing has to be measured
+
+export const sizes = computed(() => (setting('workspace.size') === 'compact' ? { btn: 30, top: 38, bottom: 32, panel: 248 } : { btn: 34, top: 44, bottom: 36, panel: 272 }));
+/** Space taken by the docks when open. They count as open even when they aren't, so nothing moves. */
+export const bands = computed(() => ({ top: sizes.value.top + 16, bottom: sizes.value.bottom + 16 }));
+/** Width of the project corner. */
+const corner = signal(220);
+
+interface Knob { readonly id: string; readonly items: readonly Item[]; readonly face: { readonly name: string; readonly key: string; readonly icon: string }; readonly tool?: Item; act?(): void }
+const width = (list: readonly (Knob | null)[]) => list.reduce((n, k) => n + (k ? sizes.value.btn + 2 : 11), 32);
+
+const faces = computed(() => {
+  const s = dockSlots(), shown = lastShown.value;
+  const knob = (items: readonly Item[]): Knob => {
+    const tool = items.find((i) => i.id === shown[items[0]!.id]) ?? items[0]!;
+    return { id: items[0]!.id, items, tool, face: tool };
+  };
+  const fixed = (id: string, name: string, key: string, icon: string, act: () => void): Knob => ({ id, items: [], face: { name, key, icon }, act });
+  const lay = (list: typeof s.draw) => list.map((i) => i && knob(i));
+  return {
+    draw: [fixed('select', 'Select', 'Esc', 'select', stop), ...(s.draw.length ? [null] : []), ...lay(s.draw)],
+    modify: [fixed('done', 'Done', 'Esc', 'select', () => { stop(); session.select([], 'replace'); }), ...(s.modify.length ? [null] : []), ...lay(s.modify), null,
+      ...(has('edit.delete') ? [fixed('delete', 'Delete', 'Delete', 'trash', remove)] : [])],
+  };
+});
+/** Something is selected and no drawing tool runs: the dock shows what can be done with it. */
+const modifying = computed(() => selected.value.length > 0 && !itemOf(toolId.value)?.draws);
+/** Both faces share one width, so the arrow and the handle stay in place. */
+export const topWidth = computed(() => Math.min(Math.max(width(faces.value.draw), width(faces.value.modify)), size.value[0] - corner.value - 18));
+
+const Grab = ({ dock, name, k }: { dock: string; name: string; k: string }) => {
+  const on = isOpen(dock), up = (dock === 'top') === on;
+  return <button class={`grab g2 ${up ? 'up' : ''}`} aria-expanded={on} aria-label={`${on ? 'Collapse' : 'Show'} ${name}`} data-tip={`${on ? 'Collapse' : 'Show'} ${name}`} data-key={k} onClick={() => fold(dock)}><Icon name="down" /></button>;
+};
+const toolRow = (i: Item) => <Option key={i.id} off={!usable(i)} k={i.key} name={<><Icon name={i.icon} />{i.name}</>} run={() => { menu.value = null; use(i); }} />;
+
+export function TopDock() {
+  const list = faces.value[modifying.value ? 'modify' : 'draw'], running = itemOf(toolId.value);
+  const slot = (k: Knob) => {
+    const on = !!running && k.items.includes(running), off = k.tool ? !usable(k.tool) && !k.items.some(usable) : false;
+    return <button key={k.id} class={`slot g2 ${k.items.length > 1 ? 'more' : ''} ${on ? 'run' : k.id === 'select' && !running ? 'idle' : ''}`} disabled={off} aria-label={k.face.name} aria-pressed={k.tool ? on : undefined}
+      data-tip={k.face.name} data-key={k.face.key} onClick={(e) => {
+        const by = e.currentTarget, open = menu.value?.id === k.id;
+        menu.value = null;
+        if (k.act) return k.act();
+        if (open) return;
+        toggle(k.tool!);
+        if (k.items.length > 1) toggleMenu({ id: k.id, by, place: 'down', width: 236, keys: false, body: () => k.items.map(toolRow) });
+      }}><Icon name={k.face.icon} /></button>;
+  };
+  const left = `max(${corner.value + 10}px, calc(50% - ${topWidth.value / 2}px))`;
+  if (!isOpen('top')) {
+    const k = list.find((x) => x && running && x.items.includes(running)) ?? list[0]!;
+    return <nav class="dock surface g2 shut" id="top" aria-label="Tools" style={{ left: '50%', transform: 'translateX(-50%)' }}>
+      <button class={`slot g2 ${running ? 'run' : 'idle'}`} aria-label={`Show tools. Now: ${k.face.name}`} data-tip={k.face.name} data-key={k.face.key} onClick={() => fold('top')}><Icon name={k.face.icon} /></button>
+      <Grab dock="top" name="tools" k="Ctrl+↑" /></nav>;
+  }
+  // What doesn't fit goes into one "more" button at the end.
+  let fit = list.length;
+  if (width(list) > topWidth.value) while (fit > 1 && width(list.slice(0, fit)) + sizes.value.btn > topWidth.value) fit--;
+  const rest = list.slice(fit).filter((k) => k !== null);
+  return <nav class="dock surface g2" id="top" aria-label="Tools" style={{ left, width: `${topWidth.value}px` }}>
+    {list.slice(0, fit).map((k, i) => (k ? slot(k) : <span key={`gap${i}`} class="gap" />))}
+    {rest.length > 0 && <button class="slot g2" aria-label="More" data-tip="More" onClick={(e) => toggleMenu({
+      id: 'topmore', by: e.currentTarget, place: 'down', width: 236,
+      body: () => rest.flatMap((k) => (k.act ? [<Option key={k.id} k={k.face.key} name={<><Icon name={k.face.icon} />{k.face.name}</>} run={() => { menu.value = null; k.act!(); }} />] : k.items.map(toolRow))),
+    })}><Icon name="dots3" /></button>}
+    <span class="fill" /><Grab dock="top" name="tools" k="Ctrl+↑" />
+  </nav>;
+}
+
+// ───────────── view dock
+
+/** 2D, 3D, Iso. Keeps the place, the size and the selection. Iso again turns to the next corner. */
+export function look(name: ViewName) {
+  const v = session.view.value, onPaper = !!onSheet.value;
+  if (v.name === name && !onPaper) {
+    if (name === 'iso') session.setView({ turnIso: { ...v.turnIso, around: (v.turnIso.around + 90) % 360 } });
+    return;
+  }
+  leave();
+  menu.value = null; openView.value = null;
+  stop();
+  if (onPaper) session.setStage({ at: 'model' });
+  session.setView({ ...(onPaper && modelView), name });
+}
+const VIEWS: readonly (readonly [ViewName, string, string, string])[] = [['plan', '2D', '2D plan', 'F2'], ['3d', '3D', '3D', 'F3'], ['iso', 'Iso', 'Isometric', 'F4']];
+
+type Click = TargetedMouseEvent<HTMLButtonElement>;
+export const openLayers = (by: Element) => toggleMenu({ id: 'layers', by, place: 'up', body: () => <LayerList /> });
+export function ViewDock() {
+  const open = isOpen('bottom'), flat = inPlan.value, now = menu.value?.id, c = combo.value, snap = live(session.snapOn).value;
+  const opt = (id: string, words: string, tip: string, more: { icon?: string; k?: string; off?: boolean }, act: (e: Click) => void) =>
+    <button class={`opt g2 ${now === id ? 'open' : ''}`} id={`opt-${id}`} disabled={more.off} aria-haspopup="menu" aria-expanded={now === id} aria-label={`${tip}: ${words}`} data-tip={tip} data-key={more.k} onClick={act}>
+      {more.icon && <Icon name={more.icon} small />}<span class="nm">{words}</span></button>;
+  return <nav class={`dock surface g2 ${open ? '' : 'shut'}`} id="bot" aria-label="View">
+    <div class="views g2" role="group" aria-label="View">{VIEWS.map(([v, words, tip, k]) => {
+      const on = !onSheet.value && viewName.value === v;
+      return <button key={v} class={on ? 'on g2' : 'g2'} aria-pressed={on} aria-label={tip} data-tip={on && v === 'iso' ? 'Isometric, next corner' : tip} data-key={k} onClick={() => look(v)}>{words}</button>;
+    })}</div>
+    {opt('map', placeName(), 'Views and layouts', {}, (e) => { resetMap(); toggleMenu({ id: 'map', by: e.currentTarget, place: 'up', width: 336, body: () => <ViewMap /> }); })}
+    {opt('scale', `1:${scale.value}`, 'Scale', { off: !flat }, (e) => toggleMenu({ id: 'scale', by: e.currentTarget, place: 'up', width: 120, body: () => <ScaleList /> }))}
+    {open && <>
+      <span class="gap" />
+      {opt('layers', `${c.is?.name ?? 'Layers'}${c.changed ? ', changed' : ''}`, 'Layers', { icon: 'stack', k: 'Ctrl+L' }, (e) => openLayers(e.currentTarget))}
+      {opt('style', styleName(live(app.style).value.id), 'Drawing style', { icon: 'style' }, (e) => toggleMenu({ id: 'style', by: e.currentTarget, place: 'up', body: () => <StyleList /> }))}
+      <span class="gap" />
+      <button class={`opt ic g2 ${snap ? 'on' : ''}`} disabled={!flat} aria-pressed={snap} aria-label="Snap" data-tip={`Snap ${snap ? 'on' : 'off'}`} data-key="Q" onClick={() => session.setSnap(!snap)}><Icon name="magnet" small /></button>
+    </>}
+    <Grab dock="bottom" name="view bar" k="Ctrl+↓" />
+  </nav>;
+}
+
+// ───────────── project corner
+
+const SAVE = { saved: 'Saved', waiting: 'Saving', saving: 'Saving', 'browser-only': 'Saved here', 'two-versions': 'Two versions' };
+export const twoOpen = signal(true);
+export const newProject = () => { menu.value = null; run(call('file.new', { name: 'Untitled' })); };
+export const openFile = () => { menu.value = null; run(call('file.open')); };
+export const saveFile = () => { menu.value = null; run(call('file.save')); };
+export function openProject(by: Element) {
+  toggleMenu({
+    id: 'file', by, place: 'down', width: 248,
+    body: () => <>
+      {has('file.rename') && <><div class="cap">Name</div><div class="pad"><Field label="Project name" text={(rev.value, app.store.project.header.name)} take={(name) => { run(call('file.rename', { name })); return name; }} /></div><div class="hr" /></>}
+      {has('file.new') && <Option name="New project" k="Ctrl+N" run={newProject} />}
+      {has('file.open') && <Option name="Open file" k="Ctrl+O" run={openFile} />}
+      {has('file.save') && <Option name="Save file" k="Ctrl+S" run={saveFile} />}
+    </>,
+  });
+}
+
+export function ProjectCorner() {
+  const state = live(app.files.state).value.at, two = state === 'two-versions';
+  rev.value;
+  return <div class="quiet g2" id="tl" ref={(e) => { if (e) { const w = e.offsetWidth + 8; if (w !== corner.peek()) corner.value = w; } }}>
+    <button class={`q g2 ${menu.value?.id === 'file' ? 'open' : ''}`} aria-haspopup="menu" aria-label={`Project: ${app.store.project.header.name}`} onClick={(e) => openProject(e.currentTarget)}><b>{app.store.project.header.name}</b></button>
+    <button class="q ic g2" disabled={!undoable.value} aria-label="Undo" data-tip="Undo" data-key="Ctrl+Z" onClick={() => step(true)}><Icon name="undo" small /></button>
+    <button class="q ic g2" disabled={!redoable.value} aria-label="Redo" data-tip="Redo" data-key="Ctrl+Y" onClick={() => step(false)}><Icon name="redo" small /></button>
+    <button class={`q g2 st ${two ? 'note' : ''}`} aria-live="polite" onClick={() => { if (two) twoOpen.value = !twoOpen.value; else app.files.saveNow(); }}>{SAVE[state]}</button>
+  </div>;
+}
+
+const when = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+/** Opens once by itself. It can be closed, and drawing goes on. */
+export function TwoVersions() {
+  const s = live(app.files.state).value;
+  if (s.at !== 'two-versions' || !twoOpen.value) return null;
+  const choose = (which: 'mine' | 'theirs') => app.files.choose(which).catch((e) => { say.value = String(e?.message ?? e); });
+  const line = (name: string, t: number, which: 'mine' | 'theirs') => <div class="ver"><div>{name}<small>{when(t)}</small></div>
+    <button class={`act g2 ${which === 'mine' ? 'main' : ''}`} onClick={() => choose(which)}>Continue this one</button></div>;
+  return <div id="two" class="surface g2 pop" role="dialog" aria-label="Two versions">
+    <h1>{app.store.project.header.name} was changed in two places</h1><p>Both are kept. Which one do you want to continue?</p>
+    {line('This window', s.mine.modified, 'mine')}{line('The other one', s.theirs.modified, 'theirs')}
+    <button class="btn g2" aria-label="Close" onClick={() => { twoOpen.value = false; }}><Icon name="cross" small /></button></div>;
+}

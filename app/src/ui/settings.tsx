@@ -1,0 +1,64 @@
+import type { SettingKey, SettingKeys } from '../contracts';
+import { Num, Row, Seg, Switch, type Choice } from './fields';
+import { Icon } from './icons';
+import { Section } from './panel';
+import { fold, gear, isOpen, say, session, setting, viewName } from './state';
+
+const put = <K extends SettingKey>(key: K, v: SettingKeys[K]) => {
+  const no = session.settings.set(key, v);
+  if (no) say.value = no.say;
+  return !no;
+};
+const words = <const T,>(...list: readonly (readonly [T, string])[]): Choice<T>[] => list.map(([v, name]) => ({ v, name }));
+function Choose<K extends SettingKey>({ k, label, list }: { k: K; label: string; list: readonly Choice<SettingKeys[K]>[] }) {
+  return <Seg label={label} value={setting(k)} list={list} set={(v) => put(k, v)} />;
+}
+const OnOff = ({ k, label }: { k: 'backdrop.snap' | 'scene.ground' | 'scene.shadows'; label: string }) =>
+  <Row label={label}><Switch label={label} on={setting(k)} set={(v) => put(k, v)} /></Row>;
+
+const SKY = [['#d3e0ec', 'Pale blue'], ['#eee3d2', 'Warm'], ['#dcdcd8', 'Grey'], ['#c9d6cb', 'Green'], ['#34445a', 'Dusk'], ['#121316', 'Night']] as const;
+const SOIL = [['#e6e6e1', 'Neutral'], ['#cfd6c0', 'Grass'], ['#ddd1bd', 'Sand'], ['#c6c6c2', 'Paving'], ['#8f9a86', 'Dark green'], ['#4a4844', 'Soil']] as const;
+function Colours({ k, list, label }: { k: 'scene.skyColour' | 'scene.groundColour'; list: readonly (readonly [string, string])[]; label: string }) {
+  return <Row label=""><div class="swt" role="group" aria-label={label}>{list.map(([c, name]) =>
+    <button key={c} class={`g2 ${setting(k) === c ? 'on' : ''}`} style={{ background: c }} aria-label={name} aria-pressed={setting(k) === c} data-tip={name} onClick={() => put(k, c)} />)}</div></Row>;
+}
+
+/** Every change shows at once, so there is no Save button. */
+export function SettingsPanel() {
+  const unit = setting('units.length'), look = setting('backdrop.look'), sky = setting('scene.sky'), flat = viewName.value === 'plan', strength = setting('backdrop.strength');
+  return <>
+    <header><Icon name="gearicon" /><h1>Settings</h1><button class="btn g2" aria-label="Close" data-tip="Close" data-key="Esc" onClick={() => { gear.value = false; }}><Icon name="cross" small /></button></header>
+    <Section id="s.workspace" title="Workspace" open>
+      <Row label="Top dock"><Switch label="Top dock" on={isOpen('top')} set={() => fold('top')} /></Row>
+      <Row label="Bottom dock"><Switch label="Bottom dock" on={isOpen('bottom')} set={() => fold('bottom')} /></Row>
+      <Row label="Panel side"><Choose k="workspace.panelSide" label="Panel side" list={words(['left', 'Left'], ['right', 'Right'])} /></Row>
+      <Row label="Size"><Choose k="workspace.size" label="Size" list={words(['compact', 'Compact'], ['normal', 'Normal'])} /></Row>
+    </Section>
+    <Section id="s.theme" title="Theme" open>
+      <div class="row"><Choose k="theme" label="Theme" list={words(['light', 'Light'], ['dark', 'Dark'], ['system', 'Computer'])} /></div>
+    </Section>
+    <Section id="s.units" title="Units" short={`${unit}, ${setting('units.decimals')} decimals`} open>
+      {/* Another unit brings its own decimals, so no millimetre is hidden unless I ask. */}
+      <Row label="Length"><Seg label="Length" value={unit} list={words(['mm', 'mm'], ['cm', 'cm'], ['m', 'm'])}
+        set={(v) => { put('units.length', v); put('units.decimals', ({ mm: 0, cm: 1, m: 3 } as const)[v]); }} /></Row>
+      <Row label="Decimals"><Choose k="units.decimals" label="Decimals" list={words([0, '0'], [1, '1'], [2, '2'], [3, '3'])} /></Row>
+      <Row label="Angle"><span class="say">Degrees</span></Row>
+    </Section>
+    <Section id={`s.backdrop.${flat}`} title="Background grid" short={{ off: 'Off', dots: 'Dots', lines: 'Lines' }[look]} open={flat}>
+      <Row label="Show"><Choose k="backdrop.look" label="Show" list={words(['off', 'Off'], ['dots', 'Dots'], ['lines', 'Lines'])} /></Row>
+      <Row label="Spacing"><Num label="Spacing" value={setting('backdrop.spacing')} min={10} max={100000} set={(v) => put('backdrop.spacing', v)} /></Row>
+      <Row label="Strength"><Seg label="Strength" value={strength < 0.35 ? 0.2 : strength > 0.65 ? 0.8 : 0.5} list={words([0.2, 'Low'], [0.5, 'Mid'], [0.8, 'High'])} set={(v) => put('backdrop.strength', v)} /></Row>
+      <OnOff k="backdrop.snap" label="Snap to it" />
+    </Section>
+    <Section id={`s.scene.${flat}`} title="3D" short={{ plain: 'Plain sky', soft: 'Soft sky', colour: 'Own sky' }[sky]} open={!flat}>
+      <Row label="Sky"><Choose k="scene.sky" label="Sky" list={words(['plain', 'Plain'], ['soft', 'Soft'], ['colour', 'Colour'])} /></Row>
+      {sky === 'colour' && <Colours k="scene.skyColour" list={SKY} label="Sky colour" />}
+      <OnOff k="scene.ground" label="Ground" />
+      {setting('scene.ground') && <>
+        <Colours k="scene.groundColour" list={SOIL} label="Ground colour" />
+        <Row label="Ground level"><Num label="Ground level" value={setting('scene.groundLevel')} min={-100000} max={100000} set={(v) => put('scene.groundLevel', v)} /></Row>
+      </>}
+      <OnOff k="scene.shadows" label="Shadows" />
+    </Section>
+  </>;
+}

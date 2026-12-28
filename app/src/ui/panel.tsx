@@ -1,0 +1,240 @@
+import { computed, signal } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
+import type { CommandCall, ElementRecord, Id, Json, Kind, ModuleSpec, Pt, ResolvedElement, Ring, SettingDef, Shape, ToolInput } from '../contracts';
+import { region } from '../core/geo/region';
+import { CompositeField } from './composite';
+import { Field, Num, Pick, Row, Seg, Switch, type Choice } from './fields';
+import { Icon } from './icons';
+import { app, call, has, human, labelOf, layers, live, parseDeg, rev, run, selected, session, show, showDeg, storyId, toolId } from './state';
+import { iconOfKind, itemOf, nameOfKind, pickSettings, use } from './tools';
+
+type Group = SettingDef['group'];
+const GROUPS: readonly (readonly [Group, string])[] = [['position', 'Position'], ['shape', 'Shape'], ['build-up', 'Build-up'], ['look', 'Look'], ['info', 'Info']];
+
+/** Words for keys and choices that would read badly as they are. Everything else is made readable by human(). */
+const WORDS: Record<string, string> = {
+  refLine: 'Reference', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
+  outside: 'Outside face', inside: 'Inside face', core: 'Core face',
+  wrap: 'Plaster wraps', flush: 'Stops flush', bare: 'Bare core', auto: 'Automatic', apart: 'Not joined',
+};
+const word = (t: string) => WORDS[t] ?? human(t);
+
+/** What the panel edits: elements of one kind, or the settings of the running tool. */
+interface Target {
+  readonly kind: Kind;
+  readonly spec: ModuleSpec;
+  /** Empty for a tool. */
+  readonly els: readonly ElementRecord[];
+  readonly all: readonly ResolvedElement[];
+  readonly layer: Id | null;
+  /** half: 0 or 1 for a value per end or per side. */
+  set(key: string, value: Json, half?: number): boolean;
+  setType(id: Id): void;
+  setLayer(id: Id): void;
+}
+const same = (a: Json | undefined, b: Json | undefined) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** The value they all share, or null for "Various". */
+function common<T>(list: readonly T[], eq: (a: T, b: T) => boolean = (a, b) => a === b): T | null {
+  return list.length && list.every((v) => eq(v, list[0]!)) ? list[0]! : null;
+}
+/** A per-end or per-side value is a pair; a single value counts for both. */
+const pair = (v: Json | undefined): readonly [Json, Json] => (Array.isArray(v) ? [v[0], v[1]] : [v ?? null, v ?? null]) as [Json, Json];
+const withHalf = (v: Json | undefined, half: number, to: Json): Json => { const p = [...pair(v)]; p[half] = to; return p; };
+
+const kindTab = signal<Kind | null>(null);
+const kinds = computed(() => [...new Set(selected.value.map((e) => e.k))]);
+
+const DUMMY: Record<Shape['base'], Shape> = {
+  path: { base: 'path', pts: [[0, 0], [1000, 0]] }, area: { base: 'area', outline: { pts: [[0, 0], [1000, 0], [1000, 1000]] } },
+  point: { base: 'point', at: [0, 0] }, hole: { base: 'hole', host: '' },
+};
+const target = computed((): Target | null => {
+  rev.value;
+  const tool = itemOf(toolId.value);
+  if (tool?.draws) {
+    const spec = app.host.modules.get(tool.id)!, now: ToolInput['settings'] = live(session.picked).value ?? { set: {} };
+    const r = app.resolve({ k: spec.kind, id: '', story: storyId.value, shape: DUMMY[spec.base], set: now.set, ...(now.type && { type: now.type }) });
+    const put = (more: Partial<ToolInput['settings']>) => pickSettings(spec.kind, { ...now, ...more });
+    return {
+      kind: spec.kind, spec, els: [], all: [r], layer: now.layer ?? spec.defaultLayer,
+      set(key, v, half) { put({ set: { ...now.set, [key]: half === undefined ? v : withHalf(r.set[key], half, v) } }); return true; },
+      setType(type) { put({ type }); },
+      setLayer(layer) { put({ layer }); },
+    };
+  }
+  const kind = kindTab.value && kinds.value.includes(kindTab.value) ? kindTab.value : kinds.value[0];
+  const spec = kind && app.host.modules.get(kind);
+  if (!spec) return null;
+  const els = selected.value.filter((e) => e.k === kind), ids = els.map((e) => e.id), all = els.map((e) => app.resolve(e));
+  return {
+    kind, spec, els, all, layer: common(els.map((e) => e.layer ?? spec.defaultLayer)),
+    // One end of several walls: each keeps its own other end, still one undo step.
+    set: (key, v, half) => !!run(...(half === undefined
+      ? [call('edit.settings', { els: ids, set: { [key]: v } })]
+      : all.map((r) => call('edit.settings', { els: [r.id], set: { [key]: withHalf(r.set[key], half, v) } }))))?.ok,
+    setType(type) { run(call('edit.settings', { els: ids, type })); },
+    setLayer(layer) { run(call('edit.settings', { els: ids, layer })); },
+  };
+});
+
+// ───────────── one setting
+
+const REF: Record<string, number> = { outside: 3, centre: 9, inside: 15, core: 5.5 };
+/** Where the drawn line lies in the wall, drawn instead of named. */
+const refPicture = (c: string) => <svg width="28" height="18" viewBox="0 0 28 18" aria-hidden="true">
+  <path d="M3 5.5h22v7H3z" fill="currentColor" opacity=".22" /><path d="M3 3h22M3 15h22" stroke="currentColor" stroke-width=".9" opacity=".7" />
+  <path d={`M1 ${REF[c]}h26`} stroke="var(--accent)" stroke-width="2" /></svg>;
+
+const EDITABLE = new Set(['mm', 'deg', 'number', 'count', 'choice', 'yes-no', 'text', 'material', 'composite', 'layer', 'story', 'side', 'end']);
+
+function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null; set(v: Json): boolean; tag?: string }) {
+  const label = word(def.key) + (tag ? `, ${tag}` : '');
+  const n = typeof value === 'number' ? value : null, t = value === null ? null : String(value);
+  switch (def.type) {
+    case 'mm': return <Num label={label} value={n} set={set} min={def.min} max={def.max} />;
+    case 'deg': return <Num label={label} value={n} set={set} min={def.min} max={def.max} show={showDeg} parse={parseDeg} step={1} unit="°" />;
+    case 'number': return <Num label={label} value={n} set={set} min={def.min} max={def.max} show={showDeg} parse={parseDeg} step={1} />;
+    case 'count': return <Num label={label} value={n} set={(v) => set(Math.round(v))} min={def.min} max={def.max} show={(v) => String(Math.round(v))} parse={parseDeg} step={1} />;
+    case 'yes-no': return <Switch label={label} on={value as boolean | null} set={set} />;
+    case 'text': return <Field label={label} text={t} take={(v) => (set(v) ? v : null)} />;
+    case 'material': case 'composite': case 'layer': case 'story': {
+      const list = [...app.store.project.records.values()].flatMap((r): Choice<string>[] => (r.k === def.type ? [{ v: r.id, name: (r as { name: string }).name }] : []));
+      return <Pick label={label} value={t} list={list} set={set} />;
+    }
+  }
+  const choices = def.choices ?? (def.type === 'side' ? ['left', 'right'] : ['start', 'end']);
+  if (choices.every((c) => c in REF)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: word(c), draw: refPicture(c) }))} set={set} />;
+  const list = choices.map((c) => ({ v: c, name: word(c) }));
+  if (!tag && list.length < 4 && list.reduce((w, c) => w + c.name.length + 2, 0) <= 20) return <Seg label={label} value={t} list={list} set={set} />;
+  const other = t !== null && !choices.includes(t) ? app.store.element(t) : undefined;
+  return <Pick label={word(def.key)} tag={tag} value={t} list={other ? [...list, { v: t!, name: labelOf(other) }] : list} set={set} />;
+}
+
+function Setting({ t, def }: { t: Target; def: SettingDef }) {
+  const values = t.all.map((r) => r.set[def.key]);
+  if (!def.per) return <Row label={word(def.key)}><Control def={def} value={common(values, same) ?? null} set={(v) => t.set(def.key, v)} /></Row>;
+  const tags = def.per === 'end' ? ['Start', 'End'] : ['Left', 'Right'];
+  return <>{tags.map((tag, half) => <Row key={tag} label={half ? '' : word(def.key)}>
+    <Control def={def} tag={tag} value={common(values.map((v) => pair(v)[half]!), same)} set={(v) => t.set(def.key, v, half)} />
+  </Row>)}</>;
+}
+
+/** A setting in a few letters, for a closed group. */
+function brief(t: Target, def: SettingDef): string {
+  const v = common(t.all.flatMap((r) => (def.per ? pair(r.set[def.key]) : [r.set[def.key] ?? null])), same);
+  if (v === null) return 'Various';
+  if (typeof v === 'number') return def.type === 'mm' ? show(v) : showDeg(v) + (def.type === 'deg' ? '°' : '');
+  if (typeof v === 'boolean') return v ? word(def.key) : '';
+  return word((app.store.get(String(v)) as { name?: string } | undefined)?.name ?? String(v));
+}
+
+// ───────────── position, from the shape
+
+const heading = (a: Pt, b: Pt) => (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI + 360) % 360;
+const chord = (a: Pt, b: Pt) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+/** Length of an arc for one unit of its chord. */
+const bow = (turn: number) => { const h = Math.abs(turn) * Math.PI / 360; return h ? h / Math.sin(h) : 1; };
+const pieces = (r: Ring) => r.pts.map((a, i) => ({ a, b: r.pts[(i + 1) % r.pts.length]!, turn: r.turns?.[i] ?? 0 }));
+const near = (a: number, b: number) => Math.abs(a - b) < 0.05;
+
+function Place({ t }: { t: Target }) {
+  const shapes = t.els.map((e) => e.shape);
+  const paths = shapes.filter((s) => s.base === 'path'), points = shapes.filter((s) => s.base === 'point'), areas = shapes.filter((s) => s.base === 'area');
+  const change = (make: (id: Id, i: number) => CommandCall) => !!run(...t.els.map((e, i) => make(e.id, i)))?.ok;
+  if (paths.length) {
+    const len = paths.map((p) => p.pts.slice(1).reduce((n, b, i) => n + chord(p.pts[i]!, b) * bow(p.turns?.[i] ?? 0), 0));
+    const single = paths.every((p) => p.pts.length === 2), angles = paths.map((p) => heading(p.pts[0]!, p.pts[1]!)), all = common(len, near);
+    return <>
+      <Row label="Length">{single && has('edit.stretch')
+        ? <Num label="Length" value={all} min={1} set={(v) => change((id, i) => {
+            const [a, b] = paths[i]!.pts as readonly [Pt, Pt], k = v / len[i]!;
+            return call('edit.stretch', { part: `${id}:end.end`, to: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k] });
+          })} />
+        : <span class="say">{all === null ? 'Various' : show(all)}</span>}</Row>
+      {single && has('edit.rotate') && <Row label="Angle"><Num label="Angle" value={common(angles, near)} show={showDeg} parse={parseDeg} step={1} unit="°"
+        set={(v) => change((id, i) => call('edit.rotate', { els: [id], centre: paths[i]!.pts[0]!, angle: v - angles[i]! }))} /></Row>}
+    </>;
+  }
+  if (points.length && has('edit.move')) return <>{(['X', 'Y'] as const).map((axis, k) => <Row key={axis} label={axis}>
+    <Num label={axis} value={common(points.map((p) => p.at[k]!), near)}
+      set={(v) => change((id, i) => { const d = v - points[i]!.at[k]!; return call('edit.move', { els: [id], by: k ? [0, d] : [d, 0] }); })} />
+  </Row>)}</>;
+  if (areas.length) return <Row label="Area"><span class="say">
+    {(areas.reduce((n, a) => n + region.area([pieces(a.outline), ...(a.holes ?? []).map(pieces)]), 0) / 1e6).toFixed(2)} m²
+  </span></Row>;
+  return null;
+}
+
+// ───────────── groups
+
+const GROUPS_KEY = 'bim-studio.groups';
+const opened = signal<{ readonly [group: string]: boolean }>((() => { try { return JSON.parse(localStorage.getItem(GROUPS_KEY) ?? '{}'); } catch { return {}; } })());
+export function Section({ id, title, short, open, children }: { id: string; title: string; short?: string; open: boolean; children: ComponentChildren }) {
+  const on = opened.value[id] ?? open;
+  return <section class={on ? 'sec open' : 'sec'}>
+    <button aria-expanded={on} onClick={() => {
+      opened.value = { ...opened.value, [id]: !on };
+      try { localStorage.setItem(GROUPS_KEY, JSON.stringify(opened.value)); } catch { /* kept for this window */ }
+    }}><span class="nm">{title}</span><em>{on ? '' : short}</em><Icon name="chev" small /></button>
+    {on && <div class="body">{children}</div>}
+  </section>;
+}
+
+function Info({ t }: { t: Target }) {
+  const els = t.els.map((e) => e.id), one = t.els.length === 1 ? t.els[0]! : null;
+  const words = (key: 'label' | 'note') => (v: string) => (run(call('edit.settings', { els, [key]: v }))?.ok ? v : null);
+  return <>
+    {one && <Row label="ID"><Field label="Element ID" text={labelOf(one)} take={words('label')} /></Row>}
+    <Row label="Layer"><Pick label="Layer" value={t.layer} list={layers.value.map((l) => ({ v: l.id, name: l.name }))} set={(l) => t.setLayer(l)} /></Row>
+    {els.length > 0 && <Row label="Note"><Field label="Note" placeholder="None" text={common(t.els.map((e) => e.note ?? ''))} take={words('note')} /></Row>}
+  </>;
+}
+
+const MODE_ICON: Record<string, string> = { single: 'seg1', chain: 'chain', rectangle: 'rectm', curved: 'arcm', lines: 'onlines' };
+/** The ways to draw, or the ways to do one change. */
+function Methods() {
+  const item = itemOf(toolId.value);
+  if (!item || item.specs.length < 2) return null;
+  const drawn = item.specs.every((s) => MODE_ICON[s.mode ?? '']);
+  return <div class="methods"><Seg label="Draw by" value={toolId.value} set={(id) => use(item, item.specs.find((s) => s.id === id))}
+    list={item.specs.map((s) => ({ v: s.id, name: human(s.mode ?? s.id.replace(/^.*\./, '')), draw: drawn ? <Icon name={MODE_ICON[s.mode!]!} /> : undefined }))} /></div>;
+}
+const KEEPS = ['edit.move', 'edit.rotate', 'edit.mirror'];
+
+function Body({ t }: { t: Target }) {
+  const drawn = t.spec.typeFrom?.library === 'composite', types = [...new Set(t.all.flatMap((r) => r.type ?? []))];
+  const issues = t.els.length ? app.derive.issues().filter((i) => i.level !== 'note' && i.els.some((id) => t.els.some((e) => e.id === id))) : [];
+  return <>
+    {issues.slice(0, 3).map((i) => <div class="notice g2" key={i.code + i.els}>{i.say}</div>)}
+    {GROUPS.map(([g, title]) => {
+      const defs = t.spec.settings.filter((d) => d.group === g && EDITABLE.has(d.type));
+      const place = g === 'position' && t.els.length > 0, comp = g === 'build-up' && drawn;
+      if (!defs.length && !place && !comp && g !== 'info') return null;
+      const short = g === 'info' ? layers.value.find((l) => l.id === t.layer)?.name ?? 'Various' : defs.map((d) => brief(t, d)).filter(Boolean).slice(0, 2).join(', ');
+      return <Section key={g} id={`${t.kind}.${g}`} title={title} short={short} open={g !== 'look' && g !== 'info'}>
+        {comp && <CompositeField kind={t.kind} value={types.length === 1 ? types[0]! : null} several={types} set={t.setType} />}
+        {place && <Place t={t} />}
+        {defs.map((d) => <Setting key={d.key} t={t} def={d} />)}
+        {g === 'info' && <Info t={t} />}
+      </Section>;
+    })}
+  </>;
+}
+
+/** Settings of the running tool or of the selection. Never listens to the mouse or the view. */
+export function ElementPanel() {
+  const t = target.value, item = itemOf(toolId.value), many = selected.value.length;
+  if (!t) return many ? <header><h1>{many} selected</h1></header> : null;
+  const one = t.els.length === 1 && many === 1 ? t.els[0]! : null;
+  return <>
+    <header><Icon name={iconOfKind(t.kind)} /><h1>{many > 1 ? `${many} selected` : nameOfKind(t.kind)}</h1>{one && <span class="id">{labelOf(one)}</span>}</header>
+    {kinds.value.length > 1 && !item?.draws && <div class="tabs"><Seg label="Kind" value={t.kind} set={(k) => { kindTab.value = k; }}
+      list={kinds.value.map((k) => { const n = selected.value.filter((e) => e.k === k).length; return { v: k, name: `${n} ${nameOfKind(k).toLowerCase()}${n > 1 ? 's' : ''}` }; })} /></div>}
+    <Methods />
+    {item && KEEPS.includes(item.id) && <div class="methods"><Row label="Keep original">
+      <Switch label="Keep original" on={!!live(session.picked).value?.set.keep} set={(v) => session.setPicked({ set: { keep: v } })} /></Row></div>}
+    {/* A new key per element: a half-typed number can never land on the next one. */}
+    <Body key={t.els.length ? t.els.map((e) => e.id).join() : t.kind} t={t} />
+  </>;
+}
+export const panelShown = computed(() => !!itemOf(toolId.value)?.draws || selected.value.length > 0);

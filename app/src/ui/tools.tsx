@@ -1,0 +1,129 @@
+import { batch, computed, signal } from '@preact/signals';
+import type { Id, Kind, Shape, ToolInput, ToolSpec } from '../contracts';
+import { app, call, gear, has, human, menu, palette, run, selected, session, toolId, viewName } from './state';
+
+/** Name, key and icon. The arrays below are the fixed order of the dock: one array is one button, null is a divider. */
+const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]> = {
+  grid: ['Grid', 'G'], wall: ['Wall', 'W'], curtainwall: ['Curtain wall', 'U', 'curtain'], door: ['Door', 'D'], window: ['Window', 'N'],
+  opening: ['Opening', 'O'], column: ['Column', 'C'], beam: ['Beam', 'B'], slab: ['Slab', 'S'], roof: ['Roof', 'R'], stair: ['Stair', 'T'],
+  railing: ['Railing', 'H'], zone: ['Zone', 'Z'], object: ['Object', 'I'], dimension: ['Dimension', 'M', 'dim'], level: ['Level mark', 'E'],
+  text: ['Text', 'X'], label: ['Label', 'A'], line: ['Line', 'L'], fill: ['Fill', 'F'], section: ['Section', 'K'], elevation: ['Elevation', 'Y'],
+  'edit.move': ['Move', 'Ctrl+D'], 'edit.rotate': ['Rotate', 'Ctrl+E'], 'edit.mirror': ['Mirror', 'Ctrl+M'], 'edit.multiply': ['Multiply', 'Ctrl+U'],
+  'edit.stretch': ['Stretch', 'Ctrl+H'], 'edit.split': ['Split', 'Ctrl+K'], 'edit.trim': ['Trim / extend', 'Ctrl+J'], 'edit.offset': ['Offset', 'Ctrl+G'],
+  'edit.addCorner': ['Add a corner', '', 'corner'], 'edit.roundCorner': ['Round a corner', '', 'corner'], 'edit.chamferCorner': ['Chamfer a corner', '', 'corner'],
+  'edit.removeCorner': ['Remove a corner', '', 'corner'], 'edit.curveEdge': ['Curve an edge', '', 'edge'], 'edit.heightChange': ['Slope or step an edge', '', 'slope'],
+};
+const NEW = 'new';
+const DRAW = [['grid'], ['wall', 'curtainwall'], ['door'], ['window', 'opening'], ['column', 'beam'], ['slab', 'roof'], ['stair', 'railing'], ['zone'], ['object'], [NEW], null,
+  ['dimension', 'level'], ['text', 'label', 'line', 'fill'], ['section', 'elevation']];
+const MODIFY = [['edit.move'], ['edit.rotate'], ['edit.mirror'], ['edit.multiply'], null, ['edit.stretch'], ['edit.split'], ['edit.trim'], ['edit.offset'], null,
+  ['edit.addCorner', 'edit.roundCorner', 'edit.chamferCorner', 'edit.removeCorner'], ['edit.curveEdge', 'edit.heightChange'], [NEW]];
+
+/** One tool in the dock. specs: the ways to draw it. */
+export interface Item { readonly id: string; readonly name: string; readonly key: string; readonly icon: string; readonly specs: readonly ToolSpec[]; readonly draws: boolean }
+export type Slot = readonly Item[] | null;
+
+let slots: { draw: readonly Slot[]; modify: readonly Slot[] } | null = null;
+/** The dock, made once from the modules and tools that exist. */
+export function dockSlots() {
+  if (slots) return slots;
+  const own = new Set([...app.host.modules.values()].flatMap((m) => m.tools.map((t) => t.id)));
+  const draw = new Map<string, readonly ToolSpec[]>([...app.host.modules].filter(([, m]) => m.tools.length).map(([k, m]) => [k, m.tools]));
+  const modify = new Map<string, ToolSpec[]>();
+  for (const t of app.toolSpecs) if (!own.has(t.id)) modify.set(t.command, [...(modify.get(t.command) ?? []), t]);
+  const lay = (order: readonly (readonly string[] | null)[], have: ReadonlyMap<string, readonly ToolSpec[]>, draws: boolean) => {
+    const item = (id: string): Item[] => {
+      const specs = have.get(id), k = KNOWN[id];
+      return specs ? [{ id, specs, draws, name: k?.[0] ?? human(id.replace(/^.*\./, '')), key: k?.[1] ?? '', icon: k?.[2] ?? id.replace(/^.*\./, '') }] : [];
+    };
+    const placed = new Set(order.flatMap((o) => o ?? []));
+    const out: Slot[] = order.flatMap((o): Slot[] => {
+      if (!o) return [null];
+      if (o[0] === NEW) return [...have.keys()].filter((id) => !placed.has(id)).map(item);
+      const items = o.flatMap(item);
+      return items.length ? [items] : [];
+    });
+    return out.filter((s, i) => s || (out[i - 1] && out.slice(i).some(Boolean)));
+  };
+  return slots = { draw: lay(DRAW, draw, true), modify: lay(MODIFY, modify, false) };
+}
+export const allItems = () => [...dockSlots().draw, ...dockSlots().modify].flatMap((s) => s ?? []);
+export const itemOf = (tool: string | null) => (tool ? allItems().find((i) => i.specs.some((s) => s.id === tool)) : undefined);
+export const nameOfKind = (kind: Kind) => KNOWN[kind]?.[0] ?? human(kind);
+export const iconOfKind = (kind: Kind) => KNOWN[kind]?.[2] ?? kind;
+
+/** The way of drawing used last per tool, the settings used last per element, and the tool shown last per group. */
+const lastSpec = new Map<string, ToolSpec>();
+const lastSet = new Map<Kind, ToolInput['settings']>();
+export const lastShown = signal<{ readonly [group: string]: string }>({});
+
+/** Changes the settings the next element will get, and remembers them. */
+export function pickSettings(kind: Kind, s: ToolInput['settings']) {
+  lastSet.set(kind, s);
+  session.setPicked(s);
+}
+export const lastSettings = (kind: Kind) => lastSet.get(kind);
+
+/** Which base shapes a tool can work on. Left out = all. */
+function bases(item: Item): readonly Shape['base'][] | undefined {
+  return app.commands.specs.get(item.id)?.on ?? item.specs[0]!.steps.find((s) => s.only?.base)?.only?.base;
+}
+const selectedBases = computed(() => [...new Set(selected.value.map((e) => e.shape.base))]);
+export function usable(item: Item): boolean {
+  if (viewName.value !== 'plan') return false;
+  if (item.draws) return true;
+  const on = bases(item);
+  return !on || selectedBases.value.every((b) => on.includes(b));
+}
+
+export function use(item: Item, spec: ToolSpec = lastSpec.get(item.id) ?? item.specs[0]!, preset?: Partial<ToolInput>, keep = false) {
+  if (!usable(item)) return;
+  if (!item.draws && !preset && !selected.value.length) return;
+  lastSpec.set(item.id, spec);
+  batch(() => {
+    stop();
+    gear.value = false; palette.value = null;
+    const group = [...dockSlots().draw, ...dockSlots().modify].find((s) => s?.includes(item));
+    if (group && group.length > 1) lastShown.value = { ...lastShown.value, [group[0]!.id]: item.id };
+    if (item.draws) session.select([], 'replace');
+    session.setPicked(item.draws ? lastSet.get(item.id) ?? { set: {} } : keep ? { set: { keep: true } } : null);
+    app.tools.start(spec.id, preset);
+  });
+}
+/** Leaves the running tool, however many clicks it has. */
+export function stop() {
+  for (let i = 0; i < 99 && app.tools.state.value.tool; i++) app.tools.key('Escape');
+}
+export function toggle(item: Item) {
+  if (item.specs.some((s) => s.id === toolId.value) && !item.draws) stop();
+  else use(item);
+}
+
+export function remove() {
+  const ids = session.selection.value;
+  if (ids.length && has('edit.delete')) { stop(); run(call('edit.delete', { els: ids })); }
+}
+export function pickUp(id: Id) {
+  const el = app.store.element(id);
+  if (el) pickSettings(el.k, { set: el.set ?? {}, ...(el.type && { type: el.type }), ...(el.layer && { layer: el.layer }) });
+}
+/** Puts the picked settings on another element of the same kind. */
+export function applyTo(id: Id) {
+  const el = app.store.element(id), s = el && lastSet.get(el.k);
+  if (el && s) run(call('edit.settings', { els: [id], ...s }));
+}
+/** Commands of a module that need nothing but the element, such as swapping its two sides. */
+export const quickCommands = (kind: Kind) => (app.host.modules.get(kind)?.commands ?? [])
+  .filter((c) => c.scope === 'model' && c.args.some((a) => a.name === 'els' || a.name === 'el') && c.args.every((a) => a.optional || a.name === 'els' || a.name === 'el'));
+export const runQuick = (cmd: string, ids: readonly Id[]) => {
+  const many = app.commands.specs.get(cmd)?.args.some((a) => a.name === 'els');
+  run(...(many ? [call(cmd, { els: ids })] : ids.map((el) => call(cmd, { el }))));
+};
+/** Space: the first command that turns the element round. */
+export function flip() {
+  const kinds = [...new Set(selected.value.map((e) => e.k))];
+  for (const k of kinds) {
+    const c = quickCommands(k).find((q) => /\.(flip|reverse)$/.test(q.name));
+    if (c) runQuick(c.name, selected.value.filter((e) => e.k === k).map((e) => e.id));
+  }
+}
