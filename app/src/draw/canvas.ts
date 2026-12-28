@@ -58,7 +58,7 @@ export function createCanvas(app: App): Canvas {
   let dirty: Box[] | 'all' = 'all';
   /** The view of the last sharp paint. */
   let drawn: ViewState | null = null;
-  let cost = 0, segments = 0, sharpTimer = 0;
+  let cost = 0, segments = 0, count = 0, sharpTimer = 0;
   /** A copy of the last sharp picture, shown shifted and scaled while the view moves on a heavy drawing. */
   let still: { canvas: HTMLCanvasElement; view: ViewState } | null = null;
   const previews = new WeakMap<DeriveApi, Set<Id>>();
@@ -217,9 +217,16 @@ export function createCanvas(app: App): Canvas {
     backdrop.paint(ctx, v);
     planView(ctx, v);
     segments = 0;
-    draw(ctx, [...entries.values()].filter(e => !away.has(e.id) && overlaps(e.box, box)), v, false);
+    const list = [...entries.values()].filter(e => !away.has(e.id) && overlaps(e.box, box));
+    draw(ctx, list, v, false);
     ctx.restore();
-    if (areas === 'all') cost = performance.now() - start;
+    if (areas === 'all') { cost = performance.now() - start; count = list.length; }
+  }
+
+  /** The moved picture would show an empty edge or look blurred, so this frame is painted sharp. */
+  function tooFar(v: ViewState): boolean {
+    const from = still?.view ?? drawn!, k = from.mmPerPixel / v.mmPerPixel;
+    return k < 0.8 || k > 1.6 || Math.abs(from.centre[0] - v.centre[0]) / v.mmPerPixel * dpr > base.width * 0.12 || Math.abs(from.centre[1] - v.centre[1]) / v.mmPerPixel * dpr > base.height * 0.12;
   }
 
   /** The last sharp picture, moved and scaled to the new view. */
@@ -356,7 +363,8 @@ export function createCanvas(app: App): Canvas {
     hideMoved();
     const moved = !!drawn && (drawn.mmPerPixel !== v.mmPerPixel || drawn.centre[0] !== v.centre[0] || drawn.centre[1] !== v.centre[1]);
     // Heavy drawings follow the hand with a picture and sharpen 100 ms after it stops.
-    if (moved && dirty !== 'all' && !dirty.length && (still || cost > 9 || segments > 25000)) {
+    // Most of the painting happens on the graphics card, where it can't be timed, so the amount decides as well.
+    if (moved && dirty !== 'all' && !dirty.length && (still || cost > 9 || segments > 4000 || count > 60) && !tooFar(v)) {
       paintMoving(v);
       clearTimeout(sharpTimer);
       sharpTimer = setTimeout(sharpen, 100);

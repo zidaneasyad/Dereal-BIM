@@ -66,7 +66,7 @@ describe('elements', () => {
     const m = open(), w = m.made('wall.draw', { path: [[0, 0], [4000, 0]] }), k = m.made('column.place', { at: [[2000, 0]] });
     const picture = createSvg().picture(new Map([[k, m.items(k)], [w, m.items(w)]]), [0, -500, 4000, 500], styles[0]!, { scale: 50, ids: false, widthPx: 800 });
     expect(picture.lastIndexOf(`data-id="${k}"`)).toBeGreaterThan(picture.lastIndexOf(`data-id="${w}"`));
-    expect(picture.slice(picture.lastIndexOf(`data-id="${k}"`))).toContain('#232325');
+    expect(picture.slice(picture.lastIndexOf(`data-id="${k}"`))).toContain('#161617');
     const g = m.run('grid.draw', { origin: [0, 0], across: '3000', up: '3000' }).created.map(c => c.id);
     expect(m.run('column.place', { axes: g }).created).toHaveLength(4);
   });

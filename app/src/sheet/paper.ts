@@ -43,9 +43,9 @@ export type TitleKey = 'project' | 'drawing' | 'scale' | 'date' | 'number' | 'dr
 /** The title block words written for all sheets. */
 export const projectFields = (project: Project): Record<string, unknown> =>
   Object.assign({}, ...[...project.records.values()].map(r => (r.k === 'data' && (r as DataRecord).for === 'sheet' ? (r as DataRecord).set : {})));
-/** The title block's words: project data, then what this sheet says differently. Empty stays empty. */
+/** The title block's words: project data, then what this sheet says differently. The date is today's unless one is written. */
 export function titleFields(project: Project, sheet: SheetRecord, scale: string): Record<TitleKey, string> {
-  const set: Record<string, unknown> = { project: project.header.name, drawing: sheet.name, number: sheet.number, scale };
+  const set: Record<string, unknown> = { project: project.header.name, drawing: sheet.name, number: sheet.number, scale, date: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) };
   Object.assign(set, projectFields(project), sheet.title);
   return Object.fromEntries((['project', 'drawing', 'scale', 'date', 'number', 'drawnBy', 'client'] as const).map(k => [k, String(set[k] ?? '')])) as Record<TitleKey, string>;
 }

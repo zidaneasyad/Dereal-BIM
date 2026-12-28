@@ -6,7 +6,7 @@ export type Theme = 'light' | 'dark';
 /** Screen colours, the same as ui/tokens.css. */
 export const palettes = {
   light: {
-    canvas: '#fafaf9', floor: '#ffffff', plaster: '#ffffff', core: '#ececea', solid: '#232325', dot: '#d3d3d0', fine: '#8b8b91',
+    canvas: '#fafaf9', floor: '#ffffff', plaster: '#ffffff', core: '#ececea', solid: '#161617', dot: '#d3d3d0', fine: '#8b8b91',
     accent: '#2354d8', soft: '#dfe7fc', selectHatch: '#7d99e8', handle: '#ffffff',
   },
   dark: {

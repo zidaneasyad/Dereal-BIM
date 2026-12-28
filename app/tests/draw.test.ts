@@ -62,7 +62,7 @@ test('svg picture holds what the scale shows', () => {
   expect(fine).toContain('>w1</text>');
   expect(fine).not.toMatch(/A\d/);
   expect(small).toMatch(/A\d/);
-  expect(small).toContain('fill="#232325"');
+  expect(small).toContain('fill="#161617"');
   expect(small).not.toContain('#55555b');
   expect(small).not.toContain('clipPath');
 });

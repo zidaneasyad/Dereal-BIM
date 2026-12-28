@@ -91,6 +91,6 @@ const pens = (cut: number, edge: number, fine: number, c: { cut: string; edge: s
 
 export const styles: readonly DrawStyle[] = [
   { id: 'st-ded', poche: 'hatch', mergeFinishFrom: 100, pens: pens(0.5, 0.25, 0.13, { cut: '#161617', edge: '#45454a', fine: '#8b8b91', hatch: '#55555b' }) },
-  { id: 'st-presentasi', poche: 'solid', mergeFinishFrom: 100, pens: pens(0.35, 0.18, 0.09, { cut: '#232325', edge: '#55555b', fine: '#a0a0a6', hatch: '#8b8b91' }) },
+  { id: 'st-presentasi', poche: 'solid', mergeFinishFrom: 100, pens: pens(0.35, 0.18, 0.09, { cut: '#161617', edge: '#55555b', fine: '#a0a0a6', hatch: '#8b8b91' }) },
   { id: 'st-sketsa', poche: 'white', mergeFinishFrom: 100, pens: pens(0.7, 0.35, 0.13, { cut: '#3a3a3e', edge: '#55555b', fine: '#8b8b91', hatch: '#8b8b91' }) },
 ];
