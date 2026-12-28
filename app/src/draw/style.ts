@@ -1,0 +1,43 @@
+/** Turns pen roles and fills into width and colour, for a drawing style, a paper scale and a theme. */
+import type { DrawStyle, Mm, PenRole } from '../contracts';
+
+export type Theme = 'light' | 'dark';
+
+/** Screen colours, the same as ui/tokens.css. */
+export const palettes = {
+  light: {
+    canvas: '#fafaf9', floor: '#ffffff', plaster: '#ffffff', core: '#ececea', solid: '#232325', dot: '#d3d3d0', fine: '#8b8b91',
+    accent: '#2354d8', soft: '#dfe7fc', selectHatch: '#7d99e8', handle: '#ffffff',
+  },
+  dark: {
+    canvas: '#1f1f21', floor: '#252527', plaster: '#262628', core: '#38383b', solid: '#dededb', dot: '#3a3a3e', fine: '#7d7d83',
+    accent: '#86a6ff', soft: '#2f3b5e', selectHatch: '#6b86d2', handle: '#1f1f21',
+  },
+} as const;
+
+/** Drawn light on dark: the lightness is turned over and the hue kept. */
+export function onDark(colour: string): string {
+  const n = parseInt(colour.slice(1), 16), c = [n >> 16, (n >> 8) & 255, n & 255];
+  const move = 255 - Math.max(...c) - Math.min(...c);
+  return '#' + c.map(v => (v + move).toString(16).padStart(2, '0')).join('');
+}
+
+/** Paper output passes 'light' and gets the style's own colours. */
+export const penColour = (style: DrawStyle, role: PenRole, theme: Theme): string =>
+  theme === 'dark' ? onDark(style.pens[role].colour) : style.pens[role].colour;
+
+/** CSS px per paper mm where lines stop getting thicker (100 % zoom: 0.50 is 1.7 px). */
+const FULL = 3.4;
+/** Screen width in CSS px. */
+export const penPx = (width: Mm, scale: number, mmPerPixel: number, dpr: number): number =>
+  Math.max(0.6 / dpr, width * Math.min(FULL, scale / mmPerPixel));
+
+export function fillColour(f: { fill: 'cut' | 'surface' | 'white'; solid: boolean; empty: boolean }, theme: Theme, selected = false): string {
+  const p = palettes[theme];
+  if (f.fill === 'cut' && f.solid) return selected ? p.accent : p.solid;
+  if (selected) return p.soft;
+  return f.fill === 'surface' ? p.floor : f.fill === 'white' || f.empty ? p.plaster : p.core;
+}
+
+/** Lines from bottom to top. */
+export const penOrder: readonly PenRole[] = ['below', 'hatch', 'skin', 'edge', 'above', 'cut', 'reference', 'placeholder', 'problem'];

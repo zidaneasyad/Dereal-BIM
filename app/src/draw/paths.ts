@@ -1,0 +1,157 @@
+/** PlanItem to plain path commands. No browser here, except toPath2D. Everything is in plan mm, y up. */
+import type { DrawStyle, HatchId, HatchRecord, Id, PenRole, Piece, PlanItem, Pt, Box, Loop } from '../contracts';
+import { hatch, type Seg } from './hatch';
+
+/** A: centre, radius, start and end angle in radians; end < start runs clockwise. */
+export type Cmd =
+  | readonly ['M' | 'L', number, number]
+  | readonly ['A', number, number, number, number, number]
+  | readonly ['Z'];
+
+export interface Arc { readonly c: Pt; readonly r: number; readonly a0: number; readonly a1: number }
+
+export function arcOf(p: Piece): Arc | null {
+  const dx = p.b[0] - p.a[0], dy = p.b[1] - p.a[1], chord = Math.hypot(dx, dy), turn = p.turn * Math.PI / 180;
+  if (Math.abs(turn) < 1e-6 || chord < 1e-9) return null;
+  const h = chord / 2 / Math.tan(turn / 2);
+  const c: Pt = [(p.a[0] + p.b[0]) / 2 - dy / chord * h, (p.a[1] + p.b[1]) / 2 + dx / chord * h];
+  const a0 = Math.atan2(p.a[1] - c[1], p.a[0] - c[0]);
+  return { c, r: Math.hypot(p.a[0] - c[0], p.a[1] - c[1]), a0, a1: a0 + turn };
+}
+
+/** The outline as points; arcs stay within tol mm. The end of the last piece is not repeated. */
+export function flatten(pieces: Loop, tol = 0.5): Pt[] {
+  const out: Pt[] = [];
+  for (const p of pieces) {
+    out.push(p.a);
+    const arc = arcOf(p);
+    if (!arc) continue;
+    const n = Math.ceil(Math.abs(arc.a1 - arc.a0) / (2 * Math.acos(Math.max(0, 1 - tol / arc.r))));
+    for (let i = 1; i < n; i++) {
+      const a = arc.a0 + (arc.a1 - arc.a0) * i / n;
+      out.push([arc.c[0] + arc.r * Math.cos(a), arc.c[1] + arc.r * Math.sin(a)]);
+    }
+  }
+  return out;
+}
+
+export function commands(pieces: readonly Piece[], closed = false, out: Cmd[] = []): Cmd[] {
+  let at: Pt | null = null;
+  for (const p of pieces) {
+    if (!at || Math.abs(at[0] - p.a[0]) > 1e-6 || Math.abs(at[1] - p.a[1]) > 1e-6) out.push(['M', p.a[0], p.a[1]]);
+    const arc = arcOf(p);
+    out.push(arc ? ['A', arc.c[0], arc.c[1], arc.r, arc.a0, arc.a1] : ['L', p.b[0], p.b[1]]);
+    at = p.b;
+  }
+  if (closed && pieces.length) out.push(['Z']);
+  return out;
+}
+
+export const segCommands = (segs: readonly Seg[]): Cmd[] =>
+  segs.flatMap((s): Cmd[] => [['M', s[0], s[1]], ['L', s[2], s[3]]]);
+
+/** A canvas context, a Path2D or anything else that can be drawn on. */
+export interface PathTarget {
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  arc(x: number, y: number, r: number, a0: number, a1: number, anticlockwise?: boolean): void;
+  closePath(): void;
+}
+export function trace(to: PathTarget, cmds: readonly Cmd[]): void {
+  for (const c of cmds) {
+    if (c[0] === 'M') to.moveTo(c[1], c[2]);
+    else if (c[0] === 'L') to.lineTo(c[1], c[2]);
+    else if (c[0] === 'A') to.arc(c[1], c[2], c[3], c[4], c[5], c[5] < c[4]);
+    else to.closePath();
+  }
+}
+export function toPath2D(cmds: readonly Cmd[]): Path2D {
+  const p = new Path2D();
+  trace(p, cmds);
+  return p;
+}
+
+// ───────────── one element, ready to be painted
+
+export interface Sheet {
+  /** hatch: of the material, only for fill 'cut'. 'none' when this scale shows no hatch. */
+  readonly fills: readonly { readonly fill: 'cut' | 'surface' | 'white'; readonly solid: boolean; readonly empty: boolean; readonly cmds: Cmd[] }[];
+  readonly hatches: readonly { readonly gap: number; readonly count: number; readonly cmds: Cmd[] }[];
+  readonly lines: readonly { readonly pen: PenRole; readonly cmds: Cmd[] }[];
+  /** Heavy lines on a core face: stroked twice as wide and clipped to the cut fills, so they stay inside the core. */
+  readonly inside: Cmd[];
+  readonly texts: readonly Extract<PlanItem, { t: 'text' }>[];
+  readonly box: Box;
+}
+
+export interface Look {
+  readonly scale: number;
+  readonly style: DrawStyle;
+  readonly hatchOf: (mat: Id) => { readonly id: HatchId; readonly record?: HatchRecord };
+}
+
+/** True at 1:100 and smaller: finishes are not drawn apart. */
+export const merged = (scale: number, style: DrawStyle): boolean => scale >= style.mergeFinishFrom;
+export const shown = (items: readonly PlanItem[], scale: number, style: DrawStyle) =>
+  items.filter(i => !i.when || i.when === (merged(scale, style) ? 'merged' : 'fine'));
+
+function onEdge(q: Pt, loops: readonly (readonly Pt[])[]): boolean {
+  return loops.some(l => l.some((a, i) => {
+    const b = l[(i + 1) % l.length]!, dx = b[0] - a[0], dy = b[1] - a[1], d = dx * dx + dy * dy;
+    const t = d ? Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / d)) : 0;
+    return Math.hypot(a[0] + t * dx - q[0], a[1] + t * dy - q[1]) < 0.8;
+  }));
+}
+
+export function prepare(all: readonly PlanItem[], look: Look): Sheet {
+  const items = shown(all, look.scale, look.style), one = merged(look.scale, look.style);
+  const fills: Sheet['fills'][number][] = [], hatches: Sheet['hatches'][number][] = [];
+  const lines = new Map<PenRole, Cmd[]>(), inside: Cmd[] = [], texts: Sheet['texts'][number][] = [];
+  const core: Pt[][] = [];
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const grow = (x: number, y: number) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+
+  for (const item of items) {
+    if (item.t !== 'fill') continue;
+    let solid = false, empty = false;
+    if (item.fill === 'cut') {
+      const loops = item.region.map(l => flatten(l));
+      core.push(...loops);
+      if (one || look.style.poche === 'solid') solid = true;
+      else if (look.style.poche === 'white') empty = true;
+      else {
+        const m = look.hatchOf(item.mat), h = hatch(item.region, m.id, look.scale, m.record);
+        solid = h.solid;
+        empty = m.id === 'none' || m.id === 'studs';
+        if (h.lines.length) hatches.push({ gap: h.gap, count: h.lines.length, cmds: segCommands(h.lines) });
+      }
+    }
+    const cmds: Cmd[] = [];
+    for (const loop of item.region) commands(loop, true, cmds);
+    fills.push({ fill: item.fill, solid, empty, cmds });
+    for (const loop of item.region) for (const p of flatten(loop, 1)) grow(p[0], p[1]);
+  }
+  for (const item of items) {
+    if (item.t === 'line') {
+      for (const p of flatten(item.pieces, 1)) grow(p[0], p[1]);
+      for (const p of item.pieces) {
+        grow(p.b[0], p.b[1]);
+        const arc = arcOf(p);
+        const a = arc && (arc.a0 + arc.a1) / 2;
+        const mid: Pt = arc ? [arc.c[0] + arc.r * Math.cos(a!), arc.c[1] + arc.r * Math.sin(a!)] : [(p.a[0] + p.b[0]) / 2, (p.a[1] + p.b[1]) / 2];
+        if (!one && item.pen === 'cut' && onEdge(mid, core)) commands([p], false, inside);
+        else {
+          let to = lines.get(item.pen);
+          if (!to) lines.set(item.pen, to = []);
+          commands([p], false, to);
+        }
+      }
+    } else if (item.t === 'text') {
+      texts.push(item);
+      const reach = item.size * look.scale * Math.max(1, item.text.length * 0.6);
+      grow(item.at[0] - reach, item.at[1] - reach);
+      grow(item.at[0] + reach, item.at[1] + reach);
+    }
+  }
+  return { fills, hatches, lines: [...lines].map(([pen, cmds]) => ({ pen, cmds })), inside, texts, box: [x0, y0, x1, y1] };
+}

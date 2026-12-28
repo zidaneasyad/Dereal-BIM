@@ -1,0 +1,423 @@
+/** Two stacked canvases. base: background, backdrop, drawing. live: guides, preview, selection, hover, snap marker. */
+import type { App } from '../app-types';
+import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, ElementRecord, GuideRecord, HatchRecord, Id, MaterialRecord, LayerRecord, SnapHit, ViewState } from '../contracts';
+import { createBackdrop } from './backdrop';
+import { commands, prepare, toPath2D, type Look, type Sheet } from './paths';
+import { fillColour, palettes, penColour, penOrder, penPx, type Theme } from './style';
+
+export interface Canvas extends CanvasApi {
+  /** The element under the pointer, from hit(). */
+  hover(id: Id | null): void;
+}
+
+/** A sheet with its paths made once. */
+interface Entry {
+  readonly id: Id;
+  readonly plans: Derived['plans'];
+  readonly box: Box;
+  readonly fills: readonly (Sheet['fills'][number] & { readonly path: Path2D })[];
+  readonly hatches: readonly { readonly gap: number; readonly count: number; readonly path: Path2D }[];
+  readonly lines: readonly { readonly pen: Sheet['lines'][number]['pen']; readonly path: Path2D }[];
+  readonly inside: Path2D | null;
+  readonly texts: Sheet['texts'];
+}
+
+const snapName: Record<SnapHit['kind'], string> = {
+  end: 'End', corner: 'Corner', middle: 'Middle', centre: 'Centre', crossing: 'Crossing', edge: 'On edge', guide: 'On guide',
+  horizontal: 'Horizontal', vertical: 'Vertical', diagonal: 'Diagonal', parallel: 'Parallel', perpendicular: 'Perpendicular', locked: 'Locked',
+};
+const pointSnaps: readonly SnapHit['kind'][] = ['end', 'corner', 'middle', 'centre', 'crossing'];
+
+const overlaps = (a: Box, b: Box) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+
+function entry(id: Id, plans: Derived['plans'], look: Look): Entry {
+  const s = prepare(plans.flatMap(p => p.items), look);
+  return {
+    id, plans, box: s.box, texts: s.texts,
+    fills: s.fills.map(f => ({ ...f, path: toPath2D(f.cmds) })),
+    hatches: s.hatches.map(h => ({ gap: h.gap, count: h.count, path: toPath2D(h.cmds) })),
+    lines: s.lines.map(l => ({ pen: l.pen, path: toPath2D(l.cmds) })),
+    inside: s.inside.length ? toPath2D(s.inside) : null,
+  };
+}
+
+export function createCanvas(app: App): Canvas {
+  const session = app.session;
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  const theme = (): Theme => {
+    const t = session.settings.get('theme');
+    return t === 'system' ? (dark.matches ? 'dark' : 'light') : t;
+  };
+  const backdrop = createBackdrop(session.settings, theme);
+
+  let base: HTMLCanvasElement, live: HTMLCanvasElement, bc: CanvasRenderingContext2D, lc: CanvasRenderingContext2D;
+  let dpr = 1, frame = 0, hovered: Id | null = null;
+  let entries = new Map<Id, Entry>();
+  /** What the next frame has to do. */
+  let model = true, restyle = true, liveDue = true;
+  let dirty: Box[] | 'all' = 'all';
+  /** The view of the last sharp paint. */
+  let drawn: ViewState | null = null;
+  let cost = 0, segments = 0, sharpTimer = 0;
+  /** A copy of the last sharp picture, shown shifted and scaled while the view moves on a heavy drawing. */
+  let still: { canvas: HTMLCanvasElement; view: ViewState } | null = null;
+  const previews = new WeakMap<DeriveApi, Set<Id>>();
+
+  const ask = () => { if (!frame && base) frame = requestAnimationFrame(render); };
+  const all = () => { dirty = 'all'; liveDue = true; still = null; ask(); };
+
+  const look = (): Look => ({
+    scale: session.view.value.scale,
+    style: app.style.value,
+    hatchOf(mat) {
+      const id = (app.store.get(mat) as MaterialRecord | undefined)?.hatch ?? 'diagonal';
+      return { id, record: id.startsWith('h-') ? app.store.get(id) as HatchRecord | undefined : undefined };
+    },
+  });
+
+  function visible(el: ElementRecord, story: Id): boolean {
+    const layer = el.layer ?? app.host.modules.get(el.k)?.defaultLayer;
+    return el.story === story && !(layer && (app.store.get(layer) as LayerRecord | undefined)?.hidden);
+  }
+
+  /** Brings the entries up to date and returns the areas that changed. */
+  function refresh(): Box[] {
+    const l = look(), story = session.view.value.story, next = new Map<Id, Entry>(), areas: Box[] = [];
+    for (const c of app.derive.takeChanged()) for (const b of [c.before, c.after]) if (b) areas.push(b);
+    for (const r of app.store.project.records.values()) {
+      if (!('shape' in r) || !visible(r, story)) continue;
+      const d = app.derive.of(r.id);
+      if (!d) continue;
+      const old = entries.get(r.id);
+      if (old && old.plans === d.plans && !restyle) { next.set(r.id, old); continue; }
+      const e = entry(r.id, d.plans, l);
+      next.set(r.id, e);
+      if (old) areas.push(old.box);
+      areas.push(e.box);
+    }
+    for (const [id, old] of entries) if (!next.has(id)) areas.push(old.box);
+    entries = next;
+    return areas;
+  }
+
+  // ───────────── painting
+
+  /** Plan mm to device pixels, y up. */
+  function planView(ctx: CanvasRenderingContext2D, v: ViewState): void {
+    const k = dpr / v.mmPerPixel;
+    ctx.setTransform(k, 0, 0, -k, ctx.canvas.width / 2 - v.centre[0] * k, ctx.canvas.height / 2 + v.centre[1] * k);
+  }
+  function seen(v: ViewState): Box {
+    const w = base.width / dpr / 2 * v.mmPerPixel, h = base.height / dpr / 2 * v.mmPerPixel;
+    return [v.centre[0] - w, v.centre[1] - h, v.centre[0] + w, v.centre[1] + h];
+  }
+
+  /** Every pass over all elements before the next, so joints and crossings stack the same way everywhere. */
+  function draw(ctx: CanvasRenderingContext2D, list: readonly Entry[], v: ViewState, selected: boolean): void {
+    const style: DrawStyle = app.style.value, t = theme(), p = palettes[t], mpp = v.mmPerPixel;
+    const width = (mm: number) => penPx(mm, v.scale, mpp, dpr) * mpp;
+    const alpha = ctx.globalAlpha;
+    for (const kind of ['surface', 'white', 'cut'] as const) {
+      // A selected floor is only tinted, or it would hide what stands on it.
+      ctx.globalAlpha = selected && kind === 'surface' ? alpha * 0.4 : alpha;
+      for (const e of list) for (const f of e.fills) if (f.fill === kind) { ctx.fillStyle = fillColour(f, t, selected); ctx.fill(f.path); }
+    }
+    ctx.globalAlpha = alpha;
+
+    ctx.setLineDash([]);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = selected ? p.selectHatch : penColour(style, 'hatch', t);
+    ctx.lineWidth = width(style.pens.hatch.width);
+    for (const e of list) for (const h of e.hatches) if (h.gap / mpp >= 2.5) { ctx.stroke(h.path); segments += h.count; }
+
+    ctx.lineCap = 'square';
+    for (const role of penOrder) {
+      const pen = style.pens[role], w = width(pen.width);
+      ctx.strokeStyle = selected && role !== 'problem' ? p.accent : penColour(style, role, t);
+      ctx.lineWidth = w;
+      ctx.setLineDash(pen.dash?.map(d => d * v.scale) ?? []);
+      for (const e of list) for (const l of e.lines) if (l.pen === role) ctx.stroke(l.path);
+      if (role !== 'cut' || !list.some(e => e.inside)) continue;
+      // One clip for the whole picture: 300 separate clips would be far too slow.
+      const core = new Path2D();
+      for (const e of list) for (const f of e.fills) if (f.fill === 'cut') core.addPath(f.path);
+      ctx.save();
+      ctx.clip(core);
+      ctx.lineWidth = w * 2;
+      for (const e of list) if (e.inside) ctx.stroke(e.inside);
+      ctx.restore();
+    }
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = selected ? p.accent : penColour(style, 'cut', t);
+    ctx.textBaseline = 'alphabetic';
+    for (const e of list) for (const x of e.texts) {
+      const size = x.size * v.scale;
+      if (size / mpp < 7) continue;
+      ctx.save();
+      ctx.translate(x.at[0], x.at[1]);
+      ctx.scale(1, -1);
+      ctx.rotate(-x.angle * Math.PI / 180);
+      ctx.font = `${size}px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
+      ctx.textAlign = x.align === 'centre' ? 'center' : x.align;
+      ctx.fillText(x.text, 0, 0);
+      ctx.restore();
+    }
+  }
+
+  /** The whole base canvas, or only some areas of it. */
+  function paintBase(v: ViewState, areas: readonly Box[] | 'all'): void {
+    const start = performance.now(), ctx = bc;
+    ctx.save();
+    let box = seen(v);
+    if (areas !== 'all') {
+      const pad = 8 * v.mmPerPixel;
+      const grown = areas.filter(a => a[0] <= a[2]).map((a): Box => [a[0] - pad, a[1] - pad, a[2] + pad, a[3] + pad]).filter(a => overlaps(a, box));
+      if (!grown.length) { ctx.restore(); return; }
+      // Whole device pixels, so no seam is left around a repainted patch.
+      planView(ctx, v);
+      const m = ctx.getTransform(), clip = new Path2D();
+      for (const a of grown) {
+        const x = Math.floor(a[0] * m.a + m.e), y = Math.floor(a[3] * m.d + m.f);
+        clip.rect(x, y, Math.ceil(a[2] * m.a + m.e) - x, Math.ceil(a[1] * m.d + m.f) - y);
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clip(clip);
+      box = grown.reduce((u, a): Box => [Math.min(u[0], a[0]), Math.min(u[1], a[1]), Math.max(u[2], a[2]), Math.max(u[3], a[3])]);
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = palettes[theme()].canvas;
+    ctx.fillRect(0, 0, base.width, base.height);
+    backdrop.paint(ctx, v);
+    planView(ctx, v);
+    segments = 0;
+    draw(ctx, [...entries.values()].filter(e => overlaps(e.box, box)), v, false);
+    ctx.restore();
+    if (areas === 'all') cost = performance.now() - start;
+  }
+
+  /** The last sharp picture, moved and scaled to the new view. */
+  function paintMoving(v: ViewState): void {
+    if (!still) {
+      const canvas = document.createElement('canvas');
+      canvas.width = base.width;
+      canvas.height = base.height;
+      canvas.getContext('2d')!.drawImage(base, 0, 0);
+      still = { canvas, view: drawn! };
+    }
+    const from = still.view, k = from.mmPerPixel / v.mmPerPixel;
+    bc.setTransform(1, 0, 0, 1, 0, 0);
+    bc.fillStyle = palettes[theme()].canvas;
+    bc.fillRect(0, 0, base.width, base.height);
+    backdrop.paint(bc, v);
+    const x = base.width / 2 + (from.centre[0] - v.centre[0]) * dpr / v.mmPerPixel - still.canvas.width / 2 * k;
+    const y = base.height / 2 - (from.centre[1] - v.centre[1]) * dpr / v.mmPerPixel - still.canvas.height / 2 * k;
+    bc.drawImage(still.canvas, x, y, still.canvas.width * k, still.canvas.height * k);
+  }
+
+  function paintLive(v: ViewState): void {
+    const ctx = lc, t = theme(), p = palettes[t], mpp = v.mmPerPixel, state = app.tools.state.value;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, live.width, live.height);
+    planView(ctx, v);
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = mpp;
+    const dashed = (path: Path2D) => { ctx.setLineDash([3 * mpp, 4 * mpp]); ctx.stroke(path); ctx.setLineDash([]); };
+
+    const reach = (base.width + base.height) / dpr * mpp;
+    for (const r of app.store.project.records.values()) {
+      if (r.k !== 'guide') continue;
+      const g = r as GuideRecord, a = g.angle * Math.PI / 180, dx = Math.cos(a), dy = Math.sin(a);
+      const s = (v.centre[0] - g.at[0]) * dx + (v.centre[1] - g.at[1]) * dy, x = g.at[0] + dx * s, y = g.at[1] + dy * s;
+      const path = new Path2D();
+      path.moveTo(x - dx * reach, y - dy * reach);
+      path.lineTo(x + dx * reach, y + dy * reach);
+      dashed(path);
+    }
+
+    const selection = session.selection.value;
+    draw(ctx, selection.flatMap(id => entries.get(id) ?? []), v, true);
+
+    if (state.preview) {
+      let ids = previews.get(state.preview);
+      if (!ids) previews.set(state.preview, ids = new Set());
+      for (const c of state.preview.takeChanged()) ids.add(c.id);
+      const l = look(), ink: Entry[] = [], blue: Entry[] = [];
+      for (const id of ids) {
+        const d = state.preview.of(id);
+        if (!d || d.plans === entries.get(id)?.plans) continue;
+        // New or selected elements are blue; neighbours that only follow keep their ink.
+        (selection.includes(id) || !app.store.get(id) ? blue : ink).push(entry(id, d.plans, l));
+      }
+      ctx.globalAlpha = 0.85;
+      draw(ctx, ink, v, false);
+      draw(ctx, blue, v, true);
+      ctx.globalAlpha = 1;
+    }
+
+    const over = hovered && !selection.includes(hovered) ? entries.get(hovered) : undefined;
+    if (over) {
+      ctx.strokeStyle = p.accent;
+      ctx.lineWidth = 1.5 * mpp;
+      ctx.globalAlpha = 0.7;
+      for (const f of over.fills) ctx.stroke(f.path);
+      for (const l of over.lines) ctx.stroke(l.path);
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.strokeStyle = p.accent;
+    if (state.snap?.guide) {
+      ctx.lineWidth = mpp;
+      dashed(toPath2D(commands([state.snap.guide])));
+    }
+
+    // Handles and the snap marker have a fixed size on screen.
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const cx = live.width / dpr / 2, cy = live.height / dpr / 2;
+    const X = (x: number) => cx + (x - v.centre[0]) / mpp, Y = (y: number) => cy - (y - v.centre[1]) / mpp;
+
+    if (!state.tool && selection.length <= 50) {
+      ctx.fillStyle = p.handle;
+      ctx.lineWidth = 1.5;
+      for (const id of selection) {
+        if (!entries.has(id)) continue;
+        for (const h of app.derive.of(id)?.built.handles ?? []) {
+          const x = X(h.at[0]), y = Y(h.at[1]), r = h.kind === 'edge' ? 3.5 : 4.5;
+          ctx.beginPath();
+          if (h.kind === 'middle') ctx.arc(x, y, r, 0, Math.PI * 2);
+          else ctx.rect(x - r, y - r, r * 2, r * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+    }
+
+    const snap = state.tool ? state.snap : null;
+    if (snap) {
+      const x = X(snap.at[0]), y = Y(snap.at[1]);
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      if (pointSnaps.includes(snap.kind)) ctx.rect(x - 5.5, y - 5.5, 11, 11);
+      else {
+        ctx.moveTo(x - 5, y); ctx.lineTo(x + 5, y); ctx.moveTo(x, y - 5); ctx.lineTo(x, y + 5);
+        ctx.moveTo(x + 7, y); ctx.arc(x, y, 7, 0, Math.PI * 2);
+      }
+      ctx.stroke();
+      ctx.font = '11.5px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'alphabetic';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = p.floor;
+      ctx.strokeText(snapName[snap.kind], x - 12, y - 14);
+      ctx.fillStyle = p.accent;
+      ctx.fillText(snapName[snap.kind], x - 12, y - 14);
+    }
+  }
+
+  function sharpen(): void { sharpTimer = 0; still = null; dirty = 'all'; drawn = null; liveDue = true; ask(); }
+
+  function render(): void {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    const v = session.view.value;
+    if (v.name !== 'plan' || !base.width || !base.height) return;
+    if (model || restyle) {
+      const areas = refresh();
+      if (restyle) dirty = 'all';
+      else if (dirty !== 'all') dirty.push(...areas);
+      model = restyle = false;
+      liveDue = true;
+    }
+    const moved = !!drawn && (drawn.mmPerPixel !== v.mmPerPixel || drawn.centre[0] !== v.centre[0] || drawn.centre[1] !== v.centre[1]);
+    // Heavy drawings follow the hand with a picture and sharpen 100 ms after it stops.
+    if (moved && dirty !== 'all' && !dirty.length && (still || cost > 9 || segments > 25000)) {
+      paintMoving(v);
+      clearTimeout(sharpTimer);
+      sharpTimer = setTimeout(sharpen, 100);
+      paintLive(v);
+      // drawn stays at the sharp view, so later frames still count as moving.
+      liveDue = false;
+      return;
+    }
+    // A patch can only go onto a sharp picture, never onto a shifted one.
+    if (moved || !drawn || (still && dirty.length)) dirty = 'all';
+    if (dirty === 'all') { clearTimeout(sharpTimer); still = null; }
+    if (dirty === 'all' || dirty.length) {
+      paintBase(v, dirty);
+      drawn = v;
+      liveDue = true;
+    }
+    dirty = [];
+    if (liveDue) paintLive(v);
+    liveDue = false;
+  }
+
+  /** A resized canvas is empty, so it is painted in the same turn: never blank. */
+  function resize(): void {
+    dpr = devicePixelRatio || 1;
+    const w = Math.round(base.clientWidth * dpr), h = Math.round(base.clientHeight * dpr);
+    if (!w || !h || (base.width === w && base.height === h && live.width === w)) return;
+    for (const c of [base, live]) { c.width = w; c.height = h; }
+    dirty = 'all';
+    still = null;
+    liveDue = true;
+    render();
+  }
+
+  // Callbacks only note what changed; all reading happens in the frame.
+  let scale = 0, story = '', name = '', style: DrawStyle | null = null;
+  function listen(): void {
+    session.view.subscribe(v => {
+      if (v.scale !== scale || v.story !== story) restyle = true;
+      if (v.name !== name) { dirty = 'all'; liveDue = true; }
+      scale = v.scale; story = v.story; name = v.name;
+      ask();
+    });
+    app.style.subscribe(s => { if (s !== style) { style = s; restyle = true; all(); } });
+    app.store.onCommit(c => {
+      model = true;
+      // A material, hatch or layer can change paths of elements that did not change themselves.
+      for (const { before, after } of c.changes.values()) {
+        const k = (after ?? before)!.k;
+        if (k === 'material' || k === 'hatch' || k === 'layer') restyle = true;
+      }
+      liveDue = true;
+      ask();
+    });
+    const repaintLive = () => { liveDue = true; ask(); };
+    session.selection.subscribe(repaintLive);
+    app.tools.state.subscribe(repaintLive);
+    for (const key of ['theme', 'backdrop.look', 'backdrop.spacing', 'backdrop.strength'] as const) session.settings.watch(key).subscribe(all);
+    dark.addEventListener('change', all);
+    // A change of screen density does not always change the size in CSS px.
+    addEventListener('resize', resize);
+  }
+
+  let watcher: ResizeObserver | null = null;
+  return {
+    attach(b, l) {
+      const first = !watcher;
+      watcher?.disconnect();
+      base = b;
+      live = l;
+      bc = b.getContext('2d', { alpha: false })!;
+      lc = l.getContext('2d')!;
+      drawn = null;
+      dirty = 'all';
+      watcher = new ResizeObserver(resize);
+      watcher.observe(b);
+      if (first) listen();
+      resize();
+      ask();
+    },
+    repaint(areas) {
+      if (areas === 'all') dirty = 'all';
+      else if (dirty !== 'all') dirty.push(...areas);
+      model = true;
+      ask();
+    },
+    repaintLive() { liveDue = true; ask(); },
+    hover(id) { if (id !== hovered) { hovered = id; liveDue = true; ask(); } },
+  };
+}
