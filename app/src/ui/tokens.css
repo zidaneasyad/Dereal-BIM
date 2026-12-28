@@ -1,0 +1,290 @@
+/* Design tokens for Personal Web BIM.
+   The app links this file as it is. ui.md explains the reasons.
+   Theme: <html data-theme="light|dark">. Without the attribute, the system setting decides. */
+
+:root {
+  color-scheme: light;
+
+  /* ---------- Type: nothing to download ---------- */
+  --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --text-s: 11.5px;     /* shortcut letters, secondary values */
+  --text-m: 13px;       /* everything else in the interface */
+  --text-l: 15px;       /* panel title, project name */
+  --line-s: 16px;
+  --line-m: 18px;
+  --line-l: 20px;
+  --weight: 400;
+  --weight-strong: 600;
+
+  /* ---------- Space: steps of 4 ---------- */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+
+  /* ---------- Fixed sizes ---------- */
+  --edge: 16px;          /* distance of the panel from the window edge */
+  --dock-edge: 8px;      /* distance of both docks from the window edge */
+  --dock-top-h: 44px;    /* tools */
+  --dock-top-shut: 30px;
+  --dock-bottom-h: 36px; /* story, scale, layers, style, snap, guides */
+  --dock-bottom-shut: 26px;
+  --dock-btn: 34px;
+  --panel-w: 272px;
+  --row-h: 32px;
+  --field-h: 28px;
+  --popover-w: 248px;
+  --icon: 20px;
+  --icon-small: 16px;
+  --handle: 9px;
+  --hit: 8px;            /* how far from a line a click still counts */
+
+  /* ---------- Corners ---------- */
+  --corner-k: 1;         /* becomes 1.4 where smooth corners work, see below */
+  --r-surface: calc(14px * var(--corner-k));   /* dock, panel, popover */
+  --r-control: calc(8px * var(--corner-k));    /* buttons, menu rows */
+  --r-field: calc(6px * var(--corner-k));      /* fields, small chips */
+
+  /* ---------- Motion: one short move, then stillness ---------- */
+  --t-fast: 90ms;        /* hover, press */
+  --t-move: 160ms;       /* panel, popover, dock change */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --travel: 6px;
+
+  /* ---------- Line weights on screen, in CSS px at 100% zoom or closer ---------- */
+  --lw-cut: 1.7px;       /* 0.50 on paper */
+  --lw-edge: 1px;        /* 0.25 on paper */
+  --lw-fine: .6px;       /* 0.13 on paper */
+  --lw-select: 1.7px;
+  --lw-guide: 1px;
+
+  /* ---------- Interface colours ---------- */
+  --canvas: #fafaf9;
+  --surface: #ffffff;
+  --surface-line: #e2e2e0;
+  --divider: #ececea;
+  --ink: #1c1c1e;                 /* text */
+  --ink-2: #5d5d62;               /* labels, quiet text */
+  --ink-off: #a9a9ad;             /* disabled only, never for text that must be read */
+  --hover: #f1f1ef;
+  --pressed: #e6e6e3;
+  --field: #f3f3f1;
+  --field-hover: #ebebe8;
+
+  --accent: #2354d8;              /* cetak biru: selection, preview, running tool, focus */
+  --accent-press: #1b43b0;
+  --on-accent: #ffffff;
+  --accent-soft: #e6ecfc;
+
+  --warn: #bf2f1c;                /* something no longer fits */
+  --warn-soft: #fceae6;
+
+  --shadow-surface: 0 0 0 .5px rgb(20 20 30 / .06), 0 1px 2px rgb(20 20 30 / .05), 0 10px 28px rgb(20 20 30 / .09);
+  --focus-ring: 0 0 0 2px var(--accent);
+
+  /* ---------- Drawing colours: DED hitam-putih ---------- */
+  --d-cut: #161617;               /* outline of anything cut */
+  --d-edge: #45454a;              /* edges seen, not cut */
+  --d-fine: #8b8b91;              /* surface patterns, swings, furniture */
+  --d-hatch: #55555b;             /* hatch lines inside a cut */
+  --d-core: #ececea;              /* tint under the core hatch */
+  --d-plaster: #ffffff;
+  --d-solid: #232325;             /* solid poche: concrete, and walls at 1:100 */
+  --d-floor: #ffffff;             /* inside of rooms */
+  --d-axis: #8b8b91;
+  --d-text: #1c1c1e;
+  --d-text-2: #5d5d62;
+  --d-dot: #d3d3d0;               /* background grid */
+
+  --d-select: var(--accent);
+  --d-select-soft: #dfe7fc;
+  --d-select-hatch: #7d99e8;
+  --d-handle: #ffffff;
+  --d-warn: var(--warn);
+
+  --switch-off: #c9c9c6;
+
+  /* ---------- 3D and isometric ---------- */
+  --v-face: #ffffff;              /* walls */
+  --v-low: .77;                   /* how dark a face away from the light gets */
+  --v-top: #232325;               /* wall tops, cut under the roof: drawn as poche */
+  --v-floor: #f7f7f5;
+  --v-slab: #dcdcd8;
+  --v-soft: #ecebe7;              /* furniture */
+  --v-frame: #f4f4f2;             /* kusen and doors */
+  --v-edge: #2b2b2e;
+  --v-fine: #8b8b91;
+  --v-glass: #a9c3d8;
+  --v-shadow: #20243a;
+  --v-shadow-a: .13;
+  --v-sel: #c3d2fa;
+  --v-sel-top: #2354d8;
+  --v-sel-edge: #2354d8;
+  --v-warn: #bf2f1c;
+  --v-sky-top: #d3e0ec;
+  --v-sky-low: #f7f7f5;
+  --v-ground: #e6e6e1;
+}
+
+/* ---------- Dark ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #1f1f21;
+  --surface: #2b2b2e;
+  --surface-line: #3e3e42;
+  --divider: #39393d;
+  --ink: #f2f2f0;
+  --ink-2: #b0b0b5;
+  --ink-off: #6b6b70;
+  --hover: #363639;
+  --pressed: #424246;
+  --field: #37373b;
+  --field-hover: #404045;
+
+  --accent: #86a6ff;
+  --accent-press: #a5bdff;
+  --on-accent: #101a36;
+  --accent-soft: #303c5e;
+
+  --warn: #ff9482;
+  --warn-soft: #4b2b26;
+
+  --shadow-surface: 0 0 0 .5px rgb(0 0 0 / .5), 0 1px 2px rgb(0 0 0 / .3), 0 12px 32px rgb(0 0 0 / .38);
+
+  --d-cut: #f4f4f2;
+  --d-edge: #b9b9bd;
+  --d-fine: #7d7d83;
+  --d-hatch: #a2a2a7;
+  --d-core: #38383b;
+  --d-plaster: #262628;
+  --d-solid: #dededb;
+  --d-floor: #252527;
+  --d-axis: #808086;
+  --d-text: #f2f2f0;
+  --d-text-2: #b0b0b5;
+  --d-dot: #3a3a3e;
+  --d-select-soft: #2f3b5e;
+  --d-select-hatch: #6b86d2;
+  --d-handle: #1f1f21;
+
+  --switch-off: #5c5c62;
+
+  --v-face: #6a6a70;
+  --v-low: .62;
+  --v-top: #dededb;
+  --v-floor: #3c3c40;
+  --v-slab: #37373b;
+  --v-soft: #55555b;
+  --v-frame: #7a7a80;
+  --v-edge: #e4e4e1;
+  --v-fine: #a0a0a6;
+  --v-glass: #8fb0cc;
+  --v-shadow: #000000;
+  --v-shadow-a: .3;
+  --v-sel: #5b76c4;
+  --v-sel-top: #86a6ff;
+  --v-sel-edge: #a5bdff;
+  --v-warn: #ff9482;
+  --v-sky-top: #15161a;
+  --v-sky-low: #2b2d33;
+  --v-ground: #2a2a2d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --canvas: #1f1f21;
+    --surface: #2b2b2e;
+    --surface-line: #3e3e42;
+    --divider: #39393d;
+    --ink: #f2f2f0;
+    --ink-2: #b0b0b5;
+    --ink-off: #6b6b70;
+    --hover: #363639;
+    --pressed: #424246;
+    --field: #37373b;
+    --field-hover: #404045;
+
+    --accent: #86a6ff;
+    --accent-press: #a5bdff;
+    --on-accent: #101a36;
+    --accent-soft: #303c5e;
+
+    --warn: #ff9482;
+    --warn-soft: #4b2b26;
+
+    --shadow-surface: 0 0 0 .5px rgb(0 0 0 / .5), 0 1px 2px rgb(0 0 0 / .3), 0 12px 32px rgb(0 0 0 / .38);
+
+    --d-cut: #f4f4f2;
+    --d-edge: #b9b9bd;
+    --d-fine: #7d7d83;
+    --d-hatch: #a2a2a7;
+    --d-core: #38383b;
+    --d-plaster: #262628;
+    --d-solid: #dededb;
+    --d-floor: #252527;
+    --d-axis: #808086;
+    --d-text: #f2f2f0;
+    --d-text-2: #b0b0b5;
+    --d-dot: #3a3a3e;
+    --d-select-soft: #2f3b5e;
+    --d-select-hatch: #6b86d2;
+    --d-handle: #1f1f21;
+
+    --switch-off: #5c5c62;
+
+    --v-face: #6a6a70;
+    --v-low: .62;
+    --v-top: #dededb;
+    --v-floor: #3c3c40;
+    --v-slab: #37373b;
+    --v-soft: #55555b;
+    --v-frame: #7a7a80;
+    --v-edge: #e4e4e1;
+    --v-fine: #a0a0a6;
+    --v-glass: #8fb0cc;
+    --v-shadow: #000000;
+    --v-shadow-a: .3;
+    --v-sel: #5b76c4;
+    --v-sel-top: #86a6ff;
+    --v-sel-edge: #a5bdff;
+    --v-warn: #ff9482;
+    --v-sky-top: #15161a;
+    --v-sky-low: #2b2d33;
+    --v-ground: #2a2a2d;
+  }
+}
+
+/* ---------- Interface size: compact (Settings, Workspace) ---------- */
+:root[data-size="compact"] {
+  --text-s: 11px;
+  --text-m: 12px;
+  --text-l: 14px;
+  --line-m: 16px;
+  --line-l: 18px;
+  --dock-top-h: 38px;
+  --dock-top-shut: 28px;
+  --dock-bottom-h: 32px;
+  --dock-bottom-shut: 26px;
+  --dock-btn: 30px;
+  --panel-w: 248px;
+  --row-h: 28px;
+  --field-h: 24px;
+  --popover-w: 228px;
+  --icon: 18px;
+  --icon-small: 15px;
+}
+
+/* ---------- G2 corners ----------
+   Put class="g2" on every rounded thing and set its radius with a token above.
+   Browsers without corner-shape show the ordinary round corner at the smaller radius. */
+@supports (corner-shape: superellipse(1.6)) {
+  :root { --corner-k: 1.4; }
+  .g2 { corner-shape: superellipse(1.6); }
+}
+
+/* ---------- Less motion when the system asks for it ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fast: 0ms; --t-move: 0ms; --travel: 0px; }
+}

@@ -1,0 +1,93 @@
+import type { AnyRecord, CompositeRecord, DrawStyle, HatchId, Kind, ModuleSpec, PenRole, Project, Skin, Tx } from '../contracts';
+
+const layers: readonly (readonly [string, string])[] = [
+  ['grid', 'Grid'], ['dinding', 'Dinding'], ['kolom', 'Kolom'], ['balok', 'Balok'], ['pelat', 'Pelat'],
+  ['pintu', 'Pintu-Jendela'], ['lubang', 'Lubang'], ['ruang', 'Ruang'], ['tangga', 'Tangga'], ['railing', 'Railing'],
+  ['atap', 'Atap'], ['curtain', 'Curtain wall'], ['furnitur', 'Furnitur'], ['lanskap', 'Lanskap'],
+  ['dimensi', 'Dimensi'], ['teks', 'Teks'], ['arsiran', 'Arsiran dan garis'], ['underlay', 'Underlay'],
+];
+
+const materials: readonly (readonly [id: string, name: string, priority: number, hatch: HatchId, colour: string])[] = [
+  ['m-beton', 'Beton bertulang', 900, 'concrete', '#b9bbbc'],
+  ['m-baja', 'Baja', 850, 'solid', '#7d8894'],
+  ['m-kayu', 'Kayu struktur', 700, 'diagonal', '#b98d5f'],
+  ['m-batukali', 'Batu kali', 600, 'cross', '#8d8a84'],
+  ['m-merah', 'Bata merah', 500, 'brick', '#c98a6b'],
+  ['m-ringan', 'Bata ringan', 480, 'diagonal', '#d9dde2'],
+  ['m-gypsum', 'Gypsum', 300, 'studs', '#f1f0ec'],
+  ['m-spesi', 'Spesi / mortar', 200, 'dots', '#c9c5bd'],
+  ['m-plester', 'Plester-aci', 150, 'none', '#eeeae2'],
+  ['m-keramik', 'Keramik', 100, 'none', '#dfe3e2'],
+  ['m-batualam', 'Batu alam tempel', 100, 'cross', '#9c948a'],
+  ['m-cat', 'Cat', 100, 'none', '#f7f6f2'],
+];
+
+const skin = (role: Skin['role']) => (mat: string, t: number): Skin => ({ mat: `m-${mat}`, t, role });
+const core = skin('core'), finish = skin('finish'), other = skin('other');
+const composite = (id: string, name: string, use: readonly Kind[], ...skins: Skin[]): CompositeRecord =>
+  ({ k: 'composite', id: `c-${id}`, name, for: use, skins });
+const plastered = (id: string, name: string, mat: string, t: number, plaster: number) =>
+  composite(id, name, ['wall'], finish('plester', plaster), core(mat, t), finish('plester', plaster));
+
+const composites: readonly CompositeRecord[] = [
+  plastered('ringan-75', 'Bata ringan 75', 'ringan', 75, 15),
+  plastered('ringan-100', 'Bata ringan 100', 'ringan', 100, 15),
+  plastered('ringan-150', 'Bata ringan 150', 'ringan', 150, 15),
+  plastered('ringan-200', 'Bata ringan 200', 'ringan', 200, 15),
+  plastered('merah', 'Bata merah 1/2 bata', 'merah', 110, 20),
+  plastered('merah-1', 'Bata merah 1 bata', 'merah', 230, 20),
+  composite('beton-120', 'Beton 120', ['wall', 'slab'], core('beton', 120)),
+  composite('beton-150', 'Beton 150', ['wall', 'slab'], core('beton', 150)),
+  composite('beton-200', 'Beton 200', ['wall', 'slab'], core('beton', 200)),
+  composite('gypsum-100', 'Partisi gypsum 100', ['wall'], core('gypsum', 100)),
+  composite('luar-batualam', 'Dinding luar bata ringan 100 + batu alam', ['wall'],
+    finish('batualam', 20), other('spesi', 15), core('ringan', 100), finish('plester', 15)),
+  composite('lantai-120', 'Lantai keramik + pelat beton 120', ['slab'], finish('keramik', 10), other('spesi', 30), core('beton', 120)),
+  composite('lantai-150', 'Lantai keramik + pelat beton 150', ['slab'], finish('keramik', 10), other('spesi', 30), core('beton', 150)),
+];
+
+/** A combination names what it hides; everything else is visible. */
+const combo = (id: string, name: string, hidden: string): AnyRecord =>
+  ({ k: 'combo', id: `b-${id}`, name, hidden: hidden ? hidden.split(' ').map(l => `l-${l}`) : [], locked: [] });
+
+export function emptyProject(name: string): Project {
+  const records: AnyRecord[] = [
+    { k: 'story', id: 's1', name: 'Lantai 1', level: 0, height: 3500 },
+    ...layers.map(([id, name]): AnyRecord => ({ k: 'layer', id: `l-${id}`, name })),
+    ...materials.map(([id, name, priority, hatch, colour]): AnyRecord => ({ k: 'material', id, name, priority, hatch, colour })),
+    ...composites,
+    combo('arsitektur', 'Denah arsitektur', ''),
+    combo('struktur', 'Denah struktur', 'pintu ruang tangga railing atap curtain furnitur lanskap arsiran underlay'),
+    combo('dimensi', 'Denah dimensi', 'balok pelat ruang atap furnitur lanskap arsiran underlay'),
+    combo('presentasi', 'Presentasi', 'grid balok dimensi underlay'),
+  ];
+  return { header: { denah: 1, name, next: 2, modules: {} }, records: new Map(records.map(r => [r.id, r])), keptLines: [] };
+}
+
+/** Writes the module's defaults into the project the first time it is used. Call it in the same transaction as the first element. */
+export function ensureDefaults(tx: Tx, spec: Pick<ModuleSpec, 'kind' | 'settings' | 'typeFrom'>): void {
+  const id = `d-${spec.kind}`;
+  if (tx.get(id)) return;
+  const set = Object.fromEntries(spec.settings.map(d => [d.key, d.per && !Array.isArray(d.initial) ? [d.initial, d.initial] : d.initial]));
+  tx.put({ k: 'defaults', id, for: spec.kind, ...(spec.typeFrom && { type: spec.typeFrom.first }), set });
+}
+
+type Pen = DrawStyle['pens'][PenRole];
+const pen = (width: number, colour: string, dash?: readonly number[]): Pen => dash ? { width, colour, dash } : { width, colour };
+const pens = (cut: number, edge: number, fine: number, c: { cut: string; edge: string; fine: string; hatch: string }): DrawStyle['pens'] => ({
+  cut: pen(cut, c.cut),
+  edge: pen(edge, c.edge),
+  skin: pen(fine, c.edge),
+  hatch: pen(fine, c.hatch),
+  below: pen(fine, c.fine),
+  above: pen(fine, c.fine, [2, 1]),
+  reference: pen(fine, c.fine, [6, 1, 1, 1]),
+  problem: pen(0.35, '#c4461d'),
+  placeholder: pen(edge, c.fine, [2, 1]),
+});
+
+export const styles: readonly DrawStyle[] = [
+  { id: 'st-ded', poche: 'hatch', mergeFinishFrom: 100, pens: pens(0.5, 0.25, 0.13, { cut: '#161617', edge: '#45454a', fine: '#8b8b91', hatch: '#55555b' }) },
+  { id: 'st-presentasi', poche: 'solid', mergeFinishFrom: 100, pens: pens(0.35, 0.18, 0.09, { cut: '#232325', edge: '#55555b', fine: '#a0a0a6', hatch: '#8b8b91' }) },
+  { id: 'st-sketsa', poche: 'white', mergeFinishFrom: 100, pens: pens(0.7, 0.35, 0.13, { cut: '#3a3a3e', edge: '#55555b', fine: '#8b8b91', hatch: '#8b8b91' }) },
+];
