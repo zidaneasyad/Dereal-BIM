@@ -1,0 +1,7 @@
+.sheet{padding-bottom:12px}
+.sheet h2{margin:0;font-size:var(--text-m);line-height:38px;font-weight:600}
+.sheet p{margin:4px 0 0;color:var(--ink-2)}
+.sheet .row{margin-bottom:4px}
+.sheet .act{margin-top:6px}
+.pdf{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--divider);padding:10px 16px}
+.pdf .act{width:100%;justify-content:center}

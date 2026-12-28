@@ -5,7 +5,8 @@ import { region } from '../core/geo/region';
 import { CompositeField } from './composite';
 import { Field, Num, Pick, Row, Seg, Switch, type Choice } from './fields';
 import { Icon } from './icons';
-import { app, call, has, human, labelOf, layers, live, parseDeg, rev, run, selected, session, show, showDeg, storyId, toolId } from './state';
+import { SheetPanel } from './sheet';
+import { app, call, has, human, labelOf, layers, live, onSheet, parseDeg, rev, run, selected, session, show, showDeg, storyId, toolId } from './state';
 import { iconOfKind, itemOf, nameOfKind, pickSettings, use } from './tools';
 
 type Group = SettingDef['group'];
@@ -223,6 +224,7 @@ function Body({ t }: { t: Target }) {
 
 /** Settings of the running tool or of the selection. Never listens to the mouse or the view. */
 export function ElementPanel() {
+  if (onSheet.value) return <SheetPanel />;
   const t = target.value, item = itemOf(toolId.value), many = selected.value.length;
   if (!t) return many ? <header><h1>{many} selected</h1></header> : null;
   const one = t.els.length === 1 && many === 1 ? t.els[0]! : null;
@@ -237,4 +239,4 @@ export function ElementPanel() {
     <Body key={t.els.length ? t.els.map((e) => e.id).join() : t.kind} t={t} />
   </>;
 }
-export const panelShown = computed(() => !!itemOf(toolId.value)?.draws || selected.value.length > 0);
+export const panelShown = computed(() => !!onSheet.value || !!itemOf(toolId.value)?.draws || selected.value.length > 0);

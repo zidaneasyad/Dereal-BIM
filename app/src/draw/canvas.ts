@@ -335,7 +335,8 @@ export function createCanvas(app: App): Canvas {
     cancelAnimationFrame(frame);
     frame = 0;
     const v = session.view.value;
-    if (v.name !== 'plan' || !base.width || !base.height) return;
+    // While a sheet is open these canvases are the sheet's.
+    if (session.stage.value.at === 'sheet' || v.name !== 'plan' || !base.width || !base.height) return;
     if (model || restyle) {
       const areas = refresh();
       if (restyle) dirty = 'all';
@@ -389,6 +390,7 @@ export function createCanvas(app: App): Canvas {
       scale = v.scale; story = v.story; name = v.name;
       ask();
     });
+    session.stage.subscribe(() => { drawn = null; all(); });
     app.style.subscribe(s => { if (s !== style) { style = s; restyle = true; all(); } });
     app.store.onCommit(c => {
       model = true;

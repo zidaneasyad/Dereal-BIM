@@ -1,14 +1,16 @@
 import { batch, computed, effect, signal } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { Box, Derived, HitResult, Id, LayerRecord, MaterialRecord, ModelView, Mm, Pt, SceneApi, SceneLook, SheetRecord, ToolInput, ToolSpec, TrackerField, ViewRecord, ViewState } from '../contracts';
+import type { Box, Derived, HitResult, Id, LayerRecord, MaterialRecord, ModelView, Pt, SceneApi, SceneLook, ToolInput, ToolSpec, TrackerField, ViewState } from '../contracts';
 import { band } from '../core/geo/band';
 import { region } from '../core/geo/region';
 import { num } from '../core/num';
 import { createCanvas, type Canvas } from '../draw/canvas';
+import { createSheetCanvas } from '../sheet/canvas';
+import { paperSize } from '../sheet/paper';
 import { bands, sizes } from './docks';
 import { Icon } from './icons';
 import { panelShown } from './panel';
-import { app, boxFrom, gear, human, inPlan, layers, leave, live, onSheet, openSaved, palette, rev, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
+import { app, boxFrom, gear, human, inPlan, layers, leave, live, onSheet, palette, rev, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
 import { allItems, applyTo, itemOf, pickUp, quickCommands, runQuick, usable, use } from './tools';
 
 const rad = (d: number) => d * Math.PI / 180;
@@ -19,7 +21,7 @@ const TAN = Math.tan(rad(20)); // half of the 40 degree view of the 3D camera
 
 /** Which way is right and which way is away on the ground, for the camera of this view. The plan looks straight down. */
 function camera(v: ViewState) {
-  const o = v.name === '3d' ? v.turn3d : v.name === 'iso' ? v.turnIso : { around: 270, up: 90 };
+  const o = !onSheet.value && v.name === '3d' ? v.turn3d : !onSheet.value && v.name === 'iso' ? v.turnIso : { around: 270, up: 90 };
   const a = rad(o.around), u = rad(o.up);
   return { r: [-Math.sin(a), Math.cos(a)] as const, f: [-Math.cos(a), -Math.sin(a)] as const, s: Math.sin(u), c: Math.cos(u) };
 }
@@ -27,7 +29,7 @@ function camera(v: ViewState) {
 function ground(px: number, py: number, v = session.view.value): Pt | null {
   const [w, h] = size.value, m = v.mmPerPixel, dx = (px - w / 2) * m, dy = (h / 2 - py) * m, { r, f, s, c } = camera(v);
   let x = dx, y = dy / s;
-  if (v.name === '3d') {
+  if (v.name === '3d' && !onSheet.value) {
     const far = h * m / (2 * TAN), low = far * s - dy * c;
     if (low < far * 0.02) return null;
     const t = far * s / low;
@@ -55,7 +57,7 @@ export function pan(dx: number, dy: number) {
 export function fit() {
   const v = session.view.value, sheet = sheets.value.find((s) => s.id === onSheet.value), chosen = session.selection.value;
   const boxes: (readonly [Box, number, number])[] = [];
-  if (sheet) boxes.push([[0, 0, ...paper(sheet)], 0, 0]);
+  if (sheet) boxes.push([[0, 0, ...paperSize(sheet)], 0, 0]);
   else {
     const off = new Set(layers.value.filter((l) => l.hidden).map((l) => l.id));
     for (const r of app.store.project.records.values()) {
@@ -67,22 +69,20 @@ export function fit() {
   if (!boxes.length) boxes.push([[0, 0, 12000, 9000], 0, 0]);
   const { r, f, s, c } = camera(v), xs: number[] = [], ys: number[] = [];
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const [b, z0, z1] of boxes) for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) for (const z of v.name === 'plan' ? [0] : [z0 - 1200, z1 - 1200]) {
+  for (const [b, z0, z1] of boxes) for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) for (const z of v.name === 'plan' || sheet ? [0] : [z0 - 1200, z1 - 1200]) {
     const sx = r[0] * x + r[1] * y, sy = (f[0] * x + f[1] * y) * s + z * c;
     x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
   }
   const [w, h] = size.value, strip = sizes.value.panel + 32, right = setting('workspace.panelSide') === 'right';
   const room = [right ? 24 : strip, bands.value.top + 8, right ? w - strip : w - 24, h - bands.value.bottom - 8] as const;
-  const m = clamp(Math.max((x1 - x0) / (room[2] - room[0]), (y1 - y0) / (room[3] - room[1])) * (v.name === '3d' ? 1.2 : 1.06), sheet ? 0.02 : chosen.length ? 2 : 0.67, 1500);
+  const m = clamp(Math.max((x1 - x0) / (room[2] - room[0]), (y1 - y0) / (room[3] - room[1])) * (v.name === '3d' && !sheet ? 1.2 : 1.06), sheet ? 0.02 : chosen.length ? 2 : 0.67, 1500);
   const x = (x0 + x1) / 2 - ((room[0] + room[2]) / 2 - w / 2) * m, y = ((y0 + y1) / 2 - (h / 2 - (room[1] + room[3]) / 2) * m) / s;
   session.setView({ mmPerPixel: m, centre: [r[0] * x + f[0] * y, r[1] * x + f[1] * y] });
 }
-const PAPER = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] } as const;
-const paper = (s: SheetRecord): readonly [Mm, Mm] => { const [a, b] = PAPER[s.paper]; return s.portrait ? [b, a] : [a, b]; };
 
 // ───────────── the drawing and 3D
 
-let canvas: Canvas | null = null;
+let canvas: Canvas | null = null, sheetCanvas: ReturnType<typeof createSheetCanvas> | null = null;
 
 let scene: SceneApi | null = null, loading: Promise<void> | null = null, asked = 0, shown = false, seen = new Map<Id, Derived | null>(), dirty = true;
 const ready = signal(false);
@@ -195,7 +195,7 @@ function press(e: PointerEvent) {
   if (e.button || swallow) { swallow = false; return; }
   const p = ground(e.clientX, e.clientY), twice = e.timeStamp - last < 380;
   last = e.timeStamp;
-  if (onSheet.value) { if (twice && p) openPlaced(p); return; }
+  if (onSheet.value) { if (p) sheetCanvas?.press(p, twice); return; }
   if (toolId.value && p) { app.tools.move(p, { shift: e.shiftKey }); app.tools.click(); return; }
   if (viewName.value !== 'plan') {
     const id = scene?.pick(e.clientX, e.clientY);
@@ -215,13 +215,6 @@ function press(e: PointerEvent) {
   if (!h && (!now.length || e.shiftKey)) { boxFrom.value = p; return; }
   choose(h, e.shiftKey, p);
 }
-/** A view on a sheet, double-clicked, opens in the model. */
-function openPlaced(p: Pt) {
-  const s = sheets.value.find((x) => x.id === onSheet.value);
-  const placed = s?.placed.findLast((v) => p[0] >= v.at[0] && p[1] >= v.at[1] && p[0] <= v.at[0] + v.size[0] && p[1] <= v.at[1] + v.size[1]);
-  const v = placed && app.store.get(placed.view) as ViewRecord | undefined;
-  if (v) openSaved(v);
-}
 function move(e: PointerEvent) {
   mouse.x = e.clientX; mouse.y = e.clientY; mouse.over = true;
   if (held) {
@@ -234,6 +227,11 @@ function move(e: PointerEvent) {
       held.sum += dx;
       if (Math.abs(held.sum) > 90) { session.setView({ turnIso: { ...v.turnIso, around: (v.turnIso.around - Math.sign(held.sum) * 90 + 360) % 360 } }); held.sum = 0; }
     } else session.setView({ turn3d: { around: (v.turn3d.around - dx * 0.35 + 360) % 360, up: clamp(v.turn3d.up + dy * 0.3, 4, 88) } });
+    return;
+  }
+  if (onSheet.value) {
+    const p = ground(e.clientX, e.clientY);
+    if (p) sheetCanvas?.move(p);
     return;
   }
   if (toolId.value) {
@@ -265,6 +263,7 @@ export function Stage() {
   useLayoutEffect(() => {
     canvas = createCanvas(app);
     canvas.attach(base.current!, top.current!);
+    sheetCanvas = createSheetCanvas(app, base.current!, top.current!);
     fit();
     watch3d();
     box.current!.addEventListener('wheel', wheel, { passive: false });
