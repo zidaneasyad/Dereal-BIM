@@ -126,15 +126,11 @@ export async function shot(app: App, v: ViewRecord, centre: Pt, scale: number, s
   const state: ViewState = { name: v.view, centre, mmPerPixel: size[0] * scale / px[0], story: v.story, scale, turn3d: orbit(v), turnIso: orbit(v) };
   const source = (id: Id): SolidInput | null => { const d = visible(app, s, id); return d ? { id, solids: d.built.offers.volume ?? [] } : null; };
   const stale = () => { three.scene.stale(null); three.scene.stale(ids); };
-  // The scene reads its line colours from the theme; paper is always light. The picture is painted before the first await.
-  const root = document.documentElement, was = root.dataset.theme;
-  root.dataset.theme = 'light';
   stale();
   const picture = three.snapshot(state, px[0], px[1], source, {
     sky: 'colour', skyColour: '#ffffff', ground: g('scene.ground'), groundColour: '#ffffff', groundLevel: g('scene.groundLevel'), shadows: g('scene.shadows'),
     colourOf: mat => (app.store.get(mat) as MaterialRecord | undefined)?.colour ?? '#dddddd',
   });
-  if (was === undefined) delete root.dataset.theme; else root.dataset.theme = was;
   // The screen's 3D builds these again with its own layers.
   stale();
   return picture;

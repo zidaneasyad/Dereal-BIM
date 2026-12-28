@@ -105,7 +105,7 @@ const wall: ModuleSpec = {
     { key: 'height', type: 'mm', initial: 3500, min: 1, max: 30000, group: 'shape' },
     { key: 'role', type: 'choice', initial: 'interior', choices: ['exterior', 'interior', 'partition'], group: 'info' },
     { key: 'endFinish', type: 'choice', initial: 'wrap', choices: ['wrap', 'flush', 'bare'], per: 'end', group: 'build-up' },
-    { key: 'joint', type: 'text', initial: 'auto', per: 'end', group: 'build-up' },
+    { key: 'joint', type: 'text', initial: 'auto', per: 'end', group: 'build-up', quiet: true },
     { key: 'showLines', type: 'yes-no', initial: true, group: 'look' },
   ],
 

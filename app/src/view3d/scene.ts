@@ -6,7 +6,7 @@ import {
 import type { Id, Pt, SceneApi, SceneLook, Solid, SolidInput, ViewState } from '../contracts';
 import { cameraFor } from './cameras';
 import type { Size } from './orbit';
-import { sky, surroundings, theme, type Theme } from './surroundings';
+import { sky, surroundings, THEME, type Theme } from './surroundings';
 
 /** An upright face for the edge lines: the open air is right of a to b. za and zb are [bottom, top] at each end. */
 export interface Upright {
@@ -154,7 +154,7 @@ const environment = surroundings(world);
 const items = new Map<Id, Item>(), planes = new Map<string, Plane>(), groups: Group[] = [], listed = new Set<Id>(), dirty = new Set<Group>();
 let renderer: WebGLRenderer | null = null, canvas: HTMLCanvasElement | null = null, failed = false;
 const off = new Set<Id>(); // left out of a snapshot
-let selected: ReadonlySet<Id> = new Set(), look: SceneLook | null = null, colours: Theme = theme(null), view: ViewState | null = null, visible = false, lines = true, moved = true;
+let selected: ReadonlySet<Id> = new Set(), look: SceneLook | null = null, colours: Theme = THEME, view: ViewState | null = null, visible = false, lines = true, moved = true;
 
 function drop(id: Id) {
   const it = items.get(id);
@@ -251,7 +251,7 @@ function update(source: ((id: Id) => SolidInput | null) | null) {
   lines = false;
 }
 function setLook(next: SceneLook) {
-  const t = theme(canvas), changed = !look || JSON.stringify([look, colours]) !== JSON.stringify([next, t]);
+  const t = THEME, changed = !look || JSON.stringify([look, colours]) !== JSON.stringify([next, t]);
   look = next;
   colours = t;
   // A changed material arrives through stale(), so only new settings or a new theme repaint everything.
@@ -325,7 +325,7 @@ export const scene: SceneApi = {
     const warm = new Mesh(g, solid);
     warm.castShadow = warm.receiveShadow = true;
     world.add(warm);
-    environment({ sky: 'plain', skyColour: '#ffffff', ground: true, groundColour: '#ffffff', groundLevel: 0, shadows: true, colourOf: () => '#ffffff' }, theme(el), new Box3());
+    environment({ sky: 'plain', skyColour: '#ffffff', ground: true, groundColour: '#ffffff', groundLevel: 0, shadows: true, colourOf: () => '#ffffff' }, THEME, new Box3());
     renderer.compile(world, cameraFor({ name: '3d', centre: [0, 0], mmPerPixel: 10, story: '', scale: 100, turn3d: { around: 238, up: 32 }, turnIso: { around: 225, up: 35 } }, [800, 600]));
     world.remove(warm);
     g.dispose();

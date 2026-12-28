@@ -672,6 +672,8 @@ export interface SettingDef {
   /** 'end': the value is [atStart, atEnd]. 'side': [left, right]. Reverse, mirror and split then handle it without the module's help. */
   readonly per?: 'end' | 'side';
   readonly group: 'position' | 'shape' | 'build-up' | 'look' | 'info';
+  /** Not in the panel: it has its own command or tool. */
+  readonly quiet?: true;
 }
 export type ValueType =
   | 'mm' | 'deg' | 'number' | 'count' | 'choice' | 'yes-no' | 'text'

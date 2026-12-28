@@ -106,25 +106,6 @@
   --switch-off: #c9c9c6;
 
   /* ---------- 3D and isometric ---------- */
-  --v-face: #ffffff;              /* walls */
-  --v-low: .77;                   /* how dark a face away from the light gets */
-  --v-top: #232325;               /* wall tops, cut under the roof: drawn as poche */
-  --v-floor: #f7f7f5;
-  --v-slab: #dcdcd8;
-  --v-soft: #ecebe7;              /* furniture */
-  --v-frame: #f4f4f2;             /* kusen and doors */
-  --v-edge: #2b2b2e;
-  --v-fine: #8b8b91;
-  --v-glass: #a9c3d8;
-  --v-shadow: #20243a;
-  --v-shadow-a: .13;
-  --v-sel: #c3d2fa;
-  --v-sel-top: #2354d8;
-  --v-sel-edge: #2354d8;
-  --v-warn: #bf2f1c;
-  --v-sky-top: #d3e0ec;
-  --v-sky-low: #f7f7f5;
-  --v-ground: #e6e6e1;
 }
 
 /* ---------- Dark ---------- */
@@ -170,25 +151,6 @@
 
   --switch-off: #5c5c62;
 
-  --v-face: #6a6a70;
-  --v-low: .62;
-  --v-top: #dededb;
-  --v-floor: #3c3c40;
-  --v-slab: #37373b;
-  --v-soft: #55555b;
-  --v-frame: #7a7a80;
-  --v-edge: #e4e4e1;
-  --v-fine: #a0a0a6;
-  --v-glass: #8fb0cc;
-  --v-shadow: #000000;
-  --v-shadow-a: .3;
-  --v-sel: #5b76c4;
-  --v-sel-top: #86a6ff;
-  --v-sel-edge: #a5bdff;
-  --v-warn: #ff9482;
-  --v-sky-top: #15161a;
-  --v-sky-low: #2b2d33;
-  --v-ground: #2a2a2d;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -234,25 +196,6 @@
 
     --switch-off: #5c5c62;
 
-    --v-face: #6a6a70;
-    --v-low: .62;
-    --v-top: #dededb;
-    --v-floor: #3c3c40;
-    --v-slab: #37373b;
-    --v-soft: #55555b;
-    --v-frame: #7a7a80;
-    --v-edge: #e4e4e1;
-    --v-fine: #a0a0a6;
-    --v-glass: #8fb0cc;
-    --v-shadow: #000000;
-    --v-shadow-a: .3;
-    --v-sel: #5b76c4;
-    --v-sel-top: #86a6ff;
-    --v-sel-edge: #a5bdff;
-    --v-warn: #ff9482;
-    --v-sky-top: #15161a;
-    --v-sky-low: #2b2d33;
-    --v-ground: #2a2a2d;
   }
 }
 

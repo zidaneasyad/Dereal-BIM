@@ -52,8 +52,8 @@ export const snap: SnapApi = {
       for (const x of s.points) {
         const far = gap(p, x.at);
         if (far > radius) continue;
-        // The end of the drawn line wins over a face corner beside it.
-        const rank = far - (x.kind === 'end' ? radius / 4 : 0);
+        // The end of the drawn line always wins over a face or core corner beside it, or walls would look joined without being joined.
+        const rank = far - (x.kind === 'end' ? radius : 0);
         if (!point || rank < point.d) point = { at: x.at, kind: x.kind, of: of(x.part), d: rank };
       }
       const b = d.placed.box;

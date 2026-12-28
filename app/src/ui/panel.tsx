@@ -208,7 +208,7 @@ function Body({ t }: { t: Target }) {
   return <>
     {issues.slice(0, 3).map((i) => <div class="notice g2" key={i.code + i.els}>{i.say}</div>)}
     {GROUPS.map(([g, title]) => {
-      const defs = t.spec.settings.filter((d) => d.group === g && EDITABLE.has(d.type));
+      const defs = t.spec.settings.filter((d) => d.group === g && !d.quiet && EDITABLE.has(d.type));
       const place = g === 'position' && t.els.length > 0, comp = g === 'build-up' && drawn;
       if (!defs.length && !place && !comp && g !== 'info') return null;
       const short = g === 'info' ? layers.value.find((l) => l.id === t.layer)?.name ?? 'Various' : defs.map((d) => brief(t, d)).filter(Boolean).slice(0, 2).join(', ');

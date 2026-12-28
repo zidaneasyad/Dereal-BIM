@@ -2,14 +2,9 @@
 import { BufferGeometry, Color, DirectionalLight, DoubleSide, Float32BufferAttribute, HemisphereLight, Mesh, MeshLambertMaterial, Scene, Vector3, type Box3 } from 'three';
 import type { SceneLook } from '../contracts';
 
-const FALLBACK = { top: '#232325', edge: '#2b2b2e', sel: '#c3d2fa', 'sel-top': '#2354d8', 'sel-edge': '#2354d8', 'sky-top': '#d3e0ec', 'sky-low': '#f7f7f5', low: '.77' };
-export type Theme = typeof FALLBACK;
-
-/** The --v-* colours of tokens.css as they are now, so light and dark both work. */
-export function theme(el: Element | null): Theme {
-  const css = el && typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
-  return Object.fromEntries(Object.entries(FALLBACK).map(([k, v]) => [k, css?.getPropertyValue(`--v-${k}`).trim() || v])) as Theme;
-}
+/** 3D is always shown in daylight, in the light and in the dark theme. */
+export const THEME = { top: '#232325', edge: '#2b2b2e', sel: '#c3d2fa', 'sel-top': '#2354d8', 'sel-edge': '#2354d8', 'sky-top': '#d3e0ec', 'sky-low': '#f7f7f5', low: '.77' };
+export type Theme = typeof THEME;
 
 /** Sky colours, top and bottom. The canvas is see-through; the sky is painted behind it. */
 export function sky(look: SceneLook, t: Theme): readonly [top: string, low: string] {
