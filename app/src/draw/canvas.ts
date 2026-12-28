@@ -62,6 +62,8 @@ export function createCanvas(app: App): Canvas {
   /** A copy of the last sharp picture, shown shifted and scaled while the view moves on a heavy drawing. */
   let still: { canvas: HTMLCanvasElement; view: ViewState } | null = null;
   const previews = new WeakMap<DeriveApi, Set<Id>>();
+  /** Left out of the base while a preview shows them elsewhere, or removes them. */
+  let away: ReadonlySet<Id> = new Set();
 
   const ask = () => { if (!frame && base) frame = requestAnimationFrame(render); };
   const all = () => { dirty = 'all'; liveDue = true; still = null; ask(); };
@@ -98,6 +100,21 @@ export function createCanvas(app: App): Canvas {
     for (const [id, old] of entries) if (!next.has(id)) areas.push(old.box);
     entries = next;
     return areas;
+  }
+
+  function previewIds(d: DeriveApi): Set<Id> {
+    let ids = previews.get(d);
+    if (!ids) previews.set(d, ids = new Set());
+    for (const c of d.takeChanged()) ids.add(c.id);
+    return ids;
+  }
+
+  function hideMoved(): void {
+    const d = app.tools.state.value.preview, now = new Set<Id>();
+    if (d) for (const id of previewIds(d)) { const e = entries.get(id); if (e && d.of(id)?.plans !== e.plans) now.add(id); }
+    for (const [a, b] of [[now, away], [away, now]] as const)
+      for (const id of a) if (!b.has(id)) { const e = entries.get(id); if (e && dirty !== 'all') dirty.push(e.box); }
+    away = now;
   }
 
   // ───────────── painting
@@ -191,7 +208,7 @@ export function createCanvas(app: App): Canvas {
     backdrop.paint(ctx, v);
     planView(ctx, v);
     segments = 0;
-    draw(ctx, [...entries.values()].filter(e => overlaps(e.box, box)), v, false);
+    draw(ctx, [...entries.values()].filter(e => !away.has(e.id) && overlaps(e.box, box)), v, false);
     ctx.restore();
     if (areas === 'all') cost = performance.now() - start;
   }
@@ -236,14 +253,11 @@ export function createCanvas(app: App): Canvas {
     }
 
     const selection = session.selection.value;
-    draw(ctx, selection.flatMap(id => entries.get(id) ?? []), v, true);
+    draw(ctx, selection.flatMap(id => (!away.has(id) && entries.get(id)) || []), v, true);
 
     if (state.preview) {
-      let ids = previews.get(state.preview);
-      if (!ids) previews.set(state.preview, ids = new Set());
-      for (const c of state.preview.takeChanged()) ids.add(c.id);
       const l = look(), ink: Entry[] = [], blue: Entry[] = [];
-      for (const id of ids) {
+      for (const id of previewIds(state.preview)) {
         const d = state.preview.of(id);
         if (!d || d.plans === entries.get(id)?.plans) continue;
         // New or selected elements are blue; neighbours that only follow keep their ink.
@@ -329,6 +343,7 @@ export function createCanvas(app: App): Canvas {
       model = restyle = false;
       liveDue = true;
     }
+    hideMoved();
     const moved = !!drawn && (drawn.mmPerPixel !== v.mmPerPixel || drawn.centre[0] !== v.centre[0] || drawn.centre[1] !== v.centre[1]);
     // Heavy drawings follow the hand with a picture and sharpen 100 ms after it stops.
     if (moved && dirty !== 'all' && !dirty.length && (still || cost > 9 || segments > 25000)) {
