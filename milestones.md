@@ -1,18 +1,41 @@
 # Milestones
 
-Paused on 28 December 2026. **The design is done. No app code exists yet.**
+Updated 28 December 2026, 22:45, after the night build. **The app exists and works from the first wall to a PDF.** Now it needs my approval.
 
 Each milestone ends with something I can open and try. The next one starts only after I approve it.
 
+**Start the app:** double-click `Start BIM Studio.cmd` in this folder. Keep the black window open while working.
+
 ## Where we are
 
-| Done | File |
+| Milestone | State |
 |---|---|
-| The idea | [personal-web-bim-pitch.md](personal-web-bim-pitch.md) |
-| Every tool and setting | [design/tool-trees.md](design/tool-trees.md) |
-| Architecture, file format, module system, AI control | [design/architecture.md](design/architecture.md) |
-| The look, with a mock I can click | [design/ui.md](design/ui.md), [design/ui-mock.html](design/ui-mock.html) |
-| My own later tools | [design/future-tools.md](design/future-tools.md) |
+| M1. First walls | Built, waiting for my approval |
+| M2. The wall, complete | Built, waiting for my approval |
+| M3. My AI connected | Not started. All commands it needs exist |
+| M4. Rooms | Built, waiting for my approval |
+| M5. Documents, layouts, PDF, View Map, publisher | Built, waiting for my approval. No schedules yet |
+| M6. Whole building | Not started |
+| M7. AI inside the app | Not started |
+
+**Where my projects are:** in the browser I use for the app, on this computer. Another browser doesn't see them. Until saving to Google Drive works, use "Save file" in the project menu for a copy.
+
+### Decided during the night, for me to check
+1. Moving a wall leaves its neighbours. Pushing the middle of a wall takes them along.
+2. Showing or hiding a layer is an undo step.
+3. Doors and windows of the same size share a mark, such as P1.
+4. 3D is always in daylight, also in the dark theme.
+5. A frame on a layout keeps showing what I placed, even when I draw elsewhere.
+6. If something on a sheet has a problem, the app warns before publishing but lets me go on.
+
+### Known weak spots
+- A slab that follows a room keeps its old outline, without a message, when the room is opened.
+- Dragging a wall in a plan with 40 or more doors takes about 21 ms. The goal is 16.
+- About 1 in 100 odd joints doesn't close cleanly, nearly all with curved walls. They get a square cut and a warning.
+- 3D pictures on a sheet have a very light grey background instead of pure white.
+- The small palette of a dimension offers a few tools that don't fit it.
+- Not tried by a person yet: a real mouse with a middle button, touchpad, a real print on paper.
+- No list of Favorites, no editor for composites or materials yet. The commands exist, the screens don't.
 
 ## The app
 
@@ -47,22 +70,15 @@ Tools 3, 10 and 12 aren't in this table because they're already inside M5 and M6
 
 ## To continue
 
-Open this folder and say: **"Continue with M1 from milestones.md."**
+Open this folder and say what to change, or: **"M1 to M5 approved, continue with milestones.md."**
 
 **For the agent that continues:**
-1. Read this file, then `design/architecture.md` sections 17 to 21 (files, build order, tests, risks). Use `design/contracts.ts` as it is.
-2. **Routing agreed: balanced.** Opus for wall joints, for the wall with its editing tools, and for modules with AI commands. Sonnet for the base and file format, plan drawing, 3D, and saving. I recommended Opus for the screen and a first look at M1; the user answered "balanced all", so confirm both in one line before starting.
-3. **Ask before downloading.** The npm packages were proposed but not approved yet: Preact, Signals, Vite, Vitest, TypeScript, three.js with its types, idb-keyval. About 32 MB plus what they depend on, into a new `app/` folder here.
-4. Build the two risky parts first: the joint solver with its timing (21 ms measured, 16 ms allowed for a whole edit), and the test of saving into the Drive folder on `G:`.
-5. The joint prototype and its tests are in `design/joint-prototype/`. Typed samples of the later tools are in `design/door-proof/`. The mock's source is in `design/mock-source/`; rebuild it there with `python build3.py`. It's a reference for the look, not code to build on.
-6. The computer has 16 threads but was low on free memory, so run only two or three workers at a time.
+1. Read this file and `design/night-plan.md` (build rules). Then only what you need: `design/architecture.md`, `app/src/contracts.ts`, which is the current contract (`design/contracts.ts` is the older plan).
+2. In `app/`: `npm run dev` (port 5180), `npx vitest run`, `npx tsc --noEmit -p .`, `npm run build` (fails above 150 KB). After a change, build again so the starter shows it.
+3. **Routing agreed: balanced.** Opus for geometry, editing and the screen; Sonnet for the rest. Packages and local git were approved. No remote, nothing goes online.
+4. Memory on this PC is low: two or three workers, one test command at a time.
+5. Next, after my approval: the test of saving into the Drive folder (needs my click), M3, then M6.
 
 **Personal project, not Enzyme**
 - The code, the packages and the running app stay on this PC, on drive `C:`. Never in the Enzyme Dropbox, and never under an Enzyme account or repository.
 - Only my drawings go to Google Drive. Before the first save test, ask me whether `G:` is my personal Google account.
-
-**Known weak spots**
-- 3D and isometric are for looking, selecting and settings. Drawing and editing stay in plan.
-- About 9% of random joints with curved walls didn't close cleanly in the prototype. The design gives those a square cut and a warning, but that isn't built yet.
-- Saving straight into the Drive folder isn't tested.
-- Whether Chrome remembers the permission for the AI connection isn't tested.
