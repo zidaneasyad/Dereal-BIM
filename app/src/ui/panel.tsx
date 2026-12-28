@@ -18,7 +18,7 @@ const WORDS: Record<string, string> = {
   refLine: 'Reference', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
   outside: 'Outside face', inside: 'Inside face', core: 'Core face',
   wrap: 'Plaster wraps', flush: 'Stops flush', bare: 'Bare core', auto: 'Automatic', apart: 'Not joined',
-  toTop: 'To the top of the wall', side: 'Opens to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', mark: 'Type mark', across: 'Spacing across', up: 'Spacing up', ledge: 'Sill outside', nearer: 'Nearer wall',
+  toTop: 'To the top of the wall', roomEdge: 'Up to', followWalls: 'Follows walls', side: 'Opens to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', mark: 'Type mark', across: 'Spacing across', up: 'Spacing up', ledge: 'Sill outside', nearer: 'Nearer wall',
 };
 const word = (t: string) => WORDS[t] ?? human(t);
 
@@ -218,7 +218,7 @@ function Body({ t }: { t: Target }) {
   return <>
     {issues.slice(0, 3).map((i) => <div class="notice g2" key={i.code + i.els}>{i.say}</div>)}
     {GROUPS.map(([g, title]) => {
-      const defs = t.spec.settings.filter((d) => d.group === g && !d.quiet && (!d.tool || d.tool === toolId.value) && EDITABLE.has(d.type));
+      const defs = t.spec.settings.filter((d) => d.group === g && !d.quiet && (!d.tool || d.tool === toolId.value) && (!d.placed || t.els.length > 0) && EDITABLE.has(d.type));
       const place = g === 'position' && t.els.length > 0, comp = g === 'build-up' && drawn;
       if (!defs.length && !place && !comp && g !== 'info') return null;
       const short = g === 'info' ? layers.value.find((l) => l.id === t.layer)?.name ?? 'Various' : defs.map((d) => brief(t, d)).filter(Boolean).slice(0, 2).join(', ');

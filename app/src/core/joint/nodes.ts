@@ -85,8 +85,10 @@ export function contactsOf(v: Bar, w: Bar): Contact[] {
 
 function landing(a: Bar, ea: End, b: Bar): Contact | null {
   const p = tip(a, ea), da = inward(a, ea), ends = b.strip.ends;
+  // An end that is left apart isn't there for the others that meet at the same point either.
+  if (([0, 1] as const).some(eb => ends[eb].apart && dist(tip(b, eb), p) <= TOL.meet)) return null;
   for (const eb of [1, 0] as const) {
-    if (ends[eb].apart || dist(tip(b, eb), p) > TOL.meet) continue;
+    if (dist(tip(b, eb), p) > TOL.meet) continue;
     const db = inward(b, eb);
     return Math.abs(Math.atan2(cross(da, db), dot(da, db))) < TOL.overlap * RAD ? { k: 'overlap', a, b } : { k: 'ends', a, ea, b, eb };
   }

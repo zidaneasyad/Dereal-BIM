@@ -12,13 +12,15 @@ function spotsOf(el: ElementRecord, d: Derived): Spots {
   let r = cache.get(d);
   if (r) return r;
   const points: { at: Pt; kind: SnapHit['kind']; part?: PartName }[] = [], lines: { line: Piece; part?: PartName }[] = [], s = el.shape;
-  const own = s.base === 'path' ? piecesOf(s, false) : s.base === 'area' ? [s.outline, ...(s.holes ?? [])].flatMap(x => piecesOf(x, true)) : [];
+  // A path linked to others, such as a dimension, isn't drawn through its own points; they'd be caught without being seen.
+  const linked = s.base === 'path' && Object.keys(el.links ?? {}).length > 0;
+  const own = linked ? [] : s.base === 'path' ? piecesOf(s, false) : s.base === 'area' ? [s.outline, ...(s.holes ?? [])].flatMap(x => piecesOf(x, true)) : [];
   own.forEach((p, i) => {
     points.push({ at: p.a, kind: s.base === 'path' && !i ? 'end' : 'corner', ...(s.base === 'path' && !i && { part: 'end.start' }) }, { at: band.at(p, band.length(p) / 2, 0), kind: 'middle' });
     if (p.turn) points.push({ at: centreOf(p), kind: 'centre' });
     lines.push({ line: p });
   });
-  if (s.base === 'path') points.push({ at: own.at(-1)!.b, kind: 'end', part: 'end.end' });
+  if (s.base === 'path' && !linked) points.push({ at: own.at(-1)!.b, kind: 'end', part: 'end.end' });
   if (s.base === 'point') points.push({ at: s.at, kind: 'centre' });
   for (const { name: part, at } of d.built.parts) {
     if (!('turn' in at)) { if (s.base !== 'path') points.push({ at, kind: 'corner', part }); continue; }

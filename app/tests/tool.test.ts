@@ -133,3 +133,62 @@ test('the preview stays within a frame with 300 walls', () => {
   console.log(`preview with 300 walls: middle ${times[30]!.toFixed(1)} ms, slowest ${times[59]!.toFixed(1)} ms`);
   expect(times[30]).toBeLessThan(16);
 });
+
+test('a dimension takes all points first, then the place of its line', () => {
+  const { tools, commands, derive, click, type, store } = open();
+  const run = (cmd: string, args: object) => { const r = commands.run([{ cmd, args: args as never }], { by: 'user' }); if (!r.ok) throw new Error(r.say); return r; };
+  run('wall.draw', { path: [[0, 0], [0, 4000]] });
+  run('wall.draw', { path: [[5000, 0], [5000, 4000]] });
+  const dims = () => [...store.project.records.values()].filter(r => r.k === 'dimension');
+  const words = (id: string) => derive.of(id)!.plans[0]!.items.flatMap(i => i.t === 'text' ? [Number(i.text)] : []);
+  tools.start('dimension.chain');
+  // On the body of each wall; then beside everything.
+  click(50, 2000); click(5050, 2000);
+  expect([dims().length, tools.state.value.step, tools.state.value.marks?.length]).toEqual([0, 0, 2]);
+  click(2500, 7000);
+  expect([dims().length, tools.state.value.step]).toEqual([0, 1]);
+  click(2500, 6000);
+  // Both walls run across the line, so each gives its two faces.
+  expect(words(dims()[0]!.id)).toEqual([130, 4870, 130]);
+  expect(tools.state.value).toMatchObject({ tool: 'dimension.chain', step: 0 });
+  // The points of the first one aren't in the way of a second one at the same places.
+  click(50, 2000); click(5050, 2000); click(2500, 7000); click(2500, 6500);
+  expect(words(dims()[1]!.id)).toEqual([130, 4870, 130]);
+  // Beside one wall: its length. A second click on the last point goes straight to the place of the line.
+  click(50, 1000); click(50, 1000); click(-900, 2000);
+  expect(words(dims()[2]!.id)).toEqual([4000]);
+  tools.start('dimension.points', { parts: { el: { el: dims()[0]!.id } } });
+  click(5000, 6000);
+  expect(words(dims()[0]!.id)).toHaveLength(2);
+  type('Escape');
+});
+
+test('a floor in a room follows its walls, until it is changed by hand', () => {
+  const { commands, store } = open();
+  const run = (cmd: string, args: object) => { const r = commands.run([{ cmd, args: args as never }], { by: 'user' }); if (!r.ok) throw new Error(r.say); return r; };
+  const at = [[0, 0], [5000, 0], [5000, 4000], [0, 4000]] as Pt[];
+  // Drawn line outside, 100 thick: clockwise, so the walls stand inside it or outside it.
+  const walls = at.map((p, i) => run('wall.draw', { path: [p, at[(i + 1) % 4]!] }).created[0]!.id);
+  const box = (id: string) => { const { pts } = (store.element(id)!.shape as unknown as { outline: { pts: Pt[] } }).outline, x = pts.map(p => p[0]), y = pts.map(p => p[1]); return [pts.length, Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)]; };
+  const follows = (id: string) => store.element(id)!.set?.followWalls ?? 'off';
+  const slab = run('slab.room', { at: [2500, 2000] }).created[0]!.id, before = box(slab);
+  run('slab.hole', { el: slab, path: [[1000, 1000], [2000, 1000], [2000, 2000], [1000, 2000]] });
+  run('edit.stretch', { part: `${walls[1]}:edge.0`, to: [6000, 2000] });
+  expect(box(slab)).toEqual([4, before[1], before[2], before[3]! + 1000, before[4]]);
+  expect((store.element(slab)!.shape as { holes?: unknown[] }).holes).toHaveLength(1);
+  store.undo();
+  expect(box(slab)).toEqual(before);
+  run('edit.settings', { els: [slab], set: { followWalls: 'outer face' } });
+  const outer = box(slab);
+  expect([outer[3]! - outer[1]!, before[3]! - before[1]!].sort()).toEqual([before[3]! - before[1]!, before[3]! - before[1]! + 260]);
+  // Moving everything keeps the tie; pushing one edge ends it.
+  run('edit.move', { els: [...walls, slab], by: [300, 0] });
+  expect(follows(slab)).toBe('outer face');
+  run('edit.stretch', { part: `${slab}:edge.1`, to: [4000, 2000] });
+  expect(follows(slab)).toBe('off');
+  const now = box(slab);
+  run('edit.stretch', { part: `${walls[1]}:edge.0`, to: [7000, 2000] });
+  expect(box(slab)).toEqual(now);
+  run('slab.attach', { els: [slab] });
+  expect(follows(slab)).toBe('inner face');
+});

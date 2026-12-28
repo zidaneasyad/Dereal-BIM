@@ -35,6 +35,13 @@ const dir = (a: number): Vec => {
 };
 const half = (a: number) => { const r = ((a % 360) + 360) % 360; return r > 180 ? r - 360 : r; };
 
+/** An opening goes round its positions: the other hinge first, then the other side. Null for anything else. */
+export function nextWay(settings: readonly SettingDef[], is: (d: SettingDef) => unknown): Record<string, string> | null {
+  const end = settings.find(d => d.type === 'end' && !d.per), side = settings.find(d => d.type === 'side' && !d.per);
+  if (side && (!end || is(end) === 'end')) return { [side.key]: is(side) === 'left' ? 'right' : 'left', ...(end && { [end.key]: 'start' }) };
+  return end ? { [end.key]: 'end' } : null;
+}
+
 export function createRunner({ store, derive, host, commands, session, specs, backdrop }: RunnerDeps): ToolRunner {
   const state = signal<ToolState>(IDLE);
   const look: ModelView = createLook(store, derive, host);
@@ -42,6 +49,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   let step = 0, first = 0; // steps before "first" came with the start and can't be undone
   let points: Record<string, Pt | undefined> = {}, parts: Record<string, PartRef | undefined> = {}, numbers: Record<string, number | undefined> = {};
   let chain: Pt[] = [];
+  let sides = new Set<Pt>(); // those of the chain that mean a whole wall, in a step with many points
   let made: { rev: number; ids: readonly Id[] }[] = []; // what each click of a chain made
   let selection: readonly Id[] = [];
   let fixed: Partial<Record<TrackerField, number>> = {}, typing: string | null = null, active = 0;
@@ -120,9 +128,9 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (inHost(s)) return aimHost(s);
     // After a place in a host only the side of the pointer counts.
     if (inHost(spec!.steps[0]) && !s.fields) return { at: pointer, snap: null };
-    const from = origin(s), r = radius(), on = session()?.snapOn.value ?? true, prev = chain.length > 1 ? minus(chain.at(-1)!, chain.at(-2)!) : null, L = prev && Math.hypot(...prev);
+    const from = origin(s), r = radius(), on = session()?.snapOn.value ?? true, many = !!spec!.steps[0]!.many, prev = !many && chain.length > 1 ? minus(chain.at(-1)!, chain.at(-2)!) : null, L = prev && Math.hypot(...prev);
     let found = snap.find(pointer, r, from, look, { on, lockDirection: lock, skip: [], lastDirection: prev && L ? [prev[0] / L, prev[1] / L] : null });
-    if (on && !lock) {
+    if (on && !lock && !many) {
       // The first point of a chain can be clicked to close it, also before anything is there.
       if (chain.length > 1 && gap(pointer, chain[0]!) <= r && !(found && POINTS.includes(found.kind) && gap(pointer, found.at) < gap(pointer, chain[0]!))) found = { at: chain[0]!, kind: 'end' };
       // Along a direction, the place straight above or beside the first point is caught, so the last corner closes square.
@@ -201,6 +209,19 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     return null;
   }
 
+  /** In a step with many points: a point of something, the wall under the pointer, or null beside everything. */
+  function mark(): { readonly at: Pt; readonly side: boolean } | null {
+    const { at, snap: s } = aim();
+    if (!at || !pointer) return null;
+    // The middle of a wall says nothing about which measure is wanted.
+    if (s && POINTS.includes(s.kind) && !(s.kind === 'middle' && s.of && derive.of(s.of.el)?.placed.strip)) return { at, side: false };
+    const wall = hit.at(pointer, radius(), look, 'all').some(h => derive.of(h.id)?.placed.strip);
+    return wall ? { at: pointer, side: true } : s ? { at, side: false } : null;
+  }
+  /** One wall is already two points. */
+  const enough = () => chain.length > 1 || sides.size > 0;
+  const toNext = () => { step++; held = null; lock = null; clearTyping(); show(); };
+
   /** Where a clicked point lies along the chosen line, for steps that need a distance instead of a place. */
   function along(key: string, at: Pt): Record<string, number> {
     const el = parts.part && store.element(parts.part.el);
@@ -214,7 +235,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (s?.ask === 'number') { delete n[s.fields?.[0] ?? '']; n[s.key] = measure(s.fields![0]!, s, at); }
     if ((s?.ask === 'part' || s?.ask === 'element') && !p[s.key]) p[s.key] = pick(s) ?? undefined;
     if (s?.only && inHost(s) && at && carrier) p[s.key] = { el: carrier.id };
-    return { points, parts: p, numbers: n, chain, settings: settings(), story: storyNow(), selection };
+    return { points, parts: p, numbers: n, chain, sides: [...sides], settings: settings(), story: storyNow(), selection };
   }
   function storyNow(): Id { return session()?.view.value.story || [...store.project.records.values()].find(r => r.k === 'story')?.id || ''; }
 
@@ -223,7 +244,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (!spec || !s) return;
     const { at, snap: marker } = aim(), typedNow = typed();
     let calls: readonly CommandCall[] | null = null;
-    if (pointer || s.ask === 'number') calls = spec.calls(known(at), s.ask === 'point' ? at : null);
+    if (!s.many && (pointer || s.ask === 'number')) calls = spec.calls(known(at), s.ask === 'point' ? at : null);
     const key = calls ? JSON.stringify(calls) : '';
     // The same question at the same state of the drawing has the same answer.
     if (shown?.key !== key || shown.rev !== store.rev) {
@@ -231,7 +252,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       shown = { key, rev: store.rev, preview: r?.result.ok ? r.derive : null, made: r?.result.ok ? r.result.created[0]?.id : undefined, refusal: r && !r.result.ok && !quiet ? r.result : null };
     }
     state.value = {
-      tool: spec.id, step, prompt: s.prompt, snap: marker, preview: shown.preview, refusal: refusal ?? shown.refusal,
+      tool: spec.id, step, prompt: s.prompt, snap: marker, ...(spec.steps[0]!.many && { marks: [...chain] }), preview: shown.preview, refusal: refusal ?? shown.refusal,
       tracker: fieldsOf(s).map((field, i) => ({ field, value: measure(field, s, at), fixed: fixed[field] !== undefined || (i === active && !!typing && typedNow[field] !== undefined), typing: i === active ? typing : null })),
     };
   }
@@ -250,14 +271,14 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   function stop(): void {
     stopWatching?.();
     stopWatching = null; spec = null; shown = null; refusal = null; held = null; lock = null; rest = null;
-    chain = []; made = [];
+    chain = []; sides = new Set(); made = [];
     clearTyping();
     state.value = IDLE;
   }
   /** Back to the first question, with the same tool. */
   function restart(): void {
     const kept = Object.fromEntries(spec!.steps.slice(0, first).map(s => [s.key, parts[s.key]]));
-    step = first; points = {}; parts = kept; numbers = {}; chain = []; made = []; held = null; lock = null;
+    step = first; points = {}; parts = kept; numbers = {}; chain = []; sides = new Set(); made = []; held = null; lock = null;
     clearTyping();
     show();
   }
@@ -309,6 +330,13 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (!spec) return;
     if (!s) return stop();
     refusal = null;
+    if (s.many) {
+      const m = mark(), last = chain.at(-1);
+      if (enough() && (!m || (last && gap(last, m.at) <= radius() / 2))) return toNext();
+      if (!m) refusal = no('not-found', `There is nothing to measure here. ${s.prompt}`);
+      else if (!chain.some(p => gap(p, m.at) < 1)) { chain.push(m.at); if (m.side) sides.add(m.at); }
+      return show();
+    }
     const { at } = aim();
     if (s.ask === 'point') {
       if (!at) { if (inHost(s)) { refusal = no('not-found', `There is nothing here it can sit in. ${s.prompt}`); show(); } return; }
@@ -334,7 +362,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
 
   function back(): void {
     if (typing !== null || Object.keys(fixed).length) { clearTyping(); return show(); }
-    if (spec!.then === 'chain' && chain.length) return restart();
+    if ((spec!.then === 'chain' || now()?.many) && chain.length) return restart();
     if (step <= first) return stop();
     step--;
     const s = now()!;
@@ -394,11 +422,13 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       if (k === 'Enter') {
         if (typing && read(fields[active]!, typing) === null) { refusal = no('bad-argument', `"${typing}" isn't a number. Type something like 3000 or 3000/2.`); return show(); }
         if (typing !== null || Object.keys(fixed).length || s.ask === 'number') return click();
+        if (s.many && enough()) return toNext();
         if (spec.then === 'chain' && chain.length) return restart();
         return step > first ? click() : stop();
       }
       if (k === 'Backspace') {
         if (typing) { typing = typing.slice(0, -1) || null; return show(); }
+        if (s.many) { const p = chain.pop(); if (p) sides.delete(p); return show(); }
         const m = made.at(-1);
         if (m && m.rev === store.rev) return void store.undo();
         return step > first || Object.keys(fixed).length ? back() : undefined;
@@ -408,11 +438,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
         const own = [...host.modules.values()].find(m => m.tools.includes(spec!)), set = settings();
         const put = (more: ToolInput['settings']['set']) => { session()?.setPicked({ ...set, set: { ...set.set, ...more } }); show(); };
         if (own?.settings.some(d => d.key === 'flip')) return put({ flip: !set.set.flip });
-        // An opening goes round its positions: the other hinge first, then the other side.
-        const end = own?.settings.find(d => d.type === 'end' && !d.per), side = own?.settings.find(d => d.type === 'side' && !d.per), is = (d: SettingDef) => valueOf(store, { k: own!.kind, set: set.set } as ElementRecord, d);
-        if (side && (!end || is(end) === 'end')) return put({ [side.key]: is(side) === 'left' ? 'right' : 'left', ...(end && { [end.key]: 'start' }) });
-        if (end) put({ [end.key]: 'end' });
-        return;
+        const next = own && nextWay(own.settings, d => valueOf(store, { k: own.kind, set: set.set } as ElementRecord, d));
+        return next ? put(next) : undefined;
       }
       if (!fields.length) return;
       if (k === 'Tab') {

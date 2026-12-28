@@ -187,9 +187,10 @@ function choose(hit: HitResult | undefined, shift: boolean, at: Pt | null) {
 let swallow = false;
 /** A click on the drawing that only closed a list does nothing else. */
 export const swallowNext = () => { swallow = true; };
-let middle = 0, held: { x: number; y: number; turn: boolean; sum: number } | null = null, last = 0;
+let middle = 0, held: { x: number; y: number; turn: boolean; sum: number } | null = null, last = { t: 0, x: 0, y: 0 };
 
 function press(e: PointerEvent) {
+  mouse.x = e.clientX; mouse.y = e.clientY; mouse.over = true;
   if (e.button === 1) {
     e.preventDefault();
     if (e.timeStamp - middle < 380) { middle = 0; leave(); fit(); return; }
@@ -203,8 +204,8 @@ function press(e: PointerEvent) {
   if (e.button || swallow) { swallow = false; return; }
   // What was typed in the panel counts for this click too.
   if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
-  const p = ground(e.clientX, e.clientY), twice = e.timeStamp - last < 380;
-  last = e.timeStamp;
+  const p = ground(e.clientX, e.clientY), twice = e.timeStamp - last.t < 380 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6;
+  last = { t: e.timeStamp, x: e.clientX, y: e.clientY };
   if (onSheet.value) { if (p) sheetCanvas?.press(p, twice); return; }
   if (toolId.value && p) { app.tools.move(p, { shift: e.shiftKey }); app.tools.click(); focusWords(); return; }
   if (viewName.value !== 'plan') {
@@ -312,7 +313,9 @@ const number = (f: TrackerField, v: number) => (f === 'angle' ? `${showDeg(Math.
 /** Shows what the runner knows. Digits reach the runner from anywhere, so nothing has to be clicked here, and it never catches a click. */
 export function Tracker() {
   const ref = useRef<HTMLDivElement>(null), s = live(app.tools.state).value, fields = s.tracker;
-  const words = s.refusal?.say ?? (fields.length || itemOf(s.tool)?.draws ? '' : s.prompt), on = inPlan.value && !!s.tool && (fields.length > 0 || !!words);
+  // Drawing explains itself; collecting points, or working on something that is there, needs a word.
+  const plain = itemOf(s.tool)?.draws && !s.marks?.length && app.toolSpecs.find((t) => t.id === s.tool)?.steps[0]?.ask === 'point';
+  const words = s.refusal?.say ?? (fields.length || plain ? '' : s.prompt), on = inPlan.value && !!s.tool && (fields.length > 0 || !!words);
   useLayoutEffect(() => {
     track.el = on ? ref.current : null;
     if (track.el) { track.w = track.el.offsetWidth; track.h = track.el.offsetHeight; seatTracker(); }
@@ -342,7 +345,8 @@ export function SelectBox() {
 }
 
 const QUICK: Record<string, readonly [string, string]> = { 'wall.reverse': ['Swap outside and inside', 'flip'], 'door.centre': ['Centre between the walls', 'onlines'], 'window.centre': ['Centre between the walls', 'onlines'], 'opening.centre': ['Centre between the walls', 'onlines'],
-  'door.flip': ['Flip side', 'flip'], 'door.hinge': ['Swap hinge', 'mirror'], 'window.flip': ['Flip side', 'flip'], 'window.hinge': ['Swap hinge', 'mirror'] };
+  'door.flip': ['Flip side', 'flip'], 'door.hinge': ['Swap hinge', 'mirror'], 'window.flip': ['Flip side', 'flip'], 'window.hinge': ['Swap hinge', 'mirror'],
+  'slab.attach': ['Follow the walls of this room', 'lock'], 'slab.detach': ['Let go of the walls', 'unlock'] };
 /** Join or leave apart, at an end that meets something. */
 function jointHere(el: ElementRecord, part: string) {
   const i = part === 'end.start' ? 0 : 1, cmd = `${el.k}.jointOverride`;
@@ -359,7 +363,7 @@ const spot = computed(() => {
   const changes = tools((s) => (!s.only?.base || s.only.base.includes(el.shape.base)) && (s.ask === 'part' || s.ask === 'element') && (s.only?.part ? s.only.part === what || (s.only.part === 'end' && what === 'corner') : s.ask === 'element' && what !== 'end' && what !== 'corner'));
   return [
     ...(kind === 'end' ? jointHere(el, p.part!) : []),
-    ...quickCommands(el.k).slice(0, 3).map((c) => ({ name: QUICK[c.name]?.[0] ?? human(c.name.replace(/^.*\./, '')), icon: QUICK[c.name]?.[1] ?? 'flip', run: () => runQuick(c.name, [el.id]) })),
+    ...quickCommands(el.k).filter((c) => c.name !== (app.resolve(el).set.followWalls === 'off' ? 'slab.detach' : 'slab.attach')).slice(0, 3).map((c) => ({ name: QUICK[c.name]?.[0] ?? human(c.name.replace(/^.*\./, '')), icon: QUICK[c.name]?.[1] ?? 'flip', run: () => runQuick(c.name, [el.id]) })),
     // What its own tool can do to an element that is there, such as cutting a hole in this floor.
     ...allItems().flatMap((i) => (i.draws && i.id === el.k ? i.specs.filter((s) => s.steps[0]?.ask === 'element' && s.steps[0].only).map((spec) => ({ name: human(spec.mode ?? i.name), icon: 'opening', run: () => use(i, spec, withPart(spec, el.id)) })) : [])),
     ...changes.map(({ item, spec }) => ({ name: item.name, icon: item.icon, run: () => use(item, spec, withPart(spec, el.id, p.part)) })),

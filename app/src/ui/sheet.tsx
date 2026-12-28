@@ -4,9 +4,9 @@ import type { ComponentChildren } from 'preact';
 import type { ArgValue, Id, PublisherRecord, SheetRecord, ViewRecord } from '../contracts';
 import { chosen, panning, placing } from '../sheet/canvas';
 import { PAPER, projectFields, titleFields } from '../sheet/paper';
-import { scaleOf } from '../sheet/view';
+import { problemsOn, scaleOf } from '../sheet/view';
 import { Field, Num, Option, Pick, Row, Seg, Switch } from './fields';
-import { app, call, onSheet, parseDeg, rev, run, say, sheets, views } from './state';
+import { app, call, labelOf, onSheet, parseDeg, rev, run, say, sheets, views } from './state';
 import './sheet.css';
 
 /** Like a field, but it can be emptied. */
@@ -120,7 +120,7 @@ export function Publisher({ back }: { back(): void }) {
     while (used.includes(`Set ${n}`)) n++;
     save({ name: `Set ${n}` }, { ...READY, id: undefined });
   };
-  const head = <Option name="Back to views" run={back} />;
+  const head = <Option name="Back to views" run={back} />, wrong = problemsOn(app, chosenSheets), n = wrong.length;
   if (!all.length) return <>{head}<div class="pub"><p>There are no layouts yet. Make one with "New layout" first.</p></div></>;
   return <>
     {head}
@@ -142,6 +142,7 @@ export function Publisher({ back }: { back(): void }) {
         {set.id && <button class="act g2" onClick={() => { run(call('publisher.delete', { publisher: set.id! })); }}>Delete set</button>}
       </div>
       {!chosenSheets.length && <p>Switch on at least one layout.</p>}
+      {n > 0 && <p role="status">{n === 1 ? '1 element on these layouts has a problem' : `${n} elements on these layouts have a problem`}: {wrong.slice(0, 3).map(labelOf).join(', ')}{n > 3 && ' and more'}. You can still publish.</p>}
       <button class="act main g2 go" disabled={busy.value || !chosenSheets.length}
         onClick={() => making(async () => (await import('../sheet/publish')).publishSet(app, set))}>{busy.value ? 'Publishing' : 'Publish'}</button>
     </div>

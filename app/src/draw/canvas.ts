@@ -322,6 +322,9 @@ export function createCanvas(app: App): Canvas {
       }
     }
 
+    ctx.fillStyle = p.accent;
+    for (const m of state.marks ?? []) { ctx.beginPath(); ctx.arc(X(m[0]), Y(m[1]), 4, 0, Math.PI * 2); ctx.fill(); }
+
     const snap = state.tool ? state.snap : null;
     if (snap) {
       const x = X(snap.at[0]), y = Y(snap.at[1]);

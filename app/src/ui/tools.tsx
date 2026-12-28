@@ -1,5 +1,6 @@
 import { batch, computed, signal } from '@preact/signals';
 import type { Id, Kind, Shape, ToolInput, ToolSpec } from '../contracts';
+import { nextWay } from '../core/tool/runner';
 import { app, call, gear, has, human, menu, palette, run, selected, session, toolId, viewName } from './state';
 
 /** Name, key and icon. The arrays below are the fixed order of the dock: one array is one button, null is a divider. */
@@ -124,9 +125,14 @@ export const runQuick = (cmd: string, ids: readonly Id[]) => {
   const many = app.commands.specs.get(cmd)?.args.some((a) => a.name === 'els');
   run(...(many ? [call(cmd, { els: ids })] : ids.map((el) => call(cmd, { el }))));
 };
-/** Space: the first command that turns the element round. */
+/** Space: an opening takes its next position, as while placing it; anything else gets the first command that turns it round. */
 export function flip() {
   const kinds = [...new Set(selected.value.map((e) => e.k))];
+  const turns = selected.value.flatMap((e) => {
+    const next = e.shape.base === 'hole' && nextWay(app.host.modules.get(e.k)?.settings ?? [], (d) => app.resolve(e).set[d.key]);
+    return next ? [call('edit.settings', { els: [e.id], set: next })] : [];
+  });
+  if (turns.length) return void run(...turns);
   for (const k of kinds) {
     const c = quickCommands(k).find((q) => /\.(flip|reverse)$/.test(q.name));
     if (c) runQuick(c.name, selected.value.filter((e) => e.k === k).map((e) => e.id));

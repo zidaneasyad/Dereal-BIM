@@ -147,6 +147,12 @@ export function createCommands(store: Store, derive: DeriveApi, host: ModuleHost
         return done({ call, ...no('failed', `${human(cmd)} failed: ${e instanceof Error ? e.message : e}. Nothing was changed.`) });
       }
     }
+    // Floors that follow walls, and the like. Hiding a layer changes no shape, so it doesn't count.
+    if ([...changes.values()].some(c => [c.before, c.after].some(r => r && (isElement(r) || r.k === 'composite' || r.k === 'defaults')))) for (const m of host.modules.values()) if (m.follow) {
+      const tx = draft.begin('follow', 'user');
+      try { m.follow(tx, look, changes); } catch (e) { console.error(e); continue; }
+      take(draft.commit(tx) as StoreCommit);
+    }
     // New elements get the next free number of their kind.
     const fresh = [...changes.values()].flatMap(c => !c.before && isElement(c.after) && !c.after.label && host.modules.get(c.after.k)?.labelPrefix ? [c.after] : []);
     if (fresh.length) {

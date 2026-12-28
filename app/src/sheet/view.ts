@@ -186,6 +186,21 @@ export function defaultFrame(app: App, sheet: SheetRecord, v: ViewRecord): { rea
   return { scale, size: [fit(e.w, aw, 120), fit(e.h, ah, 90)] };
 }
 
+/** Elements with a warning or an error that show in a view on these sheets. */
+export function problemsOn(app: App, sheets: readonly SheetRecord[]): ElementRecord[] {
+  const out = new Map<Id, ElementRecord>();
+  for (const p of sheets.flatMap(s => s.placed)) {
+    const v = app.store.get(p.view) as ViewRecord | undefined;
+    if (!v) continue;
+    const s = seen(app, v), scale = scaleOf(app, p), [cx, cy] = centreOf(app, p, v), w = p.size[0] * scale / 2, h = p.size[1] * scale / 2;
+    for (const i of s.derive.issues()) {
+      const e = i.level === 'note' ? undefined : s.store.element(i.els[0] ?? ''), b = e && visible(app, s, e.id)?.placed.box;
+      if (e && b && (v.view !== 'plan' || (b[0] < cx + w && b[2] > cx - w && b[1] < cy + h && b[3] > cy - h))) out.set(e.id, e);
+    }
+  }
+  return [...out.values()];
+}
+
 /** Everything on a sheet, on white paper. picture: what stands in the frame of a 3D view. */
 export function sheetOps(app: App, sheet: SheetRecord, picture: (p: PlacedView, v: ViewRecord) => Op | null): Op[] {
   const scales = new Set<number>(), body: Op[] = [];

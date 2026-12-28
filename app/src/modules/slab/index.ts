@@ -1,11 +1,12 @@
 /** Slab: a floor with a thickness. Its top is at `level` above the story. */
 import '../../abilities/section';
-import type { AreaShape, CompositeRecord, ElementRecord, LayerRecord, Loop, ModuleSpec, PartRef, PlanItem, Pt, Ring, ToolInput, ToolSpec } from '../../contracts';
+import type { AreaShape, CompositeRecord, ElementRecord, Id, LayerRecord, Loop, ModelView, ModuleSpec, PartRef, Piece, PlanItem, Pt, Ring, ToolInput, ToolSpec } from '../../contracts';
 import { checkSet, checkType, model } from '../../core/command/list';
 import { areaSpots } from '../../core/edit/stretch';
-import { gap, no, piecesOf } from '../../core/edit/transform';
+import { elementsOf, gap, layerOf, nameOf, no, piecesOf, valueOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
-import { boxOf, inLoop, loopArea } from '../../core/geo/region';
+import { boxesTouch, boxOf, centroid, growBox, inLoop, loopArea } from '../../core/geo/region';
+import { type Beside, type Edge, outlineOf, roomAt } from '../../core/geo/room';
 import { hatch } from '../../draw/hatch';
 import { ensureDefaults } from '../../library/start';
 
@@ -21,6 +22,50 @@ const regionOf = (shape: unknown): readonly Loop[] => {
   return [loopOf(s.outline, false), ...(s.holes ?? []).map(h => loopOf(h, true))];
 };
 const thickness = (set: Record<string, unknown>, c: CompositeRecord | null) => (set.thickness as number) || (c?.skins.reduce((n, s) => n + s.t, 0) ?? 120);
+
+// ───────────── following the walls around a room
+
+/** Only what is cut at plan height closes a room. */
+const CUT = 1100;
+/** The outline of the closed room around the first of these places that has one. */
+function roomAround(look: ModelView, story: Id | undefined, places: readonly Pt[], near: Ring | null, to: Edge): Ring | null {
+  const walls: Beside[] = [], lines: Piece[] = [], box = near && boxOf(piecesOf(near, true));
+  for (const el of elementsOf(look.store)) {
+    if (el.story !== story || el.shape.base !== 'path') continue;
+    const d = look.derive.of(el.id), layers = d?.placed.strip?.layers;
+    // With a wall out of sight the room looks open or bigger than it is; the floor then stays as it was.
+    if (!d && box && look.modules.get(el.k)?.joins && boxesTouch(box, boxOf(piecesOf(el.shape, false)))) return null;
+    lines.push(...(d?.placed.offers.divides ?? d?.built.offers.divides ?? []));
+    if (!layers) continue;
+    const faces = (d!.built.offers.faces ?? []).filter(f => f.z[0] <= CUT && f.z[1] >= CUT).map(f => f.line), core = layers.filter(l => l.core);
+    if (!faces.length) continue;
+    lines.push(...faces);
+    walls.push({ axis: d!.placed.strip!.axis, face: [layers[0]!.t0, layers.at(-1)!.t1], core: [core[0]!.t0, core.at(-1)!.t1] });
+  }
+  const inWall = (p: Pt) => walls.some(w => { const [s, t] = band.st(w.axis, p); return s >= 0 && s <= band.length(w.axis) && t >= w.face[0] && t <= w.face[1]; });
+  // Close by first: a room that lies inside the searched box is the right one, because nothing outside the box can cross it.
+  const boxes = lines.map(l => boxOf([l]));
+  for (const p of places) if (!inWall(p)) for (const by of [500, 4000, 16000, Infinity]) {
+    const reach = growBox(box ?? [p[0], p[1], p[0], p[1]], by), room = roomAt(lines.filter((_, i) => boxesTouch(boxes[i]!, reach)), p), b = room && boxOf(room[0]!);
+    if (b && b[0] >= reach[0] && b[1] >= reach[1] && b[2] <= reach[2] && b[3] <= reach[3]) return outlineOf(room[0]!, walls, to);
+  }
+  return null;
+}
+/** Points inside an outline, the middle first: a wall may just have come to stand on it. */
+function inside(r: Ring): Pt[] {
+  const l = loopOf(r, false), m = centroid([l]);
+  return [m, ...r.pts.flatMap(p => [0.5, 0.95].map((k): Pt => [p[0] + (m[0] - p[0]) * k, p[1] + (m[1] - p[1]) * k]))].filter(p => inLoop(l, p[0], p[1]));
+}
+const alike = (a: Ring, b: Ring) => a.pts.length === b.pts.length && a.pts.every((p, i) => {
+  const k = b.pts.findIndex(q => gap(p, q) < 1);
+  return k >= 0 && Math.abs((a.turns?.[i] ?? 0) - (b.turns?.[k] ?? 0)) < 0.1;
+});
+/** Starts at the corner nearest to the old first one, so the edges keep their numbers. */
+function from(r: Ring, old: Ring): Ring {
+  const k = r.pts.reduce((n, p, i) => gap(p, old.pts[0]!) < gap(r.pts[n]!, old.pts[0]!) ? i : n, 0), turn = <T,>(l: readonly T[]) => [...l.slice(k), ...l.slice(0, k)];
+  return { pts: turn(r.pts), ...(r.turns && { turns: turn(r.turns) }) };
+}
+const FOLLOW = { key: 'followWalls', type: 'choice', choices: ['off', 'inner face', 'core', 'outer face'], initial: 'off', group: 'shape', placed: true } as const;
 
 const draw = (k: ToolInput, path: readonly Pt[]) => {
   const { type, layer, set } = k.settings;
@@ -49,7 +94,15 @@ const tools: readonly ToolSpec[] = [
     },
   },
   {
-    id: 'slab.hole', command: 'slab.hole', mode: 'hole', then: 'finish',
+    id: 'slab.room', command: 'slab.room', mode: 'in a room', then: 'again',
+    steps: [{ key: 'at', ask: 'point', prompt: 'Click inside a closed room' }],
+    calls(k, cursor) {
+      const at = k.points.at ?? cursor, { type, layer, set } = k.settings;
+      return at ? [{ cmd: 'slab.room', args: { at, story: k.story, set, ...(type && { type }), ...(layer && { layer }) } }] : null;
+    },
+  },
+  {
+    id: 'slab.hole', command: 'slab.hole', mode: 'cut a hole', then: 'finish',
     steps: [{ key: 'slab', ask: 'element', only: { base: ['area'] }, prompt: 'The slab to cut' }, ...corners],
     calls(k, cursor) {
       const el = k.parts.slab?.el, a = k.points.start, b = k.points.end ?? cursor;
@@ -62,6 +115,8 @@ const spec: ModuleSpec = {
   typeFrom: { library: 'composite', first: 'c-lantai-120' }, offers: ['volume', 'faces', 'section'],
   settings: [
     { key: 'level', type: 'mm', initial: 0, min: -30000, max: 30000, group: 'position' },
+    FOLLOW,
+    { key: 'roomEdge', type: 'choice', choices: ['inner face', 'core', 'outer face'], initial: 'inner face', group: 'shape', tool: 'slab.room' },
     // 0 = as thick as the composite.
     { key: 'thickness', type: 'mm', initial: 0, min: 0, max: 2000, group: 'build-up' },
     { key: 'pattern', type: 'choice', choices: ['none', '600', '400', '300'], initial: 'none', group: 'look' },
@@ -100,10 +155,53 @@ const spec: ModuleSpec = {
     for (const l of region.slice(1)) out.push({ t: 'line', pieces: [{ a: l[0]!.a, b: l[Math.floor(l.length / 2)]!.a, turn: 0 }], pen: 'below' });
     return out;
   },
+  /** An outline that was changed by hand and no longer fits the room lets go of it; any other one is worked out again. */
+  follow(tx, look, changed) {
+    // Only what changed beside a floor can change its room. A library change can be anywhere.
+    const places = [...changed.values()].flatMap(c => [c.before, c.after]).flatMap(e => e && 'shape' in e && e.shape.base === 'path' ? [growBox(boxOf(piecesOf(e.shape, false)), 1000)] : []);
+    const everywhere = [...changed.values()].some(c => !('shape' in (c.after ?? c.before)!));
+    for (const el of elementsOf(look.store)) {
+      if (el.k !== KIND) continue;
+      const to = valueOf(look.store, el, FOLLOW), was = changed.get(el.id), old = (el.shape as { outline: Ring }).outline;
+      if (to === 'off' || layerOf(el, look.store, look.modules)?.locked) continue;
+      if (!was && !everywhere && !places.some(b => boxesTouch(b, boxOf(piecesOf(old, true))))) continue;
+      const next = roomAround(look, el.story, inside(old), old, to as Edge), before = was?.before as ElementRecord | undefined;
+      const byHand = was && !(before && JSON.stringify((before.shape as { outline: Ring }).outline) === JSON.stringify(old));
+      if (next && alike(next, old)) continue;
+      if (byHand) tx.patchSettings(el.id, { [FOLLOW.key]: 'off' });
+      else if (next) tx.following(() => tx.patchShape(el.id, { outline: { turns: null, ...from(next, old) } as unknown as Ring }));
+    }
+  },
   commands: [
+    model('slab.room', 'at:point type?:text layer?:layer story?:story set?:settings', (tx, a, look) => {
+      const bad = checkSet(spec, a.set ?? {}), { roomEdge, ...set } = (a.set ?? {}) as Record<string, string>;
+      if (bad) return bad;
+      set[FOLLOW.key] = roomEdge ?? 'inner face';
+      const layer = look.store.get(a.layer ?? spec.defaultLayer) as LayerRecord | undefined;
+      if (layer?.hidden || layer?.locked) return no('locked', `The layer ${layer.name} is hidden or locked.`);
+      const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
+      const outline = roomAround(look, story, [a.at], null, set[FOLLOW.key] as Edge);
+      if (!outline) return no('not-found', 'There is no closed room here. Click inside a room with walls all around it.');
+      const type = a.type && checkType(look, spec, a.type);
+      if (type && typeof type !== 'string') return type;
+      ensureDefaults(tx, spec);
+      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), ...(type && { type }), shape: { base: 'area', outline }, set });
+    }),
+    model('slab.attach', 'els:elements', (tx, a, look) => {
+      for (const { el: id } of a.els as PartRef[]) {
+        const el = tx.element(id)!;
+        if (el.k !== KIND) return no('not-for-this-element', `${nameOf(el)} isn't a slab.`);
+        const old = (el.shape as { outline: Ring }).outline;
+        if (!roomAround(look, el.story, inside(old), old, 'inner face')) return no('not-found', `There is no closed room around the middle of ${nameOf(el)}.`);
+        tx.patchSettings(id, { [FOLLOW.key]: 'inner face' });
+      }
+    }),
+    model('slab.detach', 'els:elements', (tx, a) => {
+      for (const { el: id } of a.els as PartRef[]) if (tx.element(id)!.k === KIND) tx.patchSettings(id, { [FOLLOW.key]: 'off' });
+    }),
     model('slab.draw', 'path:points type?:text layer?:layer story?:story set?:settings', (tx, a, look) => {
       const path = a.path as Pt[], pts = path.filter((p, i) => !path.slice(0, i).some(q => same(p, q)));
-      const set = (a.set ?? {}) as Record<string, string>, bad = checkSet(spec, set);
+      const { roomEdge: _, ...set } = (a.set ?? {}) as Record<string, string>, bad = checkSet(spec, set);
       if (bad) return bad;
       const layer = look.store.get(a.layer ?? spec.defaultLayer) as LayerRecord | undefined;
       if (layer?.hidden || layer?.locked) return no('locked', `The layer ${layer.name} is hidden or locked.`);
@@ -120,7 +218,7 @@ const spec: ModuleSpec = {
       if (type && typeof type !== 'string') return type;
       ensureDefaults(tx, spec);
       const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
-      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), ...(type && { type }), shape: { base: 'area', outline: { pts } }, set });
+      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), ...(type && { type }), shape: { base: 'area', outline: { pts } }, set: { ...set, [FOLLOW.key]: 'off' } });
     }),
     model('slab.hole', 'el:element path?:points remove?:count', (tx, a, look) => {
       const el = tx.element((a.el as PartRef).el)!;

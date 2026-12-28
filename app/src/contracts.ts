@@ -634,6 +634,8 @@ export interface ModuleSpec {
   /** How it looks in plan at one cut height. Asked once per cut that touches the element; the core trims the result to the cut's area. */
   plan(el: ResolvedElement, placed: Placed, joined: Joined | null, cut: Cut, ask: Ask): readonly PlanItem[];
 
+  /** After every change to elements, in the same undo step: brings its elements in line with what stands around them. */
+  follow?(tx: Tx, look: ModelView, changed: ReadonlyMap<Id, { readonly before?: AnyRecord; readonly after?: AnyRecord }>): void;
   readonly commands: readonly CommandSpec[];
   readonly tools: readonly ToolSpec[];
   /** From version n to n + 1. One entry for each older version. */
@@ -682,6 +684,8 @@ export interface SettingDef {
   readonly quiet?: true;
   /** Only this tool reads it, so it shows while that tool runs and never for a placed element. */
   readonly tool?: string;
+  /** The other way round: only for a placed element, never while drawing one. */
+  readonly placed?: true;
 }
 export type ValueType =
   | 'mm' | 'deg' | 'number' | 'count' | 'choice' | 'yes-no' | 'text'
@@ -1142,6 +1146,8 @@ export interface ToolStep {
   /** Clickable only when this is true. */
   readonly only?: { readonly base?: readonly Shape['base'][]; readonly part?: 'end' | 'edge' | 'corner' };
   readonly optional?: true;
+  /** Any number of points on elements, until Enter, a second click on the last one, or a click beside everything. They come in chain and sides. */
+  readonly many?: true;
   readonly prompt: string;
 }
 export type TrackerField = 'length' | 'angle' | 'x' | 'y' | 'radius' | 'height' | 'width' | 'distance' | 'count' | 'spacing';
@@ -1151,6 +1157,8 @@ export interface ToolInput {
   readonly numbers: { readonly [key: string]: number | undefined };
   /** Chain so far. */
   readonly chain: readonly Pt[];
+  /** Places on the side or body of a wall, clicked in a step with many points: the whole wall is meant. */
+  readonly sides?: readonly Pt[];
   /** The tool's current settings: picked up, chosen in the panel, or from a favorite. */
   readonly settings: { readonly type?: Id; readonly layer?: Id; readonly set: Settings };
   readonly story: Id;
@@ -1172,6 +1180,8 @@ export interface ToolState {
   readonly prompt: string;
   readonly tracker: readonly { readonly field: TrackerField; readonly value: number; readonly fixed: boolean; readonly typing: string | null }[];
   readonly snap: SnapHit | null;
+  /** Points clicked so far in a step with many points. */
+  readonly marks?: readonly Pt[];
   readonly preview: DeriveApi | null;
   readonly refusal: Refusal | null;
 }
