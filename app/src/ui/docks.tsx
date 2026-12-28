@@ -1,3 +1,4 @@
+import { openLibrary } from './library';
 import type { TargetedMouseEvent } from 'preact';
 import { computed, signal } from '@preact/signals';
 import type { ViewName, StoredFile } from '../contracts';
@@ -142,6 +143,7 @@ export function openProject(by: Element) {
       {has('file.new') && <Option name="New project" k="Ctrl+N" run={newProject} />}
       {has('file.open') && <Option name="Open file" k="Ctrl+O" run={openFile} />}
       {has('file.save') && <Option name="Save file" k="Ctrl+S" run={saveFile} />}
+      {has('library.composite') && <Option name="Composites and materials" run={() => openLibrary('composites')} />}
       <Files title="Projects" list={files.value.others} words={nameOf} />
       <Files title="Earlier versions, open as a copy" list={files.value.copies} words={timeOf} />
     </>,

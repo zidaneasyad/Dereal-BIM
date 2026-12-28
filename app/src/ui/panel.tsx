@@ -95,7 +95,7 @@ function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null
   const label = word(def.key) + (tag ? `, ${tag}` : '');
   const n = typeof value === 'number' ? value : null, t = value === null ? null : String(value);
   switch (def.type) {
-    case 'mm': return <Num label={label} value={n} set={set} min={def.min} max={def.max} />;
+    case 'mm': return <Num label={label} value={n} set={set} min={def.min} max={def.max} {...(def.zero && { show: (v: number) => (v ? show(v) : def.zero!) })} />;
     case 'deg': return <Num label={label} value={n} set={set} min={def.min} max={def.max} show={showDeg} parse={parseDeg} step={1} unit="°" />;
     case 'number': return <Num label={label} value={n} set={set} min={def.min} max={def.max} show={showDeg} parse={parseDeg} step={1} />;
     case 'count': return <Num label={label} value={n} set={(v) => set(Math.round(v))} min={def.min} max={def.max} show={(v) => String(Math.round(v))} parse={parseDeg} step={1} />;

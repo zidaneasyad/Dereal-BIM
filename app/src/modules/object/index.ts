@@ -73,8 +73,8 @@ const spec: ModuleSpec = {
   settings: [
     { key: 'block', type: 'choice', choices: Object.keys(BLOCKS), initial: 'single-bed', group: 'shape' },
     // 0 = the block's own size.
-    { key: 'width', type: 'mm', initial: 0, min: 0, max: 6000, group: 'shape' },
-    { key: 'depth', type: 'mm', initial: 0, min: 0, max: 6000, group: 'shape' },
+    { key: 'width', type: 'mm', zero: 'Own size', initial: 0, min: 0, max: 6000, group: 'shape' },
+    { key: 'depth', type: 'mm', zero: 'Own size', initial: 0, min: 0, max: 6000, group: 'shape' },
     { key: 'flip', type: 'yes-no', initial: false, group: 'position' },
     { key: 'offset', type: 'mm', initial: 0, min: -3000, max: 30000, group: 'position' },
   ],

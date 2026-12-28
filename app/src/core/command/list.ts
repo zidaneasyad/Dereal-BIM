@@ -246,8 +246,11 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       if (failed(m)) return m;
       if (a.do === 'delete') {
         const used = all<CompositeRecord>(look, 'composite').filter(c => c.skins.some(s => s.mat === m.id));
-        if (used.length && (!a.replaceBy || a.replaceBy === m.id)) return no('in-use', `${m.name} is used in ${used.map(c => c.name).join(', ')}. Name another material in "replaceBy".`);
+        // Elements, defaults and favorites can name a material directly, such as a column.
+        const direct = [...look.store.project.records.values()].filter(r => 'set' in r && r.set && Object.values(r.set).includes(m.id)) as { readonly set: Settings }[];
+        if ((used.length || direct.length) && (!a.replaceBy || a.replaceBy === m.id)) return no('in-use', `${m.name} is used in ${[...used.map(c => c.name), ...(direct.length ? [`${direct.length} element${direct.length === 1 ? '' : 's'} or defaults`] : [])].join(', ')}. Name another material in "replaceBy".`);
         for (const c of used) put(tx, { ...c, skins: c.skins.map(s => s.mat === m.id ? { ...s, mat: a.replaceBy } : s) });
+        for (const r of direct) put(tx, { ...r, set: Object.fromEntries(Object.entries(r.set).map(([k, v]) => [k, v === m.id ? a.replaceBy : v])) } as unknown as AnyRecord);
         return tx.remove(m.id);
       }
       const v = { ...m, ...a.values, k: 'material', id: m.id } as MaterialRecord;

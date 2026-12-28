@@ -682,6 +682,8 @@ export interface SettingDef {
   readonly group: 'position' | 'shape' | 'build-up' | 'look' | 'info';
   /** Not in the panel: it has its own command or tool. */
   readonly quiet?: true;
+  /** The word shown instead of 0, when 0 means the usual size. */
+  readonly zero?: string;
   /** Only this tool reads it, so it shows while that tool runs and never for a placed element. */
   readonly tool?: string;
   /** The other way round: only for a placed element, never while drawing one. */

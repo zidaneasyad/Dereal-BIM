@@ -37,8 +37,7 @@ function OpenMenu({ m }: { m: Menu }) {
   }
   // The current row is in view at once.
   useLayoutEffect(() => { const on = ref.current!.querySelector<HTMLElement>('.on'); if (on) ref.current!.scrollTop = on.offsetTop - 80; }, []);
-  return <div ref={ref} class="menu surface g2 pop" role="menu" style={{ ...at, width: `${wide}px` }}><m.body />
-    {m.id === 'file' && has('library.composite') && <><div class="hr" /><Option name="Composites and materials" run={() => openLibrary('composites')} /></>}</div>;
+  return <div ref={ref} class="menu surface g2 pop" role="menu" style={{ ...at, width: `${wide}px` }}><m.body /></div>;
 }
 const Menus = () => (menu.value ? <OpenMenu key={menu.value.id} m={menu.value} /> : null);
 const Say = () => (say.value ? <div id="say" class="surface g2" role="status">{say.value}</div> : null);

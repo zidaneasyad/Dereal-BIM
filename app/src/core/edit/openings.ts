@@ -23,8 +23,8 @@ export const sizeSettings = (width: number, height: number, sill: number): Setti
 export const frameSettings = (depthAt: string): SettingDef[] => [
   { key: 'frame', type: 'choice', choices: ['aluminium', 'wood'], initial: 'aluminium', group: 'build-up' },
   // 0 = the usual profile of that material.
-  { key: 'frameWidth', type: 'mm', initial: 0, min: 0, max: 500, group: 'build-up' },
-  { key: 'frameDepth', type: 'mm', initial: 0, min: 0, max: 1000, group: 'build-up' },
+  { key: 'frameWidth', type: 'mm', zero: 'Usual', initial: 0, min: 0, max: 500, group: 'build-up' },
+  { key: 'frameDepth', type: 'mm', zero: 'Usual', initial: 0, min: 0, max: 1000, group: 'build-up' },
   { key: 'framePlace', type: 'choice', choices: ['opening side', 'centre', 'other side'], initial: depthAt, group: 'build-up' },
 ];
 /** Whether the type mark is drawn beside it. */

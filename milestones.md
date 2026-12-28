@@ -1,6 +1,6 @@
 # Milestones
 
-Updated 28 December 2026, 22:45, after the night build. **The app exists and works from the first wall to a PDF.** Now it needs my approval.
+Updated 28 December 2026, 23:00, after the night build. **The app exists and works from the first wall to a PDF.** Now it needs my approval.
 
 Each milestone ends with something I can open and try. The next one starts only after I approve it.
 
@@ -11,10 +11,10 @@ Each milestone ends with something I can open and try. The next one starts only 
 | Milestone | State |
 |---|---|
 | M1. First walls | Built, waiting for my approval |
-| M2. The wall, complete | Built, waiting for my approval |
+| M2. The wall, complete, with an editor for composites and materials | Built, waiting for my approval |
 | M3. My AI connected | Not started. All commands it needs exist |
 | M4. Rooms | Built, waiting for my approval |
-| M5. Documents, layouts, PDF, View Map, publisher | Built, waiting for my approval. No schedules yet |
+| M5. Documents, layouts, PDF, View Map, publisher | Built with furniture blocks, waiting for my approval. No schedules yet |
 | M6. Whole building | Not started |
 | M7. AI inside the app | Not started |
 
@@ -35,7 +35,9 @@ Each milestone ends with something I can open and try. The next one starts only 
 - 3D pictures on a sheet have a very light grey background instead of pure white.
 - The small palette of a dimension offers a few tools that don't fit it.
 - Not tried by a person yet: a real mouse with a middle button, touchpad, a real print on paper.
-- No list of Favorites, no editor for composites or materials yet. The commands exist, the screens don't.
+- No list of Favorites yet. The command exists, the screen doesn't.
+- Furniture is resized in the panel, not by dragging its corners. A block that overlaps a wall covers it.
+- An axis, a door or a wall can't be drawn on a second storey yet; that comes with M6.
 
 ## The app
 
