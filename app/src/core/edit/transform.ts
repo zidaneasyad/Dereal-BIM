@@ -1,0 +1,164 @@
+import type { Deg, EdgeChange, EditApi, ElementRecord, HoleShape, Id, Json, LayerRecord, Mm, ModuleSet, PartRef, PathShape, Piece, Pt, Refusal, Ring, SettingDef, Settings, Shape, Store, Tx, Vec } from '../../contracts';
+import { band } from '../geo/band';
+import { isElement } from '../store';
+
+// ───────────── small tools every file in edit/ uses
+
+export const no = (refused: Refusal['refused'], say: string): Refusal => ({ refused, say });
+export const nameOf = (el: ElementRecord): string => el.label ?? el.id;
+export const gap = (a: Pt, b: Pt): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
+export const plus = (a: Pt, v: Vec, k = 1): Pt => [a[0] + v[0] * k, a[1] + v[1] * k];
+export const minus = (a: Pt, b: Pt): Vec => [a[0] - b[0], a[1] - b[1]];
+export const show = (v: number): string => String(Math.round(v * 10) / 10);
+
+/** The pieces of a path (open) or a ring (closed). */
+export function piecesOf(r: Ring, closed: boolean): Piece[] {
+  const n = closed ? r.pts.length : r.pts.length - 1;
+  return Array.from({ length: n }, (_, i) => ({ a: r.pts[i]!, b: r.pts[(i + 1) % r.pts.length]!, turn: r.turns?.[i] ?? 0 }));
+}
+export const lengthOf = (s: PathShape): Mm => piecesOf(s, false).reduce((n, p) => n + band.length(p), 0);
+export const elementsOf = (store: Store): ElementRecord[] => [...store.project.records.values()].filter(isElement);
+export const layerOf = (el: ElementRecord, store: Store, modules: ModuleSet): LayerRecord | undefined =>
+  store.get(el.layer ?? modules.get(el.k)?.defaultLayer ?? '') as LayerRecord | undefined;
+
+/** A setting with the project default filled in. */
+export function valueOf(tx: Pick<Tx, 'get'>, el: ElementRecord, def: SettingDef): Json {
+  const own = el.set?.[def.key] ?? (tx.get(`d-${el.k}`) as { set?: Settings } | undefined)?.set?.[def.key] ?? def.initial;
+  return def.per && !Array.isArray(own) ? [own, own] : own;
+}
+/** True for a setting that can name another element, such as which one runs through at an end. */
+export const pointsAway = (d: SettingDef): boolean =>
+  d.type === 'element' || d.type === 'elements' || d.type === 'part' || (d.type === 'text' && d.per === 'end');
+
+/** Rewrites the element ids inside the settings. f gives the new id; index is the end for a per-end setting. */
+export function renameInSet(el: ElementRecord, modules: ModuleSet, f: (id: Id, end: number) => Id): Settings | null {
+  const out: Record<string, Json> = {};
+  for (const d of modules.get(el.k)?.settings ?? []) {
+    const v = el.set?.[d.key];
+    if (v === undefined || !pointsAway(d)) continue;
+    const next = Array.isArray(v) ? v.map((x, i) => typeof x === 'string' ? f(x, i) : x) : typeof v === 'string' ? f(v, 0) : v;
+    if (JSON.stringify(next) !== JSON.stringify(v)) out[d.key] = next;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+export const flipHold = (s: HoleShape): Partial<HoleShape> =>
+  s.outline ? {} : s.hold === 'middle' ? { dist: -(s.dist ?? 0) } : { hold: s.hold === 'end' ? 'start' : 'end' };
+
+/** The same change seen from the other end of an edge of length L. */
+export function turnRound(c: EdgeChange, L: Mm): EdgeChange {
+  if ('slope' in c) return { slope: [c.slope[1], c.slope[0]] };
+  if (!('steps' in c)) return c;
+  return { steps: c.steps.map((s, i) => ({ s: i + 1 < c.steps.length ? L - c.steps[i + 1]!.s : 0, z: s.z })).reverse() };
+}
+
+export const newIdFor = (tx: Tx, el: ElementRecord, modules: ModuleSet): Id => tx.newId(modules.get(el.k)?.idPrefix ?? el.id.replace(/\d+$/, ''));
+
+// ───────────── move, rotate, mirror, multiply
+
+interface Motion { readonly to: (p: Pt) => Pt; readonly turn: Deg; readonly mirror?: Deg; readonly by?: Vec }
+
+const moving = (by: Vec): Motion => ({ to: p => plus(p, by), turn: 0, by });
+function turning(c: Pt, by: Deg): Motion {
+  // Quarter turns stay exact.
+  const r = by * Math.PI / 180, q = ((by / 90) % 4 + 4) % 4;
+  const [cos, sin] = Number.isInteger(q) ? ([[1, 0], [0, 1], [-1, 0], [0, -1]] as const)[q]! : [Math.cos(r), Math.sin(r)];
+  return { to: p => { const x = p[0] - c[0], y = p[1] - c[1]; return [c[0] + x * cos - y * sin, c[1] + x * sin + y * cos]; }, turn: by };
+}
+function mirroring(a: Pt, b: Pt): Motion {
+  const L = gap(a, b), u: Vec = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+  return { to: p => { const v = minus(p, a), k = 2 * (v[0] * u[0] + v[1] * u[1]); return [a[0] + k * u[0] - v[0], a[1] + k * u[1] - v[1]]; }, turn: 0, mirror: 2 * Math.atan2(u[1], u[0]) * 180 / Math.PI };
+}
+
+/** Mirroring and turning the direction round both change the sign of a turn, so together the value stays. */
+function moveRing(r: Ring, m: Motion): Ring {
+  const pts = r.pts.map(m.to), n = pts.length;
+  if (m.mirror === undefined) return { ...r, pts };
+  return { ...r, pts: pts.reverse(), ...(r.turns && { turns: r.turns.map((_, i) => r.turns![(2 * n - 2 - i) % n] ?? 0) }) };
+}
+function moveShape(s: Shape, m: Motion): Shape {
+  if (s.base === 'path') {
+    if (m.mirror === undefined) return { ...s, pts: s.pts.map(m.to) };
+    return { ...s, pts: s.pts.map(m.to).reverse(), ...(s.turns && { turns: [...s.turns].reverse() }), ...(s.heights && { heights: [...s.heights].reverse() }) };
+  }
+  if (s.base === 'area') return { ...s, outline: moveRing(s.outline, m), ...(s.holes && { holes: s.holes.map(h => moveRing(h, m)) }) };
+  if (s.base === 'point') return { ...s, at: m.to(s.at), angle: m.mirror === undefined ? (s.angle ?? 0) + m.turn : m.mirror - (s.angle ?? 0) };
+  return s.outline ? { ...s, outline: moveRing(s.outline, m) } : m.mirror === undefined ? s : { ...s, ...flipHold(s) };
+}
+
+export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi, 'move' | 'rotate' | 'mirror' | 'multiply'> {
+  /** What a hole does when it is moved without its host: it slides along. */
+  function slide(tx: Tx, el: ElementRecord, s: HoleShape, m: Motion): HoleShape | Refusal {
+    if (!m.by) return no('not-for-this-element', `${nameOf(el)} sits in ${s.host} and turns with it. Select ${s.host} instead, or move ${nameOf(el)} along it.`);
+    const host = tx.element(s.host)?.shape;
+    if (host?.base !== 'path') return s.outline ? moveShape(s, m) as HoleShape : s;
+    const first = piecesOf(host, false)[0]!, u = band.directionAt(first, band.length(first) / 2);
+    const along = m.by[0] * u[0] + m.by[1] * u[1], dist = (s.dist ?? 0) + (s.hold === 'end' ? -along : along);
+    if (s.hold !== 'middle' && (dist < 0 || dist > lengthOf(host))) return no('out-of-range', `${nameOf(el)} would leave ${s.host}. It can move ${show(s.dist ?? 0)} toward the end that holds it.`);
+    return { ...s, dist };
+  }
+
+  function apply(tx: Tx, ids: readonly Id[], motions: readonly Motion[], keep: boolean): Refusal | void {
+    const named = new Set(ids);
+    const all = [...named, ...elementsOf(store).filter(e => e.shape.base === 'hole' && named.has(e.shape.host) && !named.has(e.id)).map(e => e.id)];
+    const els = all.map(id => tx.element(id)!);
+    for (const el of els) if ('on' in el.shape && el.shape.on) return no('not-for-this-element', `${nameOf(el)} lies on a face of ${el.shape.on.el}, which can't be changed in the plan yet.`);
+    for (const m of motions) {
+      const ids2 = new Map<Id, Id>(keep ? els.map(el => [el.id, newIdFor(tx, el, modules)]) : []);
+      const to = (id: Id) => ids2.get(id) ?? id;
+      for (const el of els) {
+        const alone = el.shape.base === 'hole' && !all.includes(el.shape.host);
+        const shape = alone ? slide(tx, el, el.shape as HoleShape, m) : moveShape(el.shape, m);
+        if ('refused' in shape) return shape;
+        const set: Record<string, Json> = { ...el.set, ...(keep && renameInSet(el, modules, to)) };
+        let edges = el.edges;
+        if (m.mirror !== undefined && el.shape.base === 'path') {
+          for (const d of modules.get(el.k)?.settings ?? []) {
+            const v = set[d.key];
+            if (d.per === 'end' && Array.isArray(v)) set[d.key] = [...v].reverse();
+          }
+          const L = lengthOf(el.shape);
+          edges = edges && Object.fromEntries(Object.entries(edges).map(([part, c]) => [part, turnRound(c, L)]));
+        }
+        const { label, ...rest } = el;
+        const next: ElementRecord = { ...rest, ...(!keep && label !== undefined && { label }), id: to(el.id), shape: shape.base === 'hole' ? { ...shape, host: to(shape.host) } : shape, set, ...(edges && { edges }),
+          ...(el.links && { links: Object.fromEntries(Object.entries(el.links).map(([n, r]): [string, PartRef] => [n, { ...r, el: to(r.el) }])) }) };
+        if (keep) tx.add(next);
+        else {
+          tx.patchShape(el.id, next.shape as object);
+          tx.patchSettings(el.id, set);
+          if (edges) tx.patch(el.id, { edges });
+        }
+      }
+    }
+  }
+
+  return {
+    move: (tx, ids, by, keep) => apply(tx, ids, [moving(by)], keep),
+    rotate: (tx, ids, centre, by, keep) => apply(tx, ids, [turning(centre, by)], keep),
+    mirror(tx, ids, a, b, keep) {
+      if (gap(a, b) < 0.1) return no('zero-size', 'The two points of the mirror line are the same. Click the second one further away.');
+      return apply(tx, ids, [mirroring(a, b)], keep);
+    },
+    multiply(tx, ids, how) {
+      const many = how.way === 'grid' ? how.count[0] * how.count[1] : how.count;
+      const whole = (how.way === 'grid' ? how.count : [how.count]).every(n => Number.isInteger(n) && n >= 1);
+      if (!whole || many < 2 || many * ids.length > 2000) return no('out-of-range', 'The number counts the original too: use 2 or more, and at most 2000 elements in total.');
+      const n = many - 1, seq = (k: number) => Array.from({ length: k }, (_, i) => i);
+      const still = (v: Vec) => Math.hypot(v[0], v[1]) < 0.1;
+      if (how.way === 'row') {
+        if (still(how.by)) return no('zero-size', 'The spacing is zero, so the copies would lie on top of each other. Give a distance.');
+        return apply(tx, ids, seq(n).map(i => moving([how.by[0] * (i + 1) / (how.spacing === 'total' ? n : 1), how.by[1] * (i + 1) / (how.spacing === 'total' ? n : 1)])), true);
+      }
+      if (how.way === 'grid') {
+        const [u, v] = how.by, [cu, cv] = how.count;
+        if ((cu > 1 && still(u)) || (cv > 1 && still(v))) return no('zero-size', 'One spacing of the grid is zero. Give both distances.');
+        return apply(tx, ids, seq(cu).flatMap(i => seq(cv).map(j => [i, j] as const)).filter(([i, j]) => i || j).map(([i, j]) => moving([u[0] * i + v[0] * j, u[1] * i + v[1] * j])), true);
+      }
+      if (Math.abs(how.angle) < 0.001) return no('zero-size', 'The angle is zero, so the copies would lie on top of each other. Give an angle.');
+      // A full circle shares its first and last place.
+      const step = how.spacing === 'each' ? how.angle : how.angle / (Math.abs(how.angle) >= 360 ? many : n);
+      return apply(tx, ids, seq(n).map(i => turning(how.centre, step * (i + 1))), true);
+    },
+  };
+}

@@ -1,0 +1,423 @@
+import type { AnyRecord, ArgDef, Box, CommandApi, CommandSpec, CompositeRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, Id, Json, LayerComboRecord, LayerRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingKey, Settings, SheetRecord, StoryRecord, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
+import { band } from '../geo/band';
+import { hit } from '../tool/hit';
+import { isPt, where } from '../where';
+import { elementsOf, gap, layerOf, minus, nameOf, no, piecesOf, pointsAway, show } from '../edit/transform';
+import { besideLine, ringOf, spotOf } from '../edit/stretch';
+
+interface Deps { readonly look: ModelView; readonly run: CommandApi['run']; readonly setStyle: (id: Id) => void }
+
+// ───────────── short ways to write a command
+
+/** "els:elements keep?:yes-no do:choice=add|edit" */
+export const args = (text: string): ArgDef[] => text.split(' ').filter(Boolean).map(t => {
+  const [, name, optional, type, choices] = /^(\w+)(\?)?:([\w-]+)(?:=(.*))?$/.exec(t)!;
+  return { name: name!, type: type as ValueType, ...(optional && { optional: true as const }), ...(choices && { choices: choices.split('|') }) };
+});
+type Args = Record<string, any>;
+type Run = (tx: Tx, a: Args, look: ModelView) => Refusal | void;
+export const model = (name: string, text: string, run: Run, on?: CommandSpec['on']): CommandSpec =>
+  ({ name, args: args(text), scope: 'model', ai: 'yes', run: run as CommandSpec['run'], ...(on && { on }) });
+const inWindow = (scope: 'session' | 'settings' | 'file', name: string, text: string, run: (a: Args, app: SessionApi) => Refusal | void | Promise<Refusal | void>, ai: 'yes' | 'no' = 'yes'): CommandSpec =>
+  ({ name, args: args(text), scope, ai, runSession: async (a: ResolvedArgs, app) => run(a, app) });
+
+export const idsOf = (refs: readonly PartRef[]): Id[] => [...new Set(refs.map(r => r.el))];
+const all = <T extends AnyRecord>(look: ModelView, k: string): T[] => [...look.store.project.records.values()].filter(r => r.k === k) as unknown as T[];
+const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.order;
+const WORDS: Record<string, string> = { combo: 'layer combination', publisher: 'publisher set' };
+function find<T extends AnyRecord>(look: ModelView, k: string, text: unknown): T | Refusal {
+  const list = all<T>(look, k), named = (x: T) => 'name' in x ? String(x.name) : x.id;
+  return list.find(x => x.id === text) ?? list.find(x => named(x) === text)
+    ?? no('not-found', `There is no ${WORDS[k] ?? k} ${JSON.stringify(text)}.${list.length ? ` There is: ${list.slice(0, 8).map(named).join(', ')}.` : ''}`);
+}
+const failed = (r: object): r is Refusal => 'refused' in r;
+const freeName = (name: string, used: readonly string[]) => { let n = 1, t = name; while (used.includes(t)) t = `${name} ${++n}`; return t; };
+const put = (tx: Tx, r: AnyRecord): void => tx.put(r as Exclude<AnyRecord, ElementRecord>);
+
+// ───────────── settings of elements
+
+/** Checks values against the module's own list. null brings a setting back to the default. */
+export function checkSet(spec: ModuleSpec, set: Settings): Refusal | void {
+  for (const [key, v] of Object.entries(set)) {
+    const d = spec.settings.find(x => x.key === key);
+    if (!d) return no('bad-argument', `A ${spec.kind} has no setting "${key}". It has: ${spec.settings.map(x => x.key).join(', ')}.`);
+    if (v === null) continue;
+    if (d.per && !(Array.isArray(v) && v.length === 2)) return no('bad-argument', `${key} needs two values, one for ${d.per === 'end' ? 'the start and one for the end' : 'the left and one for the right'}.`);
+    const number = ['mm', 'deg', 'number', 'count'].includes(d.type);
+    for (const x of (d.per ? v : [v]) as Json[]) {
+      if (number && (typeof x !== 'number' || !Number.isFinite(x))) return no('bad-argument', `${key} must be a number.`);
+      if (number && ((x as number) < (d.min ?? -Infinity) || (x as number) > (d.max ?? Infinity))) return no('out-of-range', `${key} must be from ${d.min ?? 'any'} to ${d.max ?? 'any'}. ${x} is outside that.`);
+      if (d.type === 'choice' && !d.choices!.includes(x as string)) return no('bad-argument', `${key} must be one of: ${d.choices!.join(', ')}.`);
+      if (d.type === 'yes-no' && typeof x !== 'boolean') return no('bad-argument', `${key} must be true or false.`);
+    }
+  }
+}
+export function checkType(look: ModelView, spec: ModuleSpec, type: unknown): Id | Refusal {
+  if (!spec.typeFrom) return no('not-for-this-element', `A ${spec.kind} has no type to choose.`);
+  const r = find<CompositeRecord>(look, spec.typeFrom.library, type);
+  if (failed(r)) return r;
+  return r.for && !r.for.includes(spec.kind) ? no('bad-argument', `${r.name} isn't made for a ${spec.kind}. Choose one that is.`) : r.id;
+}
+function change(tx: Tx, look: ModelView, id: Id, to: Args): Refusal | void {
+  const spec = look.modules.get(tx.element(id)!.k)!, fields: Args = {};
+  if (to.set) { const bad = checkSet(spec, to.set); if (bad) return bad; tx.patchSettings(id, to.set); }
+  if (to.type) { const t = checkType(look, spec, to.type); if (typeof t !== 'string') return t; fields.type = t; }
+  for (const k of ['layer', 'story']) if (to[k]) fields[k] = to[k];
+  for (const k of ['label', 'note']) if (to[k] !== undefined) fields[k] = to[k] || null;
+  if (Object.keys(fields).length) tx.patch(id, fields);
+}
+
+// ───────────── curves
+
+function turnOf(a: Args, look: ModelView): Deg | Refusal {
+  const el = look.store.element(a.part.el)!, spot = spotOf(el, a.part.part), ring = spot?.at === 'edge' ? ringOf(el, spot.ring) : null;
+  if (!ring || spot?.at !== 'edge') return no('not-found', `Name the edge to curve, such as "${el.id}:edge.0".`);
+  const p = piecesOf(ring, el.shape.base === 'area')[spot.i]!, chord = gap(p.a, p.b);
+  if (a.turn !== undefined) return a.turn;
+  if (a.through) return Math.abs(band.st({ ...p, turn: 0 }, a.through)[1]) < 0.5 ? 0 : band.turnThrough(p.a, p.b, a.through);
+  if (a.rise !== undefined) return -4 * Math.atan(2 * a.rise / chord) * 180 / Math.PI; // bulging to the left means turning right
+  if (a.radius !== undefined) return band.turnForRadius(p.a, p.b, a.radius, a.side ?? (p.turn > 0 ? 'right' : 'left')) ?? no('out-of-range', `The radius must be at least half the distance between the ends: ${show(Math.ceil(chord / 2))} or more.`);
+  return no('bad-argument', 'Give one of: through, radius, rise or turn. turn 0 makes it straight.');
+}
+
+// ───────────── layers and views
+
+const isSame = (a: readonly Id[], b: readonly Id[]) => a.length === b.length && a.every(x => b.includes(x));
+const layersNow = (look: ModelView) => { const l = all<LayerRecord>(look, 'layer'); return { hidden: l.filter(x => x.hidden).map(x => x.id), locked: l.filter(x => x.locked).map(x => x.id) }; };
+function applyCombo(tx: Tx, look: ModelView, c: LayerComboRecord): void {
+  for (const l of all<LayerRecord>(look, 'layer')) put(tx, { k: 'layer', id: l.id, name: l.name, ...(c.hidden.includes(l.id) && { hidden: true }), ...(c.locked.includes(l.id) && { locked: true }) });
+}
+/** A view always names its combination. When the layers on screen don't match one, one is made with the view's name. */
+function comboFor(tx: Tx, look: ModelView, name: string, wanted: unknown, old?: ViewRecord): Id {
+  const now = layersNow(look), list = all<LayerComboRecord>(look, 'combo'), fits = (c?: LayerComboRecord) => !!c && isSame(c.hidden, now.hidden) && isSame(c.locked, now.locked);
+  const asked = list.find(c => c.id === wanted || c.name === wanted), match = fits(asked) ? asked : list.find(fits);
+  if (match) return match.id;
+  // One that was made for this view alone is brought up to date.
+  const own = old && list.find(c => c.id === old.combo && c.name === old.name && !all<ViewRecord>(look, 'view').some(v => v.id !== old.id && v.combo === c.id));
+  const id = own?.id ?? tx.newId('b');
+  put(tx, { k: 'combo', id, name: own?.name ?? freeName(name, list.map(x => x.name)), ...now });
+  return id;
+}
+function viewFrom(tx: Tx, look: ModelView, s: Args, name: string, old?: ViewRecord): Partial<ViewRecord> | Refusal {
+  const view: ViewName = s.view ?? old?.view ?? 'plan', story = s.story || old?.story || all<StoryRecord>(look, 'story')[0]?.id;
+  const centre = s.centre ?? old?.centre ?? [0, 0], scale = s.scale ?? old?.scale ?? 50, mmPerPixel = s.mmPerPixel ?? old?.mmPerPixel ?? 13;
+  if (!['plan', '3d', 'iso'].includes(view)) return no('bad-argument', 'view is "plan", "3d" or "iso".');
+  if (look.store.get(story)?.k !== 'story') return no('not-found', `There is no story ${JSON.stringify(story)}.`);
+  if (!isPt(centre) || !(scale > 0) || !(mmPerPixel > 0)) return no('bad-argument', 'A view needs a centre [x, y], and a scale and zoom above 0.');
+  if (s.crop && !(Array.isArray(s.crop) && s.crop.length === 4 && s.crop[0] < s.crop[2] && s.crop[1] < s.crop[3])) return no('bad-argument', 'crop is [left, bottom, right, top] in mm.');
+  const orbit = s.orbit ?? old?.orbit, crop = s.crop === null ? undefined : s.crop ?? old?.crop;
+  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, mmPerPixel, ...(view !== 'plan' && orbit && { orbit }), ...(crop && { crop }) };
+}
+/** Puts one record at a place in its list and numbers all of them again. */
+function reorder(tx: Tx, list: readonly (ViewRecord | SheetRecord)[], r: ViewRecord | SheetRecord, to: number): void {
+  const rest = [...list].sort(byOrder).filter(x => x.id !== r.id);
+  rest.splice(Math.max(0, Math.min(Math.round(to), rest.length)), 0, r);
+  rest.forEach((x, i) => { if (x.order !== i || x === r) put(tx, { ...x, order: i }); });
+}
+const nextOrder = (list: readonly { order: number }[]) => Math.max(-1, ...list.map(x => x.order)) + 1;
+
+// ───────────── sheets
+
+const PAPER = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] } as const;
+export const paperSize = (s: Pick<SheetRecord, 'paper' | 'portrait'>): Pt => s.portrait ? [PAPER[s.paper][1], PAPER[s.paper][0]] : PAPER[s.paper];
+/** "A-101", then "A-102" and so on. */
+function nextNumber(list: readonly SheetRecord[]): string {
+  const used = list.map(s => s.number), m = /^(.*?)(\d+)$/.exec(used.at(-1) ?? 'A-100') ?? ['', 'A-', '100'];
+  let n = Number(m[2]), t: string;
+  do t = m[1] + String(++n).padStart(m[2]!.length, '0'); while (used.includes(t));
+  return t;
+}
+/** Around these elements, or around everything visible on a story. */
+export function modelBox(look: ModelView, story?: Id, ids?: readonly Id[]): Box | null {
+  const els = ids ? ids.flatMap(i => look.store.element(i) ?? []) : elementsOf(look.store).filter(e => (!story || e.story === story) && !layerOf(e, look.store, look.modules)?.hidden);
+  const boxes = els.flatMap(e => { const d = look.derive.of(e.id); return d ? [d.placed.box] : []; });
+  return boxes.length ? boxes.reduce((b, x) => [Math.min(b[0], x[0]), Math.min(b[1], x[1]), Math.max(b[2], x[2]), Math.max(b[3], x[3])]) : null;
+}
+const pair = (v: unknown): Pt | Refusal => isPt(v) && v[0] > 0 && v[1] > 0 ? v : no('bad-argument', 'size is [width, height] in mm on paper.');
+
+export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec[] {
+  const line = ['path', 'area'] as const;
+  const onSheet = (go: (tx: Tx, sheet: SheetRecord, a: Args, look: ModelView) => Refusal | void): Run => (tx, a, look) => { const s = find<SheetRecord>(look, 'sheet', a.sheet); return failed(s) ? s : go(tx, s, a, look); };
+  const onView = (go: (tx: Tx, view: ViewRecord, a: Args, look: ModelView) => Refusal | void): Run => (tx, a, look) => { const v = find<ViewRecord>(look, 'view', a.view); return failed(v) ? v : go(tx, v, a, look); };
+  const placedIn = (s: SheetRecord, key: unknown) => s.placed.find(p => p.key === key) ?? no('not-found', `Sheet ${s.number} has no placed view ${JSON.stringify(key)}.`);
+  const camera = (name: ViewName) => inWindow('session', `view.${name}`, `centre?:point mmPerPixel?:number story?:story${name === 'plan' ? '' : ' around?:deg up?:deg'}`, (a, app) => {
+    const v = app.view.value, turn = name === '3d' ? 'turn3d' : 'turnIso';
+    app.setStage({ at: 'model' });
+    app.setView({ name, ...(a.centre && { centre: a.centre }), ...(a.mmPerPixel > 0 && { mmPerPixel: a.mmPerPixel }), ...(a.story && { story: a.story }),
+      ...((a.around !== undefined || a.up !== undefined) && { [turn]: { around: a.around ?? v[turn].around, up: Math.min(90, Math.max(1, a.up ?? v[turn].up)) } }) });
+  });
+
+  return [
+    // ── elements
+    model('edit.settings', 'els:elements set?:settings type?:text layer?:layer story?:story label?:text note?:text', (tx, a, look) => {
+      const { els, ...to } = a;
+      if (!Object.keys(to).length) return no('bad-argument', 'Say what to change: set, type, layer, story, label or note.');
+      for (const id of idsOf(els)) { const r = change(tx, look, id, to); if (r) return r; }
+    }),
+    model('edit.move', 'els:elements by?:point from?:point to?:point keep?:yes-no', (tx, a, look) => {
+      const by = a.by ?? (a.from && a.to && minus(a.to, a.from));
+      return by ? look.edit.move(tx, idsOf(a.els), by, !!a.keep) : no('bad-argument', 'Say how far: by [x, y], or from and to.');
+    }),
+    model('edit.rotate', 'els:elements centre:point angle:deg keep?:yes-no', (tx, a, look) => look.edit.rotate(tx, idsOf(a.els), a.centre, a.angle, !!a.keep)),
+    model('edit.mirror', 'els:elements a:point b:point keep?:yes-no', (tx, a, look) => look.edit.mirror(tx, idsOf(a.els), a.a, a.b, !!a.keep)),
+    model('edit.multiply', 'els:elements how:object', (tx, a, look) => {
+      const h = a.how as MultiplySpec | null, each = (v: unknown) => v === 'each' || v === 'total';
+      const ok = h && (h.way === 'row' ? isPt(h.by) && each(h.spacing) : h.way === 'grid' ? h.by?.length === 2 && h.by.every(isPt) && h.count?.length === 2 : h.way === 'around' && isPt(h.centre) && Number.isFinite(h.angle) && each(h.spacing));
+      return ok ? look.edit.multiply(tx, idsOf(a.els), h) : no('bad-argument', 'how is {way: "row", by, count, spacing}, {way: "grid", by: [u, v], count: [n, m]} or {way: "around", centre, angle, count, spacing}.');
+    }),
+    model('edit.stretch', 'part:part to:point attached?:yes-no', (tx, a, look) => look.edit.stretch(tx, a.part, a.to, a.attached ?? true, look)),
+    model('edit.split', 'els:elements at?:point line?:points crossings?:yes-no', (tx, a, look) => {
+      if (a.line && a.line.length !== 2) return no('bad-argument', 'line needs two points.');
+      const at = a.at ?? a.line ?? (a.crossings ? 'crossings' : null);
+      return at ? look.edit.split(tx, idsOf(a.els), at, look) : no('bad-argument', 'Say where: at a point, along a line of two points, or crossings: true.');
+    }, line),
+    model('edit.trim', 'part:part to:part both?:yes-no', (tx, a, look) => {
+      const goal = look.store.element(a.to.el)!, layer = layerOf(goal, look.store, look.modules);
+      if (a.both && layer?.locked) return no('locked', `${nameOf(goal)} is on the locked layer ${layer.name}. Unlock the layer, or turn off "both".`);
+      return look.edit.trim(tx, a.part, a.to, !!a.both, look);
+    }, ['path']),
+    // to: a point the copy goes through, instead of distance and side. count: several copies, each one further.
+    model('edit.offset', 'part:part distance?:mm side?:side to?:point count?:count', (tx, a, look) => {
+      const el = look.store.element(a.part.el)!, spot = spotOf(el, a.part.part), ring = ringOf(el, spot?.at === 'edge' ? spot.ring : -1);
+      if (!ring) return no('not-found', `${nameOf(el)} has no part "${a.part.part}".`);
+      let { distance, side } = a;
+      if (a.to) {
+        const pieces = piecesOf(ring, el.shape.base === 'area'), t = nearestT(spot?.at === 'edge' ? [pieces[spot.i]!] : pieces, a.to) - besideLine(look, el, a.part.part);
+        distance ??= Math.abs(t);
+        side ??= t < 0 ? 'right' : 'left';
+      }
+      if (distance === undefined || !side) return no('bad-argument', 'Give a distance and a side, or a point the copy goes through.');
+      const many = el.shape.base === 'path' ? a.count ?? 1 : 1;
+      if (many < 1 || many > 200) return no('out-of-range', 'count must be from 1 to 200.');
+      for (let i = 1; i <= many; i++) { const r = look.edit.offset(tx, a.part, distance * i, side, look); if (r) return r; }
+    }, line),
+    model('edit.addCorner', 'part:part at:point', (tx, a, look) => look.edit.addCorner(tx, a.part, a.at, look), line),
+    model('edit.removeCorner', 'part:part', (tx, a, look) => look.edit.removeCorner(tx, a.part, look), line),
+    model('edit.roundCorner', 'part:part radius:mm', (tx, a, look) => look.edit.roundCorner(tx, a.part, a.radius, look), line),
+    model('edit.chamferCorner', 'part:part distance:mm', (tx, a, look) => look.edit.chamferCorner(tx, a.part, a.distance, look), line),
+    model('edit.curveEdge', 'part:part through?:point radius?:mm side?:side rise?:mm turn?:deg', (tx, a, look) => {
+      const t = turnOf(a, look);
+      return typeof t === 'number' ? look.edit.curveEdge(tx, a.part, t) : t;
+    }, line),
+    model('edit.heightChange', 'part:part change:object', (tx, a, look) => look.edit.heightChange(tx, a.part, a.change as EdgeChange | null), line),
+    model('edit.apply', 'els:elements from?:text settings?:settings', (tx, a, look) => {
+      const el = a.from && look.store.element(a.from), fav = a.from && !el ? find<FavoriteRecord>(look, 'favorite', a.from) : null;
+      if (fav && failed(fav)) return no('not-found', `There is no element or favorite ${JSON.stringify(a.from)}.`);
+      const src: Args | null = el || fav || a.settings, kind = el ? el.k : fav?.for;
+      if (!src) return no('bad-argument', 'Say what to apply: from an element or favorite, or settings.');
+      for (const id of idsOf(a.els)) {
+        const to = tx.element(id)!, spec = look.modules.get(to.k)!;
+        if (kind && kind !== to.k) return no('not-for-this-element', `These settings are for a ${kind}, and ${nameOf(to)} is a ${to.k}.`);
+        // What an element or favorite left at the default goes back to the default here. Joint choices stay with their own corner.
+        const set = kind ? Object.fromEntries(spec.settings.filter(d => !pointsAway(d)).map(d => [d.key, src.set?.[d.key] ?? null])) : src.set;
+        const r = change(tx, look, id, { ...(set && { set }), type: src.type, layer: src.layer });
+        if (r) return r;
+        if (kind && !src.layer) tx.patch(id, { layer: null } as object);
+      }
+    }),
+    model('edit.delete', 'els:elements', (tx, a) => { for (const id of idsOf(a.els)) tx.remove(id); }),
+
+    // ── layers
+    model('layer.set', 'layer:text hidden?:yes-no locked?:yes-no name?:text add?:yes-no', (tx, a, look) => {
+      const names = all<LayerRecord>(look, 'layer').map(l => l.name), l = a.add ? { k: 'layer', id: '', name: a.layer } as LayerRecord : find<LayerRecord>(look, 'layer', a.layer);
+      if (failed(l)) return l;
+      const name = a.name || l.name;
+      if ((a.add || name !== l.name) && names.includes(name)) return no('bad-argument', `There already is a layer ${name}. Choose another name.`);
+      put(tx, { k: 'layer', id: l.id || tx.newId('l'), name, ...((a.hidden ?? l.hidden) && { hidden: true }), ...((a.locked ?? l.locked) && { locked: true }) });
+    }),
+    model('layer.combination', 'do:choice=apply|save|rename|delete name:text to?:text', (tx, a, look) => {
+      const c = find<LayerComboRecord>(look, 'combo', a.name);
+      if (a.do === 'save') return put(tx, { k: 'combo', id: failed(c) ? tx.newId('b') : c.id, name: failed(c) ? a.name : c.name, ...layersNow(look) });
+      if (failed(c)) return c;
+      if (a.do === 'apply') return applyCombo(tx, look, c);
+      if (a.do === 'rename') {
+        if (!a.to) return no('bad-argument', 'Give the new name in "to".');
+        if (all<LayerComboRecord>(look, 'combo').some(x => x.id !== c.id && x.name === a.to)) return no('bad-argument', `There already is a combination ${a.to}. Choose another name.`);
+        return put(tx, { ...c, name: a.to });
+      }
+      const used = all<ViewRecord>(look, 'view').filter(v => v.combo === c.id);
+      if (used.length) return no('in-use', `${c.name} is used by the view ${used.map(v => v.name).join(', ')}. Give that view another combination first.`);
+      tx.remove(c.id);
+    }),
+
+    // ── library
+    model('library.material', 'do:choice=add|edit|delete item:text values?:settings replaceBy?:material', (tx, a, look) => {
+      const m = a.do === 'add' ? { k: 'material', id: tx.newId('m'), name: a.item, priority: 500, hatch: 'none', colour: '#cccccc' } as MaterialRecord : find<MaterialRecord>(look, 'material', a.item);
+      if (failed(m)) return m;
+      if (a.do === 'delete') {
+        const used = all<CompositeRecord>(look, 'composite').filter(c => c.skins.some(s => s.mat === m.id));
+        if (used.length && (!a.replaceBy || a.replaceBy === m.id)) return no('in-use', `${m.name} is used in ${used.map(c => c.name).join(', ')}. Name another material in "replaceBy".`);
+        for (const c of used) put(tx, { ...c, skins: c.skins.map(s => s.mat === m.id ? { ...s, mat: a.replaceBy } : s) });
+        return tx.remove(m.id);
+      }
+      const v = { ...m, ...a.values, k: 'material', id: m.id } as MaterialRecord;
+      if (!v.name || !Number.isFinite(v.priority) || !/^#[0-9a-f]{6}$/i.test(v.colour)) return no('bad-argument', 'A material needs a name, a priority as a number and a colour like #c98a6b.');
+      put(tx, v);
+    }),
+    model('library.composite', 'do:choice=add|edit|delete item:text values?:settings replaceBy?:composite', (tx, a, look) => {
+      const c = a.do === 'add' ? { k: 'composite', id: tx.newId('c'), name: a.item, for: [], skins: [] } as CompositeRecord : find<CompositeRecord>(look, 'composite', a.item);
+      if (failed(c)) return c;
+      if (a.do === 'delete') {
+        const used = [...look.store.project.records.values()].filter(r => 'type' in r && r.type === c.id), els = used.filter(r => 'shape' in r).length;
+        if (used.length && (!a.replaceBy || a.replaceBy === c.id)) return no('in-use', `${c.name} is used by ${els} element${els === 1 ? '' : 's'}${used.length > els ? ' and as a default or favorite' : ''}. Name another composite in "replaceBy".`);
+        for (const r of used) put(tx, { ...r, type: a.replaceBy } as AnyRecord);
+        return tx.remove(c.id);
+      }
+      const v = { ...c, ...a.values, k: 'composite', id: c.id } as CompositeRecord;
+      if (!v.name || !v.for?.length || !v.skins?.length) return no('bad-argument', 'A composite needs a name, the kinds it is for, such as ["wall"], and at least one skin.');
+      for (const s of v.skins) {
+        if (look.store.get(s.mat)?.k !== 'material') return no('not-found', `There is no material ${JSON.stringify(s.mat)}.`);
+        if (!(s.t >= 1) || !['core', 'finish', 'other'].includes(s.role)) return no('out-of-range', 'Every skin is at least 1 mm thick and is core, finish or other.');
+      }
+      put(tx, v);
+    }),
+    model('library.favorite', 'do:choice=save|rename|delete name:text from?:element to?:text', (tx, a, look) => {
+      const f = find<FavoriteRecord>(look, 'favorite', a.name);
+      if (a.do === 'save') {
+        const el = a.from && look.store.element(a.from.el);
+        if (!el) return no('bad-argument', 'Name the element to take the settings from.');
+        const joint = look.modules.get(el.k)?.settings.filter(pointsAway).map(d => d.key) ?? [], set = Object.fromEntries(Object.entries(el.set ?? {}).filter(([k]) => !joint.includes(k)));
+        return put(tx, { k: 'favorite', id: failed(f) ? tx.newId('f') : f.id, name: a.name, for: el.k, ...(el.type && { type: el.type }), ...(el.layer && { layer: el.layer }), set });
+      }
+      if (failed(f)) return f;
+      if (a.do === 'delete') return tx.remove(f.id);
+      return a.to ? put(tx, { ...f, name: a.to }) : no('bad-argument', 'Give the new name in "to".');
+    }),
+
+    // ── guide lines and saved views
+    model('view.guide', 'add?:object remove?:object', (tx, a, look) => {
+      if (a.add) return isPt(a.add.at) && Number.isFinite(a.add.angle) ? put(tx, { k: 'guide', id: tx.newId('g'), at: a.add.at, angle: a.add.angle }) : no('bad-argument', 'add is {at: [x, y], angle}.');
+      const list = all(look, 'guide').map(g => g.id), ids: Id[] = a.remove === 'all' ? list : [a.remove ?? []].flat();
+      if (!a.remove || ids.some(id => !list.includes(id))) return no('not-found', 'Give add, or remove with guide line ids or "all".');
+      ids.forEach(id => tx.remove(id));
+    }),
+    model('view.save', 'name:text state:settings folder?:text', (tx, a, look) => {
+      const list = all<ViewRecord>(look, 'view'), name = freeName(a.name, list.map(v => v.name)), v = viewFrom(tx, look, a.state, name);
+      return failed(v) ? v : put(tx, { k: 'view', id: tx.newId('v'), name, order: nextOrder(list), ...(a.folder && { folder: a.folder }), ...v } as ViewRecord);
+    }),
+    model('view.update', 'view:text state:settings', onView((tx, r, a, look) => {
+      const v = viewFrom(tx, look, a.state, r.name, r), { orbit: _, crop: __, ...old } = r;
+      return failed(v) ? v : put(tx, { ...old, ...v } as ViewRecord);
+    })),
+    model('view.rename', 'view:text name?:text folder?:text', onView((tx, r, a, look) => {
+      if (a.name && all<ViewRecord>(look, 'view').some(v => v.id !== r.id && v.name === a.name)) return no('bad-argument', `There already is a view ${a.name}. Choose another name.`);
+      const { folder, ...rest } = r, f = a.folder ?? folder;
+      put(tx, { ...rest, name: a.name || r.name, ...(f && { folder: f }) });
+    })),
+    model('view.order', 'view:text order:number', onView((tx, r, a, look) => reorder(tx, all<ViewRecord>(look, 'view'), r, a.order))),
+    model('view.duplicate', 'view:text name?:text', onView((tx, r, a, look) => {
+      const list = all<ViewRecord>(look, 'view').sort(byOrder), copy = { ...r, id: tx.newId('v'), name: freeName(a.name ?? r.name, list.map(v => v.name)) };
+      reorder(tx, list, copy, list.indexOf(r) + 1);
+    })),
+    model('view.delete', 'view:text', onView((tx, r, _, look) => {
+      const on = all<SheetRecord>(look, 'sheet').filter(s => s.placed.some(p => p.view === r.id));
+      return on.length ? no('in-use', `${r.name} is placed on sheet ${on.map(s => s.number).join(', ')}. Remove it there first.`) : tx.remove(r.id);
+    })),
+
+    // ── sheets
+    model('sheet.new', 'name?:text number?:text paper?:choice=A4|A3|A2|A1|A0 portrait?:yes-no', (tx, a, look) => {
+      const list = all<SheetRecord>(look, 'sheet').sort(byOrder), last = list.at(-1);
+      if (a.number && list.some(s => s.number === a.number)) return no('bad-argument', `There already is a sheet ${a.number}. Choose another number.`);
+      put(tx, { k: 'sheet', id: tx.newId('p'), number: a.number || nextNumber(list), name: a.name || 'Denah', order: nextOrder(list), paper: a.paper ?? last?.paper ?? 'A3', ...((a.portrait ?? last?.portrait) && { portrait: true }), placed: [] });
+    }),
+    model('sheet.rename', 'sheet:text name?:text number?:text paper?:choice=A4|A3|A2|A1|A0 portrait?:yes-no', onSheet((tx, s, a, look) => {
+      if (a.number && all<SheetRecord>(look, 'sheet').some(x => x.id !== s.id && x.number === a.number)) return no('bad-argument', `There already is a sheet ${a.number}. Choose another number.`);
+      const { portrait, ...rest } = s;
+      put(tx, { ...rest, name: a.name || s.name, number: a.number || s.number, paper: a.paper ?? s.paper, ...((a.portrait ?? portrait) && { portrait: true }) });
+    })),
+    model('sheet.order', 'sheet:text order:number', onSheet((tx, s, a, look) => reorder(tx, all<SheetRecord>(look, 'sheet'), s, a.order))),
+    model('sheet.duplicate', 'sheet:text name?:text', onSheet((tx, s, a, look) => {
+      const list = all<SheetRecord>(look, 'sheet').sort(byOrder);
+      reorder(tx, list, { ...s, id: tx.newId('p'), number: nextNumber(list), name: a.name ?? s.name }, list.indexOf(s) + 1);
+    })),
+    model('sheet.delete', 'sheet:text', onSheet((tx, s, _, look) => {
+      tx.remove(s.id);
+      for (const p of all<PublisherRecord>(look, 'publisher')) if (p.sheets !== 'all' && p.sheets.includes(s.id)) put(tx, { ...p, sheets: p.sheets.filter(x => x !== s.id) });
+    })),
+    // at: lower left corner of the frame, mm on paper. Left out = in the middle of the sheet.
+    model('sheet.place', 'sheet:text view:text at?:point size?:object scale?:number', onSheet((tx, s, a, look) => {
+      const v = find<ViewRecord>(look, 'view', a.view);
+      if (failed(v)) return v;
+      if (a.scale != null && !(a.scale > 0)) return no('out-of-range', 'The scale must be above 0: 50 means 1:50.');
+      const [W, H] = paperSize(s), b = v.view === 'plan' ? v.crop ?? modelBox(look, v.story) : null, k = a.scale ?? v.scale, edge = v.crop ? 0 : 20;
+      const fit = (n: number, max: number) => Math.min(max - 20, Math.max(40, Math.ceil(n)));
+      const size = a.size ? pair(a.size) : [fit(b ? (b[2] - b[0]) / k + edge : W * 0.6, W), fit(b ? (b[3] - b[1]) / k + edge : H * 0.6, H)] as const;
+      if (failed(size)) return size;
+      const placed: PlacedView = { key: tx.newId('k'), view: v.id, at: a.at ?? [(W - size[0]) / 2, (H - size[1]) / 2], size, ...(a.scale && a.scale !== v.scale && { scale: a.scale }) };
+      put(tx, { ...s, placed: [...s.placed, placed] });
+    })),
+    model('sheet.unplace', 'sheet:text key:text', onSheet((tx, s, a) => { const p = placedIn(s, a.key); return failed(p) ? p : put(tx, { ...s, placed: s.placed.filter(x => x !== p) }); })),
+    model('sheet.setPlaced', 'sheet:text key:text view?:text at?:point size?:object scale?:number centre?:point caption?:text', onSheet((tx, s, a, look) => {
+      const p = placedIn(s, a.key), v = a.view ? find<ViewRecord>(look, 'view', a.view) : null, size = a.size ? pair(a.size) : null;
+      if (failed(p)) return p;
+      if (v && failed(v)) return v;
+      if (size && failed(size)) return size;
+      if (a.scale != null && !(a.scale > 0)) return no('out-of-range', 'The scale must be above 0: 50 means 1:50.');
+      const { sheet: _, key: __, ...to } = a, next: Args = { ...p, ...to, ...(v && { view: v.id }) };
+      for (const k of ['scale', 'centre', 'caption']) if (next[k] === null || next[k] === '') delete next[k]; // back to the view's own
+      put(tx, { ...s, placed: s.placed.map(x => x === p ? next as PlacedView : x) });
+    })),
+    model('sheet.title', 'sheet:text values:settings', onSheet((tx, s, a) => {
+      const { title, ...rest } = s, next = Object.fromEntries(Object.entries({ ...title, ...a.values }).filter(([, v]) => v !== null && v !== '')) as Settings;
+      put(tx, { ...rest, ...(Object.keys(next).length && { title: next }) });
+    })),
+    model('publisher.save', 'name:text publisher?:text sheets?:object files?:choice=one|each fileName?:text colour?:choice=style|grey', (tx, a, look) => {
+      const old = find<PublisherRecord>(look, 'publisher', a.publisher ?? a.name);
+      if (a.publisher && failed(old)) return old;
+      const was = failed(old) ? null : old, sheets = a.sheets ?? was?.sheets ?? 'all';
+      if (sheets !== 'all' && !(Array.isArray(sheets) && sheets.every(id => look.store.get(id)?.k === 'sheet'))) return no('not-found', 'sheets is "all" or a list of sheet ids.');
+      put(tx, { k: 'publisher', id: was?.id ?? tx.newId('u'), name: a.name, sheets, files: a.files ?? was?.files ?? 'one', fileName: a.fileName ?? was?.fileName ?? '{project} {date}', colour: a.colour ?? was?.colour ?? 'style' });
+    }),
+    model('publisher.delete', 'publisher:text', (tx, a, look) => { const p = find<PublisherRecord>(look, 'publisher', a.publisher); return failed(p) ? p : tx.remove(p.id); }),
+
+    // ── what this window shows
+    camera('plan'), camera('3d'), camera('iso'),
+    inWindow('session', 'view.open', 'view:text', (a, app) => {
+      const v = find<ViewRecord>(base, 'view', a.view);
+      if (failed(v)) return v;
+      app.setStage({ at: 'model' });
+      app.setView({ name: v.view, story: v.story, scale: v.scale, centre: v.centre, mmPerPixel: v.mmPerPixel, ...(v.orbit && { [v.view === '3d' ? 'turn3d' : 'turnIso']: v.orbit }) });
+      setStyle(v.style);
+      const r = base.store.get(v.combo) ? run([{ cmd: 'layer.combination', args: { do: 'apply', name: v.combo } }], { by: 'user', title: `Layers of ${v.name}` }) : null;
+      return r && !r.ok ? r : undefined;
+    }),
+    inWindow('session', 'view.style', 'style:text', a => setStyle(a.style)),
+    // to: 'all', 'selection', elements, or a box [left, bottom, right, top].
+    inWindow('session', 'view.zoom', 'to?:object factor?:number at?:point', (a, app) => {
+      const v = app.view.value;
+      if (a.factor > 0) {
+        const at: Pt = a.at ?? v.centre;
+        return app.setView({ mmPerPixel: v.mmPerPixel / a.factor, centre: [at[0] + (v.centre[0] - at[0]) / a.factor, at[1] + (v.centre[1] - at[1]) / a.factor] });
+      }
+      const isBox = Array.isArray(a.to) && a.to.length === 4 && a.to.every(Number.isFinite), refs = isBox || !a.to || a.to === 'all' || a.to === 'selection' ? null : where.elements(a.to, base);
+      if (refs && !refs.ok) return no('not-found', refs.say);
+      const ids = a.to === 'selection' ? app.selection.value : refs?.ok ? idsOf(refs.value) : undefined, b: Box | null = isBox ? a.to : modelBox(base, v.story, ids);
+      if (!b) return no('not-found', ids ? 'Nothing is selected. Select something, or fit everything.' : 'The drawing is empty, so there is nothing to fit.');
+      const w = Math.max((globalThis.innerWidth || 1200) - 160, 100), h = Math.max((globalThis.innerHeight || 800) - 160, 100);
+      app.setView({ centre: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], mmPerPixel: Math.max(0.7, (b[2] - b[0]) / w, (b[3] - b[1]) / h) });
+    }),
+    inWindow('session', 'view.snap', 'on:yes-no', (a, app) => app.setSnap(a.on)),
+    inWindow('session', 'sheet.open', 'sheet:text', (a, app) => { const s = find<SheetRecord>(base, 'sheet', a.sheet); return failed(s) ? s : app.setStage({ at: 'sheet', sheet: s.id }); }),
+    inWindow('session', 'edit.undo', '', () => base.store.undo() ? undefined : no('nothing-to-undo', 'There is nothing to undo.')),
+    inWindow('session', 'edit.redo', '', () => base.store.redo() ? undefined : no('nothing-to-undo', 'There is nothing to redo.')),
+    inWindow('session', 'edit.pickUp', 'el:element', (a, app) => {
+      const el = base.store.element(a.el.el)!;
+      app.setPicked({ set: el.set ?? {}, ...(el.type && { type: el.type }), ...(el.layer && { layer: el.layer }) });
+    }),
+    inWindow('session', 'select.pick', 'els:elements how?:choice=replace|add|toggle', (a, app) => app.select(idsOf(a.els), a.how ?? 'replace')),
+    inWindow('session', 'select.box', 'box:object touch:yes-no kind?:text how?:choice=replace|add|toggle', (a, app) => {
+      const b = a.box;
+      if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite)) return no('bad-argument', 'box is [left, bottom, right, top] in mm.');
+      const ids = hit.box([Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])], a.touch, base);
+      app.select(ids.filter(id => !a.kind || base.store.element(id)?.k === a.kind), a.how ?? 'replace');
+    }),
+    inWindow('session', 'select.find', 'where:object how?:choice=replace|add|toggle', (a, app) => { const r = where.elements(a.where, base); return r.ok ? app.select(idsOf(r.value), a.how ?? 'replace') : no(r.why, r.say); }),
+    inWindow('session', 'select.clear', '', (_, app) => app.select([], 'replace')),
+    inWindow('settings', 'settings.set', 'key:text value:object', (a, app) => app.settings.set(a.key as SettingKey, a.value as never)),
+    inWindow('file', 'file.restore', 'keep:choice=mine|theirs', (a, app) => app.files.choose(a.keep), 'no'),
+  ];
+}
+
+/** Distance to the left of the closest of these pieces. */
+export const nearestT = (pieces: readonly ReturnType<typeof piecesOf>[number][], p: Pt): number =>
+  pieces.map(q => { const [s, t] = band.st(q, p); return { t, far: Math.hypot(t, Math.max(0, -s, s - band.length(q))) }; }).reduce((x, y) => y.far < x.far ? y : x).t;

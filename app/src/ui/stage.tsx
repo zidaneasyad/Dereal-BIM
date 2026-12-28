@@ -335,7 +335,7 @@ const spot = computed(() => {
   if (!p || !el) return [];
   const kind = p.part && app.derive.of(p.id)?.built.handles.find((h) => h.name === p.part)?.kind;
   const what = kind === 'end' || kind === 'corner' ? kind : p.part ? 'edge' : null;
-  const changes = tools((s) => (s.ask === 'part' || s.ask === 'element') && (s.only?.part ? s.only.part === what : s.ask === 'element'));
+  const changes = tools((s) => (s.ask === 'part' || s.ask === 'element') && (s.only?.part ? s.only.part === what || (s.only.part === 'end' && what === 'corner') : s.ask === 'element'));
   return [
     ...quickCommands(el.k).slice(0, 2).map((c) => ({ name: QUICK[c.name]?.[0] ?? human(c.name.replace(/^.*\./, '')), icon: QUICK[c.name]?.[1] ?? 'flip', run: () => runQuick(c.name, [el.id]) })),
     ...changes.map(({ item, spec }) => ({ name: item.name, icon: item.icon, run: () => use(item, spec, withPart(spec, el.id, p.part)) })),

@@ -1,0 +1,327 @@
+/**
+ * Keeps the calculated model up to date. Every answer an element used is remembered beside its result.
+ * After a change each of those questions is asked again; only an element that gets another answer is calculated again.
+ * Results are never changed in place, so a draft starts from the same ones.
+ */
+import type { AbilityName, Box, Built, CompositeRecord, Cut, DataRecord, Derived, DeriveApi, ElementRecord, HoleCut, Id, Issue, Joined, MaterialRecord, ModuleHost, Part, PartRef, Placed, PlanItem, ResolvedElement, Side, Store, StoryRecord, Strip } from '../contracts';
+import { band, loc, locate, track } from './geo/band';
+import { boxOf, boxesTouch } from './geo/region';
+import { type JointState, noJoints, updateJoints } from './joint/solve';
+import { defaultsOf, layerOf, resolve } from './resolve';
+import { isElement, same } from './store';
+
+/** A question and the answer that was used. */
+interface Asked { readonly q: Question; readonly a: unknown }
+type Question =
+  | readonly ['story', Id] | readonly ['material', Id] | readonly ['composite', Id] | readonly ['data', Id]
+  | readonly ['of', Id, AbilityName] | readonly ['around', Box, AbilityName] | readonly ['linkedBy', Id, string | undefined]
+  | readonly ['part', PartRef] | readonly ['clearRun', Id, Side, number] | readonly ['holes'] | readonly ['settled'];
+interface Cell<T> { readonly v: T; readonly asked: readonly Asked[]; readonly issues: readonly Issue[] }
+interface Entry {
+  readonly rec: ElementRecord;
+  readonly defaults: unknown;
+  readonly el: ResolvedElement;
+  readonly hidden: boolean;
+  readonly place?: Cell<Placed> & { readonly el: ResolvedElement };
+  readonly build?: Cell<Built> & { readonly el: ResolvedElement; readonly placed: Placed; readonly joined: Joined | null };
+  readonly plan?: Cell<Derived['plans']> & { readonly build: Built; readonly el: ResolvedElement; readonly z: number };
+  readonly out?: Derived;
+  readonly box?: Box;
+}
+interface State {
+  readonly entries: Map<Id, Entry>;
+  /** One set of joints per story: strips on other stories don't join. */
+  readonly joints: Map<Id, JointState>;
+}
+
+const neutral = (id: Id): MaterialRecord => ({ k: 'material', id, name: id, priority: 0, hatch: 'none', colour: '#c8c8c8' });
+const noStory = (id: Id): StoryRecord => ({ k: 'story', id, name: id, level: 0, height: 3500 });
+const number = (id: Id) => Number(/\d+$/.exec(id)?.[0] ?? 0);
+const byId = (a: Id, b: Id) => number(a) - number(b) || (a < b ? -1 : a > b ? 1 : 0);
+/** Height of the plan cut above the story. */
+const CUT = 1100;
+
+export const createDerive = (store: Store, host: ModuleHost): DeriveApi => make(store, host, { entries: new Map(), joints: new Map() });
+
+function make(store: Store, host: ModuleHost, state: State): DeriveApi {
+  const { entries, joints } = state;
+  let rev = -1, found: readonly Issue[] | null = null;
+  const touched = new Map<Id, Box | null>();
+  // Valid during one update.
+  let hosted = new Map<Id, Id[]>(), named = new Map<Id, { readonly id: Id; readonly link: string }[]>(), settled = new Map<Id, readonly HoleCut[]>();
+  let joined = false;
+  const ready = { place: new Set<Id>(), build: new Set<Id>(), plan: new Set<Id>() }, busy = new Set<string>();
+  const empty = Object.freeze([]) as readonly [];
+
+  // ───────────── questions
+
+  function answer(q: Question, me: Id, issues?: Issue[]): unknown {
+    switch (q[0]) {
+      case 'story': { const r = store.get(q[1]); return r?.k === 'story' ? r : noStory(q[1]); }
+      case 'material': { const r = store.get(q[1]); return r?.k === 'material' ? r : neutral(q[1]); }
+      case 'composite': { const r = store.get(q[1]); return r?.k === 'composite' ? r as CompositeRecord : null; }
+      case 'data': { const r = store.get(q[1]); return r?.k === 'data' && (r as DataRecord).for === entries.get(me)?.rec.k ? r : null; }
+      case 'of': return offer(q[1], q[2], me, issues);
+      case 'around': {
+        const story = entries.get(me)!.rec.story, out: unknown[] = [];
+        for (const [id, e] of entries) {
+          if (id === me || e.hidden || e.rec.story !== story || !host.modules.get(e.rec.k)?.offers.includes(q[2])) continue;
+          const p = placed(id);
+          if (!p || !boxesTouch(p.box, q[1])) continue;
+          const value = offer(id, q[2], me, issues);
+          if (value != null) out.push({ id, value });
+        }
+        return out;
+      }
+      case 'linkedBy': { const all = named.get(q[1]); return !all ? empty : q[2] === undefined ? all : all.filter(l => l.link.split('.')[0] === q[2] || l.link === q[2]); }
+      case 'part': return entries.has(q[1].el) && q[1].part !== undefined ? built(q[1].el, me, issues)?.parts.find(p => p.name === q[1].part) ?? null : null;
+      case 'clearRun': return clearRun(q[1], q[2], q[3]);
+      case 'holes': return holesIn(me);
+      case 'settled': { const s = entries.get(me)!.el.shape; return s.base === 'hole' ? holesIn(s.host).find(h => h.id === me) ?? null : null; }
+    }
+  }
+  function offer(id: Id, ability: AbilityName, me: Id, issues?: Issue[]): unknown {
+    const e = entries.get(id);
+    if (!e) return null;
+    const p = placed(id, me, issues);
+    if (!p) return null;
+    if (p.offers[ability] !== undefined) return p.offers[ability];
+    return host.modules.get(e.rec.k)?.offers.includes(ability) ? built(id, me, issues)?.offers[ability] ?? null : null;
+  }
+  const circle = (me: Id | undefined, id: Id, issues?: Issue[]): null => {
+    if (me && issues && !issues.some(i => i.code === 'circle')) issues.push({ code: 'circle', level: 'warning', els: [me, id], say: `${me} and ${id} depend on each other, so that link is ignored.` });
+    return null;
+  };
+
+  /** Free stretch of the face on this side, over the full height of the strip. */
+  function clearRun(id: Id, side: Side, s: number): readonly [number, number] | null {
+    const e = entries.get(id), strip = e && placed(id)?.strip;
+    if (!strip) return null;
+    const J = joined ? joints.get(e.rec.story)?.results.get(id)?.joined : null;
+    const T = track(strip.axis), t = side === 'left' ? strip.layers.at(-1)!.t1 : strip.layers[0]!.t0;
+    if (!J) return s >= 0 && s <= T.L ? [0, T.L] : null;
+    let run: [number, number] = [-Infinity, Infinity];
+    for (const slice of J.slices) {
+      const spans = slice.lines.flatMap(({ piece, open }) => {
+        if (!open) return [];
+        const m = band.at(piece, band.length(piece) / 2, 0), ends = [piece.a, piece.b, m].map(p => { locate(T, p[0], p[1]); return [loc.s, loc.t] as const; });
+        return ends.every(x => Math.abs(x[1] - t) < 0.1) ? [[Math.min(ends[0]![0], ends[1]![0]), Math.max(ends[0]![0], ends[1]![0])] as const] : [];
+      }).sort((a, b) => a[0] - b[0]);
+      let here: [number, number] | null = null;
+      for (const [a, b] of spans) {
+        if (here && a <= here[1] + 0.1) here[1] = Math.max(here[1], b);
+        else if (here && here[1] >= s) break;
+        else here = [a, b];
+      }
+      if (!here || s < here[0] - 0.05 || s > here[1] + 0.05) return null;
+      run = [Math.max(run[0], here[0]), Math.min(run[1], here[1])];
+    }
+    return run[0] < run[1] ? run : null;
+  }
+
+  /** Holes in this element. Where two overlap, the one with the lower number cuts. */
+  function holesIn(id: Id): readonly HoleCut[] {
+    let list = settled.get(id);
+    if (list) return list;
+    settled.set(id, empty);
+    const out: HoleCut[] = [];
+    for (const h of hosted.get(id) ?? []) {
+      const cut = entries.get(h)!.hidden ? undefined : placed(h)?.hole;
+      if (!cut) continue;
+      const hit = cut.fits && cut.s && out.some(o => o.fits && o.s && o.s[0] < cut.s![1] && cut.s![0] < o.s[1] && o.z[0] < cut.z[1] && cut.z[0] < o.z[1]);
+      out.push(hit ? { ...cut, fits: false } : cut);
+    }
+    settled.set(id, list = out);
+    return list;
+  }
+
+  function askFor(me: Id, asked: Asked[], issues: Issue[], stage: 'place' | 'build') {
+    const ask = <T>(q: Question): T => {
+      const a = answer(q, me, issues);
+      asked.push({ q, a });
+      return a as T;
+    };
+    return {
+      get story() { return ask<StoryRecord>(['story', entries.get(me)!.rec.story]); },
+      material: (id: Id) => ask<MaterialRecord>(['material', id]),
+      composite: (id: Id) => ask<CompositeRecord | null>(['composite', id]),
+      of: <A extends AbilityName>(id: Id, ability: A) => ask<any>(['of', id, ability]),
+      around: <A extends AbilityName>(box: Box, ability: A) => ask<any>(['around', box, ability]),
+      linkedBy: (id: Id, link?: string) => ask<readonly { id: Id; link: string }[]>(['linkedBy', id, link]),
+      data: (id: Id) => ask<any>(['data', id]),
+      part: (ref: PartRef) => ask<Part | null>(['part', ref]),
+      clearRun: (id: Id, side: Side, s: number) => ask<readonly [number, number] | null>(['clearRun', id, side, s]),
+      holes: () => stage === 'build' ? ask<readonly HoleCut[]>(['holes']) : empty,
+    };
+  }
+  const fresh = (asked: readonly Asked[], me: Id) => asked.every(({ q, a }) => same(answer(q, me), a));
+
+  // ───────────── the three steps of one element
+
+  function step<T>(name: keyof typeof ready, id: Id, me: Id | undefined, issues: Issue[] | undefined, run: () => T | null, now: () => T | null): T | null {
+    if (ready[name].has(id)) return now();
+    const key = `${name}/${id}`;
+    if (busy.has(key)) return circle(me, id, issues);
+    busy.add(key);
+    try { return run(); } finally { busy.delete(key); ready[name].add(id); }
+  }
+
+  function placed(id: Id, me?: Id, issues?: Issue[]): Placed | null {
+    return step('place', id, me, issues, () => {
+      const e = entries.get(id)!, old = e.place;
+      if (old && old.el === e.el && fresh(old.asked, id)) return old.v;
+      const asked: Asked[] = [], own: Issue[] = [], v = keep(host.place(e.el, askFor(id, asked, own, 'place')), old?.v);
+      entries.set(id, { ...entries.get(id)!, place: { v, asked, issues: own, el: e.el } });
+      return v;
+    }, () => entries.get(id)?.place?.v ?? null);
+  }
+
+  function built(id: Id, me?: Id, issues?: Issue[]): Built | null {
+    const kind = entries.get(id)?.rec.k;
+    if (!joined && kind && host.modules.get(kind)?.joins) return circle(me, id, issues);
+    return step('build', id, me, issues, () => {
+      let p = placed(id, me, issues);
+      if (!p) return null;
+      const asked: Asked[] = [], own: Issue[] = [], e = entries.get(id)!, old = e.build;
+      const J = e.hidden ? null : joints.get(e.rec.story)?.results.get(id)?.joined ?? null;
+      if (p.hole) {
+        // Another hole may have been there first.
+        const hole = answer(['settled'], id) as HoleCut | null, first = p.hole;
+        asked.push({ q: ['settled'], a: hole });
+        if (hole && hole !== first) p = old && same(old.placed, { ...p, hole }) ? old.placed : { ...p, hole };
+        if (hole && !hole.fits) own.push(first.fits
+          ? { code: 'holes-overlap', level: 'warning', els: [id], say: `${id} overlaps another opening in the same element, so it isn't cut.` }
+          : { code: 'hole-does-not-fit', level: 'warning', els: [id], say: `${id} doesn't fit here, so it isn't cut.` });
+      }
+      if (old && old.el === e.el && old.placed === p && old.joined === J && fresh(old.asked, id)) return old.v;
+      const raw = host.build(e.el, p, J, askFor(id, asked, own, 'build')), v = keep(raw, old?.v);
+      entries.set(id, { ...entries.get(id)!, build: { v, asked, issues: own.filter(i => !raw.issues.some(r => r.code === i.code)), el: e.el, placed: p, joined: J } });
+      return v;
+    }, () => entries.get(id)?.build?.v ?? null);
+  }
+
+  function drawn(id: Id): void {
+    step('plan', id, undefined, undefined, () => {
+      const v = built(id);
+      if (!v) return null;
+      const e = entries.get(id)!, b = e.build!, old = e.plan, story = answer(['story', e.rec.story], id) as StoryRecord, z = story.level + CUT;
+      let plan = old;
+      if (!old || old.el !== e.el || old.build !== v || old.z !== z || e.out?.placed !== b.placed || e.out.joined !== b.joined || !fresh(old.asked, id)) {
+        const asked: Asked[] = [], own: Issue[] = [], cut: Cut = { z }, failed = v.issues.find(i => i.code === 'module-failed' || i.code === 'module-missing');
+        const items: readonly PlanItem[] = failed ? host.placeholder(e.rec, failed.say).plan : host.plan(e.el, b.placed, b.joined, cut, askFor(id, asked, own, 'build'));
+        if (!failed && items.some(i => i.t === 'line' && i.pen === 'placeholder')) own.push({ code: 'module-failed', level: 'error', els: [id], say: `The drawing of ${id} failed, so only its base shape is shown.` });
+        const plans = [{ cut, items }];
+        plan = { v: old && same(old.v, plans) ? old.v : plans, asked, issues: own, build: v, el: e.el, z };
+      }
+      if (plan === old && e.out && e.out.placed === b.placed && e.out.joined === b.joined && e.out.built === v) return plan!.v;
+      const out: Derived = { id, placed: b.placed, joined: b.joined, built: v, plans: plan!.v };
+      if (!touched.has(id)) touched.set(id, e.box ?? null);
+      entries.set(id, { ...entries.get(id)!, plan: plan!, out, box: e.plan?.v === plan!.v && e.out?.placed.box === b.placed.box ? e.box! : drawBox(b.placed.box, plan!.v) });
+      return plan!.v;
+    }, () => null);
+  }
+
+  // ───────────── update
+
+  function sync(): void {
+    if (rev === store.rev) return;
+    rev = store.rev;
+    found = null;
+    for (const s of Object.values(ready)) s.clear();
+    settled = new Map();
+    joined = false;
+    const drop = (id: Id, e: Entry) => {
+      if (!e.out) return;
+      if (!touched.has(id)) touched.set(id, e.box ?? null);
+      const { out, box, plan, ...rest } = e;
+      entries.set(id, rest);
+    };
+
+    // 1. What is there, with its settings.
+    hosted = new Map();
+    named = new Map();
+    let count = 0;
+    const kinds = new Map<string, unknown>(), records = store.project.records;
+    for (const [id, rec] of records) {
+      if (!isElement(rec)) continue;
+      count++;
+      if (!kinds.has(rec.k)) kinds.set(rec.k, defaultsOf(store, rec.k));
+      const defaults = kinds.get(rec.k), old = entries.get(id), hidden = !!layerOf(store, host, rec)?.hidden;
+      if (!old || old.rec !== rec || old.defaults !== defaults || old.hidden !== hidden)
+        entries.set(id, { ...old, rec, defaults, hidden, el: old && old.rec === rec && old.defaults === defaults ? old.el : resolve(store, host, rec) });
+      if (rec.shape.base === 'hole') { const l = hosted.get(rec.shape.host); if (l) l.push(id); else hosted.set(rec.shape.host, [id]); }
+      for (const link in rec.links) { const to = rec.links[link]!.el, l = named.get(to); if (l) l.push({ id, link }); else named.set(to, [{ id, link }]); }
+    }
+    if (count < entries.size) for (const [id, e] of entries) if (!records.has(id)) { drop(id, e); entries.delete(id); }
+    for (const l of hosted.values()) l.sort(byId);
+    // A hole goes out of sight together with its host.
+    for (const [host, holes] of hosted) if (entries.get(host)?.hidden) for (const h of holes) { const e = entries.get(h)!; if (!e.hidden) entries.set(h, { ...e, hidden: true }); }
+
+    // 2. Position of everything that joins, then the joints.
+    const strips = new Map<Id, Strip[]>();
+    for (const [id, e] of [...entries]) {
+      if (e.hidden || !host.modules.get(e.rec.k)?.joins) continue;
+      const strip = placed(id)?.strip;
+      if (!strip?.layers.length || !(track(strip.axis).L > 0)) continue;
+      const l = strips.get(e.rec.story);
+      if (l) l.push(strip); else strips.set(e.rec.story, [strip]);
+    }
+    for (const story of new Set([...strips.keys(), ...joints.keys()])) {
+      const now = strips.get(story) ?? [], old = joints.get(story) ?? noJoints, ids = new Set(now.map(s => s.id));
+      const put = now.filter(s => old.bars.get(s.id)?.strip !== s), gone = [...old.bars.keys()].filter(id => !ids.has(id));
+      if (put.length || gone.length) joints.set(story, updateJoints(old, put, gone).state);
+    }
+    joined = true;
+
+    // 3. Everything else that is visible.
+    for (const [id, e] of [...entries]) if (e.hidden) drop(id, e); else drawn(id);
+  }
+
+  return {
+    of(id) { sync(); return entries.get(id)?.out ?? null; },
+    takeChanged() {
+      sync();
+      const list = [...touched].map(([id, before]) => ({ id, before, after: entries.get(id)?.box ?? null })).filter(c => c.before || c.after);
+      touched.clear();
+      return list;
+    },
+    onDraft(draft) { sync(); return make(draft, host, { entries: new Map(entries), joints: new Map(joints) }); },
+    issues() {
+      sync();
+      if (found) return found;
+      const seen = new Set<string>(), all: Issue[] = [];
+      for (const [id, e] of entries) {
+        if (!e.out) continue;
+        for (const i of [...e.place!.issues, ...e.build!.issues, ...e.plan!.issues, ...e.build!.v.issues, ...joints.get(e.rec.story)?.results.get(id)?.issues ?? []]) {
+          const key = `${i.code}/${i.els.join()}/${i.say}`;
+          if (!seen.has(key)) { seen.add(key); all.push(i); }
+        }
+      }
+      return found = all;
+    },
+  };
+}
+
+/** The new result, with every part that didn't change replaced by the old one. An asker of that part then has nothing to do. */
+function keep<T extends object>(now: T, old: T | undefined): T {
+  if (!old || now === old) return now;
+  if (same(now, old)) return old;
+  if (!Object.keys((now as { offers?: object }).offers ?? { x: 1 }).length) return now;
+  const out = { ...now } as Record<string, unknown>, was = old as Record<string, unknown>;
+  for (const k in out) {
+    const a = out[k], b = was[k];
+    if (same(a, b)) out[k] = b;
+    else if (k === 'offers') out[k] = keep(a as object, b as object | undefined);
+  }
+  return out as T;
+}
+
+/** Everything that is painted, so the canvas knows which area to redraw. */
+function drawBox(own: Box, plans: Derived['plans']): Box {
+  let [x0, y0, x1, y1] = own;
+  for (const { items } of plans) for (const i of items) {
+    const b = i.t === 'line' ? boxOf(i.pieces) : i.t === 'fill' ? boxOf(i.region.flat()) : [i.at[0], i.at[1], i.at[0], i.at[1]] as const;
+    x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]);
+  }
+  return [x0, y0, x1, y1];
+}

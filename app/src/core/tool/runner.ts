@@ -1,0 +1,374 @@
+import { signal } from '@preact/signals';
+import type { CommandApi, CommandCall, DeriveApi, ElementRecord, Id, ModelView, ModuleHost, PartRef, Pt, Refusal, SessionApi, SnapHit, Store, ToolInput, ToolRunner, ToolSpec, ToolState, ToolStep, TrackerField, Vec } from '../../contracts';
+import { createLook } from '../command/run';
+import { besideLine, centreOf, ringOf, spotOf } from '../edit/stretch';
+import { gap, minus, no, piecesOf, plus, valueOf } from '../edit/transform';
+import { band } from '../geo/band';
+import { sum } from '../num';
+import { units } from '../units';
+import { hit } from './hit';
+import { snap } from './snap';
+
+export interface RunnerDeps {
+  readonly store: Store;
+  readonly derive: DeriveApi;
+  readonly host: ModuleHost;
+  readonly commands: CommandApi;
+  readonly session: () => SessionApi | null;
+  /** All tools: those of the modules and the shared ones. */
+  readonly specs: readonly ToolSpec[];
+  /** Nearest point of the background grid, when snapping to it is on. */
+  readonly backdrop?: (p: Pt, radius: number) => Pt | null;
+}
+
+/** Pixels within which the pointer is caught. */
+const CATCH = 10;
+const POINTS: readonly SnapHit['kind'][] = ['end', 'corner', 'middle', 'centre', 'crossing'];
+const FIRST: Partial<Record<TrackerField, number>> = { count: 3, radius: 500, distance: 500, height: 3000, width: 1000 };
+const IDLE: ToolState = { tool: null, step: 0, prompt: '', tracker: [], snap: null, preview: null, refusal: null };
+const deg = (v: Vec) => Math.atan2(v[1], v[0]) * 180 / Math.PI;
+const dir = (a: number): Vec => {
+  // Right angles stay exact, so a typed 90 gives the same x.
+  const q = ((a / 90) % 4 + 4) % 4;
+  return Number.isInteger(q) ? ([[1, 0], [0, 1], [-1, 0], [0, -1]] as const)[q]! : [Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180)];
+};
+const half = (a: number) => { const r = ((a % 360) + 360) % 360; return r > 180 ? r - 360 : r; };
+
+export function createRunner({ store, derive, host, commands, session, specs, backdrop }: RunnerDeps): ToolRunner {
+  const state = signal<ToolState>(IDLE);
+  const look: ModelView = createLook(store, derive, host);
+  let spec: ToolSpec | null = null;
+  let step = 0, first = 0; // steps before "first" came with the start and can't be undone
+  let points: Record<string, Pt | undefined> = {}, parts: Record<string, PartRef | undefined> = {}, numbers: Record<string, number | undefined> = {};
+  let chain: Pt[] = [];
+  let made: { rev: number; ids: readonly Id[] }[] = []; // what each click of a chain made
+  let selection: readonly Id[] = [];
+  let fixed: Partial<Record<TrackerField, number>> = {}, typing: string | null = null, active = 0;
+  let pointer: Pt | null = null, held: SnapHit | null = null, lock: Vec | null = null;
+  let own = false, refusal: Refusal | null = null, stopWatching: (() => void) | null = null;
+  let shown: { key: string; rev: number; preview: DeriveApi | null; refusal: Refusal | null } | null = null;
+  /** Values used last, so a tool starts with what I typed the time before. */
+  const last = new Map<string, number>();
+
+  const now = (): ToolStep | undefined => spec?.steps[step];
+  const radius = () => CATCH * (session()?.view.value.mmPerPixel ?? 10);
+  const settings = (): ToolInput['settings'] => session()?.picked.value ?? { set: {} };
+  const fieldsOf = (s: ToolStep | undefined): readonly TrackerField[] => {
+    const all = s?.fields ?? [], p = s?.from ? parts[s.from] : undefined, el = p && store.element(p.el);
+    // An edge only moves sideways, so there is no angle to ask for.
+    return el && spotOf(el, p.part)?.at === 'edge' ? all.filter(f => f !== 'angle') : all;
+  };
+  const read = (f: TrackerField, t: string): number | null =>
+    f === 'angle' ? sum(t.replace('°', '')) : f === 'count' ? (n => n === null ? null : Math.round(n))(sum(t)) : units.parse(t, session()?.settings.get('units.length') ?? 'mm');
+  /** Typed values, the one being typed included. */
+  function typed(): Partial<Record<TrackerField, number>> {
+    const f = fieldsOf(now())[active], v = f && typing ? read(f, typing) : null;
+    return f && v !== null ? { ...fixed, [f]: v } : fixed;
+  }
+
+  /** The edge a point step measures from, and how far the clicked part lies beside the drawn line. */
+  function edgeOf(s: ToolStep): { el: ElementRecord; line: ReturnType<typeof piecesOf>[number]; t: number } | null {
+    const p = s.from ? parts[s.from] : undefined, el = p && store.element(p.el), spot = el ? spotOf(el, p.part) : null, ring = el && spot?.at === 'edge' ? ringOf(el, spot.ring) : null;
+    return el && ring && spot?.at === 'edge' ? { el, line: piecesOf(ring, el.shape.base === 'area')[spot.i]!, t: besideLine(look, el, p!.part) } : null;
+  }
+  /** Where the tracker measures from. */
+  function origin(s: ToolStep | undefined): Pt | null {
+    if (!s?.from) return null;
+    const p = points[s.from], part = parts[s.from], el = part && store.element(part.el), spot = el ? spotOf(el, part.part) : null;
+    if (p || !el || !spot || spot.at === 'whole' || spot.at === 'edge') return p ?? null;
+    if (spot.at === 'end') { const pts = (el.shape as { pts: readonly Pt[] }).pts; return spot.i ? pts.at(-1)! : pts[0]!; }
+    return ringOf(el, spot.ring)!.pts[spot.i]!;
+  }
+  /** A step that asks only for an angle measures it from the step before: a turn, not a direction. */
+  const turnFrom = (s: ToolStep | undefined): Pt | null => {
+    if (s?.ask !== 'point' || s.fields?.length !== 1 || s.fields[0] !== 'angle') return null;
+    return points[spec!.steps[step - 1]?.key ?? ''] ?? null;
+  };
+
+  /** The snap marker and the point a click would give. Typed values always win. */
+  function aim(): { at: Pt | null; snap: SnapHit | null } {
+    const s = now();
+    if (!pointer || s?.ask !== 'point') return { at: pointer, snap: null };
+    const from = origin(s), r = radius(), on = session()?.snapOn.value ?? true, prev = chain.length > 1 ? minus(chain.at(-1)!, chain.at(-2)!) : null, L = prev && Math.hypot(...prev);
+    let found = snap.find(pointer, r, from, look, { on, lockDirection: lock, skip: [], lastDirection: prev && L ? [prev[0] / L, prev[1] / L] : null });
+    if (on && !lock) {
+      // The first point of a chain can be clicked to close it, also before anything is there.
+      if (chain.length > 1 && gap(pointer, chain[0]!) <= r && !(found && POINTS.includes(found.kind) && gap(pointer, found.at) < gap(pointer, chain[0]!))) found = { at: chain[0]!, kind: 'end' };
+      // A caught point holds until the pointer is clearly gone, or another point is clearly closer.
+      const away = held ? gap(pointer, held.at) : Infinity;
+      if (held && away <= r * 1.5 && !(found && POINTS.includes(found.kind) && gap(pointer, found.at) < away / 2)) found = held;
+      held = found && POINTS.includes(found.kind) ? found : null;
+      if (!found) { const b = backdrop?.(pointer, r); if (b) found = { at: b, kind: 'guide' }; }
+    }
+    let at = found?.at ?? pointer;
+    const v = typed(), side = edgeOf(s), turned = turnFrom(s);
+    if (side && fieldsOf(s).includes('distance')) {
+      const [along, t] = band.st(side.line, at), by = v.distance === undefined ? t - side.t : v.distance * (t - side.t < 0 ? -1 : 1);
+      if (v.distance !== undefined) at = band.at(side.line, along, side.t + by);
+    } else if (from) {
+      const d = minus(at, from), far = Math.hypot(...d);
+      const long = v.length ?? v.distance, across = v.width ?? v.x, up = v.height ?? v.y;
+      const a = v.angle === undefined ? null : v.angle + (turned ? deg(minus(turned, from)) : 0);
+      if (a !== null) at = plus(from, dir(a), long ?? (turned ? Math.max(far, 1) : Math.max(0, d[0] * dir(a)[0] + d[1] * dir(a)[1])));
+      else if (long !== undefined) at = far > 1e-6 ? plus(from, d, long / far) : plus(from, [1, 0], long);
+      if (across !== undefined) at = [from[0] + across * (v.width !== undefined && d[0] < 0 ? -1 : 1), at[1]];
+      if (up !== undefined) at = [at[0], from[1] + up * (v.height !== undefined && d[1] < 0 ? -1 : 1)];
+    } else at = [v.x ?? at[0], v.y ?? at[1]];
+    return { at, snap: Object.keys(v).length && gap(at, found?.at ?? pointer) > 0.05 ? null : found };
+  }
+
+  function measure(f: TrackerField, s: ToolStep, at: Pt | null): number {
+    const v = typed()[f];
+    if (v !== undefined) return v;
+    if (s.ask === 'number') return start(s, f);
+    if (!at) return 0;
+    const from = origin(s), side = edgeOf(s), turned = turnFrom(s);
+    if (f === 'radius') {
+      const before = spec!.steps.slice(0, step).map(x => points[x.key]).filter(x => x !== undefined), a = side?.line.a ?? before.at(-2), b = side?.line.b ?? before.at(-1), t = a && b ? band.turnThrough(a, b, at) : 0;
+      return a && b && Math.abs(t) > 0.5 ? gap(centreOf({ a, b, turn: t }), a) : 0;
+    }
+    if (side) return Math.abs(band.st(side.line, at)[1] - side.t);
+    const d = minus(at, from ?? [0, 0]);
+    return f === 'angle' ? half(deg(d) - (turned && from ? deg(minus(turned, from)) : 0)) : f === 'x' ? d[0] : f === 'y' ? d[1] : f === 'width' ? Math.abs(d[0]) : f === 'height' ? Math.abs(d[1]) : Math.hypot(...d);
+  }
+  /** What a number step begins with: the value used last, or the element's own. */
+  function start(s: ToolStep, f: TrackerField): number {
+    const kept = last.get(`${spec!.command}.${s.key}`), part = Object.values(parts)[0], el = part && store.element(part.el), def = el && host.modules.get(el.k)?.settings.find(d => d.key === f);
+    const v = def && valueOf(store, el, def);
+    return typeof v === 'number' ? v : kept ?? FIRST[f] ?? 0;
+  }
+
+  /** The element or part under the pointer that this step accepts. */
+  function pick(s: ToolStep): PartRef | null {
+    if (!pointer) return null;
+    const among = s.key === 'part' && selection.length ? selection : 'all';
+    for (const h of hit.at(pointer, radius(), look, among)) {
+      const el = store.element(h.id)!, want = s.only?.part, base = el.shape.base;
+      if ((s.only?.base && !s.only.base.includes(base)) || Object.values(parts).some(p => p?.el === h.id)) continue;
+      if (s.ask === 'element') return { el: h.id };
+      const spot = spotOf(el, h.part);
+      if (want === 'end' || want === 'corner') {
+        if (spot?.at === 'end' || spot?.at === 'corner') return { el: h.id, part: h.part! };
+        if (base !== 'path') continue;
+        const pts = (el.shape as { pts: readonly Pt[] }).pts;
+        return { el: h.id, part: gap(pointer, pts[0]!) < gap(pointer, pts.at(-1)!) ? 'end.start' : 'end.end' };
+      }
+      if (want === 'edge' && spot?.at !== 'edge') { if (base === 'path' && spotOf(el, undefined)?.at === 'edge') return { el: h.id }; continue; }
+      if (spot && spot.at !== 'whole') return { el: h.id, ...(h.part && { part: h.part }) };
+    }
+    return null;
+  }
+
+  /** Where a clicked point lies along the chosen line, for steps that need a distance instead of a place. */
+  function along(key: string, at: Pt): Record<string, number> {
+    const el = parts.part && store.element(parts.part.el);
+    return el?.shape.base === 'path' ? { [`${key}.along`]: band.st(piecesOf(el.shape, false)[0]!, at)[0] } : {};
+  }
+  /** Everything known, with the step in progress filled from the pointer. */
+  function known(at: Pt | null): ToolInput {
+    const s = now(), v = typed(), n = { ...numbers }, p = { ...parts };
+    for (const f of fieldsOf(s)) if (v[f] !== undefined) n[f] = v[f];
+    if (s?.ask === 'point' && at) Object.assign(n, along(s.key, at));
+    if (s?.ask === 'number') { delete n[s.fields?.[0] ?? '']; n[s.key] = measure(s.fields![0]!, s, at); }
+    if ((s?.ask === 'part' || s?.ask === 'element') && !p[s.key]) p[s.key] = pick(s) ?? undefined;
+    return { points, parts: p, numbers: n, chain, settings: settings(), story: session()?.view.value.story || [...store.project.records.values()].find(r => r.k === 'story')?.id || '', selection };
+  }
+
+  function show(): void {
+    const s = now();
+    if (!spec || !s) return;
+    const { at, snap: marker } = aim(), typedNow = typed();
+    let calls: readonly CommandCall[] | null = null;
+    if (pointer || s.ask === 'number') calls = spec.calls(known(at), s.ask === 'point' ? at : null);
+    const key = calls ? JSON.stringify(calls) : '';
+    // The same question at the same state of the drawing has the same answer.
+    if (shown?.key !== key || shown.rev !== store.rev) {
+      const r = calls && commands.preview(calls), quiet = r && !r.result.ok && r.result.refused === 'zero-size';
+      shown = { key, rev: store.rev, preview: r?.result.ok ? r.derive : null, refusal: r && !r.result.ok && !quiet ? r.result : null };
+    }
+    state.value = {
+      tool: spec.id, step, prompt: s.prompt, snap: marker, preview: shown.preview, refusal: refusal ?? shown.refusal,
+      tracker: fieldsOf(s).map((field, i) => ({ field, value: measure(field, s, at), fixed: fixed[field] !== undefined || (i === active && !!typing && typedNow[field] !== undefined), typing: i === active ? typing : null })),
+    };
+  }
+
+  // At most one preview per frame: the first move shows at once, more of them wait for the next frame.
+  let waiting = false, again = false;
+  const frame: (f: () => void) => void = typeof requestAnimationFrame === 'function' ? f => { requestAnimationFrame(f); } : f => f();
+  function soon(): void {
+    if (waiting) { again = true; return; }
+    waiting = true;
+    show();
+    frame(() => { waiting = false; if (again) { again = false; soon(); } });
+  }
+
+  const clearTyping = () => { fixed = {}; typing = null; active = 0; };
+  function stop(): void {
+    stopWatching?.();
+    stopWatching = null; spec = null; shown = null; refusal = null; held = null; lock = null;
+    chain = []; made = [];
+    clearTyping();
+    state.value = IDLE;
+  }
+  /** Back to the first question, with the same tool. */
+  function restart(): void {
+    const kept = Object.fromEntries(spec!.steps.slice(0, first).map(s => [s.key, parts[s.key]]));
+    step = first; points = {}; parts = kept; numbers = {}; chain = []; made = []; held = null; lock = null;
+    clearTyping();
+    show();
+  }
+
+  function finish(input: ToolInput): void {
+    const calls = spec!.calls(input, null);
+    if (!calls?.length) { refusal = no('bad-argument', 'Something is still missing. Click or type it first.'); return show(); }
+    own = true;
+    const r = commands.run(calls, { by: 'user' });
+    own = false;
+    if (!r.ok) {
+      // The click didn't work out: stay at the same question and say why.
+      refusal = r;
+      const s = now();
+      if (s) { delete points[s.key]; delete parts[s.key]; delete numbers[s.key]; }
+      // A tool without questions stays until Esc or a click, so its answer can be read.
+      return s ? show() : void (state.value = { ...IDLE, tool: spec!.id, refusal: r });
+    }
+    const s = now(), end = s && points[s.key];
+    if (spec!.then === 'chain' && s?.from && end) {
+      chain.push(end);
+      made.push({ rev: r.rev, ids: r.created.map(c => c.id) });
+      if (chain.length > 3 && gap(end, chain[0]!) < 0.1) return restart();
+      points = { [s.from]: end };
+      held = null; lock = null;
+      clearTyping();
+      return show();
+    }
+    if (spec!.then === 'finish') return stop();
+    const lead = spec!.steps[0]!, typedLast = fixed;
+    if ((lead.ask === 'part' || lead.ask === 'element') && parts[lead.key]) {
+      const next = r.created[0] ? { el: r.created[0].id } : parts[lead.key];
+      points = {}; numbers = {}; parts = { [lead.key]: next };
+      if (selection.length && r.created[0]) selection = [r.created[0].id];
+      step = 1; held = null; typing = null; active = 0; fixed = typedLast;
+      return show();
+    }
+    restart();
+  }
+
+  function click(): void {
+    const s = now();
+    if (!spec) return;
+    if (!s) return stop();
+    refusal = null;
+    const { at } = aim();
+    if (s.ask === 'point') {
+      if (!at) return;
+      const v = typed();
+      points[s.key] = at;
+      Object.assign(numbers, along(s.key, at));
+      for (const f of fieldsOf(s)) if (v[f] !== undefined) numbers[f] = v[f];
+      fixed = v;
+      if (spec.then === 'chain' && !s.from) chain = [at];
+    } else if (s.ask === 'number') {
+      const f = s.fields![0]!, v = measure(f, s, at);
+      numbers[s.key] = v;
+      last.set(`${spec.command}.${s.key}`, v);
+    } else {
+      const p = pick(s);
+      if (!p) { refusal = no('not-found', `Nothing here fits. ${s.prompt}`); return show(); }
+      parts[s.key] = p;
+    }
+    if (step < spec.steps.length - 1) { step++; held = null; lock = null; clearTyping(); return show(); }
+    finish({ ...known(at), points: { ...points }, parts: { ...parts }, numbers: { ...numbers } });
+  }
+
+  function back(): void {
+    if (typing !== null || Object.keys(fixed).length) { clearTyping(); return show(); }
+    if (spec!.then === 'chain' && chain.length) return restart();
+    if (step <= first) return stop();
+    step--;
+    const s = now()!;
+    delete points[s.key]; delete parts[s.key]; delete numbers[s.key]; delete numbers[`${s.key}.along`];
+    held = null; lock = null;
+    show();
+  }
+
+  store.onCommit(() => {
+    if (!spec || own) return;
+    // An undo from outside takes the last wall of a chain away: go back to where it began.
+    while (made.length && made.at(-1)!.ids.some(id => !store.get(id))) { made.pop(); chain.pop(); }
+    const from = now()?.from;
+    if (chain.length && from) points = { [from]: chain.at(-1)! };
+    if (Object.values(parts).some(p => p && !store.get(p.el))) return stop();
+    show();
+  });
+
+  return {
+    state,
+    start(toolId, preset = {}) {
+      stop();
+      spec = specs.find(s => s.id === toolId) ?? null;
+      if (!spec) return;
+      points = { ...preset.points }; parts = { ...preset.parts }; numbers = { ...preset.numbers };
+      selection = preset.selection ?? session()?.selection.value ?? [];
+      const given = (s: ToolStep) => points[s.key] || parts[s.key] || numbers[s.key] !== undefined || (s.optional && selection.length > 0);
+      for (step = 0; step < spec.steps.length && given(spec.steps[step]!); step++);
+      first = step;
+      if (step === spec.steps.length) return finish(known(null));
+      let ready = false;
+      stopWatching = session()?.picked.subscribe(() => { if (ready && spec) show(); }) ?? null;
+      ready = true;
+      show();
+    },
+    move(p, { shift }) {
+      if (!spec) return;
+      const s = now(), from = origin(s);
+      if (shift && !lock && from) {
+        const at = state.value.snap?.at ?? pointer ?? p, d = minus(at, from), L = Math.hypot(...d);
+        if (L > 1) lock = [d[0] / L, d[1] / L];
+      } else if (!shift) lock = null;
+      pointer = p;
+      refusal = null;
+      soon();
+    },
+    click,
+    key(k) {
+      const s = now();
+      if (!spec) return;
+      if (!s) return stop();
+      const fields = fieldsOf(s);
+      refusal = null;
+      if (k === 'Escape') return back();
+      if (k === 'Enter') {
+        if (typing && read(fields[active]!, typing) === null) { refusal = no('bad-argument', `"${typing}" isn't a number. Type something like 3000 or 3000/2.`); return show(); }
+        if (typing !== null || Object.keys(fixed).length || s.ask === 'number') return click();
+        if (spec.then === 'chain' && chain.length) return restart();
+        return step > first ? click() : stop();
+      }
+      if (k === 'Backspace') {
+        if (typing) { typing = typing.slice(0, -1) || null; return show(); }
+        const m = made.at(-1);
+        if (m && m.rev === store.rev) return void store.undo();
+        return step > first || Object.keys(fixed).length ? back() : undefined;
+      }
+      if (k === ' ') {
+        // Turns the preview round, for tools whose element has a flip setting.
+        const own = [...host.modules.values()].find(m => m.tools.includes(spec!)), set = settings();
+        if (own?.settings.some(d => d.key === 'flip')) { session()?.setPicked({ ...set, set: { ...set.set, flip: !set.set.flip } }); show(); }
+        return;
+      }
+      if (!fields.length) return;
+      if (k === 'Tab') {
+        fixed = { ...typed() };
+        active = (active + 1) % fields.length;
+        typing = '';
+        return show();
+      }
+      if (/^[\d.,+\-*/]$/.test(k) || (typing && /^[cm]$/i.test(k))) {
+        const { [fields[active]!]: _, ...rest } = fixed;
+        fixed = rest;
+        typing = (typing ?? '') + k.toLowerCase();
+        show();
+      }
+    },
+  };
+}
