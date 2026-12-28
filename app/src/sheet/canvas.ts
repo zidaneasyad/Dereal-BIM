@@ -9,7 +9,7 @@ import { toPath2D } from '../draw/paths';
 import { palettes, type Theme } from '../draw/style';
 import { call, gear, menu, modelView, openSaved, run, setting } from '../ui/state';
 import { drawingArea, frameRect, paperSize, type Op, type Rect } from './paper';
-import { centreOf, defaultFrame, panned, scaleOf, sheetOps, shot } from './view';
+import { centreOf, defaultFrame, extent, panned, scaleOf, sheetOps, shot } from './view';
 
 /** The key of the selected frame, and the view waiting to be placed. */
 export const chosen = signal<string | null>(null);
@@ -228,7 +228,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
       follow(s, at);
       const [x, y] = ghost!, { scale, size } = defaultFrame(app, s, view), before = new Set(s.placed.map(p => p.key));
       stop();
-      run(call('sheet.place', { sheet: s.id, view: view.id, at: [x, y], size: [...size], ...(scale !== view.scale && { scale }) }));
+      run(call('sheet.place', { sheet: s.id, view: view.id, at: [x, y], size: [...size], ...(scale !== view.scale && { scale }), centre: extent(app, view, scale).centre }));
       chosen.value = sheet()?.placed.find(p => !before.has(p.key))?.key ?? null;
       return;
     }

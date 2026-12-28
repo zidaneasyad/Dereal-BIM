@@ -4,7 +4,7 @@ import type { ComponentChildren } from 'preact';
 import type { ArgValue, Id, PublisherRecord, SheetRecord, ViewRecord } from '../contracts';
 import { chosen, panning, placing } from '../sheet/canvas';
 import { PAPER, projectFields, titleFields } from '../sheet/paper';
-import { problemsOn, scaleOf } from '../sheet/view';
+import { extent, problemsOn, scaleOf } from '../sheet/view';
 import { Field, Num, Option, Pick, Row, Seg, Switch } from './fields';
 import { app, call, labelOf, onSheet, parseDeg, rev, run, say, sheets, views } from './state';
 import './sheet.css';
@@ -50,7 +50,7 @@ function Frame({ sheet, frameKey }: { sheet: SheetRecord; frameKey: string }) {
     <Row label="Width"><Num label="Width" value={p.size[0]} min={10} set={(w) => set({ size: [w, p.size[1]] })} show={(n) => String(Math.round(n * 10) / 10)} parse={parseDeg} step={1} unit="mm" /></Row>
     <Row label="Height"><Num label="Height" value={p.size[1]} min={10} set={(h) => set({ size: [p.size[0], h] })} show={(n) => String(Math.round(n * 10) / 10)} parse={parseDeg} step={1} unit="mm" /></Row>
     <button class="act g2" aria-pressed={panning.value} onClick={() => { panning.value = !panning.value; }}>{panning.value ? 'Stop moving' : 'Move drawing'}</button>{' '}
-    {p.centre && <><button class="act g2" onClick={() => set({ centre: null })}>Centre again</button>{' '}</>}
+    <button class="act g2" onClick={() => set({ centre: extent(app, v, scale).centre })}>Centre again</button>{' '}
     <button class="act g2" onClick={() => { panning.value = false; chosen.value = null; run(call('sheet.unplace', { sheet: sheet.id, key: p.key })); }}>Remove from sheet</button>
   </Part>;
 }
