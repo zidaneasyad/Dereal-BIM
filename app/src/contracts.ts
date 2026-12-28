@@ -1268,11 +1268,15 @@ export type PenRole = 'cut' | 'edge' | 'skin' | 'hatch' | 'below' | 'above' | 'r
 export type PlanItem = PlanShape & {
   /** 'fine': only where finishes are drawn apart (1:50). 'merged': only where they aren't (1:100). Left out: always. */
   readonly when?: 'fine' | 'merged';
+  /** Painted after everything else and solid, such as a column over the wall lines under it. */
+  readonly over?: true;
+  /** A plan point. The geometry around it is in paper millimetres, so it keeps its size on paper at any scale. */
+  readonly paper?: Pt;
 };
 export type PlanShape =
   | { readonly t: 'line'; readonly pieces: readonly Piece[]; readonly pen: PenRole; readonly part?: PartName }
-  | { readonly t: 'fill'; readonly region: Region; readonly fill: 'cut' | 'surface' | 'white'; readonly mat: Id }
-  | { readonly t: 'text'; readonly at: Pt; readonly text: string; /** Height on paper. */ readonly size: Mm; readonly angle: Deg; readonly align: 'left' | 'centre' | 'right' };
+  | { readonly t: 'fill'; readonly region: Region; readonly fill: 'cut' | 'surface' | 'white'; readonly mat: Id; /** Instead of the usual colour. */ readonly colour?: string; /** Lines at paper size over the fill. */ readonly hatch?: HatchId }
+  | { readonly t: 'text'; readonly at: Pt; readonly text: string; /** Height on paper. */ readonly size: Mm; readonly angle: Deg; readonly align: 'left' | 'centre' | 'right'; readonly bold?: true };
 
 export interface DrawStyle {
   readonly id: Id;

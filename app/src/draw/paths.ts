@@ -75,9 +75,9 @@ export function toPath2D(cmds: readonly Cmd[]): Path2D {
 
 export interface Sheet {
   /** hatch: of the material, only for fill 'cut'. 'none' when this scale shows no hatch. */
-  readonly fills: readonly { readonly fill: 'cut' | 'surface' | 'white'; readonly solid: boolean; readonly empty: boolean; readonly cmds: Cmd[] }[];
+  readonly fills: readonly { readonly fill: 'cut' | 'surface' | 'white'; readonly solid: boolean; readonly empty: boolean; readonly cmds: Cmd[]; readonly colour?: string; readonly over?: true }[];
   readonly hatches: readonly { readonly gap: number; readonly count: number; readonly cmds: Cmd[] }[];
-  readonly lines: readonly { readonly pen: PenRole; readonly cmds: Cmd[] }[];
+  readonly lines: readonly { readonly pen: PenRole; readonly cmds: Cmd[]; readonly over?: true }[];
   /** Heavy lines on a core face: stroked twice as wide and clipped to the cut fills, so they stay inside the core. */
   readonly inside: Cmd[];
   readonly texts: readonly Extract<PlanItem, { t: 'text' }>[];
@@ -92,8 +92,16 @@ export interface Look {
 
 /** True at 1:100 and smaller: finishes are not drawn apart. */
 export const merged = (scale: number, style: DrawStyle): boolean => scale >= style.mergeFinishFrom;
+/** Geometry given in paper millimetres around `paper`, brought to plan millimetres for this scale. */
+function onPaper(i: PlanItem, scale: number): PlanItem {
+  const o = i.paper;
+  if (!o) return i;
+  const q = (p: Pt): Pt => [o[0] + (p[0] - o[0]) * scale, o[1] + (p[1] - o[1]) * scale];
+  const all = (l: Loop): Loop => l.map(x => ({ a: q(x.a), b: q(x.b), turn: x.turn }));
+  return i.t === 'line' ? { ...i, pieces: all(i.pieces) } : i.t === 'fill' ? { ...i, region: i.region.map(all) } : { ...i, at: q(i.at) };
+}
 export const shown = (items: readonly PlanItem[], scale: number, style: DrawStyle) =>
-  items.filter(i => !i.when || i.when === (merged(scale, style) ? 'merged' : 'fine'));
+  items.filter(i => !i.when || i.when === (merged(scale, style) ? 'merged' : 'fine')).map(i => onPaper(i, scale));
 
 function onEdge(q: Pt, loops: readonly (readonly Pt[])[]): boolean {
   return loops.some(l => l.some((a, i) => {
@@ -106,7 +114,7 @@ function onEdge(q: Pt, loops: readonly (readonly Pt[])[]): boolean {
 export function prepare(all: readonly PlanItem[], look: Look): Sheet {
   const items = shown(all, look.scale, look.style), one = merged(look.scale, look.style);
   const fills: Sheet['fills'][number][] = [], hatches: Sheet['hatches'][number][] = [];
-  const lines = new Map<PenRole, Cmd[]>(), inside: Cmd[] = [], texts: Sheet['texts'][number][] = [];
+  const lines = new Map<PenRole, Cmd[]>(), top = new Map<PenRole, Cmd[]>(), inside: Cmd[] = [], texts: Sheet['texts'][number][] = [];
   const core: Pt[][] = [];
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const grow = (x: number, y: number) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
@@ -114,7 +122,12 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
   for (const item of items) {
     if (item.t !== 'fill') continue;
     let solid = false, empty = false;
-    if (item.fill === 'cut') {
+    if (item.hatch) {
+      const h = hatch(item.region, item.hatch, look.scale);
+      if (h.lines.length) hatches.push({ gap: h.gap, count: h.lines.length, cmds: segCommands(h.lines) });
+    }
+    if (item.fill === 'cut' && item.over) solid = true;
+    else if (item.fill === 'cut') {
       const loops = item.region.map(l => flatten(l));
       core.push(...loops);
       if (one || look.style.poche === 'solid') solid = true;
@@ -128,7 +141,7 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
     }
     const cmds: Cmd[] = [];
     for (const loop of item.region) commands(loop, true, cmds);
-    fills.push({ fill: item.fill, solid, empty, cmds });
+    fills.push({ fill: item.fill, solid, empty, cmds, colour: item.colour, over: item.over });
     for (const loop of item.region) for (const p of flatten(loop, 1)) grow(p[0], p[1]);
   }
   for (const item of items) {
@@ -139,10 +152,11 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
         const arc = arcOf(p);
         const a = arc && (arc.a0 + arc.a1) / 2;
         const mid: Pt = arc ? [arc.c[0] + arc.r * Math.cos(a!), arc.c[1] + arc.r * Math.sin(a!)] : [(p.a[0] + p.b[0]) / 2, (p.a[1] + p.b[1]) / 2];
-        if (!one && item.pen === 'cut' && onEdge(mid, core)) commands([p], false, inside);
+        if (!one && item.pen === 'cut' && !item.over && onEdge(mid, core)) commands([p], false, inside);
         else {
-          let to = lines.get(item.pen);
-          if (!to) lines.set(item.pen, to = []);
+          const by = item.over ? top : lines;
+          let to = by.get(item.pen);
+          if (!to) by.set(item.pen, to = []);
           commands([p], false, to);
         }
       }
@@ -153,5 +167,5 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
       grow(item.at[0] + reach, item.at[1] + reach);
     }
   }
-  return { fills, hatches, lines: [...lines].map(([pen, cmds]) => ({ pen, cmds })), inside, texts, box: [x0, y0, x1, y1] };
+  return { fills, hatches, lines: [...[...lines].map(([pen, cmds]) => ({ pen, cmds })), ...[...top].map(([pen, cmds]) => ({ pen, cmds, over: true as const }))], inside, texts, box: [x0, y0, x1, y1] };
 }

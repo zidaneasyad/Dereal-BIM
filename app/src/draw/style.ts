@@ -32,10 +32,11 @@ const FULL = 3.4;
 export const penPx = (width: Mm, scale: number, mmPerPixel: number, dpr: number): number =>
   Math.max(0.6 / dpr, width * Math.min(FULL, scale / mmPerPixel));
 
-export function fillColour(f: { fill: 'cut' | 'surface' | 'white'; solid: boolean; empty: boolean }, theme: Theme, selected = false): string {
+export function fillColour(f: { fill: 'cut' | 'surface' | 'white'; solid: boolean; empty: boolean; colour?: string }, theme: Theme, selected = false): string {
   const p = palettes[theme];
   if (f.fill === 'cut' && f.solid) return selected ? p.accent : p.solid;
   if (selected) return p.soft;
+  if (f.colour) return f.colour;
   return f.fill === 'surface' ? p.floor : f.fill === 'white' || f.empty ? p.plaster : p.core;
 }
 

@@ -17,7 +17,7 @@ interface Entry {
   readonly box: Box;
   readonly fills: readonly (Sheet['fills'][number] & { readonly path: Path2D })[];
   readonly hatches: readonly { readonly gap: number; readonly count: number; readonly path: Path2D }[];
-  readonly lines: readonly { readonly pen: Sheet['lines'][number]['pen']; readonly path: Path2D }[];
+  readonly lines: readonly { readonly pen: Sheet['lines'][number]['pen']; readonly over?: true; readonly path: Path2D }[];
   readonly inside: Path2D | null;
   readonly texts: Sheet['texts'];
 }
@@ -36,7 +36,7 @@ function entry(id: Id, plans: Derived['plans'], look: Look): Entry {
     id, plans, box: s.box, texts: s.texts,
     fills: s.fills.map(f => ({ ...f, path: toPath2D(f.cmds) })),
     hatches: s.hatches.map(h => ({ gap: h.gap, count: h.count, path: toPath2D(h.cmds) })),
-    lines: s.lines.map(l => ({ pen: l.pen, path: toPath2D(l.cmds) })),
+    lines: s.lines.map(l => ({ pen: l.pen, over: l.over, path: toPath2D(l.cmds) })),
     inside: s.inside.length ? toPath2D(s.inside) : null,
   };
 }
@@ -137,7 +137,7 @@ export function createCanvas(app: App): Canvas {
     for (const kind of ['surface', 'white', 'cut'] as const) {
       // A selected floor is only tinted, or it would hide what stands on it.
       ctx.globalAlpha = selected && kind === 'surface' ? alpha * 0.4 : alpha;
-      for (const e of list) for (const f of e.fills) if (f.fill === kind) { ctx.fillStyle = fillColour(f, t, selected); ctx.fill(f.path); }
+      for (const e of list) for (const f of e.fills) if (f.fill === kind && !f.over) { ctx.fillStyle = fillColour(f, t, selected); ctx.fill(f.path); }
     }
     ctx.globalAlpha = alpha;
 
@@ -153,7 +153,7 @@ export function createCanvas(app: App): Canvas {
       ctx.strokeStyle = selected && role !== 'problem' ? p.accent : penColour(style, role, t);
       ctx.lineWidth = w;
       ctx.setLineDash(pen.dash?.map(d => d * v.scale) ?? []);
-      for (const e of list) for (const l of e.lines) if (l.pen === role) ctx.stroke(l.path);
+      for (const e of list) for (const l of e.lines) if (l.pen === role && !l.over) ctx.stroke(l.path);
       if (role !== 'cut' || !list.some(e => e.inside)) continue;
       // One clip for the whole picture: 300 separate clips would be far too slow.
       const core = new Path2D();
@@ -166,6 +166,15 @@ export function createCanvas(app: App): Canvas {
     }
     ctx.setLineDash([]);
 
+    // What covers everything else, such as columns over wall lines.
+    for (const kind of ['white', 'cut'] as const)
+      for (const e of list) for (const f of e.fills) if (f.over && f.fill === kind) { ctx.fillStyle = fillColour(f, t, selected); ctx.fill(f.path); }
+    for (const role of penOrder) {
+      ctx.strokeStyle = selected ? p.accent : penColour(style, role, t);
+      ctx.lineWidth = width(style.pens[role].width);
+      for (const e of list) for (const l of e.lines) if (l.over && l.pen === role) ctx.stroke(l.path);
+    }
+
     ctx.fillStyle = selected ? p.accent : penColour(style, 'cut', t);
     ctx.textBaseline = 'alphabetic';
     for (const e of list) for (const x of e.texts) {
@@ -175,7 +184,7 @@ export function createCanvas(app: App): Canvas {
       ctx.translate(x.at[0], x.at[1]);
       ctx.scale(1, -1);
       ctx.rotate(-x.angle * Math.PI / 180);
-      ctx.font = `${size}px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
+      ctx.font = `${x.bold ? '600 ' : ''}${size}px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
       ctx.textAlign = x.align === 'centre' ? 'center' : x.align;
       ctx.fillText(x.text, 0, 0);
       ctx.restore();

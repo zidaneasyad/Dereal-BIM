@@ -16,7 +16,7 @@ export function planOps(entries: readonly Sheet[], style: DrawStyle, scale: numb
   const list = frame ? entries.filter(e => X(e.box[0]) <= frame[0] + frame[2] && X(e.box[2]) >= frame[0] && Y(e.box[1]) <= frame[1] + frame[3] && Y(e.box[3]) >= frame[1]) : entries;
   const ops: Op[] = [], core: Cmd[] = [];
   for (const kind of ['surface', 'white', 'cut'] as const)
-    for (const e of list) for (const f of e.fills) if (f.fill === kind) {
+    for (const e of list) for (const f of e.fills) if (f.fill === kind && !f.over) {
       const cmds = move(f.cmds);
       ops.push({ t: 'fill', cmds, colour: fillColour(f, 'light') });
       if (kind === 'cut') for (const c of cmds) core.push(c);
@@ -25,15 +25,22 @@ export function planOps(entries: readonly Sheet[], style: DrawStyle, scale: numb
   for (const e of list) for (const h of e.hatches) ops.push({ t: 'stroke', cmds: move(h.cmds), colour: hatch.colour, width: hatch.width, cap: 1, gap: h.gap / scale });
   for (const role of penOrder) {
     const pen = style.pens[role], colour = penColour(style, role, 'light'), cmds: Cmd[] = [];
-    for (const e of list) for (const l of e.lines) if (l.pen === role) move(l.cmds, cmds);
+    for (const e of list) for (const l of e.lines) if (l.pen === role && !l.over) move(l.cmds, cmds);
     if (cmds.length) ops.push({ t: 'stroke', cmds, colour, width: pen.width, dash: pen.dash, cap: 2 });
     if (role !== 'cut') continue;
     const inside: Cmd[] = [];
     for (const e of list) move(e.inside, inside);
     if (inside.length) ops.push({ t: 'clip', cmds: core, ops: [{ t: 'stroke', cmds: inside, colour, width: pen.width * 2, dash: pen.dash, cap: 2 }] });
   }
+  for (const kind of ['white', 'cut'] as const)
+    for (const e of list) for (const f of e.fills) if (f.over && f.fill === kind) ops.push({ t: 'fill', cmds: move(f.cmds), colour: fillColour(f, 'light') });
+  for (const role of penOrder) {
+    const pen = style.pens[role], cmds: Cmd[] = [];
+    for (const e of list) for (const l of e.lines) if (l.over && l.pen === role) move(l.cmds, cmds);
+    if (cmds.length) ops.push({ t: 'stroke', cmds, colour: penColour(style, role, 'light'), width: pen.width, dash: pen.dash, cap: 2 });
+  }
   for (const e of list) for (const x of e.texts)
-    ops.push({ t: 'text', at: [X(x.at[0]), Y(x.at[1])], text: x.text, size: x.size, angle: x.angle, align: x.align, colour: style.pens.cut.colour });
+    ops.push({ t: 'text', at: [X(x.at[0]), Y(x.at[1])], text: x.text, size: x.size, angle: x.angle, align: x.align, bold: x.bold, colour: style.pens.cut.colour });
   return ops;
 }
 
