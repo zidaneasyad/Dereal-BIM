@@ -1,30 +1,38 @@
 import { computed } from '@preact/signals';
 import type { CompositeRecord, HatchId, Id, Kind, MaterialRecord } from '../contracts';
-import { app, menu, rev, show } from './state';
+import { Option } from './fields';
+import { copyOf, openLibrary } from './library';
+import { app, has, menu, rev, show } from './state';
 
 const K = 0.25; // px per mm, the same for every section, so a thicker wall looks thicker
 const WIDE = 220;
 
-/** The build-up as a small true section, outside on top. */
-function draw(c: CompositeRecord): string {
-  const total = thick(c) * K;
+/** The lines of a hatch in a band of w x h at height y. */
+export function hatchLines(hatch: HatchId, y: number, h: number, w: number): string {
+  let p = '';
+  if (hatch === 'studs') for (let x = 14; x < w; x += 36) p += `M${x} ${y}v${h}M${x + 5} ${y}v${h}`;
+  else if (hatch === 'dots') for (let x = 3, n = 0; x < w; x += 5, n++) p += `M${x} ${y + h * (n % 2 ? 0.3 : 0.7)}h.8`;
+  else if (hatch !== 'none') {
+    for (let x = -h; x < w + h; x += hatch === 'brick' ? 6 : 11) {
+      p += `M${x} ${y + h}l${h} ${-h}`;
+      if (hatch === 'brick') p += `M${x + 1.8} ${y + h}l${h} ${-h}`;
+      if (hatch === 'cross') p += `M${x} ${y}l${h} ${h}`;
+    }
+  }
+  return p;
+}
+/** The build-up as a true section, outside on top. hot: the skin that is pointed at. */
+function draw(c: CompositeRecord, k: number, hot?: number): string {
+  const total = thick(c) * k;
   const first = c.skins.findIndex((s) => s.role === 'core'), last = c.skins.findLastIndex((s) => s.role === 'core');
   let y = 0, out = '', lines = '';
   c.skins.forEach((s, i) => {
-    const h = s.t * K, hatch: HatchId = (app.store.get(s.mat) as MaterialRecord | undefined)?.hatch ?? 'none';
+    const h = s.t * k, clip = `cp-${c.id}-${i}-${k}`, hatch: HatchId = (app.store.get(s.mat) as MaterialRecord | undefined)?.hatch ?? 'none';
     const box = `M0 ${y}h${WIDE}v${h}H0z`, solid = hatch === 'solid' || hatch === 'concrete', core = first < 0 || (i >= first && i <= last);
     out += `<path class="${solid ? 'c-so' : core ? 'c-co' : 'c-pl'}" d="${box}"/>`;
-    let p = '';
-    if (hatch === 'studs') for (let x = 14; x < WIDE; x += 36) p += `M${x} ${y}v${h}M${x + 5} ${y}v${h}`;
-    else if (hatch === 'dots') for (let x = 3, n = 0; x < WIDE; x += 5, n++) p += `M${x} ${y + h * (n % 2 ? 0.3 : 0.7)}h.8`;
-    else if (hatch !== 'none' && !solid) {
-      for (let x = -h; x < WIDE + h; x += hatch === 'brick' ? 6 : 11) {
-        p += `M${x} ${y + h}l${h} ${-h}`;
-        if (hatch === 'brick') p += `M${x + 1.8} ${y + h}l${h} ${-h}`;
-        if (hatch === 'cross') p += `M${x} ${y}l${h} ${h}`;
-      }
-    }
-    if (p) out += `<clipPath id="cp-${c.id}-${i}"><path d="${box}"/></clipPath><path class="c-h" clip-path="url(#cp-${c.id}-${i})" d="${p}"/>`;
+    const p = solid ? '' : hatchLines(hatch, y, h, WIDE);
+    if (p) out += `<clipPath id="${clip}"><path d="${box}"/></clipPath><path class="c-h" clip-path="url(#${clip})" d="${p}"/>`;
+    if (i === hot) lines += `<path class="c-hot" d="${box}"/>`;
     if (i === first) lines += `<path class="c-c" d="M0 ${y + 0.8}h${WIDE}"/>`;
     else if (i) lines += `<path class="c-l" d="M0 ${y}h${WIDE}"/>`;
     y += h;
@@ -32,11 +40,11 @@ function draw(c: CompositeRecord): string {
   });
   return `${out}<path class="c-l" d="M0 .4h${WIDE}M0 ${total - 0.4}h${WIDE}"/>${lines}`;
 }
-const thick = (c: CompositeRecord) => c.skins.reduce((n, s) => n + s.t, 0);
-const Section = ({ c }: { c: CompositeRecord }) =>
-  <svg viewBox={`0 0 ${WIDE} ${thick(c) * K}`} height={thick(c) * K} preserveAspectRatio="none" aria-hidden="true" dangerouslySetInnerHTML={{ __html: draw(c) }} />;
+export const thick = (c: CompositeRecord) => c.skins.reduce((n, s) => n + s.t, 0);
+export const Section = ({ c, k = K, hot }: { c: CompositeRecord; k?: number; hot?: number }) =>
+  <svg viewBox={`0 0 ${WIDE} ${thick(c) * k}`} height={thick(c) * k} preserveAspectRatio="none" aria-hidden="true" dangerouslySetInnerHTML={{ __html: draw(c, k, hot) }} />;
 
-const composites = computed(() => { rev.value; return [...app.store.project.records.values()].filter((r): r is CompositeRecord => r.k === 'composite'); });
+export const composites = computed(() => { rev.value; return [...app.store.project.records.values()].filter((r): r is CompositeRecord => r.k === 'composite').sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); });
 
 /** The current build-up, drawn. A click opens the list beside the panel. value null = several. */
 export function CompositeField({ kind, value, several, set }: { kind: Kind; value: Id | null; several: readonly Id[]; set(id: Id): void }) {
@@ -46,10 +54,17 @@ export function CompositeField({ kind, value, several, set }: { kind: Kind; valu
       const by = e.currentTarget;
       menu.value = menu.value?.id === 'composite' ? null : {
         id: 'composite', by, place: 'side', width: 272, keys: true,
-        body: () => composites.value.filter((c) => c.for.includes(kind)).map((c) =>
+        body: () => <>{composites.value.filter((c) => c.for.includes(kind)).map((c) =>
           <button key={c.id} class={`cmp g2 ${c.id === value ? 'on' : ''}`} role="menuitem" onClick={() => { menu.value = null; if (c.id !== value) set(c.id); }}>
             <Section c={c} /><span class="t"><span class="nm">{c.name}</span><b>{show(thick(c))}</b></span>
-          </button>),
+          </button>)}
+          {has('library.composite') && <div class="foot">
+            {value && app.store.get(value) && <>
+              <Option name="Edit this composite" run={() => openLibrary(value)} />
+              <Option name="New from this" run={() => { const id = copyOf(value); if (id) { set(id); openLibrary(id); } }} />
+            </>}
+            <Option name="All composites" run={() => openLibrary('composites')} />
+          </div>}</>,
       };
     }}>
     {now.slice(0, 2).map((c) => <Section key={c.id} c={c} />)}

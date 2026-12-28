@@ -1,21 +1,23 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { App } from '../app-types';
 import { ProjectCorner, TopDock, TwoVersions, ViewDock, bands, sizes, topWidth } from './docks';
+import { Option } from './fields';
 import { Icon } from './icons';
 import { listen } from './keys';
+import { LibraryPanel, closeLibrary, inLibrary, openLibrary } from './library';
 import { ElementPanel, panelShown } from './panel';
 import { SettingsPanel } from './settings';
 import { Palette, SelectBox, Stage, Tracker, swallowNext } from './stage';
-import { gear, menu, say, setting, size, start, type Menu } from './state';
+import { gear, has, menu, say, setting, size, start, type Menu } from './state';
 
-/** The one panel: settings of the app, or of what I draw or selected. */
+/** The one panel: settings of the app, the library, or of what I draw or selected. */
 function Panel() {
   if (!gear.value && !panelShown.value) return null;
   const [w, h] = size.value, side = setting('workspace.panelSide'), p = sizes.value.panel;
   // It starts at the top. Only when it would meet the top dock or the project name does it start under the dock.
   const top = side === 'left' || w / 2 + topWidth.value / 2 + 8 > w - p - 16 ? bands.value.top : 16;
-  return <aside id="panel" class="surface g2 pop" aria-label={gear.value ? 'Settings' : 'Element settings'} style={{ [side]: '16px', top: `${top}px`, maxHeight: `${h - top - bands.value.bottom}px` }}>
-    {gear.value ? <SettingsPanel /> : <ElementPanel />}
+  return <aside id="panel" class="surface g2 pop" aria-label={inLibrary.value ? 'Library' : gear.value ? 'Settings' : 'Element settings'} style={{ [side]: '16px', top: `${top}px`, maxHeight: `${h - top - bands.value.bottom}px` }}>
+    {inLibrary.value ? <LibraryPanel /> : gear.value ? <SettingsPanel /> : <ElementPanel />}
   </aside>;
 }
 
@@ -35,12 +37,13 @@ function OpenMenu({ m }: { m: Menu }) {
   }
   // The current row is in view at once.
   useLayoutEffect(() => { const on = ref.current!.querySelector<HTMLElement>('.on'); if (on) ref.current!.scrollTop = on.offsetTop - 80; }, []);
-  return <div ref={ref} class="menu surface g2 pop" role="menu" style={{ ...at, width: `${wide}px` }}><m.body /></div>;
+  return <div ref={ref} class="menu surface g2 pop" role="menu" style={{ ...at, width: `${wide}px` }}><m.body />
+    {m.id === 'file' && has('library.composite') && <><div class="hr" /><Option name="Composites and materials" run={() => openLibrary('composites')} /></>}</div>;
 }
 const Menus = () => (menu.value ? <OpenMenu key={menu.value.id} m={menu.value} /> : null);
 const Say = () => (say.value ? <div id="say" class="surface g2" role="status">{say.value}</div> : null);
-const Gear = () => <button id="gear" class={gear.value ? 'q g2 on' : 'q g2'} aria-label="Settings" aria-pressed={gear.value} data-tip="Settings" data-key="Ctrl+,"
-  onClick={() => { menu.value = null; gear.value = !gear.value; }}><Icon name="gearicon" /></button>;
+const Gear = () => { const on = gear.value && !inLibrary.value; return <button id="gear" class={on ? 'q g2 on' : 'q g2'} aria-label="Settings" aria-pressed={on} data-tip="Settings" data-key="Ctrl+,"
+  onClick={() => { menu.value = null; if (inLibrary.value) closeLibrary(); else gear.value = !gear.value; }}><Icon name="gearicon" /></button>; };
 
 export const Screen = () => <><Stage /><SelectBox /><ProjectCorner /><TopDock /><ViewDock /><Panel /><Gear /><Palette /><Tracker /><TwoVersions /><Say /><Menus /></>;
 
