@@ -4,6 +4,7 @@ import type { ArgValue, Json, Id, SheetRecord, ViewRecord } from '../contracts';
 import { styles } from '../library/start';
 import { Option } from './fields';
 import { Icon } from './icons';
+import { Publisher } from './sheet';
 import { app, applyCombo, call, combo, combos, has, human, layers, live, menu, onSheet, openSaved, openView, run, scale, session, sheets, stories, storyId, viewName, views } from './state';
 
 type Saved = ViewRecord | SheetRecord;
@@ -48,6 +49,8 @@ export const placeName = () => {
 
 /** The row whose buttons are open, and the row whose name is being typed. "+view" and "+sheet" are the new ones. */
 const unfolded = signal<Id | null>(null), naming = signal<Id | null>(null);
+/** The publisher sets are shown in place of the list. */
+const publishing = signal(false);
 
 function SavedRow({ r, list }: { r: Saved; list: readonly Saved[] }) {
   const now = r.id === (onSheet.value ?? openView.value), at = list.indexOf(r), k = r.k, ref = { [k]: r.id };
@@ -90,20 +93,25 @@ export function ViewMap() {
     ? <NameLine start={start} label={words} done={(name) => {
         naming.value = null;
         if (!name) return;
-        const before = new Set(views.value.map((v) => v.id));
+        const before = new Set([...views.value, ...sheets.value].map((r) => r.id));
         run(call(kind === 'view' ? 'view.save' : 'sheet.new', { name, ...args() }));
+        // A new layout opens at once, with the saved views ready to be placed.
+        const sheet = kind === 'sheet' && sheets.value.find((s) => !before.has(s.id));
+        if (sheet) openSaved(sheet);
         // What I just saved is what I am looking at.
         if (kind === 'view') openView.value = views.value.find((v) => !before.has(v.id))?.id ?? openView.value;
       }} />
     : <Option name={words} run={() => { naming.value = `+${kind}`; }} />);
+  if (publishing.value) return <Publisher back={() => { publishing.value = false; }} />;
   return <>
     <div class="cap">Views</div>
     <Rows list={grouped} />
     {!onSheet.value && fresh('view', `${stories.value.find((s) => s.id === storyId.value)?.name ?? ''} ${VIEW[viewName.value]}`.trim(), () => ({ state: lookNow() as unknown as Json }), 'Save this view')}
-    {(has('sheet.new') || sheets.value.length > 0) && <><div class="hr" /><div class="cap">Layouts</div><Rows list={sheets.value} />{fresh('sheet', 'Denah', () => ({}), 'New layout')}</>}
+    {(has('sheet.new') || sheets.value.length > 0) && <><div class="hr" /><div class="cap">Layouts</div><Rows list={sheets.value} />{fresh('sheet', 'Denah', () => ({}), 'New layout')}
+      <Option name="Publish" run={() => { publishing.value = true; }} /></>}
   </>;
 }
-export const resetMap = () => batch(() => { unfolded.value = null; naming.value = null; });
+export const resetMap = () => batch(() => { unfolded.value = null; naming.value = null; publishing.value = false; });
 
 // ───────────── layers
 

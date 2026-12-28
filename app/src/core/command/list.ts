@@ -1,4 +1,4 @@
-import type { AnyRecord, ArgDef, Box, CommandApi, CommandSpec, CompositeRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, Id, Json, LayerComboRecord, LayerRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingKey, Settings, SheetRecord, StoryRecord, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
+import type { AnyRecord, ArgDef, Box, CommandApi, CommandSpec, CompositeRecord, DataRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, Id, Json, LayerComboRecord, LayerRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingKey, Settings, SheetRecord, StoryRecord, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
 import { band } from '../geo/band';
 import { hit } from '../tool/hit';
 import { isPt, where } from '../where';
@@ -354,13 +354,20 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       if (size && failed(size)) return size;
       if (a.scale != null && !(a.scale > 0)) return no('out-of-range', 'The scale must be above 0: 50 means 1:50.');
       const { sheet: _, key: __, ...to } = a, next: Args = { ...p, ...to, ...(v && { view: v.id }) };
-      for (const k of ['scale', 'centre', 'caption']) if (next[k] === null || next[k] === '') delete next[k]; // back to the view's own
+      // null goes back to the view's own. An empty caption stays: it means none.
+      for (const k of ['scale', 'centre', 'caption']) if (next[k] === null) delete next[k];
       put(tx, { ...s, placed: s.placed.map(x => x === p ? next as PlacedView : x) });
     })),
     model('sheet.title', 'sheet:text values:settings', onSheet((tx, s, a) => {
       const { title, ...rest } = s, next = Object.fromEntries(Object.entries({ ...title, ...a.values }).filter(([, v]) => v !== null && v !== '')) as Settings;
       put(tx, { ...rest, ...(Object.keys(next).length && { title: next }) });
     })),
+    // The title block words shared by all sheets, such as client and drawnBy.
+    model('sheet.project', 'values:settings', (tx, a, look) => {
+      const old = all<DataRecord>(look, 'data').find(r => r.for === 'sheet');
+      const set = Object.fromEntries(Object.entries({ ...old?.set, ...a.values }).filter(([, v]) => v !== null && v !== '')) as Settings;
+      put(tx, { k: 'data', id: old?.id ?? tx.newId('x'), for: 'sheet', set });
+    }),
     model('publisher.save', 'name:text publisher?:text sheets?:object files?:choice=one|each fileName?:text colour?:choice=style|grey', (tx, a, look) => {
       const old = find<PublisherRecord>(look, 'publisher', a.publisher ?? a.name);
       if (a.publisher && failed(old)) return old;

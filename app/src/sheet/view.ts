@@ -143,6 +143,37 @@ export function centreOf(app: App, p: PlacedView, v: ViewRecord): Pt {
   return p.centre ?? extent(app, v, scaleOf(app, p)).centre;
 }
 
+/** The centre after the drawing was slid by dx, dy paper mm inside its frame. */
+export function panned(app: App, p: PlacedView, v: ViewRecord, dx: Mm, dy: Mm): Pt {
+  const scale = scaleOf(app, p), [cx, cy] = centreOf(app, p, v);
+  const o = v.view === 'plan' ? { around: 270, up: 90 } : orbit(v), a = o.around * Math.PI / 180, x = dx * scale, y = dy * scale / Math.sin(o.up * Math.PI / 180);
+  return [cx + Math.sin(a) * x + Math.cos(a) * y, cy - Math.cos(a) * x + Math.sin(a) * y];
+}
+
+/** A small north arrow and a scale bar under a plan, at the right end of its frame. North is up the plan. */
+export function marks(scale: number, [x, y, w]: Rect, north: boolean, bar: boolean): Op[] {
+  const INK = '#35353a', ops: Op[] = [], base = y - 4.5;
+  let right = x + w;
+  if (bar) {
+    // The longest round length that stays within 30 mm.
+    const metres = [200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1].find(m => m * 1000 / scale <= Math.min(30, w / 3)) ?? 0.1;
+    const long = metres * 1000 / scale, label = `${metres} m`, x1 = right - textWidth(label, 2) - 1, x0 = x1 - long;
+    ops.push({ t: 'stroke', cmds: rectCmds([x0, base, long, 1.2]), colour: INK, width: 0.13 });
+    for (const i of [0, 2]) ops.push({ t: 'fill', cmds: rectCmds([x0 + long * i / 4, base, long / 4, 1.2]), colour: INK });
+    ops.push({ t: 'text', at: [x0 - 1, base], text: '0', size: 2, align: 'right', colour: INK }, { t: 'text', at: [x1 + 1, base], text: label, size: 2, colour: INK });
+    right = x0 - 6;
+  }
+  if (north) {
+    const cx = right - 4.5, cy = base + 1, r = 2.4;
+    ops.push(
+      { t: 'stroke', cmds: [['M', cx + r, cy], ['A', cx, cy, r, 0, 2 * Math.PI]], colour: INK, width: 0.13 },
+      { t: 'fill', cmds: [['M', cx, cy + r], ['L', cx - 1.1, cy - 1.4], ['L', cx, cy - 0.7], ['Z']], colour: INK },
+      { t: 'stroke', cmds: [['M', cx, cy + r], ['L', cx + 1.1, cy - 1.4], ['L', cx, cy - 0.7]], colour: INK, width: 0.13 },
+      { t: 'text', at: [cx + r + 0.8, base], text: 'N', size: 2, colour: INK });
+  }
+  return ops;
+}
+
 /** The scale and frame a view gets when it is placed: its own scale, or the first smaller one that fits. */
 export function defaultFrame(app: App, sheet: SheetRecord, v: ViewRecord): { readonly scale: number; readonly size: readonly [Mm, Mm] } {
   const [, , aw, ah] = drawingArea(sheet), share = v.view === 'plan' ? 1 : 0.5;
@@ -176,6 +207,8 @@ export function sheetOps(app: App, sheet: SheetRecord, picture: (p: PlacedView, 
       ops = image ? [image] : [];
     }
     body.push({ t: 'clip', cmds: rectCmds(frame), ops });
+    // Both are on until the sheet says otherwise.
+    if (v.view === 'plan') body.push(...marks(scale, frame, sheet.title?.north !== false, sheet.title?.scaleBar !== false));
     const name = p.caption ?? v.name;
     if (!name) continue;
     body.push({ t: 'text', at: [p.at[0], p.at[1] - 4.5], text: name, size: 3.2, bold: true, colour: '#161617' });

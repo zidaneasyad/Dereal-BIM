@@ -9,11 +9,13 @@ import { toPath2D } from '../draw/paths';
 import { palettes, type Theme } from '../draw/style';
 import { call, gear, menu, modelView, openSaved, run, setting } from '../ui/state';
 import { drawingArea, frameRect, paperSize, type Op, type Rect } from './paper';
-import { centreOf, defaultFrame, scaleOf, sheetOps, shot } from './view';
+import { centreOf, defaultFrame, panned, scaleOf, sheetOps, shot } from './view';
 
 /** The key of the selected frame, and the view waiting to be placed. */
 export const chosen = signal<string | null>(null);
 export const placing = signal<Id | null>(null);
+/** "Move drawing": the next two clicks slide the drawing inside the chosen frame. */
+export const panning = signal(false);
 
 /** Moving (no side) or resizing (hx, hy: the side that follows the pointer). */
 interface Drag { readonly key: string; readonly from: Pt; readonly start: Rect; readonly hx: -1 | 0 | 1; readonly hy: -1 | 0 | 1 }
@@ -64,6 +66,8 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     return s.at === 'sheet' ? (app.store.get(s.sheet) as SheetRecord | undefined) ?? null : null;
   };
   const pictures = new Map<string, Picture>();
+  /** Where the drawing was taken hold of, and the sheet as it would be after letting go here. */
+  let grip: Pt | null = null, preview: SheetRecord | null = null;
   let drag: Drag | null = null, ghost: Rect | null = null, lines: { x?: Mm; y?: Mm } = {}, pointer: Pt | null = null;
   let frame = 0, ops: { of: string; list: Op[] } | null = null, baseDue = true;
 
@@ -126,8 +130,8 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
       const images = new Map<string, Op>();
       for (const x of s.placed) { const view = app.store.get(x.view) as ViewRecord | undefined; if (view && view.view !== 'plan') images.set(x.key, picture(x, view)); }
       const of = `${s.id} ${app.store.rev}`;
-      if (ops?.of !== of) ops = { of, list: sheetOps(app, s, x => images.get(x.key) ?? null) };
-      paint(ctx, ops.list, mmpp);
+      if (!preview && ops?.of !== of) ops = { of, list: sheetOps(app, s, x => images.get(x.key) ?? null) };
+      paint(ctx, preview ? sheetOps(app, preview, x => images.get(x.key) ?? null) : ops!.list, mmpp);
       ctx.restore();
     }
 
@@ -144,6 +148,12 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     if (lines.y !== undefined) { ctx.moveTo(px, lines.y); ctx.lineTo(px + pw, lines.y); }
     ctx.stroke();
     ctx.setLineDash([]);
+    if (grip && pointer) {
+      ctx.beginPath();
+      ctx.moveTo(...grip);
+      ctx.lineTo(...pointer);
+      ctx.stroke();
+    }
     const sel = s.placed.find(x => x.key === chosen.value), box = ghost ?? (sel ? rectOf(sel) : null);
     if (!box) return;
     const [x, y, w, h] = box;
@@ -201,7 +211,14 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     ask(false);
   }
 
-  function stop(): void { drag = null; ghost = null; lines = {}; placing.value = null; ask(false); }
+  function drop(): void { const was = !!preview; grip = null; preview = null; panning.value = false; ask(was); }
+  function stop(): void { drag = null; ghost = null; lines = {}; placing.value = null; drop(); }
+
+  /** The chosen frame's drawing slid from where it was taken hold of to here. */
+  function slid(s: SheetRecord, at: Pt): { p: PlacedView; centre: Pt } | null {
+    const p = s.placed.find(x => x.key === chosen.value), v = p && app.store.get(p.view) as ViewRecord | undefined;
+    return p && v && grip ? { p, centre: panned(app, p, v, at[0] - grip[0], at[1] - grip[1]) } : null;
+  }
 
   function press(at: Pt, twice: boolean): void {
     const s = sheet();
@@ -216,6 +233,13 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
       return;
     }
     const inside = (p: PlacedView) => at[0] >= p.at[0] && at[1] >= p.at[1] && at[0] <= p.at[0] + p.size[0] && at[1] <= p.at[1] + p.size[1];
+    if (panning.value) {
+      if (!grip) { grip = pointer = at; return ask(false); }
+      const to = slid(s, at);
+      drop();
+      if (to) run(call('sheet.setPlaced', { sheet: s.id, key: to.p.key, centre: to.centre }));
+      return;
+    }
     if (twice) {
       const hit = s.placed.findLast(inside), v = hit && app.store.get(hit.view) as ViewRecord | undefined;
       stop();
@@ -249,7 +273,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     // An open list or the settings take Esc first.
     if (!s || menu.value || gear.value || e.target instanceof HTMLInputElement) return;
     const remove = e.key === 'Delete' || (e.key === 'Backspace' && !!chosen.value);
-    if (e.key === 'Escape' && (drag || placing.value)) stop();
+    if (e.key === 'Escape' && (drag || placing.value || panning.value)) stop();
     else if (e.key === 'Escape' && chosen.value) chosen.value = null;
     else if (remove) {
       const key = chosen.value;
@@ -268,7 +292,8 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     if (now !== open) {
       open = now;
       chosen.value = placing.value = null;
-      drag = ghost = ops = null;
+      panning.value = false;
+      drag = ghost = ops = grip = preview = null;
       lines = {};
       for (const p of pictures.values()) { clearTimeout(p.wait); p.bitmap?.close(); }
       pictures.clear();
@@ -276,9 +301,11 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     ask();
   });
   effect(() => { chosen.value; if (!placing.value && !drag) ghost = null; ask(false); });
+  // Cancelled from the panel, or another frame was chosen.
+  effect(() => { if (!panning.value && (grip || preview)) { grip = preview = null; ask(); } });
   session.view.subscribe(() => ask());
   app.store.onCommit(() => {
-    drag = ghost = null;
+    drag = ghost = grip = preview = null;
     lines = {};
     // The open sheet was deleted or undone away: back to the model.
     if (open && !app.store.get(open)) { session.setStage({ at: 'model' }); if (modelView) session.setView(modelView); }
@@ -290,6 +317,15 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
 
   return {
     press,
-    move(at: Pt) { const s = sheet(); pointer = at; if (s && (drag || placing.value)) follow(s, pointer); },
+    move(at: Pt) {
+      const s = sheet();
+      pointer = at;
+      if (s && grip) {
+        const to = slid(s, at);
+        // A 3D picture is only taken again once it is let go.
+        if (to && (app.store.get(to.p.view) as ViewRecord).view === 'plan') preview = { ...s, placed: s.placed.map(x => (x === to.p ? { ...x, centre: to.centre } : x)) };
+        ask(!!preview);
+      } else if (s && (drag || placing.value)) follow(s, at);
+    },
   };
 }

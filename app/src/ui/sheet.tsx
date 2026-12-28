@@ -1,11 +1,11 @@
-/** The settings panel while a sheet is open. */
+/** The settings panel while a sheet is open, and the publisher sets. */
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import type { ArgValue, SheetRecord, ViewRecord } from '../contracts';
-import { chosen, placing } from '../sheet/canvas';
-import { PAPER, titleFields, type TitleKey } from '../sheet/paper';
+import type { ArgValue, Id, PublisherRecord, SheetRecord, ViewRecord } from '../contracts';
+import { chosen, panning, placing } from '../sheet/canvas';
+import { PAPER, projectFields, titleFields } from '../sheet/paper';
 import { scaleOf } from '../sheet/view';
-import { Field, Num, Option, Pick, Row, Seg } from './fields';
+import { Field, Num, Option, Pick, Row, Seg, Switch } from './fields';
 import { app, call, onSheet, parseDeg, rev, run, say, sheets, views } from './state';
 import './sheet.css';
 
@@ -21,25 +21,21 @@ function Words({ label, value, set }: { label: string; value: string; set(v: str
 
 const Part = ({ title, children }: { title: string; children: ComponentChildren }) => <section class="sec sheet"><h2>{title}</h2>{children}</section>;
 
-const TITLE: readonly (readonly [TitleKey, string])[] = [['project', 'Project'], ['drawing', 'Drawing'], ['client', 'Client'], ['drawnBy', 'Drawn by'], ['date', 'Date'], ['scale', 'Scale']];
 const SCALES = [20, 50, 100, 200];
 
 const busy = signal(false);
-async function publishPdf(sheet: SheetRecord) {
+async function making(job: () => Promise<void>) {
   busy.value = true;
-  try {
-    const blob = await (await import('../sheet/publish')).publish(app, [sheet.id]);
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `${app.store.project.header.name} ${sheet.number} ${sheet.name}.pdf`.replace(/[\\/:*?"<>|]+/g, '-');
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  } catch (e) {
+  try { await job(); } catch (e) {
     console.error(e);
     say.value = `The PDF could not be made: ${e instanceof Error ? e.message : e}`;
   }
   busy.value = false;
 }
+const publishPdf = (sheet: SheetRecord) => making(async () => {
+  const p = await import('../sheet/publish');
+  p.download(await p.publish(app, [sheet.id]), p.fileName('{project} {number} {name}', app.store.project, sheet));
+});
 
 function Frame({ sheet, frameKey }: { sheet: SheetRecord; frameKey: string }) {
   const p = sheet.placed.find((x) => x.key === frameKey), v = p && app.store.get(p.view) as ViewRecord | undefined;
@@ -49,10 +45,13 @@ function Frame({ sheet, frameKey }: { sheet: SheetRecord; frameKey: string }) {
   return <Part title={v.name}>
     <Row label="Scale"><Seg label="Scale" value={scale} set={(s) => set({ scale: s })} list={SCALES.map((s) => ({ v: s, name: `1:${s}` }))} /></Row>
     <Row label="Other scale 1:"><Field label="Scale, 1 to" text={String(scale)} take={(t) => { const n = parseDeg(t.replace(/^1\s*:/, '')); return n !== null && n >= 1 && set({ scale: n }) ? String(n) : null; }} /></Row>
-    <Words key={p.key} label="Caption" value={p.caption ?? v.name} set={(caption) => set({ caption })} />
+    <Row label="Caption"><Switch label="Caption" on={p.caption !== ''} set={(on) => set({ caption: on ? null : '' })} /></Row>
+    {p.caption !== '' && <Words key={p.key} label="Words" value={p.caption ?? v.name} set={(caption) => set({ caption: caption || null })} />}
     <Row label="Width"><Num label="Width" value={p.size[0]} min={10} set={(w) => set({ size: [w, p.size[1]] })} show={(n) => String(Math.round(n * 10) / 10)} parse={parseDeg} step={1} unit="mm" /></Row>
     <Row label="Height"><Num label="Height" value={p.size[1]} min={10} set={(h) => set({ size: [p.size[0], h] })} show={(n) => String(Math.round(n * 10) / 10)} parse={parseDeg} step={1} unit="mm" /></Row>
-    <button class="act g2" onClick={() => { chosen.value = null; run(call('sheet.unplace', { sheet: sheet.id, key: p.key })); }}>Remove from sheet</button>
+    <button class="act g2" aria-pressed={panning.value} onClick={() => { panning.value = !panning.value; }}>{panning.value ? 'Stop moving' : 'Move drawing'}</button>{' '}
+    {p.centre && <><button class="act g2" onClick={() => set({ centre: null })}>Centre again</button>{' '}</>}
+    <button class="act g2" onClick={() => { panning.value = false; chosen.value = null; run(call('sheet.unplace', { sheet: sheet.id, key: p.key })); }}>Remove from sheet</button>
   </Part>;
 }
 
@@ -62,27 +61,89 @@ export function SheetPanel() {
   rev.value;
   const sheet = sheets.value.find((s) => s.id === onSheet.value);
   if (!sheet) return null;
-  const id = sheet.id, fields = titleFields(app.store.project, sheet, '');
+  const id = sheet.id, fields = titleFields(app.store.project, sheet, ''), shared = projectFields(app.store.project);
   const change = (cmd: string, args: { readonly [arg: string]: ArgValue }) => run(call(cmd, { sheet: id, ...args }));
+  const title = (values: { readonly [k: string]: string | boolean | null }) => change('sheet.title', { values });
+  const add = <Part title="Add view">
+    {views.value.map((v) => <Option key={v.id} name={v.name} k={MARK[v.view]} on={placing.value === v.id}
+      run={() => { chosen.value = null; panning.value = false; placing.value = placing.value === v.id ? null : v.id; }} />)}
+    <p>{!views.value.length ? 'No saved views yet: open a plan or 3D, then choose "Save this view" in the Views list at the bottom.' : placing.value ? 'Click on the paper to place it.' : ''}</p>
+  </Part>;
   return <>
     <header><h1>Layout</h1><span class="id">{sheet.number}</span></header>
-    <Part title="Sheet">
-      <Words key={`${id}name`} label="Name" value={sheet.name} set={(name) => { if (name) change('sheet.rename', { name }); }} />
-        <Words key={`${id}number`} label="Number" value={sheet.number} set={(number) => change('sheet.rename', { number })} />
-        <Row label="Paper"><Pick label="Paper" value={sheet.paper} list={Object.keys(PAPER).map((v) => ({ v, name: v }))} set={(paper) => change('sheet.rename', { paper })} /></Row>
-        <Row label="Direction"><Seg label="Direction" value={sheet.portrait ? 'portrait' : 'landscape'} list={[{ v: 'landscape', name: 'Landscape' }, { v: 'portrait', name: 'Portrait' }]}
-          set={(d) => change('sheet.rename', { portrait: d === 'portrait' })} /></Row>
-    </Part>
+    {!sheet.placed.length && add}
     {chosen.value && <Frame sheet={sheet} frameKey={chosen.value} />}
-    <Part title="Add view">
-      {views.value.map((v) => <Option key={v.id} name={v.name} k={MARK[v.view]} on={placing.value === v.id}
-        run={() => { chosen.value = null; placing.value = placing.value === v.id ? null : v.id; }} />)}
-      <p>{!views.value.length ? 'No saved views yet. Save one from the View Map.' : placing.value ? 'Click on the paper to place it.' : ''}</p>
+    {panning.value && <p class="hint">Click to take hold of the drawing, then click to put it down.</p>}
+    {sheet.placed.length > 0 && add}
+    <Part title="This layout">
+      <Words key={`${id}name`} label="Name" value={sheet.name} set={(name) => { if (name) change('sheet.rename', { name }); }} />
+      <Words key={`${id}number`} label="Number" value={sheet.number} set={(number) => change('sheet.rename', { number })} />
+      <Row label="Paper"><Pick label="Paper" value={sheet.paper} list={Object.keys(PAPER).map((v) => ({ v, name: v }))} set={(paper) => change('sheet.rename', { paper })} /></Row>
+      <Row label="Direction"><Seg label="Direction" value={sheet.portrait ? 'portrait' : 'landscape'} list={[{ v: 'landscape', name: 'Landscape' }, { v: 'portrait', name: 'Portrait' }]}
+        set={(d) => change('sheet.rename', { portrait: d === 'portrait' })} /></Row>
+      <Words key={`${id}drawing`} label="Drawing" value={fields.drawing} set={(v) => title({ drawing: v || null })} />
+      <Words key={`${id}scale`} label="Scale" value={String(sheet.title?.scale ?? '')} set={(v) => title({ scale: v || null })} />
+      <Words key={`${id}date`} label="Date" value={fields.date} set={(v) => title({ date: v || null })} />
+      <Row label="North arrow"><Switch label="North arrow" on={sheet.title?.north !== false} set={(on) => title({ north: on ? null : false })} /></Row>
+      <Row label="Scale bar"><Switch label="Scale bar" on={sheet.title?.scaleBar !== false} set={(on) => title({ scaleBar: on ? null : false })} /></Row>
     </Part>
-    <Part title="Title block">
-      {TITLE.map(([key, label]) => <Words key={id + key} label={label} value={key === 'scale' ? String(sheet.title?.scale ?? '') : fields[key]}
-        set={(v) => change('sheet.title', { values: { [key]: v || null } })} />)}
+    <Part title="All layouts">
+      {([['project', 'Project'], ['client', 'Client'], ['drawnBy', 'Drawn by']] as const).map(([key, label]) =>
+        <Words key={key} label={label} value={String(shared[key] ?? (key === 'project' ? app.store.project.header.name : ''))}
+          set={(v) => run(call('sheet.project', { values: { [key]: v || null } }))} />)}
     </Part>
     <div class="pdf"><button class="act main g2" disabled={busy.value} onClick={() => publishPdf(sheet)}>{busy.value ? 'Making the PDF' : 'PDF'}</button></div>
+  </>;
+}
+
+// ───────────── publisher sets
+
+type Set_ = Omit<PublisherRecord, 'k' | 'id'> & { readonly id?: Id };
+/** Ready before anything is saved; it is written the first time it is changed. */
+const READY: Set_ = { name: 'All layouts', sheets: 'all', files: 'one', fileName: '{project} {date}', colour: 'style' };
+const shownSet = signal<Id | null>(null);
+const saved = () => [...app.store.project.records.values()].filter((r): r is PublisherRecord => r.k === 'publisher');
+
+export function Publisher({ back }: { back(): void }) {
+  rev.value;
+  const sets = saved(), list: readonly Set_[] = sets.length ? sets : [READY], set = list.find((s) => s.id === shownSet.value) ?? list[0]!;
+  const all = sheets.value, chosenSheets = set.sheets === 'all' ? all : all.filter((s) => set.sheets.includes(s.id));
+  const save = (more: Partial<Set_>, of: Set_ = set) => {
+    const next = { ...of, ...more };
+    if (run(call('publisher.save', { ...(of.id && { publisher: of.id }), name: next.name, sheets: next.sheets, files: next.files, fileName: next.fileName, colour: next.colour }))?.ok)
+      shownSet.value = of.id ?? saved().find((s) => s.name === next.name)?.id ?? null;
+  };
+  const add = () => {
+    if (!sets.length) save({}, READY);
+    const used = saved().map((s) => s.name);
+    let n = 2;
+    while (used.includes(`Set ${n}`)) n++;
+    save({ name: `Set ${n}` }, { ...READY, id: undefined });
+  };
+  const head = <Option name="Back to views" run={back} />;
+  if (!all.length) return <>{head}<div class="pub"><p>There are no layouts yet. Make one with "New layout" first.</p></div></>;
+  return <>
+    {head}
+    <div class="hr" />
+    {list.length > 1 && <>{list.map((s) => <Option key={s.id} name={s.name} on={s === set} run={() => { shownSet.value = s.id ?? null; }} />)}<div class="hr" /></>}
+    <div class="pub">
+      <Words key={`${set.id}name`} label="Set" value={set.name} set={(name) => { if (name && !sets.some((s) => s.name === name)) save({ name }); }} />
+      <Row label="Layouts"><Seg label="Layouts" value={set.sheets === 'all' ? 'all' : 'some'} list={[{ v: 'all', name: 'All' }, { v: 'some', name: 'Chosen' }]}
+        set={(v) => save({ sheets: v === 'all' ? 'all' : all.map((s) => s.id) })} /></Row>
+      {set.sheets !== 'all' && all.map((s) => <Row key={s.id} label={s.number}><span class="nm">{s.name}</span>
+        <Switch label={`${s.number} ${s.name}`} on={set.sheets.includes(s.id)}
+          set={(on) => save({ sheets: all.filter((x) => (x.id === s.id ? on : set.sheets.includes(x.id))).map((x) => x.id) })} /></Row>)}
+      <Row label="Files"><Seg label="Files" value={set.files} list={[{ v: 'one' as const, name: 'One PDF' }, { v: 'each' as const, name: 'One each' }]} set={(files) => save({ files })} /></Row>
+      <Words key={`${set.id}file`} label="File name" value={set.fileName} set={(fileName) => save({ fileName: fileName || READY.fileName })} />
+      <p>{'{project} {number} {name} {date}'}</p>
+      <Row label="Colour"><Seg label="Colour" value={set.colour} list={[{ v: 'style' as const, name: 'As drawn' }, { v: 'grey' as const, name: 'Grey' }]} set={(colour) => save({ colour })} /></Row>
+      <div class="acts">
+        <button class="act g2" onClick={add}>New set</button>
+        {set.id && <button class="act g2" onClick={() => { run(call('publisher.delete', { publisher: set.id! })); }}>Delete set</button>}
+      </div>
+      {!chosenSheets.length && <p>Switch on at least one layout.</p>}
+      <button class="act main g2 go" disabled={busy.value || !chosenSheets.length}
+        onClick={() => making(async () => (await import('../sheet/publish')).publishSet(app, set))}>{busy.value ? 'Publishing' : 'Publish'}</button>
+    </div>
   </>;
 }

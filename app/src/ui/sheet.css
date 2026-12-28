@@ -5,3 +5,10 @@
 .sheet .act{margin-top:6px}
 .pdf{position:sticky;bottom:0;background:var(--surface);border-top:1px solid var(--divider);padding:10px 16px}
 .pdf .act{width:100%;justify-content:center}
+.hint{margin:0;padding:0 16px 12px;color:var(--ink-2)}
+.pub{padding:2px 8px 4px}
+.pub p{margin:2px 0 6px;color:var(--ink-2);white-space:normal}
+.pub .row{margin-bottom:4px}
+.pub .row>.nm{flex:1}
+.pub .acts{display:flex;gap:6px;margin:8px 0}
+.pub .go{width:100%;justify-content:center}
