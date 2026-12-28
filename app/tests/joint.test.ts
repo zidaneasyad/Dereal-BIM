@@ -147,3 +147,13 @@ test('a moved strip solved locally equals everything solved again', () => {
     }
   }
 });
+
+test('awkward input ends quickly and loses nobody', () => {
+  const a = strip('a', O, [3000, 0], BR100), b = strip('b', O, [0, 3000], BR100);
+  // c is almost on top of a and joined to it only through b; their lines cross kilometres away.
+  for (const c of [strip('c', O, [3000, 20], BM), strip('c', O, [3000, 0.1], BR150), strip('c', O, [60, 0], BR150), strip('c', [-0.8, 0.5], [2, 0], BT200), strip('c', [3000, 1], [0, 1], BR100)]) {
+    const map = joint.nodes([a, b, c]);
+    for (const id of ['a', 'b']) expect(slicesOf(map, id).skins.length).toBeGreaterThan(0);
+    expect(joint.solve(map, 'c').joined.slices.length).toBe(1);
+  }
+});

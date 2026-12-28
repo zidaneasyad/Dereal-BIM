@@ -2,7 +2,7 @@
 import type { Box, Id, JointTolerances, Pt, Strip, StripLayer, Vec } from '../../contracts';
 import { type Track, at, dirAt, loc, locate, meetAt, track } from '../geo/band';
 import { boxOf, boxesTouch, growBox } from '../geo/region';
-import { TAU, cross, dist, dot, sub, unit, wrap } from '../geo/vec';
+import { TAU, cross, dist, dot, sub, unit } from '../geo/vec';
 
 export const TOL: JointTolerances = { meet: 1, weld: 0.05, probe: 0.02, straight: 1, overlap: 1, sharp: 15, farMeet: 1.5 };
 const RAD = Math.PI / 180, PARALLEL = Math.sin(TOL.overlap * RAD);
@@ -196,7 +196,7 @@ export function nodeOf(p: Pt, list: readonly Arm[]): Node {
       w.ret = out > 0.5 ? 'a' : out < -0.5 ? 'b' : null;
       w.flush = Math.abs(out) <= 0.5;
     } else if (w.kind !== 'same') {
-      for (const x of [a, b]) for (const q of [w.Q!, w.F!]) x.body = Math.max(x.body, soAt(x, q));
+      for (const x of [a, b]) for (const q of [w.Q!, w.F!]) x.body = Math.max(x.body, Math.min(soAt(x, q), x.w.P.L + x.w.T));
     }
   }
   for (const { kind, flush, a, b, ga, gb } of wedges) {
@@ -262,5 +262,6 @@ function reach(n: Node): void {
   }
   // A stronger core runs on until the body of another arm starts.
   for (const a of n.ending) for (const c of n.ending) if (a !== c) for (const t of [c.w.t0, c.w.t1]) a.neg = Math.max(a.neg, -soAt(a, at(c.w.P, c.sN + c.sg * c.body, t)));
-  for (const a of n.arms) { a.pos += 5; a.neg += 5; }
+  // Nearly parallel strips cross very far away; no joint needs more than the strip itself.
+  for (const a of n.arms) { a.pos = Math.min(a.pos, a.w.P.L + widest) + 5; a.neg = Math.min(a.neg, 40 * widest) + 5; }
 }

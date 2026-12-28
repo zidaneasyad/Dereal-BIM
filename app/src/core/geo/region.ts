@@ -1,7 +1,6 @@
 import type { Box, Loop, Piece, Pt, Region, RegionApi } from '../../contracts';
 import { type Track, at, loc, locate, track } from './band';
 
-const RAD = Math.PI / 180;
 
 export function loopArea(l: Loop): number {
   let sum = 0;

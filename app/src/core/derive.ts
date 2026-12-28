@@ -3,9 +3,10 @@
  * After a change each of those questions is asked again; only an element that gets another answer is calculated again.
  * Results are never changed in place, so a draft starts from the same ones.
  */
-import type { AbilityName, Box, Built, CompositeRecord, Cut, DataRecord, Derived, DeriveApi, ElementRecord, HoleCut, Id, Issue, Joined, MaterialRecord, ModuleHost, Part, PartRef, Placed, PlanItem, ResolvedElement, Side, Store, StoryRecord, Strip } from '../contracts';
+import type { AbilityName, AnyRecord, Box, Built, CompositeRecord, Cut, DataRecord, Derived, DeriveApi, ElementRecord, HoleCut, Id, Issue, Joined, MaterialRecord, ModuleHost, Part, PartRef, Placed, PlanItem, ResolvedElement, Side, Store, StoryRecord, Strip } from '../contracts';
 import { band, loc, locate, track } from './geo/band';
 import { boxOf, boxesTouch } from './geo/region';
+import { dist } from './geo/vec';
 import { type JointState, noJoints, updateJoints } from './joint/solve';
 import { defaultsOf, layerOf, resolve } from './resolve';
 import { isElement, same } from './store';
@@ -16,7 +17,8 @@ type Question =
   | readonly ['story', Id] | readonly ['material', Id] | readonly ['composite', Id] | readonly ['data', Id]
   | readonly ['of', Id, AbilityName] | readonly ['around', Box, AbilityName] | readonly ['linkedBy', Id, string | undefined]
   | readonly ['part', PartRef] | readonly ['clearRun', Id, Side, number] | readonly ['holes'] | readonly ['settled'];
-interface Cell<T> { readonly v: T; readonly asked: readonly Asked[]; readonly issues: readonly Issue[] }
+/** calm: it only asked about the library, so it needs no second look while the library stays the same. */
+interface Cell<T> { readonly v: T; readonly asked: readonly Asked[]; readonly calm: boolean; readonly issues: readonly Issue[] }
 interface Entry {
   readonly rec: ElementRecord;
   readonly defaults: unknown;
@@ -32,6 +34,8 @@ interface State {
   readonly entries: Map<Id, Entry>;
   /** One set of joints per story: strips on other stories don't join. */
   readonly joints: Map<Id, JointState>;
+  /** Everything that isn't an element, as it was last seen. */
+  readonly library: Map<Id, AnyRecord>;
 }
 
 const neutral = (id: Id): MaterialRecord => ({ k: 'material', id, name: id, priority: 0, hatch: 'none', colour: '#c8c8c8' });
@@ -41,16 +45,16 @@ const byId = (a: Id, b: Id) => number(a) - number(b) || (a < b ? -1 : a > b ? 1 
 /** Height of the plan cut above the story. */
 const CUT = 1100;
 
-export const createDerive = (store: Store, host: ModuleHost): DeriveApi => make(store, host, { entries: new Map(), joints: new Map() });
+export const createDerive = (store: Store, host: ModuleHost): DeriveApi => make(store, host, { entries: new Map(), joints: new Map(), library: new Map() });
 
 function make(store: Store, host: ModuleHost, state: State): DeriveApi {
-  const { entries, joints } = state;
+  const { entries, joints, library } = state;
   let rev = -1, found: readonly Issue[] | null = null;
   const touched = new Map<Id, Box | null>();
   // Valid during one update.
   let hosted = new Map<Id, Id[]>(), named = new Map<Id, { readonly id: Id; readonly link: string }[]>(), settled = new Map<Id, readonly HoleCut[]>();
-  let joined = false;
-  const ready = { place: new Set<Id>(), build: new Set<Id>(), plan: new Set<Id>() }, busy = new Set<string>();
+  let joined = false, sameLibrary = false;
+  const ready = { place: new Set<Id>(), build: new Set<Id>(), plan: new Set<Id>() }, busy = { place: new Set<Id>(), build: new Set<Id>(), plan: new Set<Id>() };
   const empty = Object.freeze([]) as readonly [];
 
   // ───────────── questions
@@ -154,24 +158,25 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       holes: () => stage === 'build' ? ask<readonly HoleCut[]>(['holes']) : empty,
     };
   }
-  const fresh = (asked: readonly Asked[], me: Id) => asked.every(({ q, a }) => same(answer(q, me), a));
+  const LIBRARY = new Set(['story', 'material', 'composite', 'data']);
+  const isCalm = (asked: readonly Asked[]) => asked.every(({ q, a }) => LIBRARY.has(q[0]) || (q[0] === 'holes' && !(a as readonly HoleCut[]).length));
+  const fresh = (c: Cell<unknown>, me: Id) => (c.calm && sameLibrary && !hosted.has(me)) || c.asked.every(({ q, a }) => same(answer(q, me), a));
 
   // ───────────── the three steps of one element
 
   function step<T>(name: keyof typeof ready, id: Id, me: Id | undefined, issues: Issue[] | undefined, run: () => T | null, now: () => T | null): T | null {
     if (ready[name].has(id)) return now();
-    const key = `${name}/${id}`;
-    if (busy.has(key)) return circle(me, id, issues);
-    busy.add(key);
-    try { return run(); } finally { busy.delete(key); ready[name].add(id); }
+    if (busy[name].has(id)) return circle(me, id, issues);
+    busy[name].add(id);
+    try { return run(); } finally { busy[name].delete(id); ready[name].add(id); }
   }
 
   function placed(id: Id, me?: Id, issues?: Issue[]): Placed | null {
     return step('place', id, me, issues, () => {
       const e = entries.get(id)!, old = e.place;
-      if (old && old.el === e.el && fresh(old.asked, id)) return old.v;
+      if (old && old.el === e.el && fresh(old, id)) return old.v;
       const asked: Asked[] = [], own: Issue[] = [], v = keep(host.place(e.el, askFor(id, asked, own, 'place')), old?.v);
-      entries.set(id, { ...entries.get(id)!, place: { v, asked, issues: own, el: e.el } });
+      entries.set(id, { ...entries.get(id)!, place: { v, asked, calm: isCalm(asked), issues: own, el: e.el } });
       return v;
     }, () => entries.get(id)?.place?.v ?? null);
   }
@@ -193,9 +198,9 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
           ? { code: 'holes-overlap', level: 'warning', els: [id], say: `${id} overlaps another opening in the same element, so it isn't cut.` }
           : { code: 'hole-does-not-fit', level: 'warning', els: [id], say: `${id} doesn't fit here, so it isn't cut.` });
       }
-      if (old && old.el === e.el && old.placed === p && old.joined === J && fresh(old.asked, id)) return old.v;
+      if (old && old.el === e.el && old.placed === p && old.joined === J && fresh(old, id)) return old.v;
       const raw = host.build(e.el, p, J, askFor(id, asked, own, 'build')), v = keep(raw, old?.v);
-      entries.set(id, { ...entries.get(id)!, build: { v, asked, issues: own.filter(i => !raw.issues.some(r => r.code === i.code)), el: e.el, placed: p, joined: J } });
+      entries.set(id, { ...entries.get(id)!, build: { v, asked, calm: isCalm(asked), issues: own.filter(i => !raw.issues.some(r => r.code === i.code)), el: e.el, placed: p, joined: J } });
       return v;
     }, () => entries.get(id)?.build?.v ?? null);
   }
@@ -206,12 +211,12 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       if (!v) return null;
       const e = entries.get(id)!, b = e.build!, old = e.plan, story = answer(['story', e.rec.story], id) as StoryRecord, z = story.level + CUT;
       let plan = old;
-      if (!old || old.el !== e.el || old.build !== v || old.z !== z || e.out?.placed !== b.placed || e.out.joined !== b.joined || !fresh(old.asked, id)) {
+      if (!old || old.el !== e.el || old.build !== v || old.z !== z || e.out?.placed !== b.placed || e.out.joined !== b.joined || !fresh(old, id)) {
         const asked: Asked[] = [], own: Issue[] = [], cut: Cut = { z }, failed = v.issues.find(i => i.code === 'module-failed' || i.code === 'module-missing');
         const items: readonly PlanItem[] = failed ? host.placeholder(e.rec, failed.say).plan : host.plan(e.el, b.placed, b.joined, cut, askFor(id, asked, own, 'build'));
         if (!failed && items.some(i => i.t === 'line' && i.pen === 'placeholder')) own.push({ code: 'module-failed', level: 'error', els: [id], say: `The drawing of ${id} failed, so only its base shape is shown.` });
         const plans = [{ cut, items }];
-        plan = { v: old && same(old.v, plans) ? old.v : plans, asked, issues: own, build: v, el: e.el, z };
+        plan = { v: old && same(old.v, plans) ? old.v : plans, asked, calm: isCalm(asked), issues: own, build: v, el: e.el, z };
       }
       if (plan === old && e.out && e.out.placed === b.placed && e.out.joined === b.joined && e.out.built === v) return plan!.v;
       const out: Derived = { id, placed: b.placed, joined: b.joined, built: v, plans: plan!.v };
@@ -240,18 +245,26 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     // 1. What is there, with its settings.
     hosted = new Map();
     named = new Map();
-    let count = 0;
-    const kinds = new Map<string, unknown>(), records = store.project.records;
+    let count = 0, others = 0;
+    sameLibrary = true;
+    const kinds = new Map<string, unknown>(), hiddenLayers = new Map<string, boolean>(), records = store.project.records;
     for (const [id, rec] of records) {
-      if (!isElement(rec)) continue;
+      if (!isElement(rec)) {
+        others++;
+        if (library.get(id) !== rec) { library.set(id, rec); sameLibrary = false; }
+        continue;
+      }
       count++;
       if (!kinds.has(rec.k)) kinds.set(rec.k, defaultsOf(store, rec.k));
-      const defaults = kinds.get(rec.k), old = entries.get(id), hidden = !!layerOf(store, host, rec)?.hidden;
+      const defaults = kinds.get(rec.k), old = entries.get(id), layer = rec.layer ?? `/${rec.k}`;
+      let hidden = hiddenLayers.get(layer);
+      if (hidden === undefined) hiddenLayers.set(layer, hidden = !!layerOf(store, host, rec)?.hidden);
       if (!old || old.rec !== rec || old.defaults !== defaults || old.hidden !== hidden)
         entries.set(id, { ...old, rec, defaults, hidden, el: old && old.rec === rec && old.defaults === defaults ? old.el : resolve(store, host, rec) });
       if (rec.shape.base === 'hole') { const l = hosted.get(rec.shape.host); if (l) l.push(id); else hosted.set(rec.shape.host, [id]); }
       for (const link in rec.links) { const to = rec.links[link]!.el, l = named.get(to); if (l) l.push({ id, link }); else named.set(to, [{ id, link }]); }
     }
+    if (others < library.size) { sameLibrary = false; for (const id of library.keys()) if (!records.has(id)) library.delete(id); }
     if (count < entries.size) for (const [id, e] of entries) if (!records.has(id)) { drop(id, e); entries.delete(id); }
     for (const l of hosted.values()) l.sort(byId);
     // A hole goes out of sight together with its host.
@@ -262,7 +275,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     for (const [id, e] of [...entries]) {
       if (e.hidden || !host.modules.get(e.rec.k)?.joins) continue;
       const strip = placed(id)?.strip;
-      if (!strip?.layers.length || !(track(strip.axis).L > 0)) continue;
+      if (!strip?.layers.length || !(dist(strip.axis.a, strip.axis.b) > 0)) continue;
       const l = strips.get(e.rec.story);
       if (l) l.push(strip); else strips.set(e.rec.story, [strip]);
     }
@@ -285,7 +298,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       touched.clear();
       return list;
     },
-    onDraft(draft) { sync(); return make(draft, host, { entries: new Map(entries), joints: new Map(joints) }); },
+    onDraft(draft) { sync(); return make(draft, host, { entries: new Map(entries), joints: new Map(joints), library: new Map(library) }); },
     issues() {
       sync();
       if (found) return found;

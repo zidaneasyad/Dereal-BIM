@@ -191,7 +191,7 @@ function depths(w: Bar, g: number): number[] {
   return out;
 }
 
-function curvesFor(nodes: readonly Node[], acts: readonly Actor[]): Curve[] {
+function curvesFor(nodes: readonly Node[], acts: readonly Actor[], all: boolean): Curve[] {
   const out: Curve[] = [];
   for (const { w, spans } of acts) for (const [lo, hi] of spans) for (const t of w.ts) edgeCurves(w.P, t, lo, hi, out);
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -228,25 +228,24 @@ function curvesFor(nodes: readonly Node[], acts: readonly Actor[]): Curve[] {
         helper(q[0], q[1], u[0], u[1], big * 3);
       }
     }
-    const { ending } = n;
+    // Dividing lines where the owner rule uses them: between cores of one material, and between the two finishes in a corner. all: between any two finishes.
+    const { ending } = n, two = n.arms.length === 2 && ending.length === 2 && !n.butt;
+    const mitred = (X: Bar, g: number, ix: number, Y: Bar, h: number, iy: number) => {
+      const m = X.layers[ix]!.mat === Y.layers[iy]!.mat ? mitre(n, X, g, ix, Y, h, iy) : null;
+      if (m && dist(m[0], m[1]) > TOL.weld) out.push(seg(m[0][0], m[0][1], m[1][0], m[1][1]));
+    };
+    const cores = (w: Bar) => [...w.layers.keys()].filter(i => i >= w.c0 && i <= w.c1), skin = (w: Bar, g: number) => [...w.layers.keys()].filter(i => g > 0 ? i > w.c1 : i < w.c0);
     if (n.arms.length > 2) for (let i = 0; i < ending.length; i++) for (let j = i + 1; j < ending.length; j++) {
-      const u = unit(sub(ending[i]!.d, ending[j]!.d));
-      helper(n.p[0], n.p[1], -u[1], u[0], 6 * (ending[i]!.w.T + ending[j]!.w.T));
+      const a = ending[i]!, b = ending[j]!;
+      if (!cores(a.w).some(x => cores(b.w).some(y => a.w.layers[x]!.mat === b.w.layers[y]!.mat))) continue;
+      const u = unit(sub(a.d, b.d));
+      helper(n.p[0], n.p[1], -u[1], u[0], 6 * (a.w.T + b.w.T));
     }
+    if (two) for (const ix of cores(ending[0]!.w)) for (const iy of cores(ending[1]!.w)) for (const h of [1, -1]) mitred(ending[0]!.w, 1, ix, ending[1]!.w, h, iy);
+    if (!all) for (const v of n.wedges) if (v.kind !== 'same') for (const ix of skin(v.a.w, v.ga)) for (const iy of skin(v.b.w, v.gb)) mitred(v.a.w, v.ga, ix, v.b.w, v.gb, iy);
+    const bars = all ? [...new Set(n.arms.map(a => a.w))] : [];
+    for (const [i, X] of bars.entries()) for (const Y of bars.slice(i + 1)) for (const g of [1, -1]) for (const h of [1, -1]) for (const ix of skin(X, g)) for (const iy of skin(Y, h)) mitred(X, g, ix, Y, h, iy);
     for (const a of ending) across(a.w, a.sN + a.sg * a.body);
-    const bars = [...new Set(n.arms.map(a => a.w))];
-    for (let i = 0; i < bars.length; i++) for (let j = i + 1; j < bars.length; j++) {
-      const X = bars[i]!, Y = bars[j]!;
-      for (let ix = 0; ix < X.layers.length; ix++) for (let iy = 0; iy < Y.layers.length; iy++) {
-        if (X.layers[ix]!.mat !== Y.layers[iy]!.mat) continue;
-        const cx = ix >= X.c0 && ix <= X.c1;
-        if (cx !== (iy >= Y.c0 && iy <= Y.c1)) continue;
-        for (const [g, h] of cx ? [[1, 1], [1, -1]] as const : [[ix < X.c0 ? -1 : 1, iy < Y.c0 ? -1 : 1]] as const) {
-          const m = mitre(n, X, g, ix, Y, h, iy);
-          if (m && dist(m[0], m[1]) > TOL.weld) out.push(seg(m[0][0], m[0][1], m[1][0], m[1][1]));
-        }
-      }
-    }
   }
   return out;
 }
@@ -260,8 +259,8 @@ function lineKind(w: Bar, i: number, o: Bar | null, j: number): Edge['kind'] {
   return core !== (j >= o.c0 && j <= o.c1) ? 'core' : 'skin';
 }
 
-function arrange(nodes: readonly Node[], acts: readonly Actor[]): Map<Bar, Chain[]> | null {
-  const curves = curvesFor(nodes, acts), n = curves.length;
+function arrange(nodes: readonly Node[], acts: readonly Actor[], all: boolean): Map<Bar, Chain[]> | null {
+  const curves = curvesFor(nodes, acts, all), n = curves.length;
   for (let i = 0; i < n; i++) {
     const A = curves[i]!;
     for (let j = i + 1; j < n; j++) {
@@ -273,8 +272,9 @@ function arrange(nodes: readonly Node[], acts: readonly Actor[]): Map<Bar, Chain
   const xs: number[] = [], ys: number[] = [], grid = new Map<number, number[]>();
   const point = (x: number, y: number): number => {
     const fx = x / .2, fy = y / .2, gx = Math.floor(fx), gy = Math.floor(fy);
-    for (let i = fx - gx < .25 ? gx - 1 : gx; i <= (fx - gx > .75 ? gx + 1 : gx); i++) for (let j = fy - gy < .25 ? gy - 1 : gy; j <= (fy - gy > .75 ? gy + 1 : gy); j++) {
-      const c = grid.get(i * 67108864 + j);
+    // Offsets, not cell numbers: those can't be counted up any more for a point very far away.
+    for (let i = fx - gx < .25 ? -1 : 0, m = fx - gx > .75 ? 1 : 0; i <= m; i++) for (let j = fy - gy < .25 ? -1 : 0, n = fy - gy > .75 ? 1 : 0; j <= n; j++) {
+      const c = grid.get((gx + i) * 67108864 + gy + j);
       if (c) for (const k of c) if ((xs[k]! - x) ** 2 + (ys[k]! - y) ** 2 <= TOL.weld ** 2) return k;
     }
     xs.push(x);
@@ -445,7 +445,8 @@ function groupOf(knots: readonly Knot[]): Group {
       const own = nodes.filter(n => n.arms.some(a => a.w === w));
       return { w, nodes: own, ends: own.flatMap(n => n.ending.filter(a => a.w === w).map(a => ({ n, a }))), spans: spans.get(w)! };
     });
-    const chains = arrange(nodes, acts);
+    // Unusual joints need more lines to close.
+    const chains = arrange(nodes, acts, false) ?? arrange(nodes, acts, true);
     return { z, acts, chains: chains ?? squareCut(acts), failed: !chains };
   });
   return { knots, spans, slices };
