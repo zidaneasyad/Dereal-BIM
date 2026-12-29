@@ -56,7 +56,9 @@ For T4, T7, T11, T12, T14 and T17 to T32. Read this once, then the task. The tas
 
 **T32 IFC.** 32a out, 32b in. IFC4, millimetres, right tree: project, site, building, storeys. Real elements: walls with openings that void them, doors that fill the openings, layers with materials, rooms, quantities. Fixed ids from ours, so a second export updates in Archicad. In: what we know becomes ours, the rest a fixed body with its name, and a list says which. *Check:* out and in again: same number per kind, sizes within 0.1 mm, storey heights equal. No body for what can be a real element. A big file in a worker with a progress line and a way to stop.
 
-## Keep this door open
+## Keep these doors open
+Also later: an interior project on top of a locked, linked BIM project (same file, "Interior"). **Don't build it.** But T16, T18, T21 and T24 hold on to faces and rooms through abilities, so they work on a linked building too.
+
 Later there will be free shapes with true curves, made in a window of their own (`design/future-tools.md`, "3D sandbox"). **Don't build it.** But sections, hidden lines, joints, clash and quantities ask a solid for its cut, faces and volume, and never assume that every solid is a prism.
 
 ## Never, also when it would be quicker

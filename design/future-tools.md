@@ -143,20 +143,78 @@ The user: "do simple thing that rhino or sketchup do, push n pull etc, and i wan
 | Part | Thought |
 |---|---|
 | **Making** | Draw on any face; push and pull; move, turn, scale, copy; follow a path; turn round an axis; loft; join, subtract, intersect; round and chamfer edges; shell |
-| **True curves** | Arcs, circles and free curves are stored as curves and surfaces, never as facets. Facets are only made for the screen. This needs a real geometry kernel; writing one ourselves is not realistic |
-| **Kernel** | To test first: OpenCascade in the browser (true curves, rounding, STEP; big download, only in this window). Manifold is light and quick but works in facets, so it doesn't meet the wish. Check size, licence and speed when the time comes |
+| **True curves** | Arcs, circles and free curves are stored as curves and surfaces, never as facets. Facets are only made for the screen. |
+| **Kernel** | See "How light can it be" below: recipe first, a real kernel only for what needs it |
 | **Parametric** | Every step stays in a list with its numbers: change one, the rest is made again. Named numbers such as `width` and simple sums. Sliders. No node canvas at first |
 | **Hands** | Same as BIM Studio: click, move, click; typing sets the exact number; `Esc` one step; right click. One new thing: push and pull on a face |
 | **File** | Own file, `.dbim3d`, in the same Drive folder. Works without any BIM project |
 | **Connection** | "Send to project": it stands there as an element **Shape**, linked to its file. Change it in the sandbox: the project offers the new version. In BIM Studio it has material, layer, storey, true cut in plan and section, volume in the schedule. "Edit shape" opens it in its window. Later: a face becomes a wall, slab or roof |
 | **Own program** | First: "Install" in Chrome or Edge gives an own icon and window, for both apps, without extra work. A real `.exe` later, only when the browser is in the way |
 
-**First proof, before any screen:** a box with a round hole and a rounded edge, one push of 200, the hole's radius changed afterwards. All curves true, each step under 100 ms, download size written down. If that fails, the plan changes.
+**How light can it be** (looked up 29 December, not built or measured by us)
+
+| Way | Download | True curves | Limits |
+|---|---|---|---|
+| **A. Recipe + Manifold** | under about 0.6 MB, whole package | The recipe keeps real arcs and curves; the screen shows fine facets. Manifold remembers which face each facet came from, so a drawing can use the real arc again | Rounding of any edge, and exact curves where two curved bodies meet |
+| **B. OpenCascade, only the needed parts** | 2.4 MB in the maker's own example (full: 9 MB; `occt-wasm`: about 4.5) | Yes, everything, also STEP | Heavier, slower to start |
+| **C. Young kernels in Rust**, such as `brepkit` | not published, to be measured | Yes | Young: may break on harder shapes |
+
+**Choice: A first.** The file holds the *recipe* (outline with true arcs, pushed 200, hole of radius 40), never the facets. So the engine can be exchanged later without losing a shape. B loads only the first time a shape needs it, such as a rounded edge, and stays on the PC then. C is measured beside B when we get there. No surface is called exact when it isn't.
+
+**First proof, before any screen:** a box with a round hole, one push of 200, the hole's radius changed afterwards. With A: under 16 ms a step, and the hole is a true circle in plan and section. Then the same with a rounded edge in B and C: time, size, failures written down.
+
+### Magic wand: a shape becomes real elements
+The user: "my ideal one is the element itself can interact like magic wand to recreate the shape in DBIM".
+- Click a shape or one face, choose what it becomes: wall, slab, roof, column, beam, panel. The preview shows the real element; anything that differs is marked with the difference in mm.
+- **The recipe makes this good:** an outline pushed up already is a slab, a thin upright one a wall, a line with a section a beam. True arcs stay arcs. No guessing from facets.
+- By itself: a suggestion for every part with how sure it is, in one list to accept or change. What fits nothing stays a Shape and is listed.
+- Both ways: outline of a slab or wall into the sandbox, change it there, back to the same element with its layer and links.
+- Order when more than one fits: flat and thick as a floor = slab; upright and long = wall; upright and compact = column; lying and long = beam; sloped and flat = roof; thin, up to about 40 mm = panel.
 
 **Doors that must stay open until then**
 - A new kind of solid is a new file (`SolidMap` in `contracts.ts`). Sections, T38 and quantities ask a solid for its cut, faces and volume; they never assume that everything is a prism.
 - Curves stay curves up to the last step before the screen.
 - `core/`, tokens and icons don't depend on BIM Studio's screen, so the second app can use them.
+
+## Interior: a project on top of a locked BIM project (idea of 29 December, not in the queue)
+
+The user: "i think i need a DBIM for interior too, that fetch the BIM project and lock it, and then we create a interior or furniture modeller on it. without touching the BIM like hotlink in Archicad, also the tools are also different".
+
+**Not a third app.** The same BIM Studio with another set of tools: `New interior project`, choose the building. Own file.
+
+**The building under it**
+- Linked, locked, a little lighter. It can be snapped to, measured, cut and dimensioned, never changed.
+- Building changed: "The building has a newer version", what is different lights up, then I update. Interior parts hold on to its walls and rooms and follow; what lost its place is listed.
+- Choose storeys or rooms. An apartment type made once can stand in several units.
+- Something must change in the building: a note at the spot, which shows up in the BIM project. Not a secret edit.
+
+**An interior designer thinks in rooms, faces and boards, not in walls and slabs**
+
+| Tool | What it is |
+|---|---|
+| **Panel** | The basic piece: a board, lying, upright or facing. Thickness from its material, such as 18. Pulled between other boards, it fits itself in. Edge finish per side, grain direction, front and back finish |
+| **Cabinet** | A box by width, height, depth, then divide: shelves, uprights, drawers, doors. Plinth, back, gaps. Click a compartment to change it. Parts stay real panels |
+| **Joint** | Which board runs through, butt, mitre, groove; the gap between fronts |
+| **Hardware** | Hinge, runner, handle, foot, as symbols with product and number |
+| **Worktop** | Along the cabinets, overhang, cut-outs for sink and hob, upstand |
+| **Wall finish** | Paint, tiles, panelling, slats, mirror, on a face of a room, up to a height or in a drawn area |
+| **Floor finish** | Tiles or wood with pattern and start point, border, change of material, skirting |
+| **Ceiling** | Levels, cove with light, shadow gap, access panel |
+| **Light and power** | Lamps, switches and sockets with height from the floor, linked |
+| **Loose furniture and objects** | From the library, with product, price and number |
+| **Curtain, rug, art** | Simple, for the picture and the list |
+| **Partition** | Light wall that belongs to the fit-out |
+
+**Papers that come out:** furniture plan, floor finish plan, ceiling plan, light and switch plan; **four elevations of every room by one click**; a sheet for each piece of furniture (plan, front, side, section, 3D as lines) at 1:20 to 1:5; finish list, furniture list, hardware list, **cutting list of boards**; amounts and prices.
+
+**Before building it:** ask one or two interior designers for a real set of drawings, and copy their order. The list above comes from what such sets usually hold, not from one source that is a rule.
+
+**What is there already:** room and its faces, sections (elevations of a room), T18 ceiling, T21 finish areas, T16 plinth, T23 library, T24 electrical, T35 master layouts, T38 lines in 3D. New are the link to another project, the panel, the cabinet and the cutting list. So: first those, then this.
+
+**Doors that must stay open**
+- `PartRef` may later point into a linked project. Don't assume an id is always in this file.
+- The dock is a list of tools, not fixed, so another set can stand there.
+- Tools ask a wall or room for its faces, never for "a wall of this project".
 
 ## Is the door open?
 
