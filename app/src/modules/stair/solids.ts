@@ -27,7 +27,7 @@ export function solidsOf(l: Layout, set: Settings, base: Mm): Solid[] {
   };
 
   if (set.structure !== 'concrete') {
-    const mat = set.structure === 'steel' ? 'm-baja' : 'm-kayu', thick = set.structure === 'steel' ? 12 : 50, tread = set.treadMaterial as Id, plate = set.treadThickness as Mm, deep = set.stringer as Mm;
+    const mat = set.structure === 'steel' ? 'm-baja' : 'm-kayu', thick = set.structure === 'steel' ? 12 : 50, tread = set.treadMaterial as Id, plate = set.treadThickness as Mm, deep = 250;
     for (const f of l.flights) {
       for (let j = 1; j <= f.n; j++) put(strip(f.leg, f.s0 + (j - 1) * l.tread - (set.nosing as Mm), f.s0 + j * l.tread, thick - h, h - thick), z(f.from + j) - plate, z(f.from + j), tread);
       const line = { s: f.s0, z: z(f.from + 1), g };

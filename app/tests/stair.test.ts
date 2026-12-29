@@ -74,6 +74,9 @@ describe('stair', () => {
     // Bottom of the floor 3340: open from the 8th tread (1400 + 2000) to the last riser.
     expect(whole - m.value(floor, 'area')).toBeCloseTo(12 * 0.28, 6);
     expect(m.derive.issues()).toEqual([]);
+    // 19 half steps on a 150 waist, cut off level where it meets the floor.
+    const deep = 150 * Math.hypot(1, 175 / 280);
+    expect(m.value(id, 'volume')).toBeCloseTo((19 * 280 * 175 / 2 + 5320 * deep - deep * deep * 280 / 175 / 2) / 1e6, 6);
     m.run('edit.settings', { els: [id], set: { opensFloor: false } });
     expect(m.value(floor, 'area')).toBe(whole);
     expect(m.derive.issues().map(i => i.code)).toEqual(['stair:headroom']);

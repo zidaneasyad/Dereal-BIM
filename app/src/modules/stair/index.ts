@@ -15,7 +15,7 @@ import { landing, solidsOf, volumeOf } from './solids';
 const KIND = 'stair', FIT = ['keep tread', 'fit to length'], TURN = ['landing', 'winders'];
 const settings: readonly SettingDef[] = [
   { key: 'base', type: 'mm', initial: 0, min: -30000, max: 30000, group: 'position', rises: true },
-  { key: 'height', type: 'mm', initial: 0, min: 0, max: 30000, group: 'position', zero: 'To next floor' },
+  { key: 'height', type: 'mm', initial: 0, min: 0, max: 30000, group: 'position', zero: 'To next floor', rises: true },
   { key: 'ref', type: 'choice', choices: ['left', 'centre', 'right'], initial: 'centre', group: 'position' },
   // Which end of the drawn line is the bottom. A mirrored line runs the other way, and this turns with it.
   { key: 'ends', type: 'choice', choices: ['bottom', 'top'], per: 'end', initial: ['bottom', 'top'], group: 'position', quiet: true },
@@ -34,14 +34,12 @@ const settings: readonly SettingDef[] = [
   { key: 'waist', type: 'mm', initial: 150, min: 50, max: 1000, group: 'build-up' },
   { key: 'finish', type: 'mm', initial: 0, min: 0, max: 100, group: 'build-up' },
   { key: 'finishMaterial', type: 'material', initial: 'm-keramik', group: 'build-up' },
-  { key: 'stringer', type: 'mm', initial: 250, min: 50, max: 1000, group: 'build-up' },
   { key: 'treadThickness', type: 'mm', initial: 40, min: 3, max: 150, group: 'build-up' },
   { key: 'treadMaterial', type: 'material', initial: 'm-kayu', group: 'build-up' },
   { key: 'opensFloor', type: 'yes-no', initial: true, group: 'build-up' },
   { key: 'headroom', type: 'mm', initial: 2000, min: 1000, max: 5000, group: 'build-up' },
   { key: 'text', type: 'choice', choices: ['steps, size, 2R+T', 'steps, size', 'steps', 'none'], initial: 'steps, size, 2R+T', group: 'look' },
   { key: 'numbers', type: 'yes-no', initial: false, group: 'look' },
-  { key: 'nosingLines', type: 'yes-no', initial: true, group: 'look' },
 ];
 /** Where the steps are. */
 const layoutOf = (el: ResolvedElement, story: StoryRecord) => layout(el.shape as PathShape, el.set, story.height);

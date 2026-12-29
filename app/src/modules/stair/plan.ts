@@ -39,7 +39,7 @@ export function planOf(l: Layout, set: Settings, cut: Mm): PlanItem[] {
     }
     steps.forEach((s, j) => {
       across(s, 'skin');
-      if (nose && set.nosingLines && s + nose < x.s1) across(s + nose, 'hatch');
+      if (nose && s + nose < x.s1) across(s + nose, 'hatch');
       if (set.numbers && j < x.n) out.push({ t: 'text', at: l.at(x.leg, s + l.tread / 2, h * 0.72), text: String(x.from + j + 1), size: 1.5, angle: 0, align: 'centre' });
     });
   };
