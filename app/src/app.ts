@@ -14,13 +14,13 @@ import { createRunner } from './core/tool/runner';
 import { createBackdrop } from './draw/backdrop';
 import { browserStore } from './file/browser';
 import type { FolderStore } from './file/folder';
-import { format } from './file/format';
-import { baseKey, createSync, localBaseStore, renameProject } from './file/sync';
+import { EXT, OLD_EXT, format } from './file/format';
+import { baseKey, createSync, localBaseStore, renameOldFiles, renameProject } from './file/sync';
 import { emptyProject, styles } from './library/start';
 import { createSession } from './session';
 import { createSettings } from './settings/settings';
 
-const LAST = 'bim-studio.last', END = '.denah';
+const LAST = 'bim-studio.last', END = EXT;
 const clean = (name: string) => name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Untitled';
 const isProject = (f: StoredFile) => f.path.endsWith(END) && !f.path.startsWith('backups/');
 
@@ -43,6 +43,7 @@ export async function createApp(): Promise<App> {
   const driveName = signal<string | null>(null);
 
   // Open immediately from browser storage; Drive connects in the background after first paint.
+  await renameOldFiles(browser, (from, to) => { if (localStorage.getItem(LAST) === from) localStorage.setItem(LAST, to); }).catch(() => {});
   let path = localStorage.getItem(LAST) ?? `Untitled${END}`;
   let project: Project = emptyProject(path.slice(0, -END.length)), notice = '';
   const localFile = await browser.read(path).catch(() => null);
@@ -67,9 +68,18 @@ export async function createApp(): Promise<App> {
 
   let folder: FolderStore | null = null;
   let folderLoading: Promise<FolderStore> | null = null;
+  const renewNames = async (f: FolderStore) => {
+    if (f.state !== 'ready' || f.error) return;
+    await renameOldFiles(f, (from, to) => {
+      const h = base.get(baseKey(f, from));
+      if (h) base.set(baseKey(f, to), h);
+      base.remove?.(baseKey(f, from));
+    }).catch(() => {});
+  };
   const loadFolder = () => (folderLoading ??= import('./file/folder').then(async ({ createFolderStore }) => {
     const f = createFolderStore();
     await f.init();
+    await renewNames(f);
     folder = f;
     driveName.value = f.folderName;
     files.attachFolder(f);
@@ -103,6 +113,7 @@ export async function createApp(): Promise<App> {
     const f = await loadFolder();
     const ok = await (pickNew ? f.pick() : f.connect());
     if (!ok) return false;
+    await renewNames(f);
     driveName.value = f.folderName;
     files.attachFolder(f);
     await files.onConnect();
@@ -133,7 +144,7 @@ export async function createApp(): Promise<App> {
       setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
     } },
     { name: 'file.open', scope: 'file', ai: 'no', args: [], async runSession() {
-      const input = Object.assign(document.createElement('input'), { type: 'file', accept: END });
+      const input = Object.assign(document.createElement('input'), { type: 'file', accept: `${END},${OLD_EXT}` });
       const picked = await new Promise<File | null>((done) => { input.onchange = () => done(input.files?.[0] ?? null); input.oncancel = () => done(null); input.click(); });
       if (!picked) return;
       const text = await picked.arrayBuffer().then((b) => format.unzip(new Uint8Array(b))).catch(() => null);
