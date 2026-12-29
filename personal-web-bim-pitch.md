@@ -215,7 +215,7 @@ The full list of tools, and the ten-point test for each element, is in [essentia
 
 ## 15. Still to decide
 
-1. The file name ending. `.denah` is a suggestion.
+1. The file name ending. It is `.dbim` (decided 29 December 2026).
 2. Which AI runs inside the app. This can wait until Step 5.
 
 ## References
