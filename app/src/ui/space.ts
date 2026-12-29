@@ -12,7 +12,7 @@ import { palettes } from '../draw/style';
 import { onPlane, onUpright, pickAt, preview, scene, toScreen, type Hit3, type P3 } from '../view3d/index';
 import { extras, type Action } from './palette';
 import { hoverAgain, model, mouse } from './stage';
-import { app, call, labelOf, live, onSheet, palette, rev, session, setting, show, size, toolId, viewName } from './state';
+import { app, call, inPlan, labelOf, live, onSheet, palette, rev, session, setting, show, size, toolId } from './state';
 import { itemOf } from './tools';
 
 const NEAR = 8, HEIGHT = 'edit.height';
@@ -271,7 +271,7 @@ const touched = new WeakMap<DeriveApi, readonly Id[]>();
 function paint() {
   whole = false;
   const view = session.view.value, ids = session.selection.value, { preview: draft } = app.tools.state.value;
-  if (view.name === 'plan' || onSheet.value) return;
+  if (inPlan.value || onSheet.value) return;
   const solids = (id: Id, d: Derived | null | undefined) => (d ? { id, solids: d.built.offers.volume ?? [] } : null), now = (id: Id) => solids(id, seen.get(id));
   const stood = !shown || dirty;
   if (stood) {
@@ -379,7 +379,7 @@ export async function open(el: HTMLCanvasElement, top: HTMLCanvasElement) {
   effect(() => { if (!toolId.value) free = rising = null; fixed = false; });
   effect(() => {
     live(session.view).value; live(session.selection).value; rev.value; size.value; live(app.tools.state).value; LOOK.forEach(setting);
-    if (viewName.value !== 'plan' && !onSheet.value) untracked(() => ask());
+    if (!inPlan.value && !onSheet.value) untracked(() => ask());
     else if (shown) { scene.hide(); shown = false; from.draft = null; }
   });
 }
