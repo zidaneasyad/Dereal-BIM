@@ -15,7 +15,7 @@ Each milestone ends with something I can open and try. The next one starts only 
 | M3. My AI connected | Not started. All commands it needs exist |
 | M4. Rooms | Built, waiting for my approval |
 | M5. Documents, layouts, PDF, View Map, publisher | Built with furniture blocks, waiting for my approval. No schedules yet |
-| M6. Whole building | Not started |
+| M6. Whole building | Beam, stairs, roofs, sections and elevations built on 29 December, waiting for my approval. Storeys and railings in progress |
 | M7. AI inside the app | Not started |
 
 **Where my projects are:** in the browser I use for the app, on this computer. Another browser doesn't see them. Until saving to Google Drive works, use "Save file" in the project menu for a copy.
