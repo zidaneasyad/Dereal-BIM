@@ -72,21 +72,17 @@ Not there yet: DXF and IFC, tables, and working together on one file. A 3D view 
 
 You need [Node.js](https://nodejs.org) 22.12 or newer, and Chrome or Edge. Other browsers can't save into a folder.
 
-1. On this page choose **Code**, **Download ZIP**, and unpack it.
-2. **Windows:** double-click `Start BIM Studio.cmd`. The first time it needs internet and takes a little longer.
+1. On this page choose **Code**, **Download ZIP**.
+2. **Unpack it first:** right-click the ZIP, **Extract All**. It can't start from inside the ZIP.
+3. **Windows:** double-click `Start BIM Studio.cmd`. Windows may ask whether you trust a downloaded file: read it first if you like, it's short.
 
-   **Mac and Linux:** in a terminal, in the unpacked folder:
+   **Mac and Linux:** in a terminal, in the unpacked folder: `node app/scripts/start.mjs`
 
-   ```sh
-   cd app
-   npm ci --workspaces=false
-   npm run build
-   npx vite preview --port 5180 --strictPort
-   ```
+The first start needs internet and takes a minute or two. Then the app opens by itself at `http://localhost:5180`, and later starts work without internet. **Keep the black window open while you work;** closing it stops the app.
 
-3. Open `http://localhost:5180` if it doesn't open by itself.
+`localhost` means "this computer": the address only works on the computer where the black window is open.
 
-After the first time it needs no internet. To stop, close the black window.
+**It doesn't open?** The black window says why. If it doesn't help, copy its text into an [issue](https://github.com/zidaneasyad/Dereal-BIM/issues).
 
 **Your drawings:** choose a folder once, on your disk or one that is synced, such as Google Drive for desktop. Until you do, drawings are only in this browser, and clearing its data deletes them.
 
