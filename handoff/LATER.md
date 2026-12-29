@@ -1,0 +1,29 @@
+# T16 to T32. My own tools, and the last big ones
+
+Short briefs. Read the same number in `design/future-tools.md` and `design/architecture.md` section 23 first. Each tool is one folder in `src/modules/` (an element) or `src/studies/` (reads the whole project), so it can be taken out again without harm.
+
+**For all of them**
+- **Never make up a standard, a price or a rating.** SNI, AHSP, rainfall, bolt and bar rules, steel sizes, wind: only from a source you really opened, with name, edition, date and link stored beside the number. No source: leave the field empty for the user, and say so on screen. Results that concern safety carry one quiet line: "Check by an engineer".
+- Heavy parts load with `import()`. From T16 on the first download may be 200 KB; change that number in `app/scripts/size.mjs` and `AGENTS.md` once.
+- Plan first, then section and elevation, then 3D. Light solids.
+- Everything can be modified afterwards. That is the point of this app.
+
+| Task | Tool | Done when |
+|---|---|---|
+| T16 | **Plinth** (9): follows the walls of a room, stops at doors, profile and height | Move a wall or door: it follows. Length per room in the schedule |
+| T17 | **Foundation**: footplate under columns, continuous stone footing and sloof under walls, on the Pondasi storey | Move a column or wall: its footing follows. Section shows depth and layers |
+| T18 | **Ceiling** (plafon): from a room, height, drop with cove, grid or panels, ceiling plan as a view | Follows the room. Section shows it. m² in the schedule |
+| T19 | **Slope and ramp** (11): straight, arc, full circle, landings, percent or length asked for | Rise 1000 at 10 % is 10,000 long. Railing can stand on it |
+| T20 | **Sun** (14): place, north, date and hour; shadows in 3D and plan; hours of sun per room. BimCraft's `envir/solar.js` may be taken | Bandung, 21 March, noon: sun 82.8 degrees high. Wind only as a rose from a file the user gives |
+| T21 | **Cladding and paint areas** (8): an area drawn on a wall face, in elevation or 3D, around openings, with its own finish | Move the window: the area adapts. m² per finish |
+| T22 | **Clash audit** (13): list of elements that run through each other, one click goes there, "intended" is remembered | Wall in wall joint isn't reported; a beam through a window is |
+| T23 | **Library of assets** (6): materials, blocks, products with brand, size, price, date, link and picture, in the Drive folder that already works | Works without Drive too. A project opens without the library |
+| T24 | **Electrical** (5): lamps, switches, sockets, linked; curved wires in plan; symbols; table per group | Click a switch: its lamps light up. Delete one: the note follows |
+| T25 | **Rainwater** (4): gutter on the eaves, fall, outlets, downpipe, drain. `abilities/eaves.ts` knows how much roof drains there | Change the roof: gutter and area follow. Size warning only with a source |
+| T26 | **Parametric walls** (7): leaning, stepped, wavy by numbers, with openings and joints at the ends | Straight again with value 0. Plan is the true cut at 1100 |
+| T27 | **Curtain wall**: grid by spacing or number, mullions, panels glass, solid or door; edit one line or panel. BimCraft's `curtain/layout.js` may be taken | 6 x 3 m at 1500 gives 8 panels. Schedule of glass |
+| T28 | **Spiral and curved stairs**, with winders | Comfortable at the walking line, sentence when the inner end is too narrow |
+| T29 | **Quantities and price estimate** (15): from all elements, own unit prices and AHSP items that the user types or loads from a file | No price invented. Every line says where its amount comes from, click shows the elements |
+| T30 | **Steel connections** (1): profiles, end plate, fin plate, base plate, bolts, as details with dimensions | Follows both members. Sizes typed by the user, no strength claimed |
+| T31 | **Rebar in 2D** (2): bars and stirrups in beam, column, slab and footing, details and bending list. No 3D | Follows the section and cover. Rules as fields, empty until given |
+| T32 | **IFC out, then in**: storeys, walls, openings, slabs, columns, beams, roofs, stairs, rooms. BimCraft's `ifc/` may be taken | Read back: same counts and sizes. The user opens it in Archicad |

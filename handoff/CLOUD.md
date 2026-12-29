@@ -1,39 +1,36 @@
 # Handoff for Gemini, working in the cloud
 
-You continue BIM Studio, a private BIM drawing app for one architect. Antigravity built up to storeys (T3); you take over with **T8, the new screen**. Claude reviews afterwards.
-
-**The budget is about 10 dollars. Every token counts.** Work in slices, commit and push after each, so nothing is lost when it runs out.
+You build BIM Studio, a private BIM drawing app for one architect. **Claude looked at slice 1 of T8 (the navigator): good, go on like this.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
 
 ## Rules that are easy to break
-- This is a finished codebase, not a starting point. **Don't scaffold, rewrite or convert it.** It's TypeScript, **Preact with signals (not React)**, Vite, our own CSS. No Tailwind, no component library, no new packages, no Gemini API or any other service in the app.
-- Work on branch `cloud`. Never touch `main` or the `agy/` branches. Never force. Never commit an API key.
-- Change only `app/src/ui/`, `app/src/settings/settings.ts`, `app/src/app.ts`, `app/src/app-types.ts`, `app/src/file/`, `app/src/session.ts`, `app/src/contracts.ts` (only add), `app/tests/`, `design/ui.md`.
+- A finished codebase, not a starting point. **Don't scaffold, rewrite or convert it.** TypeScript, **Preact with signals (not React)**, Vite, our own CSS. No new packages, no Gemini API or other service in the app, no API key in any file.
+- Branch `cloud` only. Never `main` or `agy/`. Never force.
+- Read `AGENTS.md` and `handoff/STANDARD.md` once. Then per task: its file and only the code it needs. Search `contracts.ts`, don't read it whole.
+- Each task file says which files may change. The "at most KB" in it counts too. `app/package.json`, `vite.config.ts` and the root `package.json` stay as they are now.
+- "What Claude will do" in a task file is the test. Do those steps in the running app before you call it done.
+- Where a task says "wait until accepted" or "Taste": the user has lifted that. Go on.
+- Paths on `C:\` and `G:\` are the user's PC. You can't reach them.
 
-## Read, in this order, and nothing else at the start
-1. `AGENTS.md`, `handoff/T8.md`, `PLAN.md` section 3
-2. `app/src/ui/screen.tsx`, `lists.tsx`, `stories.tsx`, `docks.tsx`, `state.tsx`, `app.css`
-3. Search `contracts.ts` for the type you need. Don't read it whole; it has more than 1500 lines. Skip `design/architecture.md` and `design/tool-trees.md`.
+## The rhythm, for every task
+1. Build it in small steps. The app works after each one.
+2. `npm run check` in `app/`: types, tests, size. A failing check is fixed before anything new. Never delete or weaken a test or a limit to pass.
+3. Write `handoff/<task>-report.md`, at most one page: what works and was seen, what wasn't tried, what is half done. Honest is better than complete.
+4. **Commit and push, with the task's name first: `T9: ...`. One task per push, never two together**, so Claude can take one out without losing the rest.
+5. Next task. When something fails three times: undo it, write why in the report, go on.
 
-`ui/stories.tsx` already holds the storey list and its settings, made to move into the navigator.
+## The queue
+| # | Task | File |
+|---|---|---|
+| 1 | T8, slices 2 to 5: folding both sides without a jump, "panel side" setting works again, settings of the chosen item, **home page**, dark and 1280 x 720 | `T8.md` |
+| 2 | T9 Measuring tape on `M`, Dimension on `J` | `T9.md` |
+| 3 | T4 Sections: dimensions that follow, four elevations | `T4.md` |
+| 4 | T7 Schedules, mezzanine cut-out | `T7.md` |
+| 5 | T10 Properties you can see: wall, door, window | `T10.md` |
+| 6 | T11 Missing connections | `T11.md` |
+| 7 | T13 Properties you can see: the rest | `T13.md` |
+| 8 | T12 Editing in 3D | `T12.md` |
+| 9 | T14 CAD in and out. Take the files from `github.com/getcadcraft/bimcraft`, folder `app/`, the release 0.17 | `T14.md` |
+| 10 | T15 Leftovers | `T15.md` |
+| 11 | T16 to T32, my own tools and the last big ones | `LATER.md` |
 
-## The slices. One at a time, each works by itself
-1. **Navigator on the right:** storeys, sections, elevations, saved views, layouts, publisher sets. One click opens, the current one is lit. The old View Map list in the bottom dock goes away.
-2. **Properties on the left.** Each side folds separately and is remembered. The drawing never jumps.
-3. **Settings of the chosen item** open below it in the navigator.
-4. **Home page:** projects as cards with a small plan picture, New project, Open file. Appears at once, never waits for Drive.
-5. 1280 x 720, dark theme, the rest of `T8.md`.
-
-After each slice: `npm run check T8 cloud-start` in `app/`, look at the screen, commit with one plain sentence, push.
-
-## Start
-```
-git clone https://github.com/zidaneasyad/Dereal-BIM && cd Dereal-BIM && git switch cloud
-git fetch origin main:main --tags
-cd app && npm ci && npm run dev
-```
-The app runs on port 5180. Without a terminal: change files only, and write in the report that the check hasn't run.
-
-In the cloud there is no `G:` drive, no folder on the user's PC and no real project of the user. Test with a new empty project in the browser. Paths on `C:\` in other files mean the user's PC.
-
-## Stop
-When T8 is done, or the budget is nearly used: write `handoff/T8-report.md` as `handoff/STANDARD.md` asks: which slices are finished, what you saw working, what you didn't try, what is half done. Push. Don't start another task.
+**Quality before number.** Ten tasks that hold are worth more than thirty that almost work. Stop cleanly when the budget is nearly used: finish or undo what is open, write the report, push.
