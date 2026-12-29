@@ -69,7 +69,7 @@ export function SheetPanel() {
   const add = <Part title="Add view">
     {views.value.map((v) => <Option key={v.id} name={v.name} k={MARK[v.view]} on={placing.value === v.id}
       run={() => { chosen.value = null; panning.value = false; placing.value = placing.value === v.id ? null : v.id; }} />)}
-    <p>{!views.value.length ? 'No saved views yet: open a plan or 3D, then choose "Save this view" in the Views list at the bottom.' : placing.value ? 'Click on the paper to place it.' : ''}</p>
+    <p>{!views.value.length ? 'No saved views yet: open a plan or 3D, then save it in the Navigator.' : placing.value ? 'Click on the paper to place it.' : ''}</p>
   </Part>;
   return <>
     <header><h1>Layout</h1><span class="id">{sheet.number}</span></header>
@@ -100,53 +100,37 @@ export function SheetPanel() {
 
 // ───────────── publisher sets
 
-type Set_ = Omit<PublisherRecord, 'k' | 'id'> & { readonly id?: Id };
-/** Ready before anything is saved; it is written the first time it is changed. */
-const READY: Set_ = { name: 'All layouts', sheets: 'all', files: 'one', fileName: '{project} {date}', colour: 'style' };
-const shownSet = signal<Id | null>(null);
-const saved = () => [...app.store.project.records.values()].filter((r): r is PublisherRecord => r.k === 'publisher');
+export type PublisherDraft = Omit<PublisherRecord, 'k' | 'id'> & { readonly id?: Id };
+const READY: PublisherDraft = { name: 'All layouts', sheets: 'all', files: 'one', fileName: '{project} {date}', colour: 'style' };
 
-export function Publisher({ back }: { back(): void }) {
+export function PublisherSettings({ set, onSaved, onDeleted }: { set: PublisherDraft; onSaved(id: Id): void; onDeleted(): void }) {
   rev.value;
-  const sets = saved(), list: readonly Set_[] = sets.length ? sets : [READY], set = list.find((s) => s.id === shownSet.value) ?? list[0]!;
+  const sets = [...app.store.project.records.values()].filter((r): r is PublisherRecord => r.k === 'publisher' && !('shape' in r));
   const all = sheets.value, chosenSheets = set.sheets === 'all' ? all : all.filter((s) => set.sheets.includes(s.id));
-  const save = (more: Partial<Set_>, of: Set_ = set) => {
-    const next = { ...of, ...more };
-    if (run(call('publisher.save', { ...(of.id && { publisher: of.id }), name: next.name, sheets: next.sheets, files: next.files, fileName: next.fileName, colour: next.colour }))?.ok)
-      shownSet.value = of.id ?? saved().find((s) => s.name === next.name)?.id ?? null;
+  const save = (more: Partial<PublisherDraft>) => {
+    const next = { ...set, ...more };
+    if (run(call('publisher.save', { ...(set.id && { publisher: set.id }), name: next.name, sheets: next.sheets, files: next.files, fileName: next.fileName, colour: next.colour }))?.ok) {
+      const id = set.id ?? [...app.store.project.records.values()].find((r): r is PublisherRecord => r.k === 'publisher' && !('shape' in r) && r.name === next.name)?.id;
+      if (id) onSaved(id);
+    }
   };
-  const add = () => {
-    if (!sets.length) save({}, READY);
-    const used = saved().map((s) => s.name);
-    let n = 2;
-    while (used.includes(`Set ${n}`)) n++;
-    save({ name: `Set ${n}` }, { ...READY, id: undefined });
-  };
-  const head = <Option name="Back to views" run={back} />, wrong = problemsOn(app, chosenSheets), n = wrong.length;
-  if (!all.length) return <>{head}<div class="pub"><p>There are no layouts yet. Make one with "New layout" first.</p></div></>;
-  return <>
-    {head}
-    <div class="hr" />
-    {list.length > 1 && <>{list.map((s) => <Option key={s.id} name={s.name} on={s === set} run={() => { shownSet.value = s.id ?? null; }} />)}<div class="hr" /></>}
-    <div class="pub">
-      <Words key={`${set.id}name`} label="Set" value={set.name} set={(name) => { if (name && !sets.some((s) => s.name === name)) save({ name }); }} />
-      <Row label="Layouts"><Seg label="Layouts" value={set.sheets === 'all' ? 'all' : 'some'} list={[{ v: 'all', name: 'All' }, { v: 'some', name: 'Chosen' }]}
-        set={(v) => save({ sheets: v === 'all' ? 'all' : all.map((s) => s.id) })} /></Row>
-      {set.sheets !== 'all' && all.map((s) => <Row key={s.id} label={s.number}><span class="nm">{s.name}</span>
-        <Switch label={`${s.number} ${s.name}`} on={set.sheets.includes(s.id)}
-          set={(on) => save({ sheets: all.filter((x) => (x.id === s.id ? on : set.sheets.includes(x.id))).map((x) => x.id) })} /></Row>)}
-      <Row label="Files"><Seg label="Files" value={set.files} list={[{ v: 'one' as const, name: 'One PDF' }, { v: 'each' as const, name: 'One each' }]} set={(files) => save({ files })} /></Row>
-      <Words key={`${set.id}file`} label="File name" value={set.fileName} set={(fileName) => save({ fileName: fileName || READY.fileName })} />
-      <p>{'{project} {number} {name} {date}'}</p>
-      <Row label="Colour"><Seg label="Colour" value={set.colour} list={[{ v: 'style' as const, name: 'As drawn' }, { v: 'grey' as const, name: 'Grey' }]} set={(colour) => save({ colour })} /></Row>
-      <div class="acts">
-        <button class="act g2" onClick={add}>New set</button>
-        {set.id && <button class="act g2" onClick={() => { run(call('publisher.delete', { publisher: set.id! })); }}>Delete set</button>}
-      </div>
-      {!chosenSheets.length && <p>Switch on at least one layout.</p>}
-      {n > 0 && <p role="status">{n === 1 ? '1 element on these layouts has a problem' : `${n} elements on these layouts have a problem`}: {wrong.slice(0, 3).map(labelOf).join(', ')}{n > 3 && ' and more'}. You can still publish.</p>}
-      <button class="act main g2 go" disabled={busy.value || !chosenSheets.length}
-        onClick={() => making(async () => (await import('../sheet/publish')).publishSet(app, set))}>{busy.value ? 'Publishing' : 'Publish'}</button>
-    </div>
-  </>;
+  const wrong = problemsOn(app, chosenSheets), n = wrong.length;
+  if (!all.length) return <div class="pub"><p>There are no layouts yet. Add a layout first.</p></div>;
+  return <div class="pub">
+    <Words key={`${set.id ?? 'ready'}name`} label="Set" value={set.name} set={(name) => { if (name && !sets.some((s) => s.name === name && s.id !== set.id)) save({ name }); }} />
+    <Row label="Layouts"><Seg label="Layouts" value={set.sheets === 'all' ? 'all' : 'some'} list={[{ v: 'all', name: 'All' }, { v: 'some', name: 'Chosen' }]}
+      set={(v) => save({ sheets: v === 'all' ? 'all' : all.map((s) => s.id) })} /></Row>
+    {set.sheets !== 'all' && all.map((s) => <Row key={s.id} label={s.number}><span class="nm">{s.name}</span>
+      <Switch label={`${s.number} ${s.name}`} on={set.sheets.includes(s.id)}
+        set={(on) => save({ sheets: all.filter((x) => (x.id === s.id ? on : set.sheets.includes(x.id))).map((x) => x.id) })} /></Row>)}
+    <Row label="Files"><Seg label="Files" value={set.files} list={[{ v: 'one' as const, name: 'One PDF' }, { v: 'each' as const, name: 'One each' }]} set={(files) => save({ files })} /></Row>
+    <Words key={`${set.id ?? 'ready'}file`} label="File name" value={set.fileName} set={(fileName) => save({ fileName: fileName || READY.fileName })} />
+    <p>{'{project} {number} {name} {date}'}</p>
+    <Row label="Colour"><Seg label="Colour" value={set.colour} list={[{ v: 'style' as const, name: 'As drawn' }, { v: 'grey' as const, name: 'Grey' }]} set={(colour) => save({ colour })} /></Row>
+    {set.id && <div class="acts"><button class="act g2" onClick={() => { run(call('publisher.delete', { publisher: set.id! })); onDeleted(); }}>Delete set</button></div>}
+    {!chosenSheets.length && <p>Switch on at least one layout.</p>}
+    {n > 0 && <p role="status">{n === 1 ? '1 element on these layouts has a problem' : `${n} elements on these layouts have a problem`}: {wrong.slice(0, 3).map(labelOf).join(', ')}{n > 3 && ' and more'}. You can still publish.</p>}
+    <button class="act main g2 go" disabled={busy.value || !chosenSheets.length}
+      onClick={() => making(async () => (await import('../sheet/publish')).publishSet(app, set))}>{busy.value ? 'Publishing' : 'Publish'}</button>
+  </div>;
 }

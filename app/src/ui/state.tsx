@@ -1,7 +1,7 @@
 import { batch, computed, effect, signal, Signal, type ReadonlySignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import type { App } from '../app-types';
-import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Grip, Id, LayerComboRecord, LayerRecord, Mm, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, ViewRecord, ViewState, Watchable } from '../contracts';
+import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Grip, Id, LayerComboRecord, LayerRecord, Mm, PublisherRecord, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, ViewRecord, ViewState, Watchable } from '../contracts';
 import { outer } from '../core/group';
 import { allLooks } from '../core/looks';
 import { sum } from '../core/num';
@@ -43,6 +43,8 @@ export const palette = signal<{ readonly grip: Grip; readonly now: string; reado
 export const boxFrom = signal<readonly [number, number] | null>(null);
 /** The saved view that was opened last and is still on screen. */
 export const openView = signal<Id | null>(null);
+/** The publisher set currently open in the navigator ('ready' = unsaved default). */
+export const activePublisher = signal<Id | 'ready' | null>(null);
 /** The layer combination applied last. */
 const lastCombo = signal<Id | null>(null);
 
@@ -80,7 +82,13 @@ export const onSheet = computed(() => { const s = live(session.stage).value; ret
 export const inSection = computed(() => { const v = live(session.view).value; return v.name === 'section' && !onSheet.value ? v.section ?? null : null; });
 /** A flat drawing of the model is on screen: the plan, a section or an elevation. */
 export const inPlan = computed(() => (viewName.value === 'plan' || viewName.value === 'section') && !onSheet.value);
-export const sections = computed(() => { rev.value; return allLooks(app.store, app.host).map(({ id, looks }) => ({ id, name: looks.title })); });
+export const sections = computed(() => {
+  rev.value;
+  return allLooks(app.store, app.host).map(({ id, looks }) => {
+    const el = app.store.element(id);
+    return { id, name: looks.title, kind: (el?.set?.marker === 'elevation' ? 'elevation' : 'section') as 'section' | 'elevation', rawName: String(el?.set?.name ?? '') };
+  });
+});
 export const selected = computed(() => {
   rev.value;
   return live(session.selection).value.flatMap((id) => app.store.element(id) ?? []);
@@ -98,6 +106,7 @@ const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.orde
 export const layers = records<LayerRecord>('layer');
 export const combos = records<LayerComboRecord>('combo');
 export const stories = records<StoryRecord>('story');
+export const publishers = records<PublisherRecord>('publisher');
 const viewRecords = records<ViewRecord>('view'), sheetRecords = records<SheetRecord>('sheet');
 export const views = computed(() => [...viewRecords.value].sort(byOrder));
 export const sheets = computed(() => [...sheetRecords.value].sort(byOrder));
@@ -167,24 +176,17 @@ export async function openSection(id: Id, fit: () => void) {
   if (!await app.sections.load()) { say.value = 'Sections could not be loaded. Check the connection and try again.'; return; }
   if (inSection.value !== id) leave();
   keepPlan();
-  batch(() => { openView.value = null; session.setStage({ at: 'model' }); session.setView({ ...(onSheet.value && modelView), name: 'section', section: id }); session.select([], 'replace'); });
+  batch(() => { openView.value = null; activePublisher.value = null; session.setStage({ at: 'model' }); session.setView({ ...(onSheet.value && modelView), name: 'section', section: id }); session.select([], 'replace'); });
   fit();
 }
 export function openSaved(r: ViewRecord | SheetRecord) {
   leave();
   keepPlan();
   batch(() => {
-    menu.value = null; palette.value = null;
+    menu.value = null; palette.value = null; activePublisher.value = null;
     if (r.k === 'view') { openView.value = r.id; lastCombo.value = r.combo; run(call('view.open', { view: r.id })); }
     else { openView.value = null; run(call('sheet.open', { sheet: r.id })); }
   });
-}
-/** PageDown and PageUp: the next one in the list that is open. */
-export function walk(by: number) {
-  const list: readonly (ViewRecord | SheetRecord)[] = onSheet.value ? sheets.value : views.value;
-  const at = list.findIndex((r) => r.id === (onSheet.value ?? openView.value));
-  const next = list[at < 0 ? (by > 0 ? 0 : list.length - 1) : (at + by + list.length) % list.length];
-  if (next) openSaved(next);
 }
 
 // ───────────── numbers
@@ -222,6 +224,7 @@ export function start(a: App) {
     if ([...c.changes.values()].some((x) => !x.after || groupIn(x.before) !== groupIn(x.after))) {
       session.refresh();
       if (openView.value && !a.store.get(openView.value)) openView.value = null;
+      if (activePublisher.value && activePublisher.value !== 'ready' && !a.store.get(activePublisher.value)) activePublisher.value = null;
       if (!a.store.get(session.view.value.story) && stories.value[0]) session.setView({ story: stories.value[0].id });
     }
     toPlanWhenGone();

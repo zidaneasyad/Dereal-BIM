@@ -4,8 +4,8 @@ import type { Orbit, SaveState, ViewName, StoredFile } from '../contracts';
 import { outer, units } from '../core/group';
 import { Field, Option } from './fields';
 import { Icon } from './icons';
-import { LayerList, ScaleList, StyleList, ViewMap, placeName, resetMap, styleName } from './lists';
-import { app, call, combo, fold, has, isOpen, inPlan, leave, live, menu, modelView, onSheet, openLibrary, openView, redoable, rev, run, say, scale, selected, session, setting, size, step, stories, storyId, toggleMenu, toolId, undoable, viewName } from './state';
+import { LayerList, ScaleList, StyleList, styleName } from './lists';
+import { activePublisher, app, call, combo, fold, has, isOpen, inPlan, leave, live, menu, modelView, onSheet, openLibrary, openView, redoable, rev, run, say, scale, selected, session, setting, size, step, stories, storyId, toggleMenu, toolId, undoable, viewName } from './state';
 import { dockSlots, itemOf, lastShown, remove, stop, toggle, regroup, usable, use, type Item } from './tools';
 
 // ───────────── sizes, so that nothing has to be measured
@@ -95,7 +95,7 @@ export function look(name: ViewName) {
     return;
   }
   leave();
-  menu.value = null; openView.value = null;
+  menu.value = null; openView.value = null; activePublisher.value = null;
   stop();
   if (onPaper) session.setStage({ at: 'model' });
   session.setView({ ...((onPaper || v.name === 'section') && modelView), name, ...(name === 'iso' && { turnIso: corner4(v.turnIso) }) });
@@ -114,7 +114,6 @@ export function ViewDock() {
       const on = !onSheet.value && viewName.value === v;
       return <button key={v} class={on ? 'on g2' : 'g2'} aria-pressed={on} aria-label={tip} data-tip={on && v === 'iso' ? 'Isometric, next corner' : tip} data-key={k} onClick={() => look(v)}>{words}</button>;
     })}</div>
-    {opt('map', placeName(), 'Views and layouts', {}, (e) => { resetMap(); toggleMenu({ id: 'map', by: e.currentTarget, place: 'up', width: 336, body: () => <ViewMap /> }); })}
     {flat ? opt('scale', `1:${scale.value}`, 'Scale', {}, (e) => toggleMenu({ id: 'scale', by: e.currentTarget, place: 'up', width: 120, body: () => <ScaleList /> }))
       : !onSheet.value && (() => {
           const upTo = live(session.view).value.stories3d === 'up-to', name = stories.value.find((s) => s.id === storyId.value)?.name ?? 'Storey';

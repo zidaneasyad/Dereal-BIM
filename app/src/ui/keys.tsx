@@ -1,6 +1,6 @@
 import { look, newProject, openFile, openLayers, saveFile } from './docks';
-import { app, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId, walk } from './state';
-import { stepStory, toggleTrace } from './stories';
+import { app, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId } from './state';
+import { stepStory, toggleTrace, walkNav } from './navigator';
 import { nextAction } from './palette';
 import { dropBox, fit, nextUnder, pan } from './stage';
 import { allItems, flip, regroup, remove, use } from './tools';
@@ -30,8 +30,8 @@ function table(): Key[] {
     ...k('Home', 'Fit', () => { leave(); fit(); }),
     ...k('Ctrl+PageUp', 'Storey above', () => stepStory(1)),
     ...k('Ctrl+PageDown', 'Storey below', () => stepStory(-1)),
-    ...k('PageDown', 'Next view or layout', () => walk(1)),
-    ...k('PageUp', 'Previous view or layout', () => walk(-1)),
+    ...k('PageDown', 'Next in navigator', () => walkNav(1)),
+    ...k('PageUp', 'Previous in navigator', () => walkNav(-1)),
     ...k('ArrowLeft', 'Pan', () => pan(80, 0)),
     ...k('ArrowRight', 'Pan', () => pan(-80, 0)),
     ...k('ArrowUp', 'Pan', () => pan(0, 80)),

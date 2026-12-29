@@ -1,14 +1,14 @@
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { App } from '../app-types';
-import { ProjectCorner, TopDock, TwoVersions, ViewDock, bands, sizes, topWidth } from './docks';
-import { Option } from './fields';
+import { ProjectCorner, TopDock, TwoVersions, ViewDock, bands } from './docks';
 import { Icon } from './icons';
 import { listen } from './keys';
 import { library, settings, sheet } from './later';
+import { Navigator } from './navigator';
 import { ElementPanel, panelShown } from './panel';
 import { Palette } from './palette';
 import { SelectBox, Stage, Tracker, swallowNext } from './stage';
-import { closeLibrary, gear, has, inLibrary, menu, onSheet, openLibrary, say, setting, size, start, type Menu } from './state';
+import { closeLibrary, gear, inLibrary, menu, onSheet, say, size, start, type Menu } from './state';
 
 /** The one panel: settings of the app, the library, or of what I draw or selected. */
 function Panel() {
@@ -16,10 +16,10 @@ function Panel() {
   const lib = inLibrary.value && library.value, own = gear.value && !inLibrary.value && settings.value;
   const Body = lib ? lib.LibraryPanel : own ? own.SettingsPanel : onSheet.value ? sheet.value?.SheetPanel : panelShown.value ? ElementPanel : null;
   if (!Body) return null;
-  const [w, h] = size.value, side = setting('workspace.panelSide'), p = sizes.value.panel;
-  // It starts at the top. Only when it would meet the top dock or the project name does it start under the dock.
-  const top = side === 'left' || w / 2 + topWidth.value / 2 + 8 > w - p - 16 ? bands.value.top : 16;
-  return <aside id="panel" class="surface g2 pop" aria-label={lib ? 'Library' : own ? 'Settings' : 'Element settings'} style={{ [side]: '16px', top: `${top}px`, maxHeight: `${h - top - bands.value.bottom}px` }}>
+  const [, h] = size.value;
+  // Slice 1 keeps the navigator on the right; properties sit on the left so both stay reachable.
+  const top = bands.value.top;
+  return <aside id="panel" class="surface g2 pop" aria-label={lib ? 'Library' : own ? 'Settings' : 'Element settings'} style={{ left: '16px', top: `${top}px`, maxHeight: `${h - top - bands.value.bottom}px` }}>
     <Body />
   </aside>;
 }
@@ -31,7 +31,7 @@ function OpenMenu({ m }: { m: Menu }) {
   if (m.place === 'down') { const y = m.by.closest('.dock, .quiet')!.getBoundingClientRect().bottom + 6; at = { left: `${left}px`, top: `${y}px`, maxHeight: `${h - y - bottom}px` }; }
   else if (m.place === 'up') { const y = m.by.closest('.dock')!.getBoundingClientRect().top - 6; at = { left: `${left}px`, bottom: `${h - y}px`, maxHeight: `${y - top}px` }; }
   else if (m.place === 'side') {
-    const p = document.getElementById('panel')!.getBoundingClientRect(), right = setting('workspace.panelSide') === 'right';
+    const p = document.getElementById('panel')!.getBoundingClientRect(), right = p.left + p.width / 2 > w / 2;
     const y = Math.max(top, Math.min(by.top - 40, h - bottom - 560));
     at = { [right ? 'right' : 'left']: `${right ? w - p.left + 8 : p.right + 8}px`, top: `${y}px`, maxHeight: `${h - y - bottom}px` };
   } else {
@@ -47,7 +47,7 @@ const Say = () => (say.value ? <div id="say" class="surface g2" role="status">{s
 const Gear = () => { const on = gear.value && !inLibrary.value; return <button id="gear" class={on ? 'q g2 on' : 'q g2'} aria-label="Settings" aria-pressed={on} data-tip="Settings" data-key="Ctrl+,"
   onClick={() => { menu.value = null; if (inLibrary.value) closeLibrary(); else gear.value = !gear.value; }}><Icon name="gearicon" /></button>; };
 
-export const Screen = () => <><Stage /><SelectBox /><ProjectCorner /><TopDock /><ViewDock /><Panel /><Gear /><Palette /><Tracker /><TwoVersions /><Say /><Menus /></>;
+export const Screen = () => <><Stage /><SelectBox /><ProjectCorner /><TopDock /><ViewDock /><Panel /><Navigator /><Gear /><Palette /><Tracker /><TwoVersions /><Say /><Menus /></>;
 
 /** A name beside a control after a short rest. Plain DOM, so resting the mouse renders nothing. */
 function tips() {
