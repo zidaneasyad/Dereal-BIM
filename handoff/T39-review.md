@@ -6,6 +6,8 @@
 
 **Not tried by me:** ground "off", pulling the footing from below, the PDF of that sheet, a real mouse.
 
+**Changed by Claude afterwards, asked by the user:** from below the ground isn't gone but faint, so one sees where it is. Ground off still takes it away.
+
 ## Small, for T15
 - From 3D to isometric after turning, the building can stand half outside the screen. The middle of what I was looking at should stay in the middle.
 - Wall tops are black in 3D without any cut (already on the list).

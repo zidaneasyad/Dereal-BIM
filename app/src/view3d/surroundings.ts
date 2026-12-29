@@ -57,12 +57,6 @@ export function surroundings(scene: Scene) {
       // A disc that fades out, so there is no horizon line.
       mode = groundMode(look.ground);
       groundLevel = look.groundLevel;
-      const seeThrough = mode === 'see-through';
-      mat.opacity = seeThrough ? 0.44 : 1;
-      mat.depthWrite = !seeThrough;
-      ground.receiveShadow = mode === 'solid';
-      ground.renderOrder = seeThrough ? 2 : -1;
-      ground.visible = mode !== 'off';
       const pos: number[] = [], col: number[] = [], nor: number[] = [], colour = new Color(look.groundColour), inner = r + 2000, outer = 2 * inner + 9000, n = 64;
       const push = (radius: number, i: number) => {
         const w = i / n * 2 * Math.PI;
@@ -81,10 +75,15 @@ export function surroundings(scene: Scene) {
         .setAttribute('normal', new Float32BufferAttribute(nor, 3))
         .setAttribute('color', new Float32BufferAttribute(col, 4));
     },
-    /** Called per frame before rendering: hides the ground and lifts underside lighting whenever the camera goes below groundLevel. */
+    /** Called per frame before rendering: from below the ground is only a faint sheet, and undersides get light. */
     forCamera(cameraZ: number) {
       const below = cameraZ < groundLevel;
-      ground.visible = mode !== 'off' && !below;
+      const solid = mode === 'solid' && !below;
+      ground.visible = mode !== 'off';
+      ground.receiveShadow = solid;
+      ground.renderOrder = solid ? -1 : 2;
+      mat.opacity = solid ? 1 : below ? 0.3 : 0.44;
+      mat.depthWrite = solid;
       under.intensity = below ? underStrength : 0;
       skyLight.groundColor.setHex(below ? 0xf3f3f6 : 0xe8e8ec);
     },
