@@ -154,7 +154,8 @@ const test50Changes = async () => {
   const pickWall = () => [...app.store.project.records.values()].find((r) => 'shape' in r && r.shape.base === 'path')?.id;
   let id = pickWall();
   if (!id) {
-    const r = app.commands.run([call('wall.draw', { path: [[0, 0], [3000, 0]] })], { by: 'user' });
+    const [cx, cy] = session.view.value.centre;
+    const r = app.commands.run([call('wall.draw', { path: [[cx - 1500, cy], [cx + 1500, cy]] })], { by: 'user' });
     if (r.ok) id = r.created[0]?.id;
     else { say.value = r.say; return; }
   }
@@ -163,7 +164,8 @@ const test50Changes = async () => {
     app.commands.run([call('edit.move', { els: id, by: [i % 2 === 0 ? 10 : -10, 0] })], { by: 'user' });
     await new Promise((r) => setTimeout(r, 15));
   }
-  say.value = '50 quick changes done. Saving to Drive shortly.';
+  const s = app.files.state.value;
+  say.value = s.at === 'browser-only' ? `50 quick changes done. Saved here only: ${s.why}` : '50 quick changes done. Saving to Drive shortly.';
 };
 const files = signal<{ readonly others: readonly StoredFile[]; readonly copies: readonly StoredFile[] }>({ others: [], copies: [] });
 const nameOf = (f: StoredFile) => f.path.replace(/\.denah$/, ''), timeOf = (f: StoredFile) => new Date(f.stamp.modified).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
