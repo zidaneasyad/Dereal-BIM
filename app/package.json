@@ -10,7 +10,8 @@
     "test": "vitest run",
     "check": "node scripts/check.mjs",
     "wait": "node scripts/wait.mjs",
-    "dev:agy": "vite --port 5181 --strictPort"
+    "dev:agy": "vite --port 5181 --strictPort",
+    "denah": "node scripts/denah.mjs"
   },
   "dependencies": {
     "@preact/signals": "2.12.0",
