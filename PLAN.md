@@ -1,6 +1,6 @@
 # The plan: what's done, what connects, what's next
 
-29 December 2026, 09:45. This is the one overview. Details are in the linked files. [handoff/BOARD.md](handoff/BOARD.md) says who is working on what.
+29 December 2026, 10:00. This is the one overview. Details are in the linked files. [handoff/BOARD.md](handoff/BOARD.md) says who is working on what.
 
 ## 1. What's done and what's not
 
@@ -30,7 +30,8 @@
 | Schedules: doors, windows, rooms | Not started | |
 | Measuring tape | Not started | |
 | Curtain wall | Not started | |
-| DXF, IFC | Last | |
+| CAD: DXF and DWG | Task T14 | Import and export |
+| IFC | Last | |
 
 My own later tools (steel connections, rebar, rainwater, electrical and so on) are in [design/future-tools.md](design/future-tools.md). They come after this list.
 
@@ -120,18 +121,19 @@ Each storey also has: name, level, height, cut height, which storey shows throug
 | | AI connection (T2), waits for Claude's review | Claude or Antigravity draws in the open app |
 | 1 | Storeys, with types (T3), about half done | Two-storey houses |
 | 2 | New screen and home page (T8) | Everything in its place |
-| 3 | Measuring tape (T9) | `M` |
-| 4 | Better sections: dimensions that follow, four elevations at once (T4) | A drawing set without repair work |
-| 5 | Schedules, and the mezzanine cut-out (T7) | Door, window and room lists on a layout |
-| 6 | Properties you can see: wall, door, window (T10) | Sets the style |
-| 7 | Columns on axes, beam ends, railing on stairs, level mark, label (T11) | The missing connections |
-| 8 | Properties you can see: all the rest (T13) | |
-| 9 | Editing in 3D as good as in plan (T12) | |
-| 10 | My own tools from the list | Later |
+| 3 | CAD in and out (T14) | My CAD blocks as furniture, a DWG under the plan, drawings out as DWG and DXF |
+| 4 | Measuring tape (T9) | `M` |
+| 5 | Better sections: dimensions that follow, four elevations at once (T4) | A drawing set without repair work |
+| 6 | Schedules, and the mezzanine cut-out (T7) | Door, window and room lists on a layout |
+| 7 | Properties you can see: wall, door, window (T10) | Sets the style |
+| 8 | Columns on axes, beam ends, railing on stairs, level mark, label (T11) | The missing connections |
+| 9 | Properties you can see: all the rest (T13) | |
+| 10 | Editing in 3D as good as in plan (T12) | |
+| 11 | My own tools from the list | Later |
 
 Antigravity may work at most two tasks ahead of Claude's review. T8 and T10 are about taste: what builds on them waits until they're accepted.
 
-**Not now:** curtain wall, spiral stairs, DXF and IFC, "Ask AI" inside the app.
+**Not now:** curtain wall, spiral stairs, IFC, "Ask AI" inside the app.
 
 ## 8. Decided on 29 December
 
@@ -139,3 +141,4 @@ Antigravity may work at most two tasks ahead of Claude's review. T8 and T10 are 
 2. The navigator is open when I start. The app starts with a **home page**: my projects with a small picture, name and date, "New project" and "Open file". One click opens.
 3. Claude may go over 60% this week, but as little as possible: Antigravity builds, Claude reviews and sends back. Since 09:45 that also counts for the tasks that were Claude's.
 4. Column, beam, slab, roof, stair and railing each have their own button. Gate stays with railing.
+5. Finished small parts are taken from BimCraft (open source): CAD first, others with their tool. Walls, stairs, storeys and editing stay our own. The list is in [design/future-tools.md](design/future-tools.md), "Parts from others".
