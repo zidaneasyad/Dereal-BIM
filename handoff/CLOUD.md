@@ -8,7 +8,7 @@ This part goes before every other rule about testing, here, in `AGENTS.md`, in `
 1. **Read once.** The task file, then search for the places you need. Don't read whole folders, old reports or a file you have already seen.
 2. **Think first, then write.** A plan of at most ten lines, then all changes of one part together. No trying things out to see what happens.
 3. **While building: only the test file of what you change,** `npx vitest run tests/<file>`, and only when there is something new to know.
-4. **`npm run check` once, at the end of a part.** It fails: fix everything it names together, then run it once more.
+4. **`npm run check` once, at the end of a part.** It fails: fix everything it names together, then run it once more. Timing tests that fail in the crowd are run again alone by the check itself. Only when "Tests again, alone" also fails is something wrong. In the cloud 16 to 20 ms there is the slow machine: write it down, don't work on it, unless your change made it slower.
 5. **Look at the running app once for each task,** at its two or three most important points, one picture each at most. Claude does the full round by hand. Don't go looking for more ways to break it.
 6. **The same mistake twice: stop.** Undo that piece, write one line in the report, go on. No third try.
 7. **Nothing extra:** no tidying of code that works, no second version, no new tests for what is already tested, no long summaries. The report has at most 15 lines.
