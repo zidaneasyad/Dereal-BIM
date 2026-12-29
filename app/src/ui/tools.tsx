@@ -83,7 +83,7 @@ export function usable(item: Item): boolean {
   // What 3D doesn't show can't be drawn there either.
   const section = inSection.value;
   if (section) return item.draws ? NOTES.includes(item.id) : selected.value.every((e) => e.story === section) && fits(item);
-  if (item.draws) { const m = app.host.modules.get(item.kind); return viewName.value === 'plan' || !!m && (m.base === 'hole' || m.offers.includes('volume')); }
+  if (item.draws) { const m = app.host.modules.get(item.kind); return viewName.value === 'plan' || viewName.value === 'section' || !!m && (m.base === 'hole' || m.offers.includes('volume')); }
   return fits(item);
 }
 
