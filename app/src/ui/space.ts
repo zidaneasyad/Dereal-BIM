@@ -1,10 +1,11 @@
 /** Working in 3D and isometric: what is under the pointer, heights, the live picture and what is drawn over it. Comes with the 3D part, after the plan is on screen. */
 import { effect, untracked } from '@preact/signals';
-import type { Box, CommandCall, DeriveApi, Derived, ElementRecord, Grip, Id, LayerRecord, MaterialRecord, Mm, Piece, Pt, SceneLook, StoryRecord, ToolSpec } from '../contracts';
+import type { Attached, Box, CommandCall, DeriveApi, Derived, ElementRecord, Grip, Id, LayerRecord, MaterialRecord, Mm, Piece, Pt, SceneLook, StoryRecord, ToolSpec } from '../contracts';
 import { heightsOf } from '../core/edit/height';
-import { spotOf } from '../core/edit/stretch';
+import { attachedFor, followersOf, spotOf } from '../core/edit/stretch';
 import { gap, valueOf } from '../core/edit/transform';
 import { band } from '../core/geo/band';
+import { whole as wholeGroup } from '../core/group';
 import { footOn, sidesOf } from '../core/tool/grip';
 import { distTo } from '../core/tool/hit';
 import { marker, node } from '../draw/canvas';
@@ -265,14 +266,16 @@ function pullNode(el: ElementRecord, g: Grip): Pull | null {
 }
 
 /** A node goes flat and up and down in one action: what the one way gave is kept while the other runs. */
-let free: { readonly g: Grip; to: Pt | null; v: number | null; z: Mm; readonly pull: Pull | null } | null = null;
-const freeOf = (g: Grip) => (free?.g === g ? free : (free = { g, to: null, v: null, z: g.z!, pull: pullNode(app.store.element(g.id)!, g) }));
-const moved = (g: Grip, to: Pt | null): readonly CommandCall[] => (to && gap(to, g.at) > 0.05 ? [call('edit.stretch', { part: `${g.id}:${g.part}`, to })] : []);
-function flat(g: Grip) {
-  const f = freeOf(g), own = app.toolSpecs.find((s) => s.id === 'edit.stretch')!, at = f.to ?? g.at, by = (mouse.over && onPlane(mouse.x, mouse.y, f.z)) || at;
+let free: { readonly g: Grip; to: Pt | null; v: number | null; z: Mm; att: Attached; readonly pull: Pull | null } | null = null;
+const freeOf = (g: Grip) => (free?.g === g ? free : (free = { g, to: null, v: null, z: g.z!, att: attachedFor(app.store, g.id, session.suspended.value), pull: pullNode(app.store.element(g.id)!, g) }));
+const moved = (g: Grip, to: Pt | null, attached: Attached): readonly CommandCall[] => (to && gap(to, g.at) > 0.05 ? [call('edit.stretch', { part: `${g.id}:${g.part}`, to, attached })] : []);
+function flat(g: Grip, attached?: Attached) {
+  const f = freeOf(g);
+  f.att = attached ?? attachedFor(app.store, g.id, session.suspended.value);
+  const own = app.toolSpecs.find((s) => s.id === 'edit.stretch')!, at = f.to ?? g.at, by = (mouse.over && onPlane(mouse.x, mouse.y, f.z)) || at;
   const spec: ToolSpec = { ...own, calls(k, c) {
     f.to = k.points.to ?? c ?? f.to;
-    const both = [...moved(g, f.to), ...(f.v !== null && f.pull ? f.pull.calls(f.v) : [])];
+    const both = [...moved(g, f.to, f.att), ...(f.v !== null && f.pull ? f.pull.calls(f.v) : [])];
     return both.length ? both : own.calls(k, c);
   } };
   return { spec, grip: { ...g, at, by } };
@@ -292,7 +295,7 @@ function raise(g: Grip, which?: 'top' | 'base') {
       if (to === undefined) return null;
       height = base + (to - pull.v0) * pull.way;
       if (f) { f.v = to; f.z = height; }
-      return [...(f ? moved(g, f.to) : []), ...pull.calls(to)];
+      return [...(f ? moved(g, f.to, f.att) : []), ...pull.calls(to)];
     },
   };
   return { spec, grip: { ...g, at: through, by: through, value: v } };
@@ -300,7 +303,11 @@ function raise(g: Grip, which?: 'top' | 'base') {
 /** The palette in 3D: what the plan offers, and heights. */
 extras.of = (g, list) => {
   const up = (name: string, which?: 'top' | 'base'): Action => ({ name, icon: 'updown', tool: HEIGHT, from: (x) => raise(x, which) });
-  if (g.what === 'node') return [{ ...list[0]!, from: flat }, ...(freeOf(g).pull ? [up('Up and down')] : []), ...list.slice(1)];
+  if (g.what === 'node') {
+    const mapped = list.map((a) => (a.tool === 'edit.stretch' ? { ...a, from: (x: Grip) => flat(x, a.attached) } : a));
+    const after = mapped[1]?.tool === 'edit.stretch' ? 2 : 1;
+    return [...mapped.slice(0, after), ...(freeOf(g).pull ? [up('Up and down')] : []), ...mapped.slice(after)];
+  }
   if (!risers(app.store.element(g.id)!).length) return list;
   return g.what === 'top' ? [up('Height', 'top'), ...list] : g.what === 'base' ? [up('Base', 'base'), ...list] : [list[0]!, up('Height', 'top'), ...list.slice(1)];
 };
@@ -380,9 +387,16 @@ function paintOver() {
   };
 
   if (!state.tool) {
-    if (hovered) outline(hovered, 1.5, [0, 1]);
+    const groups = !session.suspended.value;
+    if (hovered) {
+      const overIds = groups ? wholeGroup(app.store, [hovered]) : [hovered];
+      for (const id of overIds) { ctx.globalAlpha = id === hovered ? 1 : 0.45; outline(id, 1.5, [0, 1]); }
+      ctx.globalAlpha = 1;
+    }
     const el = held && app.store.element(held.id), d = held && visible(held.id);
     if (held && el && d) {
+      const mates = followersOf(model(), held, attachedFor(app.store, held.id, !groups));
+      if (mates.length) { ctx.globalAlpha = 0.38; for (const id of mates) outline(id, 2.5, [0, 1]); ctx.globalAlpha = 1; }
       if (held.what === 'top' || held.what === 'base') outline(held.id, 3, [held.what === 'top' ? 1 : 0]);
       if (held.what === 'side') { const low = bent(held.line!, (q) => reach(el, d, q)[0]), high = bent(held.line!, (q) => reach(el, d, q)[1]); line(3, p.accent, [], ...low, ...high.reverse(), low[0]!); }
     }

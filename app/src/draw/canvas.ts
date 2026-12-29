@@ -1,6 +1,7 @@
 /** Two stacked canvases. base: background, backdrop, drawing. live: guides, preview, selection, hover, snap marker. */
 import type { App } from '../app-types';
-import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, HatchRecord, Id, MaterialRecord, LayerRecord, SnapHit, ViewState } from '../contracts';
+import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, HatchRecord, Id, MaterialRecord, LayerRecord, ModelView, SnapHit, ViewState } from '../contracts';
+import { attachedFor, followersOf } from '../core/edit/stretch';
 import { outer, whole } from '../core/group';
 import { resolveTrace } from '../core/stories';
 import { createBackdrop } from './backdrop';
@@ -399,6 +400,17 @@ export function createCanvas(app: App): Canvas {
       ctx.globalAlpha = 0.4;
       for (const id of glowIds) trace(drawnOf(id));
       ctx.globalAlpha = 1;
+    }
+
+    if (!state.tool && held) {
+      const mates = followersOf({ store: app.store, derive: app.derive, modules: app.host.modules } as unknown as ModelView, held, attachedFor(app.store, held.id, !groups));
+      if (mates.length) {
+        ctx.strokeStyle = p.accent;
+        ctx.lineWidth = 3.5 * mpp;
+        ctx.globalAlpha = 0.28;
+        for (const id of mates) trace(drawnOf(id));
+        ctx.globalAlpha = 1;
+      }
     }
 
     ctx.strokeStyle = p.accent;

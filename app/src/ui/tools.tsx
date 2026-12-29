@@ -117,11 +117,11 @@ export function use(item: Item, spec: ToolSpec = lastSpec.get(item.id) ?? item.s
   focusWords();
 }
 /** Starts an action at a clicked spot of a selected element, or goes on from the same spot with another one. */
-export function takeUp(grip: Grip, spec: ToolSpec, now: string, keep: boolean, from = grip) {
+export function takeUp(grip: Grip, spec: ToolSpec, now: string, keep: boolean, from = grip, attached?: boolean) {
   batch(() => {
     stop();
     session.setPicked(keep ? { set: { keep: true } } : null);
-    app.tools.start(spec, undefined, from);
+    app.tools.start(spec, attached !== undefined ? { attached } : undefined, from);
     palette.value = { grip, now, tool: spec.id };
   });
 }

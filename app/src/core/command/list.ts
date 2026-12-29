@@ -1,4 +1,4 @@
-import type { AnyRecord, ArgDef, Box, CommandApi, CommandSpec, CompositeRecord, DataRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, Id, Json, LayerComboRecord, LayerRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingKey, Settings, SheetRecord, StoryRecord, StoryType, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
+import type { AnyRecord, ArgDef, Attached, Box, CommandApi, CommandSpec, CompositeRecord, DataRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, Id, Json, LayerComboRecord, LayerRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingKey, Settings, SheetRecord, StoryRecord, StoryType, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
 import { STORY_DEFAULTS, STORY_TYPES } from '../../library/start';
 import { band } from '../geo/band';
 import { copier, make, release } from '../group';
@@ -24,6 +24,16 @@ export const model = (name: string, text: string, run: Run, on?: CommandSpec['on
   ({ name, args: args(text), scope: 'model', ai: 'yes', run: run as CommandSpec['run'], ...(on && { on }) });
 const inWindow = (scope: 'session' | 'settings' | 'file', name: string, text: string, run: (a: Args, app: SessionApi) => Refusal | void | Promise<Refusal | void>, ai: 'yes' | 'no' = 'yes'): CommandSpec =>
   ({ name, args: args(text), scope, ai, runSession: async (a: ResolvedArgs, app) => run(a, app) });
+
+function parseAttached(v: unknown, look: ModelView): Attached | Refusal {
+  if (v === undefined) return true;
+  if (typeof v === 'boolean') return v;
+  if (Array.isArray(v) && v.every(x => typeof x === 'string')) {
+    for (const id of v) if (!look.store.element(id)) return no('not-found', `There is no element ${JSON.stringify(id)} in attached.`);
+    return v as readonly Id[];
+  }
+  return no('bad-argument', 'attached must be true, false, or a list of element ids.');
+}
 
 export const idsOf = (refs: readonly PartRef[]): Id[] => [...new Set(refs.map(r => r.el))];
 const all = <T extends AnyRecord>(look: ModelView, k: string): T[] => [...look.store.project.records.values()].filter(r => r.k === k) as unknown as T[];
@@ -304,7 +314,10 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       const ok = h && (h.way === 'row' ? isPt(h.by) && each(h.spacing) : h.way === 'grid' ? h.by?.length === 2 && h.by.every(isPt) && h.count?.length === 2 : h.way === 'around' && isPt(h.centre) && Number.isFinite(h.angle) && each(h.spacing));
       return ok ? look.edit.multiply(tx, idsOf(a.els), h) : no('bad-argument', 'how is {way: "row", by, count, spacing}, {way: "grid", by: [u, v], count: [n, m]} or {way: "around", centre, angle, count, spacing}.');
     }),
-    model('edit.stretch', 'part:part to:point attached?:yes-no', (tx, a, look) => look.edit.stretch(tx, a.part, a.to, a.attached ?? true, look)),
+    model('edit.stretch', 'part:part to:point attached?:object', (tx, a, look) => {
+      const att = parseAttached(a.attached, look);
+      return typeof att === 'object' && 'refused' in att ? att : look.edit.stretch(tx, a.part, a.to, att, look);
+    }),
     model('edit.split', 'els:elements at?:point line?:points crossings?:yes-no', (tx, a, look) => {
       if (a.line && a.line.length !== 2) return no('bad-argument', 'line needs two points.');
       const at = a.at ?? a.line ?? (a.crossings ? 'crossings' : null);
@@ -330,13 +343,27 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       if (many < 1 || many > 200) return no('out-of-range', 'count must be from 1 to 200.');
       for (let i = 1; i <= many; i++) { const r = look.edit.offset(tx, a.part, distance * i, side, look); if (r) return r; }
     }, line),
-    model('edit.addCorner', 'part:part at:point', (tx, a, look) => look.edit.addCorner(tx, a.part, a.at, look), line),
-    model('edit.removeCorner', 'part:part', (tx, a, look) => look.edit.removeCorner(tx, a.part, look), line),
-    model('edit.roundCorner', 'part:part radius:mm', (tx, a, look) => look.edit.roundCorner(tx, a.part, a.radius, look), line),
-    model('edit.chamferCorner', 'part:part distance:mm', (tx, a, look) => look.edit.chamferCorner(tx, a.part, a.distance, look), line),
-    model('edit.curveEdge', 'part:part through?:point radius?:mm side?:side rise?:mm turn?:deg', (tx, a, look) => {
+    model('edit.addCorner', 'part:part at:point attached?:object', (tx, a, look) => {
+      const att = parseAttached(a.attached, look);
+      return typeof att === 'object' && 'refused' in att ? att : look.edit.addCorner(tx, a.part, a.at, look, att);
+    }, line),
+    model('edit.removeCorner', 'part:part attached?:object', (tx, a, look) => {
+      const att = parseAttached(a.attached, look);
+      return typeof att === 'object' && 'refused' in att ? att : look.edit.removeCorner(tx, a.part, look, att);
+    }, line),
+    model('edit.roundCorner', 'part:part radius:mm attached?:object', (tx, a, look) => {
+      const att = parseAttached(a.attached, look);
+      return typeof att === 'object' && 'refused' in att ? att : look.edit.roundCorner(tx, a.part, a.radius, look, att);
+    }, line),
+    model('edit.chamferCorner', 'part:part distance:mm attached?:object', (tx, a, look) => {
+      const att = parseAttached(a.attached, look);
+      return typeof att === 'object' && 'refused' in att ? att : look.edit.chamferCorner(tx, a.part, a.distance, look, att);
+    }, line),
+    model('edit.curveEdge', 'part:part through?:point radius?:mm side?:side rise?:mm turn?:deg attached?:object', (tx, a, look) => {
+      const att = parseAttached(a.attached, look);
+      if (typeof att === 'object' && 'refused' in att) return att;
       const t = turnOf(a, look);
-      return typeof t === 'number' ? look.edit.curveEdge(tx, a.part, t) : t;
+      return typeof t === 'number' ? look.edit.curveEdge(tx, a.part, t, att) : t;
     }, line),
     model('edit.heightChange', 'part:part change:object', (tx, a, look) => look.edit.heightChange(tx, a.part, a.change as EdgeChange | null), line),
     // turns: how far each side of the shape bends, 0 = straight.

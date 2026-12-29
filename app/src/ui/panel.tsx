@@ -2,6 +2,7 @@ import { computed, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import type { CommandCall, ElementRecord, Id, Json, Kind, ModuleSpec, Pt, ResolvedElement, Ring, SettingDef, Shape, ToolInput } from '../contracts';
 import { heldAt } from '../core/edit/holes';
+import { attachedFor } from '../core/edit/stretch';
 import { region } from '../core/geo/region';
 import { CompositeField } from './composite';
 import { Field, Num, Option, Pick, Row, Seg, Switch, type Choice } from './fields';
@@ -151,7 +152,7 @@ function Place({ t }: { t: Target }) {
       <Row label="Length">{single && has('edit.stretch')
         ? <Num label="Length" value={all} min={1} set={(v) => change((id, i) => {
             const [a, b] = paths[i]!.pts as readonly [Pt, Pt], k = v / len[i]!;
-            return call('edit.stretch', { part: `${id}:end.end`, to: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k] });
+            return call('edit.stretch', { part: `${id}:end.end`, to: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], attached: attachedFor(app.store, id, session.suspended.value) });
           })} />
         : <span class="say">{all === null ? 'Various' : show(all)}</span>}</Row>
       {single && has('edit.rotate') && <Row label="Angle"><Num label="Angle" value={common(angles, near)} show={showDeg} parse={parseDeg} step={1} unit="°"

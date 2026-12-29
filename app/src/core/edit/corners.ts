@@ -1,7 +1,7 @@
-import type { Deg, EdgeChange, ElementRecord, HoleShape, Id, Json, Mm, ModelView, PartRef, PathShape, Piece, Pt, Refusal, Ring, Tx } from '../../contracts';
+import type { Attached, Deg, EdgeChange, ElementRecord, HoleShape, Id, Json, Mm, ModelView, PartRef, PathShape, Piece, Pt, Refusal, Ring, Tx } from '../../contracts';
 import { band } from '../geo/band';
 import { elementsOf, flipHold, gap, lengthOf, nameOf, newIdFor, no, piecesOf, plus, pointsAway, renameInSet, show, swapEnds, valueOf } from './transform';
-import { across, centreOf, flat, linksOf, Moves, reland, ringOf, spotOf, writeRing } from './stretch';
+import { across, allowedOf, centreOf, flat, linksOf, Moves, reland, ringOf, spotOf, writeRing } from './stretch';
 import { cutPath } from './cut';
 import { holdFor, hostOf } from './holes';
 
@@ -10,7 +10,7 @@ const lineOf = (el: ElementRecord): Piece => piecesOf(el.shape as Ring, false)[0
 const shaped = (el: ElementRecord): Refusal | void =>
   el.shape.base === 'path' || el.shape.base === 'area' ? undefined : no('not-for-this-element', `${nameOf(el)} has no corners or edges to change here. Use its settings.`);
 
-export function addCorner(tx: Tx, edge: PartRef, at: Pt, look: ModelView): Refusal | void {
+export function addCorner(tx: Tx, edge: PartRef, at: Pt, look: ModelView, attached: Attached = true): Refusal | void {
   const el = tx.element(edge.el), bad = flat(el, edge.el) ?? (el && shaped(el));
   if (bad || !el) return bad;
   const spot = spotOf(el, edge.part);
@@ -18,7 +18,7 @@ export function addCorner(tx: Tx, edge: PartRef, at: Pt, look: ModelView): Refus
   const r = ringOf(el, spot.ring)!, closed = el.shape.base === 'area', pieces = piecesOf(r, closed), p = pieces[spot.i]!, L = band.length(p), s = band.st(p, at)[0];
   if (s < 1 || s > L - 1) return no('bad-argument', `The new corner must lie beside ${nameOf(el)}, between its ends. Use Stretch to move an end.`);
   if (single(el, look)) {
-    const links = linksOf(look, el), second = cutPath(tx, el.id, 0, s, look);
+    const allow = allowedOf(attached), links = linksOf(look, el, allow), second = cutPath(tx, el.id, 0, s, look);
     if (typeof second !== 'string') return second;
     const moves = new Moves(tx);
     moves.of(el.id).pts[1] = at;
@@ -33,14 +33,19 @@ export function addCorner(tx: Tx, edge: PartRef, at: Pt, look: ModelView): Refus
 }
 
 /** The one other end that meets this one. */
-function mate(el: ElementRecord, i: 0 | 1, look: ModelView): { readonly el: ElementRecord; readonly i: 0 | 1 } | Refusal {
-  const all = linksOf(look, el).same[i].filter(e => !('t' in e));
-  if (all.length !== 1) return no('ambiguous', all.length ? `${all.length + 1} elements meet at this end of ${nameOf(el)}. This works where exactly two meet.` : `Nothing meets this end of ${nameOf(el)}. Choose an end where two elements meet.`);
+function mate(el: ElementRecord, i: 0 | 1, look: ModelView, allow: ReadonlySet<Id> | null | false): { readonly el: ElementRecord; readonly i: 0 | 1 } | Refusal {
+  const all = linksOf(look, el, allow).same[i].filter(e => !('t' in e));
+  if (all.length !== 1) {
+    if (!all.length && allow !== null && linksOf(look, el).same[i].some(e => !('t' in e))) {
+      return no('not-found', `The neighbour meeting ${nameOf(el)} isn't in the same working group. Group them first to change the corner together.`);
+    }
+    return no('ambiguous', all.length ? `${all.length + 1} elements meet at this end of ${nameOf(el)}. This works where exactly two meet.` : `Nothing meets this end of ${nameOf(el)}. Choose an end where two elements meet.`);
+  }
   return { el: look.store.element(all[0]!.id)!, i: all[0]!.i };
 }
 
 /** Makes one element out of two that meet: the undoing of a split or an added corner. */
-function join(tx: Tx, a: ElementRecord, i: 0 | 1, b: ElementRecord, j: 0 | 1, look: ModelView): Refusal | void {
+function join(tx: Tx, a: ElementRecord, i: 0 | 1, b: ElementRecord, j: 0 | 1, look: ModelView, allow: ReadonlySet<Id> | null | false): Refusal | void {
   if (a.k !== b.k) return no('not-for-this-element', `${nameOf(a)} and ${nameOf(b)} are different kinds of elements, so they can't become one.`);
   if (a.edges || b.edges) return no('in-use', `${nameOf(a.edges ? a : b)} has a slope or a step. Remove it first, then remove the corner.`);
   const A = lineOf(a), B = lineOf(b), La = band.length(A), Lb = band.length(B);
@@ -50,7 +55,7 @@ function join(tx: Tx, a: ElementRecord, i: 0 | 1, b: ElementRecord, j: 0 | 1, lo
   const same = A.turn && B.turn && gap(centreOf(A), centreOf(B)) < 1 && Math.abs(gap(centreOf(A), A.a) - gap(centreOf(B), B.a)) < 1;
   const turnB = i === j ? -B.turn : B.turn, whole = same && Math.sign(A.turn) === Math.sign(turnB) && Math.abs(A.turn + turnB) < 350 ? A.turn + turnB : 0;
   const pts: readonly [Pt, Pt] = i ? [from, to] : [to, from], next: Piece = { a: pts[0], b: pts[1], turn: whole }, L = band.length(next);
-  const corner = i ? A.b : A.a, sj = Math.min(Math.max(band.st(next, corner)[0], 0), L), links = [a, b].map(e => linksOf(look, e));
+  const corner = i ? A.b : A.a, sj = Math.min(Math.max(band.st(next, corner)[0], 0), L), links = [a, b].map(e => linksOf(look, e, allow));
   const set: Record<string, Json> = {};
   for (const d of look.modules.get(a.k)?.settings ?? []) {
     if (d.per !== 'end') continue;
@@ -85,14 +90,14 @@ function join(tx: Tx, a: ElementRecord, i: 0 | 1, b: ElementRecord, j: 0 | 1, lo
   return moves.write(new Set());
 }
 
-export function removeCorner(tx: Tx, corner: PartRef, look: ModelView): Refusal | void {
+export function removeCorner(tx: Tx, corner: PartRef, look: ModelView, attached: Attached = true): Refusal | void {
   const el = tx.element(corner.el), bad = flat(el, corner.el) ?? (el && shaped(el));
   if (bad || !el) return bad;
   const spot = spotOf(el, corner.part);
   if (spot?.at === 'end') {
     if (!single(el, look)) return no('not-for-this-element', `This is the end of ${nameOf(el)}, not a corner. Use Stretch or Trim to change its length.`);
-    const m = mate(el, spot.i, look);
-    return 'refused' in m ? m : join(tx, el, spot.i, m.el, m.i, look);
+    const allow = allowedOf(attached), m = mate(el, spot.i, look, allow);
+    return 'refused' in m ? m : join(tx, el, spot.i, m.el, m.i, look, allow);
   }
   if (spot?.at !== 'corner') return no('not-found', `Name the corner to remove, such as "${el.id}:${el.shape.base === 'path' ? 'end.end' : 'corner.0'}".`);
   const r = ringOf(el, spot.ring)!, closed = el.shape.base === 'area', turns = piecesOf(r, closed).map(p => p.turn);
@@ -105,15 +110,16 @@ export function removeCorner(tx: Tx, corner: PartRef, look: ModelView): Refusal 
 }
 
 /** Round and chamfer: both sides are shortened and a new piece closes the gap. */
-function cutCorner(tx: Tx, corner: PartRef, size: Mm, round: boolean, look: ModelView): Refusal | void {
+function cutCorner(tx: Tx, corner: PartRef, size: Mm, round: boolean, look: ModelView, attached: Attached = true): Refusal | void {
   const el = tx.element(corner.el), bad = flat(el, corner.el) ?? (el && shaped(el));
   if (bad || !el) return bad;
   const spot = spotOf(el, corner.part);
   if (!spot || (spot.at !== 'corner' && spot.at !== 'end')) return no('not-found', `Name the corner, such as "${el.id}:${el.shape.base === 'path' ? 'end.end' : 'corner.0'}".`);
   if (size < 1) return no('zero-size', `${round ? 'The radius' : 'The distance'} must be 1 or more.`);
+  const allow = allowedOf(attached);
   let P: Pt, one: Piece, two: Piece, other: { el: ElementRecord; i: 0 | 1 } | null = null;
   if (spot.at === 'end') {
-    const m = mate(el, spot.i, look);
+    const m = mate(el, spot.i, look, allow);
     if ('refused' in m) return m;
     other = m;
     // Both seen as running away from the corner.
@@ -145,7 +151,7 @@ function cutCorner(tx: Tx, corner: PartRef, size: Mm, round: boolean, look: Mode
   const i = (spot as { i: 0 | 1 }).i, line: Piece = i ? { a, b, turn } : { a: b, b: a, turn: -turn };
   const [t0, t1] = across(look, el.id);
   if (round && (!band.parallel(line, t0) || !band.parallel(line, t1))) return no('out-of-range', `The radius ${show(size)} is smaller than the thickness on the inside of the curve. Use more than ${show(Math.max(-t0, t1))}.`);
-  const links = [linksOf(look, el), linksOf(look, other.el)], moves = new Moves(tx);
+  const links = [linksOf(look, el, allow), linksOf(look, other.el, allow)], moves = new Moves(tx);
   const { label: _, edges: __, links: ___, ...rest } = el, set = { ...el.set };
   for (const d of look.modules.get(el.k)?.settings ?? []) if (d.per === 'end' || pointsAway(d)) delete set[d.key];
   const sides = ([[el, i, one], [other.el, other.i, two]] as const).map(([e, end, side]) => {
@@ -165,11 +171,11 @@ function cutCorner(tx: Tx, corner: PartRef, size: Mm, round: boolean, look: Mode
   reland(moves, gone, [line]);
   return moves.write(new Set([el.id, other.el.id]));
 }
-export const roundCorner = (tx: Tx, corner: PartRef, radius: Mm, look: ModelView) => cutCorner(tx, corner, radius, true, look);
-export const chamferCorner = (tx: Tx, corner: PartRef, distance: Mm, look: ModelView) => cutCorner(tx, corner, distance, false, look);
+export const roundCorner = (tx: Tx, corner: PartRef, radius: Mm, look: ModelView, attached: Attached = true) => cutCorner(tx, corner, radius, true, look, attached);
+export const chamferCorner = (tx: Tx, corner: PartRef, distance: Mm, look: ModelView, attached: Attached = true) => cutCorner(tx, corner, distance, false, look, attached);
 
 /** turn 0 straightens. Ends that stand against the edge follow it. */
-export function curveEdge(tx: Tx, edge: PartRef, turn: Deg, look: ModelView): Refusal | void {
+export function curveEdge(tx: Tx, edge: PartRef, turn: Deg, look: ModelView, attached: Attached = true): Refusal | void {
   const el = tx.element(edge.el), bad = flat(el, edge.el) ?? (el && shaped(el));
   if (bad || !el) return bad;
   const spot = spotOf(el, edge.part);
@@ -178,7 +184,7 @@ export function curveEdge(tx: Tx, edge: PartRef, turn: Deg, look: ModelView): Re
   if (Math.abs(turn) > 340) return no('out-of-range', 'This is nearly a full circle. Stay under 340 degrees, or use two curved pieces.');
   const r = ringOf(el, spot.ring)!, all = piecesOf(r, el.shape.base === 'area'), next: Piece = { ...all[spot.i]!, turn }, [t0, t1] = across(look, el.id);
   if (turn && (!band.parallel(next, t0) || !band.parallel(next, t1))) return no('out-of-range', `The curve is tighter than ${nameOf(el)} is thick. Make it flatter: a radius above ${show(Math.max(-t0, t1))}.`);
-  const links = el.shape.base === 'path' ? linksOf(look, el) : null;
+  const allow = allowedOf(attached), links = el.shape.base === 'path' && allow !== false ? linksOf(look, el, allow) : null;
   writeRing(tx, el, spot.ring, { pts: r.pts, turns: all.map((p, i) => i === spot.i ? turn : p.turn) });
   if (!links) return;
   const moves = new Moves(tx);

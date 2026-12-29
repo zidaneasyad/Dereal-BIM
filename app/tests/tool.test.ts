@@ -109,11 +109,27 @@ test('every modify tool, by clicks', () => {
   expect(use('edit.mirror', ['w2'], () => { click(0, 2000); click(1000, 2000); })[2]).toEqual([[4000, 4000], [0, 4000]]);
   session.setPicked(null);
   expect(use('edit.multiply.row', ['w2'], () => { click(0, 0); to(0, 900); type('500', 'Enter', '4', 'Enter'); }).slice(2).map(p => p[0])).toEqual([[0, 500], [0, 1000], [0, 1500]]);
-  expect(use('edit.stretch', ['w2'], () => { to(4900, 20); type('1000', 'Enter'); }, part('end.end'))).toEqual([[[0, 0], [5000, 0]], [[5000, 0], [4000, 3000]]]);
+  expect(use('edit.stretch', ['w2'], () => { to(4900, 20); type('1000', 'Enter'); }, part('end.end'))).toEqual([[[0, 0], [5000, 0]], [[4000, 0], [4000, 3000]]]);
   expect(use('edit.split.at-a-point', ['w2'], () => click(1500, 30))[2]![1]).toEqual([4000, 0]);
   expect(use('edit.offset', ['w2'], () => { to(2000, 900); type('1000', 'Enter'); expect(walls()).toHaveLength(3); }, part('ref'))[2]).toEqual([[0, 1000], [4000, 1000]]);
   expect(use('edit.addCorner', ['w2'], () => click(2000, 1000), part('ref'))[0]).toEqual([[0, 0], [2000, 1000]]);
-  expect(use('edit.roundCorner', ['w2'], () => type('700', 'Enter'), part('end.end'))[0]).toEqual([[0, 0], [3300, 0]]);
+  // Neighbours follow stretch and corner rounding when in one working group.
+  const grp = open();
+  grp.tools.start('wall.single'); grp.click(0, 0); grp.click(4000, 0); grp.click(4000, 0); grp.click(4000, 3000); grp.type('Escape');
+  grp.commands.run([{ cmd: 'group.make', args: { els: ['w2', 'w3'] } }], { by: 'user' });
+  const useGrp = (id: string, go: () => void, preset?: Partial<ToolInput>) => {
+    const before = grp.store.rev;
+    grp.session.select(['w2'], 'replace');
+    grp.tools.start(id, preset);
+    go();
+    expect([id, grp.tools.state.value.refusal?.say, grp.store.rev > before]).toEqual([id, undefined, true]);
+    const now = grp.walls();
+    while (grp.tools.state.value.tool) grp.tools.key('Escape');
+    grp.store.undo();
+    return now;
+  };
+  expect(useGrp('edit.stretch', () => { grp.to(4900, 20); grp.type('1000', 'Enter'); }, part('end.end'))).toEqual([[[0, 0], [5000, 0]], [[5000, 0], [4000, 3000]]]);
+  expect(useGrp('edit.roundCorner', () => grp.type('700', 'Enter'), part('end.end'))[0]).toEqual([[0, 0], [3300, 0]]);
   expect(use('edit.curveEdge.curve', ['w2'], () => { to(2000, 500); type('2500', 'Enter'); }, part('ref'))).toHaveLength(2);
   use('edit.heightChange.slope', ['w2'], () => type('3500', 'Enter', '2800', 'Enter'), part('face.out'));
   tools.start('wall.single'); click(1000, -3000); click(1000, -1000); type('Escape');

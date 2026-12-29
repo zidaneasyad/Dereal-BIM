@@ -18,7 +18,7 @@ export function createLook(store: Store, derive: DeriveApi, host: ModuleHost): M
     store, derive, num, modules: host.modules, geo: { ...band, ...region },
     edit: {
       ...createTransform(store, host.modules), stretch, split, trim, offset, addCorner, removeCorner, roundCorner, chamferCorner, heightChange,
-      curveEdge: (tx, edge, turn) => curveEdge(tx, edge, turn, look),
+      curveEdge: (tx, edge, turn, attached) => curveEdge(tx, edge, turn, look, attached),
     } satisfies EditApi,
   };
   return look;

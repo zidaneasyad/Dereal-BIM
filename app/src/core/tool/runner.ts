@@ -1,8 +1,8 @@
 import { signal } from '@preact/signals';
-import type { Within, CommandApi, CommandCall, DeriveApi, ElementRecord, Grip, Id, ModelView, ModuleHost, PartRef, Pt, Refusal, SessionApi, SettingDef, SnapHit, Store, ToolInput, ToolRunner, ToolSpec, ToolState, ToolStep, TrackerField, Vec } from '../../contracts';
+import type { Attached, Within, CommandApi, CommandCall, DeriveApi, ElementRecord, Grip, Id, ModelView, ModuleHost, PartRef, Pt, Refusal, SessionApi, SettingDef, SnapHit, Store, ToolInput, ToolRunner, ToolSpec, ToolState, ToolStep, TrackerField, Vec } from '../../contracts';
 import { createLook } from '../command/run';
 import { type Host, fitAt, freeAt, hostAt, hostOf } from '../edit/holes';
-import { besideLine, centreOf, ringOf, spotOf } from '../edit/stretch';
+import { attachedFor, besideLine, centreOf, ringOf, spotOf } from '../edit/stretch';
 import { gap, minus, no, piecesOf, plus, valueOf } from '../edit/transform';
 import { band } from '../geo/band';
 import { sum } from '../num';
@@ -58,6 +58,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   let points: Record<string, Pt | undefined> = {}, parts: Record<string, PartRef | undefined> = {}, numbers: Record<string, number | undefined> = {};
   let chain: Pt[] = [];
   let sides = new Set<Pt>(); // those of the chain that mean a whole wall, in a step with many points
+  let attachedOver: Attached | undefined = undefined;
   let made: { rev: number; ids: readonly Id[] }[] = []; // what each click of a chain made
   let selection: readonly Id[] = [];
   let fixed: Partial<Record<TrackerField, number>> = {}, typing: string | null = null, active = 0;
@@ -259,7 +260,9 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (s?.ask === 'number') { delete n[s.fields?.[0] ?? '']; n[s.key] = measure(s.fields![0]!, s, at); }
     if ((s?.ask === 'part' || s?.ask === 'element') && !p[s.key]) p[s.key] = pick(s) ?? undefined;
     if (s?.only && inHost(s) && at && carrier) p[s.key] = { el: carrier.id };
-    return { points, parts: p, numbers: n, chain, sides: [...sides], settings: settings(), story: storyNow(), selection };
+    const elId = p.part?.el ?? p.el?.el ?? grip?.id ?? selection[0];
+    const attached: Attached = attachedOver !== undefined ? attachedOver : elId ? attachedFor(store, elId, !!session()?.suspended.value) : false;
+    return { points, parts: p, numbers: n, chain, sides: [...sides], settings: settings(), story: storyNow(), selection, attached };
   }
   function storyNow(): Id { const v = session()?.view.value; return (v?.name === 'section' && v.section) || v?.story || [...store.project.records.values()].find(r => r.k === 'story')?.id || ''; }
 
@@ -295,7 +298,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   const clearTyping = () => { fixed = {}; typing = null; active = 0; };
   function stop(): void {
     stopWatching?.();
-    stopWatching = null; spec = null; shown = null; refusal = null; held = null; lock = null; rest = null; grip = null; aside = null; pointed = null; moving = new Set();
+    stopWatching = null; spec = null; shown = null; refusal = null; held = null; lock = null; rest = null; grip = null; aside = null; pointed = null; moving = new Set(); attachedOver = undefined;
     chain = []; sides = new Set(); made = [];
     clearTyping();
     state.value = IDLE;
@@ -425,7 +428,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       spec = typeof tool === 'string' ? specs.find(s => s.id === tool) ?? null : tool;
       if (!spec) return;
       const asked = at && answers(spec, at);
-      points = { ...asked?.points, ...preset.points }; parts = { ...asked?.parts, ...preset.parts }; chain = [...asked?.chain ?? []]; numbers = { ...preset.numbers };
+      points = { ...asked?.points, ...preset.points }; parts = { ...asked?.parts, ...preset.parts }; chain = [...asked?.chain ?? []]; numbers = { ...preset.numbers }; attachedOver = preset.attached;
       // A change made for one sort of shape is meant for the one that was clicked, not for everything that is selected with it.
       selection = preset.selection ?? (at && commands.specs.get(spec.command)?.on ? [at.id] : session()?.selection.value ?? []);
       const given = (s: ToolStep) => points[s.key] || parts[s.key] || numbers[s.key] !== undefined || (s.optional && selection.length > 0);

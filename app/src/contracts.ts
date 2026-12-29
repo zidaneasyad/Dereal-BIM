@@ -1232,7 +1232,10 @@ export interface ToolInput {
   readonly settings: { readonly type?: Id; readonly layer?: Id; readonly set: Settings };
   readonly story: Id;
   readonly selection: readonly Id[];
+  /** Which neighbours follow a change: true = all touching, false = none, list = only those ids. */
+  readonly attached?: Attached;
 }
+export type Attached = boolean | readonly Id[];
 
 /** core/tool/runner.ts: a small state machine without any screen code. */
 export interface ToolRunner {
@@ -1364,15 +1367,15 @@ export interface EditApi {
   /** A mirrored path also swaps its start and end, so its left side stays its left side. */
   mirror(tx: Tx, ids: readonly Id[], a: Pt, b: Pt, keep: boolean): Refusal | void;
   multiply(tx: Tx, ids: readonly Id[], how: MultiplySpec): Refusal | void;
-  stretch(tx: Tx, handle: PartRef, to: Pt, attached: boolean, look: ModelView): Refusal | void;
+  stretch(tx: Tx, handle: PartRef, to: Pt, attached: Attached, look: ModelView): Refusal | void;
   split(tx: Tx, ids: readonly Id[], at: Pt | readonly [Pt, Pt] | 'crossings', look: ModelView): Refusal | void;
   trim(tx: Tx, end: PartRef, to: PartRef, both: boolean, look: ModelView): Refusal | void;
   offset(tx: Tx, of: PartRef, distance: Mm, side: Side, look: ModelView): Refusal | void;
-  addCorner(tx: Tx, edge: PartRef, at: Pt, look: ModelView): Refusal | void;
-  removeCorner(tx: Tx, corner: PartRef, look: ModelView): Refusal | void;
-  roundCorner(tx: Tx, corner: PartRef, radius: Mm, look: ModelView): Refusal | void;
-  chamferCorner(tx: Tx, corner: PartRef, distance: Mm, look: ModelView): Refusal | void;
-  curveEdge(tx: Tx, edge: PartRef, turn: Deg): Refusal | void;
+  addCorner(tx: Tx, edge: PartRef, at: Pt, look: ModelView, attached?: Attached): Refusal | void;
+  removeCorner(tx: Tx, corner: PartRef, look: ModelView, attached?: Attached): Refusal | void;
+  roundCorner(tx: Tx, corner: PartRef, radius: Mm, look: ModelView, attached?: Attached): Refusal | void;
+  chamferCorner(tx: Tx, corner: PartRef, distance: Mm, look: ModelView, attached?: Attached): Refusal | void;
+  curveEdge(tx: Tx, edge: PartRef, turn: Deg, attached?: Attached): Refusal | void;
   /** null removes the change. */
   heightChange(tx: Tx, edge: PartRef, change: EdgeChange | null): Refusal | void;
 }

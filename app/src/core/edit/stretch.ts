@@ -1,6 +1,7 @@
-import type { AreaShape, Box, Deg, ElementRecord, Handle, Id, Mm, ModelView, Part, PartRef, Piece, Pt, Refusal, Ring, Tx } from '../../contracts';
+import type { AreaShape, Attached, Box, Deg, ElementRecord, Grip, Handle, Id, Mm, ModelView, Part, PartRef, Piece, Pt, Refusal, Ring, Store, Tx } from '../../contracts';
 import { band } from '../geo/band';
 import { boxesTouch, boxOf, growBox } from '../geo/region';
+import { outer, whole } from '../group';
 import { elementsOf, gap, layerOf, minus, nameOf, no, piecesOf, plus, show } from './transform';
 import { pullHole } from './holes';
 
@@ -113,12 +114,24 @@ function reachOf(look: ModelView, el: ElementRecord): Box {
   const a = boxOf(piecesOf(el.shape as Ring, false)), b = look.derive.of(el.id)?.placed.box ?? a;
   return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
 }
+/** false = no neighbours, null = all touching neighbours, Set = only those ids. */
+export function allowedOf(attached: Attached): ReadonlySet<Id> | null | false {
+  if (attached === false) return false;
+  if (attached === true) return null;
+  return attached.length ? new Set(attached) : false;
+}
+/** What follows an element on screen: its working group when active, otherwise nothing. */
+export function attachedFor(store: Store, id: Id, suspended: boolean): Attached {
+  return suspended || !outer(store, id) ? false : whole(store, [id]);
+}
+
 /** What is attached to a path: same story, visible and open layers, and not told to stay apart. */
-export function linksOf(look: ModelView, el: ElementRecord): Links {
+export function linksOf(look: ModelView, el: ElementRecord, allow: ReadonlySet<Id> | null | false = null): Links {
+  if (allow === false) return { same: [[], []], landers: [], onto: [null, null] };
   const { store, modules } = look, near = growBox(reachOf(look, el), 2), joins = modules.get(el.k)?.joins;
   const apart = (id: Id, i: 0 | 1) => look.derive.of(id)?.placed.strip?.ends[i].apart === true;
   const others = elementsOf(store).filter(o => {
-    if (o.id === el.id || o.shape.base !== 'path' || o.shape.on || o.story !== el.story || (o.k !== el.k && !(joins && modules.get(o.k)?.joins))) return false;
+    if (o.id === el.id || (allow && !allow.has(o.id)) || o.shape.base !== 'path' || o.shape.on || o.story !== el.story || (o.k !== el.k && !(joins && modules.get(o.k)?.joins))) return false;
     if (!boxesTouch(near, reachOf(look, o))) return false;
     const l = layerOf(o, store, modules);
     return !l?.hidden && !l?.locked;
@@ -207,11 +220,11 @@ export function reland(moves: Moves, landers: readonly Lander[], lines: readonly
 const linesOf = (m: { pts: readonly Pt[]; turns: readonly Deg[] }) => piecesOf(m, false);
 const tight = (el: ElementRecord) => no('out-of-range', `The curve of ${nameOf(el)} would get smaller than its own thickness. Stay further from its centre.`);
 
-function moveEnd(tx: Tx, el: ElementRecord, i: 0 | 1, to: Pt, attached: boolean, look: ModelView): Refusal | void {
-  const moves = new Moves(tx), links = attached ? linksOf(look, el) : null, by = minus(to, endOf(el, i));
+function moveEnd(tx: Tx, el: ElementRecord, i: 0 | 1, to: Pt, attached: Attached, look: ModelView): Refusal | void {
+  const moves = new Moves(tx), allow = allowedOf(attached), links = allow === false ? null : linksOf(look, el, allow), by = minus(to, endOf(el, i));
   const old = new Map<Id, Links>(links ? [[el.id, links]] : []);
   const put = (e: End) => { const r = moves.of(e.id), k = e.i ? r.pts.length - 1 : 0; r.pts[k] = plus(r.pts[k]!, by); };
-  for (const o of links?.same[i] ?? []) old.set(o.id, linksOf(look, tx.element(o.id)!));
+  for (const o of links?.same[i] ?? []) old.set(o.id, linksOf(look, tx.element(o.id)!, allow));
   put({ id: el.id, i });
   for (const o of links?.same[i] ?? []) put(o);
   const moved = new Set(moves.now.keys());
@@ -223,13 +236,13 @@ function moveEnd(tx: Tx, el: ElementRecord, i: 0 | 1, to: Pt, attached: boolean,
  * Moves lines sideways, each by its own distance. Neighbours keep their direction and get longer or shorter,
  * so a room is resized by moving one side. withLanders: ends that stand against the side come along.
  */
-export function shiftLines(tx: Tx, by: ReadonlyMap<Id, Mm>, attached: boolean, look: ModelView, withLanders = true): Refusal | void {
-  const moves = new Moves(tx), line = new Map<Id, Piece>(), links = new Map<Id, Links>();
+export function shiftLines(tx: Tx, by: ReadonlyMap<Id, Mm>, attached: Attached, look: ModelView, withLanders = true): Refusal | void {
+  const moves = new Moves(tx), line = new Map<Id, Piece>(), links = new Map<Id, Links>(), allow = allowedOf(attached);
   for (const [id, t] of by) {
     const el = tx.element(id)!, p = piecesOf(el.shape as Ring, false)[0]!, next = band.parallel(p, t);
     if (!next) return tight(el);
     line.set(id, next);
-    if (attached) links.set(id, linksOf(look, el));
+    if (allow !== false) links.set(id, linksOf(look, el, allow));
   }
   const pieceOf = (id: Id, k: number) => line.get(id) ?? piecesOf(tx.element(id)!.shape as Ring, false)[k]!;
   const along = (p: Piece, q: Pt) => band.directionAt(p, band.st(p, q)[0]);
@@ -297,7 +310,30 @@ export function besideLine(look: ModelView, el: ElementRecord, part: string | un
   return band.st(piecesOf(el.shape, false)[0]!, p)[1];
 }
 
-export function stretch(tx: Tx, handle: PartRef, to: Pt, attached: boolean, look: ModelView): Refusal | void {
+/** Neighbours that would move along with this grip, for soft pre-click highlight. */
+export function followersOf(look: ModelView, grip: Grip, attached: Attached): readonly Id[] {
+  const allow = allowedOf(attached);
+  if (allow === false) return [];
+  const el = look.store.element(grip.id);
+  if (!el || el.shape.base !== 'path' || el.shape.on) return [];
+  const links = linksOf(look, el, allow), out = new Set<Id>();
+  if (grip.what === 'node') {
+    const spot = spotOf(el, grip.part);
+    if (spot?.at !== 'end') return [];
+    for (const o of links.same[spot.i]) {
+      out.add(o.id);
+      const oe = look.store.element(o.id);
+      if (oe) for (const l of linksOf(look, oe, allow).landers) out.add(l.id);
+    }
+    for (const l of links.landers) out.add(l.id);
+  } else if (grip.what === 'side' && el.shape.pts.length === 2) {
+    for (const o of [...links.same[0], ...links.same[1], ...links.landers]) out.add(o.id);
+  }
+  out.delete(el.id);
+  return [...out];
+}
+
+export function stretch(tx: Tx, handle: PartRef, to: Pt, attached: Attached, look: ModelView): Refusal | void {
   const el = tx.element(handle.el), bad = flat(el, handle.el);
   if (bad || !el) return bad;
   if (el.shape.base === 'hole' && !el.shape.outline) return pullHole(tx, el, handle.part, to, look);

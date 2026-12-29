@@ -13,6 +13,7 @@ function turn(k: ToolInput, cursor: Pt | null): number | null {
   return u && v ? Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]) * 180 / Math.PI : null;
 }
 const keep = (k: ToolInput) => ({ keep: k.settings.set.keep === true });
+const att = (k: ToolInput): { readonly [k: string]: ArgValue } => (k.attached !== undefined ? { attached: k.attached } : {});
 const ref = (p: PartRef | undefined) => p && textOf(p);
 
 /** A shape over the selected areas. */
@@ -60,7 +61,7 @@ export const modifyTools: readonly ToolSpec[] = [
 
   finish('edit.stretch', [{ key: 'part', ask: 'part', only: { base: ['path', 'area', 'hole'] }, prompt: 'Which end, corner or edge?' }, point('to', 'New place: click, or type the distance', 'part', 'distance', 'angle')], (k, c) => {
     const to = k.points.to ?? c, p = ref(k.parts.part);
-    return p && to ? call('edit.stretch', { part: p, to }) : null;
+    return p && to ? call('edit.stretch', { part: p, to, ...att(k) }) : null;
   }),
   finish('edit.split', [{ key: 'el', ask: 'element', optional: true, only: { base: ['path'] }, prompt: 'What do you want to split?' }, point('at', 'Click where to cut')], (k, c) => {
     const at = k.points.at ?? c, el = k.parts.el;
@@ -86,27 +87,27 @@ export const modifyTools: readonly ToolSpec[] = [
   ...areaTools('edit.cutArea', 'First corner of the part to cut out'),
   finish('edit.addCorner', [part('edge', 'Where does the corner go?'), point('at', 'Click the place of the new corner')], (k, c) => {
     const p = ref(k.parts.part), at = k.points.at ?? c;
-    return p && at ? call('edit.addCorner', { part: p, at }) : null;
+    return p && at ? call('edit.addCorner', { part: p, at, ...att(k) }) : null;
   }),
   finish('edit.roundCorner', [part('end', 'Which corner?'), number('radius', 'radius', 'Type the radius')], k => {
     const p = ref(k.parts.part);
-    return p ? call('edit.roundCorner', { part: p, radius: k.numbers.radius ?? 500 }) : null;
+    return p ? call('edit.roundCorner', { part: p, radius: k.numbers.radius ?? 500, ...att(k) }) : null;
   }),
   finish('edit.chamferCorner', [part('end', 'Which corner?'), number('distance', 'distance', 'Type the distance from the corner')], k => {
     const p = ref(k.parts.part);
-    return p ? call('edit.chamferCorner', { part: p, distance: k.numbers.distance ?? 500 }) : null;
+    return p ? call('edit.chamferCorner', { part: p, distance: k.numbers.distance ?? 500, ...att(k) }) : null;
   }),
   finish('edit.removeCorner', [part('end', 'Which corner?')], k => {
     const p = ref(k.parts.part);
-    return p ? call('edit.removeCorner', { part: p }) : null;
+    return p ? call('edit.removeCorner', { part: p, ...att(k) }) : null;
   }),
   finish('edit.curveEdge', [part('edge', 'Which side becomes curved?'), point('through', 'Click a point on the curve, or type the radius', 'part', 'radius')], (k, c) => {
     const p = ref(k.parts.part), through = k.points.through ?? c, radius = k.numbers.radius;
-    return p && through ? call('edit.curveEdge', radius ? { part: p, radius, side: { toward: through } } : { part: p, through }) : null;
+    return p && through ? call('edit.curveEdge', radius ? { part: p, radius, side: { toward: through }, ...att(k) } : { part: p, through, ...att(k) }) : null;
   }, 'curve'),
   finish('edit.curveEdge', [part('edge', 'Which side becomes straight?')], k => {
     const p = ref(k.parts.part);
-    return p ? call('edit.curveEdge', { part: p, turn: 0 }) : null;
+    return p ? call('edit.curveEdge', { part: p, turn: 0, ...att(k) }) : null;
   }, 'straighten'),
   finish('edit.heightChange', [part('edge', 'The top of which side?', ['path']), number('start', 'height', 'Height at the start'), number('end', 'height', 'Height at the end')], k => {
     const p = k.parts.part, { start, end } = k.numbers;

@@ -1,15 +1,16 @@
 import { computed } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { ElementRecord, Grip, Pt, ToolSpec } from '../contracts';
-import { spotOf } from '../core/edit/stretch';
+import { linksOf, spotOf } from '../core/edit/stretch';
+import { outer, whole } from '../core/group';
 import { sidesAt } from '../core/tool/grip';
 import { Icon } from './icons';
-import { mouse, screenOf, seat } from './stage';
+import { model, mouse, screenOf, seat } from './stage';
 import { app, call, has, human, live, onSheet, palette, run, session, size } from './state';
 import { allItems, quickCommands, runQuick, stop, takeUp, wayOf } from './tools';
 
 /** One icon. tool: goes on from the clicked spot. once: done at once, so stepping through with F passes it by. */
-export interface Action { readonly name: string; readonly icon: string; readonly tool?: string; readonly keep?: true; readonly once?: true; run?(): void; /** Its own tool for this spot. */ from?(g: Grip): { readonly spec: ToolSpec; readonly grip: Grip } | null }
+export interface Action { readonly name: string; readonly icon: string; readonly tool?: string; readonly keep?: true; readonly attached?: boolean; readonly once?: true; run?(): void; /** Its own tool for this spot. */ from?(g: Grip): { readonly spec: ToolSpec; readonly grip: Grip } | null }
 /** What the 3D part adds once it is there: more actions, and where a spot is on screen. */
 export const extras: { of?(g: Grip, plan: readonly Action[]): readonly Action[]; at?(g: Grip): readonly [number, number] | null } = {};
 
@@ -34,14 +35,34 @@ function inPlace(g: Grip): readonly Action[] {
   if (g.what === 'node') {
     const spot = spotOf(el, g.part), i = spot?.at === 'end' ? spot.i : null;
     const met = i !== null && !!app.derive.of(el.id)?.joined?.slices.some((s) => s.ends[i].joint !== 'free');
+    const m = model(), inGrp = !session.suspended.value && !!outer(app.store, el.id);
+    const allLinks = i !== null && base === 'path' ? linksOf(m, el) : null;
+    const grpLinks = i !== null && base === 'path' && inGrp ? linksOf(m, el, new Set(whole(app.store, [el.id]))) : null;
+    const hasLink = (l: ReturnType<typeof linksOf> | null) => !!l && (l.same[i!]!.length > 0 || l.landers.length > 0);
+    const alt: Action[] = hasLink(grpLinks)
+      ? [{ name: 'Move only this one', icon: 'ungroup', tool: 'edit.stretch', attached: false }]
+      : hasLink(allLinks)
+        ? [{ name: 'Move with its neighbours', icon: 'group', tool: 'edit.stretch', attached: true }]
+        : [];
+    const canCorner = i === null || (!!grpLinks && grpLinks.same[i]!.filter((e) => !('t' in e)).length === 1);
     return [{ name: 'Move this node', icon: 'node', tool: 'edit.stretch' },
-      ...(i === null || met ? [{ name: 'Round', icon: 'round', tool: 'edit.roundCorner' }, { name: 'Chamfer', icon: 'chamfer', tool: 'edit.chamferCorner' }, { name: 'Remove this node', icon: 'nodeout', tool: 'edit.removeCorner', once: true as const }] : []),
+      ...alt,
+      ...(canCorner ? [{ name: 'Round', icon: 'round', tool: 'edit.roundCorner' }, { name: 'Chamfer', icon: 'chamfer', tool: 'edit.chamferCorner' }, { name: 'Remove this node', icon: 'nodeout', tool: 'edit.removeCorner', once: true as const }] : []),
       ...(i === null ? [] : jointHere(el, i, met))];
   }
   if (g.what === 'side') {
     const push: Action = { name: 'Push this side', icon: 'push', tool: 'edit.stretch' };
     if (base === 'hole') return [push];
-    return [push, { name: 'Add a node here', icon: 'nodein', tool: 'edit.addCorner' }, ...(rule?.curved === false ? [] : [CURVE]), ...(g.line?.turn ? [{ name: 'Straighten this side', icon: 'line', tool: 'edit.curveEdge.straighten', once: true as const }] : []),
+    const m = model(), inGrp = !session.suspended.value && !!outer(app.store, el.id);
+    const hasSide = (l: ReturnType<typeof linksOf>) => l.same[0].length > 0 || l.same[1].length > 0 || l.landers.length > 0 || l.onto.some(Boolean);
+    const alt: Action[] = base === 'path' && el.shape.pts.length === 2
+      ? inGrp && hasSide(linksOf(m, el, new Set(whole(app.store, [el.id]))))
+        ? [{ name: 'Move only this one', icon: 'ungroup', tool: 'edit.stretch', attached: false }]
+        : hasSide(linksOf(m, el))
+          ? [{ name: 'Move with its neighbours', icon: 'group', tool: 'edit.stretch', attached: true }]
+          : []
+      : [];
+    return [push, ...alt, { name: 'Add a node here', icon: 'nodein', tool: 'edit.addCorner' }, ...(rule?.curved === false ? [] : [CURVE]), ...(g.line?.turn ? [{ name: 'Straighten this side', icon: 'line', tool: 'edit.curveEdge.straighten', once: true as const }] : []),
       ...(area ? [{ name: 'Offset all sides', icon: 'offset', tool: 'edit.offset' }, ...AREA] : [MOVE, COPY])].filter(specOf);
   }
   return [
@@ -63,7 +84,7 @@ function inPlace(g: Grip): readonly Action[] {
 export function runAction(a: Action, g: Grip) {
   const own = a.from?.(g), spec = own ? own.spec : specOf(a);
   if (a.run) { stop(); a.run(); }
-  else if (spec) takeUp(g, spec, a.name, !!a.keep, own?.grip);
+  else if (spec) takeUp(g, spec, a.name, !!a.keep, own?.grip, a.attached);
 }
 /** A click on something selected acts at once. */
 export function begin(g: Grip) { const [first] = actionsAt(g); if (first) runAction(first, g); }
