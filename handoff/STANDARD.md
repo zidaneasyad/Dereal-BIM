@@ -2,13 +2,15 @@
 
 The user asked for this: Antigravity builds everything, Claude compares the result with what it expected. The expectation is written **before** you start, in "What Claude will do" of every task. Claude walks through exactly those steps. When what happens is different, it goes back.
 
-## Five questions, each needs a yes
+## Six questions, each needs a yes
 
 1. **Is it right?** The numbers in the task come out exactly. Plan, section, 3D, layout and PDF agree.
 2. **Can I change it afterwards?** Everything new can be selected, moved, copied, changed in every setting, grouped, undone and saved, and is the same after reopening. The user's old complaint was "it fell short when I asked to modify or improve something". This is the first thing Claude tries.
 3. **Do the neighbours follow?** Change what it depends on, in this order: wall, storey height, composite, delete. Nothing disappears or stays behind silently.
 4. **Does it answer at once?** Same frame. The preview is the result. Nothing jumps.
 5. **Does it look like one app?** Put your screenshot beside an older part of the app. Same spacing, type, line weights, radius. When yours has more borders, words, colours or buttons, take away until it doesn't.
+
+6. **Is it satisfying to use?** Part C of [T33.md](T33.md): nothing hidden, the next step one click away, a small sign for every action, everything can be undone. The user finds it without being told.
 
 ## Before you hand in: be your own Claude
 

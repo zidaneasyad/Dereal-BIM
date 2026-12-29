@@ -5,7 +5,7 @@ You build BIM Studio, a private BIM drawing app for one architect. **Claude look
 ## Rules that are easy to break
 - A finished codebase, not a starting point. **Don't scaffold, rewrite or convert it.** TypeScript, **Preact with signals (not React)**, Vite, our own CSS. No new packages, no Gemini API or other service in the app, no API key in any file.
 - Branch `cloud` only. Never `main` or `agy/`. Never force.
-- Read `AGENTS.md` and `handoff/STANDARD.md` once. Then per task: its file and only the code it needs. Search `contracts.ts`, don't read it whole.
+- Read `AGENTS.md`, `handoff/STANDARD.md` and part C of `handoff/T33.md` once. Then per task: its file and only the code it needs. Search `contracts.ts`, don't read it whole.
 - Each task file says which files may change. The "at most KB" in it counts too. `app/package.json`, `vite.config.ts` and the root `package.json` stay as they are now.
 - "What Claude will do" in a task file is the test. Do those steps in the running app before you call it done.
 - Where a task says "wait until accepted" or "Taste": the user has lifted that. Go on.
@@ -22,6 +22,7 @@ You build BIM Studio, a private BIM drawing app for one architect. **Claude look
 | # | Task | File |
 |---|---|---|
 | 1 | T8, slices 2 to 5: folding both sides without a jump, "panel side" setting works again, settings of the chosen item, **home page**, dark and 1280 x 720 | `T8.md` |
+| 1b | **T33 Send to layout, right click.** The user misses both now. Its part C is the standard for how everything feels, also in the tasks after it | `T33.md` |
 | 2 | T9 Measuring tape on `M`, Dimension on `J` | `T9.md` |
 | 3 | T4 Sections: dimensions that follow, four elevations | `T4.md` |
 | 4 | T7 Schedules, mezzanine cut-out | `T7.md` |
