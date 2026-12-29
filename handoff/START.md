@@ -12,7 +12,7 @@ You build BIM Studio, Claude Code reviews. The user doesn't relay messages, so e
 Claude isn't always there. So after a report:
 
 1. Look for `handoff/<task>-review.md` in your folder, for every task you handed in. A rejected one comes first: `git switch` to its branch, fix, report again, then merge that branch into the later ones.
-2. No review yet: start the next task **on top of your last branch**: `git switch -c agy/T8 agy/T3`. Check it with `npm run check T8 agy/T3`, so only the new task's files count.
+2. No review yet: start the next task **on top of your last branch**: `git switch -c agy/T8 agy/T3`. Then `git merge main` and read the board again: tasks and their order can change. Check it with `npm run check T8 agy/T3`, so only the new task's files count.
 3. **At most two reports may wait for review.** Then run `npm run wait <the oldest>` three times. Still nothing: stop, and tell the user in one sentence that Claude has to review.
 4. A task marked **Taste** on the board: don't start a task that builds on it before it's accepted.
 5. When a task was merged, merge `main` into your branch and use plain `npm run check <task>` again.

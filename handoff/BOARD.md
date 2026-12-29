@@ -9,16 +9,19 @@ The whole picture is in [PLAN.md](../PLAN.md). How Claude judges is in [STANDARD
 | | T1 | Saving into the Google Drive folder | | | **Accepted**, in the app |
 | | T5 | Railings that also make fences and gates | | | **Accepted**, in the app |
 | | T2 | My own AI draws in the open app | | 2 KB | Round 2 handed in. **Claude reviews** |
-| 1 | T3 | Storeys with a type | | 5 KB | **Antigravity, about half done** on `agy/T3` |
-| 2 | T8 | New screen and home page. **Taste** | T3 | 3 KB | Ready |
-| 3 | T9 | Measuring tape on `M`, Dimension on `J` | | 1 KB | Ready |
-| 4 | T4 | Sections: dimensions that follow, four elevations at once | T3 | 1 KB | Ready |
-| 5 | T7 | Schedules, and the mezzanine cut-out | T8 | 1 KB | Ready |
-| 6 | T10 | Properties you can see: wall, door, window. **Taste** | T8 | 0.5 KB | Ready |
-| 7 | T11 | Missing connections: columns on axes, beam ends, railing on stairs, level mark, label | T3, T4 | 2 KB | Ready |
-| 8 | T13 | Properties you can see: all other elements | T10 | 0.5 KB | Ready |
-| 9 | T12 | Editing in 3D as good as in plan | T3 | 0.5 KB | Ready |
+| 1 | T3 | Storeys with a type | | 5 KB | Handed in on `agy/T3`. **Claude reviews** |
+| 2 | T8 | New screen and home page. **Taste** | T3 | 3 KB | **Gemini in the cloud**, on branch `cloud`. See [CLOUD.md](CLOUD.md) |
+| 3 | T14 | CAD in and out: blocks, drawings under the plan, DWG and DXF. New on 29 December | T8 | 0.2 KB | Ready |
+| 4 | T9 | Measuring tape on `M`, Dimension on `J` | | 1 KB | Ready |
+| 5 | T4 | Sections: dimensions that follow, four elevations at once | T3 | 1 KB | Ready |
+| 6 | T7 | Schedules, and the mezzanine cut-out | T8 | 1 KB | Ready |
+| 7 | T10 | Properties you can see: wall, door, window. **Taste** | T8 | 0.5 KB | Ready |
+| 8 | T11 | Missing connections: columns on axes, beam ends, railing on stairs, level mark, label | T3, T4 | 2 KB | Ready |
+| 9 | T13 | Properties you can see: all other elements | T10 | 0.5 KB | Ready |
+| 10 | T12 | Editing in 3D as good as in plan | T3 | 0.5 KB | Ready |
 
 The first download is 163.3 KB now and may be 180. The table adds up to 180, so there is no room to waste. What isn't needed for the first plan on screen is loaded later (`ui/later.ts`, `import()`).
 
 T6 doesn't exist.
+
+**Before building something new, look whether BimCraft has solved it:** see "Parts from others" in [design/future-tools.md](../design/future-tools.md). Take only what is listed there.

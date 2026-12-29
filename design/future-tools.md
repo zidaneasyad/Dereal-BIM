@@ -114,6 +114,26 @@ Claude's judgement on 28 December 2026, assuming M1 to M6 are finished. Nothing 
 
 **Suggested first one:** the plinth. It's small, useful in every project, and a good test of whether a new tool really slides in.
 
+## Parts from others
+
+Looked at on 29 December 2026: [BimCraft](https://github.com/getcadcraft/bimcraft), Apache 2.0, a copy is in `C:\Users\Zidane Asyad\.gemini\antigravity\scratch\bimcraft-engine-library\app\`. Our own code stays the core. A part is taken when it stands alone, does one job, and loads only when used. Licence and notice stay with it; the name BimCraft isn't used.
+
+**Take, together with the tool that needs it**
+
+| Part | For | File | Checked |
+|---|---|---|---|
+| DXF and DWG | Task T14 | `dxf-model.js`, `plan-dxf.js`, `dwg/` | Five blocks read, written as DWG and read again. Not opened in CAD yet |
+| Curtain wall grid: panels, mullions, areas | Curtain wall | `curtain/layout.js`, `workplane/plane.js` | 6 x 3 m gives 8 panels. Border mullions not tried |
+| Sun position | 14 Sun | `envir/solar.js` | Bandung, 21 March noon: 82.8 degrees, right |
+| Steel profiles | 1 Steel connections, steel beams | `shapes/sections.js` | US, European and UK tables. **No Japanese or SNI sizes found**: WF has to be added from a real table |
+| Hatches, `.pat` files | Materials, 6 Library | `draftkit/hatch*.js`, `patfile.js`, `geom.js` | 36 names listed, not drawn |
+| Electrical symbols | 5 Electrical | `res-elec-symbols.js` | Looked at. Compare with what is used in Indonesia |
+| Clash finding | 13 Clash audit | `clash.js` | Not tried |
+| Steel stair, fence | 1, 10 | `steelstair/`, `fence/` | Not tried |
+| IFC | IFC, last | `ifc/` (21 files) | Not tried. Compare with web-ifc then |
+
+**Read, don't take:** `res-stair.js`, `model-curtain.js`, `res-terrain.js`, walls and rooms. Each pulls in 373 files with 86,000 lines, because everything there writes to one shared IFC model. Useful to read before we build the same thing: which cases exist, which limits, what goes wrong. For example spiral stairs, winders, curtain wall corners, terrain cut by a building.
+
 ## Is the door open?
 
 I checked every idea against the architecture. The connecting method held up, but ten things were closed and are now open. Each idea has a small typed version that passes the check. They only prove that the parts fit, not that the tools work.
