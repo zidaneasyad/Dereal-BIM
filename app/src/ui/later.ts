@@ -19,3 +19,4 @@ export const settings = later(() => import('./settings'));
 export const navSettings = later(() => import('./nav-settings'));
 export const toLayout = later(() => import('./to-layout'));
 export const context = later(() => import('./context'));
+export const masterUi = later(() => import('./master'));

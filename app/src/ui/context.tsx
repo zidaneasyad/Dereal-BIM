@@ -13,7 +13,7 @@ import { Icon } from './icons';
 import { goToStory, toggleTrace } from './navigator';
 import { actionsAt, runAction } from './palette';
 import { fit, highlight, hitsAt, model, mouse, over3d, pointAt } from './stage';
-import { app, applyCombo, call, combo, combos, fold, gear, group, has, human, inPlan, inSection, isOpen, labelOf, layers, leave, live, menu, onSheet, openSaved, openSection, rev, run, sections, selected, session, sheets, stories, toolId, views } from './state';
+import { app, applyCombo, BUILTIN_MASTER_ID, call, combo, combos, fold, gear, group, has, human, inPlan, inSection, isOpen, labelOf, layers, leave, live, menu, onSheet, openMaster, openSaved, openSection, rev, run, sections, selected, session, sheets, stories, toolId, views } from './state';
 import { addViewToOpenSheet, sendToLayout, type LayoutItem } from './to-layout';
 import { allItems, itemOf, lastDrawTool, lastSettings, nameOfKind, pickUp, regroup, remove, runQuick, stop, usable, use } from './tools';
 import './context.css';
@@ -324,24 +324,13 @@ function emptyDrawingMenu(worldPt: Pt | null): CtxItem[] {
 
 function sheetMenu(sheet: SheetRecord, placed: PlacedView | null): CtxItem[] {
   if (!placed) {
-    const addSub: CtxItem[] = [];
-    for (const v of views.value) {
-      addSub.push({
-        label: v.name,
-        key: v.view === '3d' ? '3D' : `1:${v.scale}`,
-        run: () => { addViewToOpenSheet({ kind: 'view', id: v.id }, sheet); },
-      });
-    }
-    if (!addSub.length) {
-      for (const st of stories.value) {
-        addSub.push({ label: st.name, run: () => { addViewToOpenSheet({ kind: 'story', id: st.id }, sheet); } });
-      }
-      for (const sc of sections.value) {
-        addSub.push({ label: sc.name, run: () => { addViewToOpenSheet({ kind: 'section', id: sc.id }, sheet); } });
-      }
-    }
     return tidy([
-      addSub.length ? [{ label: 'Add view', sub: addSub }] : [],
+      [{ label: 'Edit master', run: () => openMaster(sheet.master ?? BUILTIN_MASTER_ID) }],
+      [{ label: 'Add view', sub: tidy([
+        stories.value.map((st) => ({ label: st.name, key: '2D', run: () => addViewToOpenSheet({ kind: 'story', id: st.id }, sheet) })),
+        sections.value.map((sc) => ({ label: sc.name, run: () => addViewToOpenSheet({ kind: 'section', id: sc.id }, sheet) })),
+        views.value.map((v) => ({ label: v.name, run: () => addViewToOpenSheet({ kind: 'view', id: v.id }, sheet) })),
+      ]) }],
       [{ label: 'Fit', key: 'Home', run: fit }],
     ]);
   }

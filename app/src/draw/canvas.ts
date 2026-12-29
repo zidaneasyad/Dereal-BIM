@@ -1,9 +1,10 @@
 /** Two stacked canvases. base: background, backdrop, drawing. live: guides, preview, selection, hover, snap marker. */
 import type { App } from '../app-types';
-import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, HatchRecord, Id, MaterialRecord, LayerRecord, ModelView, SnapHit, ViewState } from '../contracts';
+import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, HatchRecord, Id, MasterRecord, MaterialRecord, LayerRecord, ModelView, SnapHit, ViewState } from '../contracts';
 import { attachedFor, followersOf } from '../core/edit/stretch';
 import { outer, whole } from '../core/group';
 import { resolveTrace } from '../core/stories';
+import { masterHooks } from '../ui/state';
 import { createBackdrop } from './backdrop';
 import type { Picture } from '../core/section';
 import { commands, prepare, toPath2D, type Cmd, type Look, type Sheet } from './paths';
@@ -131,8 +132,14 @@ export function createCanvas(app: App): Canvas {
   const ask = () => { if (!frame && base) frame = requestAnimationFrame(render); };
   const all = () => { dirty = 'all'; liveDue = true; still = null; ask(); };
 
+  const activeMaster = (): MasterRecord | null => {
+    const st = session.stage.value;
+    if (st.at !== 'master') return null;
+    const r = app.store.get(st.master) as MasterRecord | undefined;
+    return r && r.k === 'master' ? r : { k: 'master', id: st.master, name: 'Built-in', order: 0, paper: 'A3', margins: { left: 20, right: 10, top: 10, bottom: 10 }, area: [25, 39, 380, 243] };
+  };
   const look = (): Look => ({
-    scale: session.view.value.scale,
+    scale: session.stage.value.at === 'master' ? 1 : session.view.value.scale,
     style: app.style.value,
     hatchOf(mat) {
       const id = (app.store.get(mat) as MaterialRecord | undefined)?.hatch ?? 'diagonal';
@@ -142,7 +149,7 @@ export function createCanvas(app: App): Canvas {
 
   /** Brings the entries up to date and returns the areas that changed. */
   function refresh(): Box[] {
-    const l = look(), v = session.view.value, inPlan = v.name === 'plan', story = inPlan ? v.story : v.section ?? '', next = new Map<Id, Entry>(), areas: Box[] = [];
+    const m = activeMaster(), l = look(), v = session.view.value, inPlan = !m && v.name === 'plan', story = m ? m.id : inPlan ? v.story : v.section ?? '', next = new Map<Id, Entry>(), areas: Box[] = [];
     const traceId = inPlan && v.traceOn ? resolveTrace(app.store, v.story, v.traceStory) : null;
     const nextTrace: Entry[] = [], nextExtra: Entry[] = [];
     for (const c of app.derive.takeChanged()) for (const b of [c.before, c.after]) if (b) areas.push(b);
@@ -220,8 +227,8 @@ export function createCanvas(app: App): Canvas {
 
   /** Every pass over all elements before the next, so joints and crossings stack the same way everywhere. */
   function draw(ctx: CanvasRenderingContext2D, list: readonly Entry[], v: ViewState, selected: boolean): void {
-    const style: DrawStyle = app.style.value, t = theme(), p = palettes[t], mpp = v.mmPerPixel;
-    const width = (mm: number) => penPx(mm, v.scale, mpp, dpr) * mpp;
+    const style: DrawStyle = app.style.value, t = theme(), p = palettes[t], mpp = v.mmPerPixel, sc = activeMaster() ? 1 : v.scale;
+    const width = (mm: number) => penPx(mm, sc, mpp, dpr) * mpp;
     const alpha = ctx.globalAlpha;
     for (const kind of fillOrder) {
       // A selected floor is only tinted, or it would hide what stands on it.
@@ -241,7 +248,7 @@ export function createCanvas(app: App): Canvas {
       const pen = style.pens[role], w = width(pen.width);
       ctx.strokeStyle = selected && role !== 'problem' ? p.accent : penColour(style, role, t);
       ctx.lineWidth = w;
-      ctx.setLineDash(pen.dash?.map(d => d * v.scale) ?? []);
+      ctx.setLineDash(pen.dash?.map(d => d * sc) ?? []);
       for (const e of list) for (const l of e.lines) if (l.pen === role && !l.over) ctx.stroke(l.path);
       if (role !== 'cut' || !list.some(e => e.inside)) continue;
       // One clip for the whole picture: 300 separate clips would be far too slow.
@@ -267,7 +274,7 @@ export function createCanvas(app: App): Canvas {
     ctx.fillStyle = selected ? p.accent : penColour(style, 'cut', t);
     ctx.textBaseline = 'alphabetic';
     for (const e of list) for (const x of e.texts) {
-      const size = x.size * v.scale;
+      const size = x.size * sc;
       if (size / mpp < 7) continue;
       ctx.save();
       ctx.translate(x.at[0], x.at[1]);
@@ -303,6 +310,15 @@ export function createCanvas(app: App): Canvas {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = palettes[theme()].canvas;
     ctx.fillRect(0, 0, base.width, base.height);
+    const m = activeMaster();
+    if (m) {
+      planView(ctx, v);
+      masterHooks.paintBase?.(ctx, m, v, dpr, ask);
+      draw(ctx, [...entries.values()].filter(e => !away.has(e.id)), v, false);
+      ctx.restore();
+      if (areas === 'all') { cost = performance.now() - start; count = entries.size; }
+      return;
+    }
     backdrop.paint(ctx, v);
     planView(ctx, v);
     segments = 0;
@@ -495,6 +511,8 @@ export function createCanvas(app: App): Canvas {
     for (const m of state.marks ?? []) marker(ctx, p, X(m[0]), Y(m[1]), null, false);
     if (state.tool && state.snap) marker(ctx, p, X(state.snap.at[0]), Y(state.snap.at[1]), state.snap.label ?? state.snap.kind, false);
     if (state.tool && state.copying) { const pt = state.snap?.at ?? state.cursor; if (pt) plusBadge(ctx, p, X(pt[0]) + 14, Y(pt[1]) + 14); }
+    const am = activeMaster();
+    if (am) masterHooks.paintLive?.(ctx, am, v, p, X, Y, !!state.tool);
   }
 
   function sharpen(): void { sharpTimer = 0; still = null; dirty = 'all'; drawn = null; liveDue = true; ask(); }
@@ -504,7 +522,7 @@ export function createCanvas(app: App): Canvas {
     frame = 0;
     const v = session.view.value;
     // While a sheet is open these canvases are the sheet's.
-    if (session.stage.value.at === 'sheet' || (v.name !== 'plan' && v.name !== 'section') || !base.width || !base.height) return;
+    if (session.stage.value.at === 'sheet' || (session.stage.value.at !== 'master' && v.name !== 'plan' && v.name !== 'section') || !base.width || !base.height) return;
     if (model || restyle) {
       const areas = refresh();
       if (restyle) dirty = 'all';
@@ -560,7 +578,7 @@ export function createCanvas(app: App): Canvas {
       scale = v.scale; story = v.story; section = v.section; name = v.name; traceOn = v.traceOn; traceStory = v.traceStory; showAbove = v.showAbove;
       ask();
     });
-    session.stage.subscribe(() => { drawn = null; all(); });
+    session.stage.subscribe(() => { model = restyle = true; styleRev++; drawn = null; all(); });
     app.sections.ready.subscribe(() => { model = true; all(); });
     app.style.subscribe(s => { if (s !== style) { style = s; styleRev++; restyle = true; all(); } });
     app.store.onCommit(c => {
@@ -570,7 +588,7 @@ export function createCanvas(app: App): Canvas {
       for (const [id, { before, after }] of c.changes) {
         const k = (after ?? before)!.k;
         if (k === 'material' || k === 'hatch') { styleRev++; restyle = true; }
-        else if (k === 'layer' || k === 'story') restyle = true;
+        else if (k === 'layer' || k === 'story' || k === 'master') { restyle = true; dirty = 'all'; }
         else if (after && 'shape' in after) touched.push(id);
       }
       if (touched.length && touched.length <= 24) {

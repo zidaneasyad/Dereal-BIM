@@ -7,9 +7,9 @@ import { ensureDefaults } from '../../library/start';
 const KIND = 'text';
 /** A new line: a real one, or "|" typed in a one-line field. */
 const lines = (el: ResolvedElement) => String(el.set.text).split(/\n|\|/);
-/** The box as it looks at 1:50, only for clicking on it. */
+/** The box as it looks at 1:50 (or 1:1 on paper for master layouts), only for clicking on it. */
 function corners(el: ResolvedElement): Pt[] {
-  const s = el.shape as { at: Pt; angle?: number }, a = (s.angle ?? 0) * Math.PI / 180, size = (el.set.size as number) * 50, l = lines(el);
+  const s = el.shape as { at: Pt; angle?: number }, a = (s.angle ?? 0) * Math.PI / 180, k = el.set.onPaper || el.set.anchor ? 1 : 50, size = (el.set.size as number) * k, l = lines(el);
   const w = Math.max(1, ...l.map(t => t.length)) * size * 0.55, x = el.set.align === 'left' ? 0 : el.set.align === 'right' ? -w : -w / 2;
   const y0 = -(l.length - 1) * size * 1.45 - size * 0.3, y1 = size;
   return ([[x, y0], [x + w, y0], [x + w, y1], [x, y1]] as const).map(([px, py]) => [s.at[0] + px * Math.cos(a) - py * Math.sin(a), s.at[1] + px * Math.sin(a) + py * Math.cos(a)]);
@@ -22,6 +22,10 @@ const spec: ModuleSpec = {
     { key: 'size', type: 'mm', initial: 2.5, min: 1, max: 50, group: 'look' },
     { key: 'align', type: 'choice', choices: ['left', 'centre', 'right'], initial: 'left', group: 'look' },
     { key: 'bold', type: 'yes-no', initial: false, group: 'look' },
+    { key: 'colour', type: 'text', initial: '#161617', group: 'look' },
+    { key: 'anchor', type: 'object', initial: '', group: 'shape' },
+    { key: 'fitTo', type: 'object', initial: '', group: 'shape' },
+    { key: 'onPaper', type: 'yes-no', initial: false, group: 'shape' },
   ],
   place(el) {
     const c = corners(el), xs = c.map(p => p[0]), ys = c.map(p => p[1]);
@@ -57,7 +61,8 @@ const spec: ModuleSpec = {
       if (layer?.hidden || layer?.locked) return no('locked', `The layer ${layer.name} is hidden or locked.`);
       ensureDefaults(tx, spec);
       const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
-      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'point', at: a.at as Pt, ...(a.angle && { angle: a.angle }) }, set });
+      const finalSet = look.store.get(story)?.k === 'master' ? { ...set, onPaper: true } : set;
+      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'point', at: a.at as Pt, ...(a.angle && { angle: a.angle }) }, set: finalSet });
     }),
   ],
   tools: [{

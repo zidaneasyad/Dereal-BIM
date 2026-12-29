@@ -6,12 +6,12 @@ import { sortedStories, storyComboOf, storyTypeOf } from '../core/stories';
 import { STORY_DEFAULTS } from '../library/start';
 import { bands } from './docks';
 import { Icon } from './icons';
-import { context, navSettings, sheet as sheetPart } from './later';
+import { context, masterUi, navSettings, sheet as sheetPart } from './later';
 import type { NavContextRequest } from './context';
 import { NameLine, VIEW, lookNow } from './lists';
 import type { PublisherDraft } from './sheet';
 import { fit } from './stage';
-import { activePublisher, app, applyCombo, call, fold, has, inSection, isOpen, live, menu, modelView, onSheet, openSaved, openSection, openView, publishers, rev, run, sections, session, setting, sheets, show, size, stories, storyId, viewName, views } from './state';
+import { activePublisher, app, applyCombo, BUILTIN_MASTER_ID, call, fold, has, inSection, isOpen, live, masters, menu, modelView, nextAct, onSheet, openMaster, openSaved, openSection, openView, publishers, rev, run, sections, session, setting, sheets, show, size, stories, storyId, viewName, views } from './state';
 import type { LayoutItem } from './to-layout';
 import { itemOf, use } from './tools';
 
@@ -19,7 +19,7 @@ const NAV_KEY = 'bim-studio.nav';
 const folded = signal<{ readonly [g: string]: boolean }>((() => {
   try { return JSON.parse(localStorage.getItem(NAV_KEY) ?? '{}'); } catch { return {}; }
 })());
-const isGroupOpen = (id: string) => folded.value[id] !== false;
+const isGroupOpen = (id: string) => (id === 'masters' ? folded.value[id] === true : folded.value[id] !== false);
 function toggleGroup(id: string) {
   folded.value = { ...folded.value, [id]: !isGroupOpen(id) };
   try { localStorage.setItem(NAV_KEY, JSON.stringify(folded.value)); } catch { /* kept for this window */ }
@@ -136,7 +136,10 @@ function SavedRow({ r, list }: { r: Saved; list: readonly Saved[] }) {
   const now = !activePublisher.value && r.id === (onSheet.value ?? openView.value), at = list.indexOf(r), k = r.k, ref = { [k]: r.id };
   const says = r.k === 'view' ? (r.view === '3d' ? VIEW[r.view] : `${VIEW[r.view]} · 1:${r.scale}`) : `${r.paper}${r.portrait ? ' P' : ''}`;
   const open = unfolded.value === r.id, ns = open ? navSettings.value : null;
-  const move = (by: number) => run(call(`${k}.order`, { ...ref, order: at + by }));
+  const move = (by: number) => {
+    run(call(`${k}.order`, { ...ref, order: at + by }));
+    if (k === 'sheet') nextAct.value = { label: 'Renumber layouts', run: () => masterUi.call((mu) => mu.renumberLayouts()) };
+  };
   if (naming.value === r.id) return <NameLine start={r.name} label="Name" done={(name) => { naming.value = null; if (name && name !== r.name) run(call(`${k}.rename`, { ...ref, name })); }} />;
   const onKey = (e: KeyboardEvent) => {
     if (!e.altKey || !has(`${k}.order`)) return;
@@ -307,6 +310,12 @@ export function Navigator() {
       addTip="New layout" onAdd={has('sheet.new') ? () => { naming.value = '+sheet'; } : undefined}>
       {sheetList.map((s) => <SavedRow key={s.id} r={s} list={sheetList} />)}
       {naming.value === '+sheet' && createSaved('sheet', 'Denah', () => ({}), 'Layout name')}
+      <div class="in">
+        <Group id="masters" title="Masters" count={masters.value.length} addTip="New master"
+          onAdd={() => masterUi.call((mu) => { const nid = mu.duplicateMaster(BUILTIN_MASTER_ID); if (nid) openMaster(nid); })}>
+          {masterUi.value && <masterUi.value.MastersList />}
+        </Group>
+      </div>
     </Group>
 
     <Group id="publishers" title="Publisher sets" count={pubList.length} addTip="New publisher set" onAdd={addPublisher}>

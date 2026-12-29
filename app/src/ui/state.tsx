@@ -1,7 +1,7 @@
 import { batch, computed, effect, signal, Signal, type ReadonlySignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import type { App } from '../app-types';
-import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Grip, Id, LayerComboRecord, LayerRecord, Mm, PublisherRecord, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, ViewRecord, ViewState, Watchable } from '../contracts';
+import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Grip, Id, LayerComboRecord, LayerRecord, MasterRecord, Mm, Pt, PublisherRecord, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, ViewRecord, ViewState, Watchable } from '../contracts';
 import { outer } from '../core/group';
 import { allLooks } from '../core/looks';
 import { sum } from '../core/num';
@@ -101,10 +101,31 @@ export const viewName = computed(() => live(session.view).value.name);
 export const scale = computed(() => live(session.view).value.scale);
 export const storyId = computed(() => live(session.view).value.story);
 export const onSheet = computed(() => { const s = live(session.stage).value; return s.at === 'sheet' ? s.sheet : null; });
+/** Lazy hooks filled when ui/master.tsx loads, keeping master editor code out of the first download. */
+export const masterHooks: {
+  paintBase?: (ctx: CanvasRenderingContext2D, m: MasterRecord, v: ViewState, dpr: number, ask: () => void) => void;
+  paintLive?: (ctx: CanvasRenderingContext2D, m: MasterRecord, v: ViewState, p: { readonly accent: string; readonly handle: string }, X: (x: number) => number, Y: (y: number) => number, tool: boolean) => void;
+  within?: (m: MasterRecord) => { readonly points: readonly Pt[]; readonly lines: readonly never[]; at(): readonly never[] };
+  press?: (m: MasterRecord, p: Pt, r: number) => boolean;
+} = {};
+export const onMaster = computed(() => { const s = live(session.stage).value; return s.at === 'master' ? s.master : null; });
+export const BUILTIN_MASTER_ID: Id = 'm-default';
+const DEFAULT_MASTER: MasterRecord = { k: 'master', id: BUILTIN_MASTER_ID, name: 'Built-in', order: 0, paper: 'A3', margins: { left: 20, right: 10, top: 10, bottom: 10 }, area: [25, 39, 380, 243] };
+const masterRecords = records<MasterRecord>('master');
+export const masters = computed(() => {
+  const list = [...masterRecords.value].sort(byOrder);
+  return list.some((m) => m.id === BUILTIN_MASTER_ID) ? list : [DEFAULT_MASTER, ...list];
+});
+export const openMaster = (id: Id) => {
+  leave();
+  keepPlan();
+  for (let i = 0; i < 99 && app.tools.state.value.tool; i++) app.tools.key('Escape');
+  batch(() => { menu.value = null; palette.value = null; activePublisher.value = null; openView.value = null; session.select([], 'replace'); session.setStage({ at: 'master', master: id }); });
+};
 /** The section or elevation on screen. */
 export const inSection = computed(() => { const v = live(session.view).value; return v.name === 'section' && !onSheet.value ? v.section ?? null : null; });
 /** A flat drawing of the model is on screen: the plan, a section or an elevation. */
-export const inPlan = computed(() => (viewName.value === 'plan' || viewName.value === 'section') && !onSheet.value);
+export const inPlan = computed(() => (viewName.value === 'plan' || viewName.value === 'section' || !!onMaster.value) && !onSheet.value);
 export const sections = computed(() => {
   rev.value;
   return allLooks(app.store, app.host).map(({ id, looks }) => {
@@ -192,7 +213,7 @@ export function goBack() {
 }
 /** The place in the model before a layout was opened. On a layout the view counts in mm of paper. */
 export let modelView: ViewState | null = null;
-const keepPlan = () => { if (!onSheet.value && viewName.value !== 'section') modelView = session.view.value; };
+const keepPlan = () => { if (!onSheet.value && !onMaster.value && viewName.value !== 'section') modelView = session.view.value; };
 /** The section on screen was deleted: back to the plan. */
 function toPlanWhenGone() {
   const v = session.view.value;

@@ -5,12 +5,12 @@ import { ProjectCorner, TopDock, TwoVersions, ViewDock, bands } from './docks';
 import { Home } from './home';
 import { Icon } from './icons';
 import { listen } from './keys';
-import { context, library, settings, sheet } from './later';
+import { context, library, masterUi, settings, sheet } from './later';
 import { Navigator } from './navigator';
 import { ElementPanel, panelShown } from './panel';
 import { Palette } from './palette';
 import { SelectBox, Stage, Tracker, swallowNext } from './stage';
-import { atHome, closeLibrary, fold, gear, inLibrary, isOpen, menu, nextAct, onSheet, say, setting, size, start, type Menu } from './state';
+import { atHome, closeLibrary, fold, gear, inLibrary, isOpen, menu, nextAct, onMaster, onSheet, say, setting, size, start, type Menu } from './state';
 
 /** The one panel: settings of the app, the library, or of what I draw or selected. */
 function Panel() {
@@ -21,7 +21,7 @@ function Panel() {
       style={{ [side]: '8px', top: `${top}px` }} onClick={() => fold('props')}><Icon name="chev" small /></button>;
   }
   // A part that is still being fetched leaves what was there, never an empty panel.
-  const Body = lib ? lib.LibraryPanel : own ? own.SettingsPanel : onSheet.value ? sheet.value?.SheetPanel : panelShown.value ? ElementPanel : null;
+  const Body = lib ? lib.LibraryPanel : own ? own.SettingsPanel : onMaster.value ? masterUi.value?.MasterPanel : onSheet.value ? sheet.value?.SheetPanel : panelShown.value ? ElementPanel : null;
   if (!Body) return null;
   return <aside id="panel" class="surface g2 pop" aria-label={lib ? 'Library' : own ? 'Settings' : 'Element settings'} style={{ [side]: '16px', top: `${top}px`, maxHeight: `${h - top - bands.value.bottom}px` }}>
     <Body />

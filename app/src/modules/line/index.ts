@@ -25,6 +25,10 @@ const spec: ModuleSpec = {
   settings: [
     { key: 'pen', type: 'choice', choices: Object.keys(PENS), initial: 'thin', group: 'look' },
     { key: 'divides', type: 'yes-no', initial: false, group: 'shape' },
+    { key: 'width', type: 'mm', initial: 0.18, min: 0.05, max: 10, group: 'look' },
+    { key: 'colour', type: 'text', initial: '#161617', group: 'look' },
+    { key: 'anchor', type: 'object', initial: '', group: 'shape' },
+    { key: 'anchors', type: 'object', initial: null, group: 'shape' },
   ],
   place(el) {
     const p = piecesIn(el.shape);
@@ -46,8 +50,8 @@ const spec: ModuleSpec = {
       if (bad) return bad;
       const layer = look.store.get(a.layer ?? spec.defaultLayer) as LayerRecord | undefined;
       if (layer?.hidden || layer?.locked) return no('locked', `The layer ${layer.name} is hidden or locked.`);
-      const pts = a.path as Pt[], turns = (a.turns ?? []) as number[];
-      if (pts.length < 2 || pts.some((p, i) => i > 0 && gap(p, pts[i - 1]!) < 1)) return no('zero-size', 'A line needs two different points.');
+      const pts = a.path as Pt[], turns = (a.turns ?? []) as number[], onMaster = look.store.get(a.story)?.k === 'master';
+      if (pts.length < 2 || pts.some((p, i) => i > 0 && gap(p, pts[i - 1]!) < (onMaster ? 0.2 : 1))) return no('zero-size', 'A line needs two different points.');
       if (!Array.isArray(turns) || turns.some(t => typeof t !== 'number' || !(Math.abs(t) <= 340))) return no('bad-argument', 'turns is one number per piece, from -340 to 340.');
       ensureDefaults(tx, spec);
       const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;

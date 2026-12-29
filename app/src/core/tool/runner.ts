@@ -53,7 +53,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   const state = signal<ToolState>(IDLE);
   const look: ModelView = Object.defineProperties(createLook(store, derive, host), {
     within: { get: () => within?.() ?? null },
-    story: { get: () => { const v = session()?.view.value; return v?.name === 'section' ? undefined : v?.story; } },
+    story: { get: () => { const st = session()?.stage.value; if (st?.at === 'master') return st.master; const v = session()?.view.value; return v?.name === 'section' ? undefined : v?.story; } },
     traceStory: { get: () => { const v = session()?.view.value; return v?.name === 'plan' && v.traceOn ? resolveTrace(store, v.story, v.traceStory) : null; } },
   });
   let spec: ToolSpec | null = null;
@@ -287,7 +287,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     const baseSet = settings(), set = canCopy() ? { ...baseSet, set: { ...baseSet.set, keep: isCopy() } } : baseSet;
     return { points, parts: p, numbers: n, chain, sides: [...sides], settings: set, story: storyNow(), selection, attached };
   }
-  function storyNow(): Id { const v = session()?.view.value; return (v?.name === 'section' && v.section) || v?.story || [...store.project.records.values()].find(r => r.k === 'story')?.id || ''; }
+  function storyNow(): Id { const st = session()?.stage.value; if (st?.at === 'master') return st.master; const v = session()?.view.value; return (v?.name === 'section' && v.section) || v?.story || [...store.project.records.values()].find(r => r.k === 'story')?.id || ''; }
 
   function show(): void {
     const s = now();

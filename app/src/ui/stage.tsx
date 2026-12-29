@@ -13,7 +13,7 @@ import { bands, sizes } from './docks';
 import { context, library, settings, sheet, toLayout } from './later';
 import { begin, clearWay, extras } from './palette';
 import { panelShown } from './panel';
-import { app, boxFrom, gear, human, inPlan, inSection, isOpen, layers, leave, live, onSheet, openSection, palette, registerFit, rev, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
+import { app, boxFrom, gear, human, inPlan, inSection, isOpen, layers, leave, live, masterHooks, masters, onMaster, onSheet, openSection, palette, registerFit, rev, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
 import { applyTo, itemOf, pickUp, focusWords, stop } from './tools';
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -74,7 +74,12 @@ export function fit() {
     return;
   }
   const boxes: Box[] = [];
+  const master = masters.value.find((m) => m.id === onMaster.value);
   if (sheet) boxes.push([0, 0, ...paperSize(sheet)]);
+  else if (master) {
+    const [a, b] = master.paper === 'custom' && master.size ? master.size : paperSize({ paper: master.paper === 'custom' ? 'A3' : master.paper, portrait: master.portrait });
+    boxes.push([0, 0, a, b]);
+  }
   else if (inSection.value && !chosen.some((id) => app.store.element(id)?.story === inSection.value)) {
     const b = app.sections.now()?.box;
     if (b) boxes.push([b[0] - 1500 - 26 * v.scale, b[1] - 5 * v.scale, b[2] + 1500, b[3] + 5 * v.scale]);
@@ -118,7 +123,12 @@ function follow(shift: boolean): boolean {
 
 const geo = { ...band, ...region };
 export const model = (): ModelView => {
-  const v = session.view.value, within = app.sections.within();
+  const v = session.view.value, mid = onMaster.value;
+  if (mid) {
+    const m = masters.value.find((x) => x.id === mid);
+    return { store: app.store, derive: app.derive, modules: app.host.modules, geo, num, within: m ? masterHooks.within?.(m) ?? null : null, story: mid } as unknown as ModelView;
+  }
+  const within = app.sections.within();
   const traceStory = v.name === 'plan' && v.traceOn ? resolveTrace(app.store, v.story, v.traceStory) : null;
   return { store: app.store, derive: app.derive, modules: app.host.modules, geo, num, within, ...(v.name === 'plan' && { story: v.story, traceStory }) } as unknown as ModelView;
 };
@@ -191,6 +201,10 @@ function press(e: PointerEvent) {
   const p = ground(e.clientX, e.clientY), twice = e.timeStamp - last.t < 380 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6;
   last = { t: e.timeStamp, x: e.clientX, y: e.clientY };
   if (onSheet.value) { if (p) sheetCanvas?.press(p, twice); return; }
+  if (onMaster.value && !toolId.value && p) {
+    const m = masters.value.find((x) => x.id === onMaster.value);
+    if (m && masterHooks.press?.(m, p, 7 * session.view.value.mmPerPixel)) return;
+  }
   if (twice && viewName.value === 'plan' && openLine()) return;
   if (toolId.value) { if (follow(e.shiftKey)) { app.tools.click({ ctrl: e.ctrlKey }); space?.settle(); focusWords(); } return; }
   if (!inPlan.value) {
@@ -306,8 +320,8 @@ export function Stage() {
     // When an action ends, or the selection changes, the resting mouse shows what the next click does.
     effect(() => { toolId.value; live(session.selection).value; live(session.suspended).value; rev.value; untracked(() => hover(false)); });
     effect(() => { if (onSheet.value && sheet.value) untracked(() => { sheetCanvas ??= sheet.value!.createSheetCanvas(app, base.current!, top.current!); }); });
-    // A layout opens fitted.
-    effect(() => { if (onSheet.value) queueMicrotask(fit); });
+    // A layout or master opens fitted.
+    effect(() => { if (onSheet.value || onMaster.value) queueMicrotask(fit); });
   }, []);
   return <div ref={box} id="stage" class={toolId.value ? 'drawing' : ''}
     onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onPointerLeave={() => { mouse.over = false; hover(false); }} onContextMenu={(e) => e.preventDefault()}>

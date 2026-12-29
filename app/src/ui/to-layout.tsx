@@ -2,7 +2,7 @@
 import type { CommandCall, Id, Json, SheetRecord, StoryRecord, ViewRecord } from '../contracts';
 import { allLooks } from '../core/looks';
 import { autoViewName, findMatchingView, nextSheetNumber, planSheetLayout, type ViewSnapshot } from '../sheet/layout';
-import { frameRect, PAPER, paperSize } from '../sheet/paper';
+import { drawingArea, frameRect, PAPER, paperSize } from '../sheet/paper';
 import { lookNow } from './lists';
 import { app, call, combo, layers, menu, openSaved, pendingFrame, rev, run, say, session, sheets, views } from './state';
 import './to-layout.css';
@@ -35,12 +35,12 @@ const freeName = (base: string, used: readonly string[]) => {
 
 /** Small crisp SVG thumbnail of one layout paper: frame, title strip and placed views. */
 export function PaperThumb({ sheet }: { sheet: SheetRecord }) {
-  const [w, h] = paperSize(sheet), [fx, fy, fw, fh] = frameRect(sheet, app.store.project);
+  const [w, h] = paperSize(sheet), [fx, fy, fw, fh] = frameRect(sheet, app.store.project), [ax, ay, aw, ah] = drawingArea(sheet, app.store.project);
   const Y = (y: number, bh = 0) => h - y - bh;
   return <svg class="paper-pic" viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
     <rect x={0.5} y={0.5} width={w - 1} height={h - 1} class="pp-bg" />
     <rect x={fx} y={Y(fy, fh)} width={fw} height={fh} class="pp-fr" />
-    <rect x={fx} y={Y(fy, 20)} width={fw} height={20} class="pp-tb" />
+    <rect x={ax} y={Y(ay, ah)} width={aw} height={ah} class="pp-tb" />
     {sheet.placed.map((p) => (
       <rect key={p.key} x={p.at[0]} y={Y(p.at[1], p.size[1])} width={p.size[0]} height={p.size[1]} class="pp-v" />
     ))}

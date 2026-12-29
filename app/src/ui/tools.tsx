@@ -1,7 +1,7 @@
 import { batch, computed, signal } from '@preact/signals';
 import type { Grip, Id, Kind, Shape, ToolInput, ToolSpec } from '../contracts';
 import { nextWay } from '../core/tool/runner';
-import { app, call, gear, has, human, inSection, menu, modelView, nextAct, onSheet, palette, returnToPlan, run, say, selected, session, stories, toolId, viewName } from './state';
+import { app, call, gear, has, human, inSection, menu, modelView, nextAct, onMaster, onSheet, palette, returnToPlan, run, say, selected, session, stories, toolId, viewName } from './state';
 
 /** Name, key and icon. The arrays below are the fixed order of the dock: one array is one button, null is a divider. */
 const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]> = {
@@ -82,6 +82,7 @@ const fits = (item: Item) => { const on = bases(item); return !on || selectedBas
 const NOTES = ['dimension', 'text', 'line', 'fill'];
 export function usable(item: Item): boolean {
   if (onSheet.value) return false;
+  if (onMaster.value) return item.draws ? ['line', 'fill', 'text'].includes(item.id) : fits(item);
   // What 3D doesn't show can't be drawn there either.
   const section = inSection.value;
   if (section) return item.draws ? NOTES.includes(item.id) : selected.value.every((e) => e.story === section) && fits(item);

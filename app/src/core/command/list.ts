@@ -1,4 +1,4 @@
-import type { AnyRecord, ArgDef, Attached, Box, CommandApi, CommandSpec, CompositeRecord, DataRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, Id, Json, LayerComboRecord, LayerRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingKey, Settings, SheetRecord, StoryRecord, StoryType, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
+import type { AnyRecord, ArgDef, Attached, Box, CommandApi, CommandSpec, CompositeRecord, DataRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, Id, Json, LayerComboRecord, LayerRecord, MasterRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingKey, Settings, SheetRecord, StoryRecord, StoryType, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
 import { STORY_DEFAULTS, STORY_TYPES } from '../../library/start';
 import { band } from '../geo/band';
 import { copier, make, release } from '../group';
@@ -144,6 +144,15 @@ function nextNumber(list: readonly SheetRecord[]): string {
   let n = Number(m[2]), t: string;
   do t = m[1] + String(++n).padStart(m[2]!.length, '0'); while (used.includes(t));
   return t;
+}
+const BUILTIN_ID = 'm-default';
+function nextMasterNumber(list: readonly SheetRecord[], m: MasterRecord | null): string {
+  const u = m?.numbering;
+  if (!u) return nextNumber(list);
+  const used = list.map(s => s.number), pad = u.pad ?? 3, step = Math.max(1, u.step || 1);
+  let n = u.start || 1;
+  while (used.includes(u.prefix + String(n).padStart(pad, '0'))) n += step;
+  return u.prefix + String(n).padStart(pad, '0');
 }
 /** Around these elements, or around everything visible on a story. */
 export function modelBox(look: ModelView, story?: Id, ids?: readonly Id[]): Box | null {
@@ -515,10 +524,14 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
     })),
 
     // ── sheets
-    model('sheet.new', 'name?:text number?:text paper?:choice=A4|A3|A2|A1|A0 portrait?:yes-no', (tx, a, look) => {
+    model('sheet.new', 'name?:text number?:text paper?:choice=A4|A3|A2|A1|A0 portrait?:yes-no master?:text', (tx, a, look) => {
       const list = all<SheetRecord>(look, 'sheet').sort(byOrder), last = list.at(-1);
       if (a.number && list.some(s => s.number === a.number)) return no('bad-argument', `There already is a sheet ${a.number}. Choose another number.`);
-      put(tx, { k: 'sheet', id: tx.newId('p'), number: a.number || nextNumber(list), name: a.name || 'Denah', order: nextOrder(list), paper: a.paper ?? last?.paper ?? 'A3', ...((a.portrait ?? last?.portrait) && { portrait: true }), placed: [] });
+      const mId: Id | undefined = a.master ?? last?.master;
+      const m = mId && mId !== BUILTIN_ID ? look.store.get(mId) as MasterRecord | undefined : undefined;
+      const paper = a.paper ?? (m?.paper && m.paper !== 'custom' ? m.paper : last?.paper ?? 'A3');
+      const portrait = a.portrait ?? (m ? m.portrait : last?.portrait);
+      put(tx, { k: 'sheet', id: tx.newId('p'), number: a.number || nextMasterNumber(list, m ?? null), name: a.name || 'Denah', order: nextOrder(list), paper, ...(portrait && { portrait: true }), ...(mId && mId !== BUILTIN_ID && { master: mId }), placed: [] });
     }),
     model('sheet.rename', 'sheet:text name?:text number?:text paper?:choice=A4|A3|A2|A1|A0 portrait?:yes-no', onSheet((tx, s, a, look) => {
       if (a.number && all<SheetRecord>(look, 'sheet').some(x => x.id !== s.id && x.number === a.number)) return no('bad-argument', `There already is a sheet ${a.number}. Choose another number.`);
@@ -632,6 +645,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
     inWindow('session', 'view.snap', 'on:yes-no', (a, app) => app.setSnap(a.on)),
     inWindow('session', 'group.suspend', 'on:yes-no', (a, app) => app.suspendGroups(a.on)),
     inWindow('session', 'sheet.open', 'sheet:text', (a, app) => { const s = find<SheetRecord>(base, 'sheet', a.sheet); return failed(s) ? s : app.setStage({ at: 'sheet', sheet: s.id }); }),
+    inWindow('session', 'master.open', 'master:text', (a, app) => app.setStage({ at: 'master', master: a.master })),
     inWindow('session', 'edit.undo', '', () => base.store.undo() ? undefined : no('nothing-to-undo', 'There is nothing to undo.')),
     inWindow('session', 'edit.redo', '', () => base.store.redo() ? undefined : no('nothing-to-undo', 'There is nothing to redo.')),
     inWindow('session', 'edit.pickUp', 'el:element', (a, app) => {

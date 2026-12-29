@@ -28,6 +28,8 @@ const spec: ModuleSpec = {
     { key: 'pattern', type: 'choice', choices: ['solid', 'diagonal', 'cross', 'concrete', 'brick', 'dots'], initial: 'diagonal', group: 'look' },
     { key: 'material', type: 'material', initial: 'm-beton', group: 'look' },
     { key: 'outline', type: 'yes-no', initial: true, group: 'look' },
+    { key: 'colour', type: 'text', initial: '', group: 'look' },
+    { key: 'anchor', type: 'object', initial: '', group: 'shape' },
   ],
   place(el) { return { box: boxOf(regionOf(el.shape)[0]!), z: [0, 0], offers: {} }; },
   build(el) {
@@ -62,7 +64,8 @@ const spec: ModuleSpec = {
         if (!old.pts.some(q => same(q, path[1]!))) tx.patchShape(el.id, { outline: { pts: [...old.pts, path[1]!], ...(old.turns && { turns: [...old.turns, 0] }) } });
         return;
       }
-      if (pts.length < 3 || Math.abs(loopArea(piecesOf({ pts }, true))) < 1e4) return no('zero-size', 'A fill needs three corners that are not in one line.');
+      const onMaster = look.store.get(a.story)?.k === 'master';
+      if (pts.length < 3 || Math.abs(loopArea(piecesOf({ pts }, true))) < (onMaster ? 1 : 1e4)) return no('zero-size', 'A fill needs three corners that are not in one line.');
       ensureDefaults(tx, spec);
       const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
       tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'area', outline: { pts } }, set });

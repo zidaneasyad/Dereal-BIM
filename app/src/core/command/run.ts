@@ -67,8 +67,8 @@ function resolveArg(d: ArgDef, v: unknown, args: Record<string, any>, look: Mode
     }
     case 'layer': case 'material': case 'composite': case 'story': {
       const r = [...look.store.project.records.values()].find(x => x.k === d.type && (x.id === v || ('name' in x && x.name === v)));
-      // Notes drawn in a section have that section as their story.
-      if (!r && d.type === 'story' && look.modules.get(look.store.element(String(v))?.k ?? '')?.offers.includes('looks')) return { value: v as Id };
+      // Notes drawn in a section or on a master layout have that record as their story.
+      if (!r && d.type === 'story' && (look.modules.get(look.store.element(String(v))?.k ?? '')?.offers.includes('looks') || look.store.get(String(v))?.k === 'master')) return { value: v as Id };
       return r ? { value: r.id } : no('not-found', `There is no ${d.type} ${JSON.stringify(v)}.`);
     }
     case 'settings': return v && typeof v === 'object' && !Array.isArray(v) ? { value: v as Json } : bad('must be a list of names and values.');

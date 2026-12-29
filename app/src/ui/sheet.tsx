@@ -3,12 +3,13 @@ import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import type { ArgValue, Id, PublisherRecord, SheetRecord, ViewRecord } from '../contracts';
 import { chosen, panning, placing } from '../sheet/canvas';
+import { ensureMasterCommands, fieldsInMaster, missingFields, resolveMaster } from '../sheet/master';
 import { PAPER, projectFields, titleFields } from '../sheet/paper';
 import { extent, fit3dFrame, problemsOn, scaleOf } from '../sheet/view';
 import { Field, Num, Option, Pick, Row, Seg, Switch } from './fields';
 import { Icon } from './icons';
-import { toLayout } from './later';
-import { app, call, fold, labelOf, menu, onSheet, parseDeg, rev, run, say, sections, setting, sheets, stories, toggleMenu, views } from './state';
+import { masterUi, toLayout } from './later';
+import { app, BUILTIN_MASTER_ID, call, fold, labelOf, masters, menu, onSheet, openMaster, parseDeg, rev, run, say, sections, setting, sheets, stories, toggleMenu, views } from './state';
 import './sheet.css';
 
 export { chosen, createSheetCanvas, panning, placing } from '../sheet/canvas';
@@ -125,10 +126,25 @@ export function SheetPanel() {
   rev.value;
   const sheet = sheets.value.find((s) => s.id === onSheet.value);
   if (!sheet) return null;
+  ensureMasterCommands(app.commands.specs);
   const id = sheet.id, fields = titleFields(app.store.project, sheet, ''), shared = projectFields(app.store.project);
+  const activeMaster = resolveMaster(app.store.project, sheet);
+  const usedFields = fieldsInMaster(app.store.project, activeMaster);
+  const emptyFields = missingFields(app.store.project, activeMaster, sheet, '');
+  const customKeys = usedFields.filter((k) => !['project', 'client', 'drawnBy', 'drawing', 'name', 'number', 'scale', 'date', 'sheetOf'].includes(k));
   const change = (cmd: string, args: { readonly [arg: string]: ArgValue }) => run(call(cmd, { sheet: id, ...args }));
+  const switchMaster = (masterId: Id) => {
+    const before = new Map(sheet.placed.map((p) => [p.key, p.at.join(',') + '|' + p.size.join(',')]));
+    const res = change('sheet.master', { master: masterId });
+    if (res?.ok) {
+      const after = sheets.value.find((s) => s.id === id);
+      const moved = after ? after.placed.filter((p) => before.get(p.key) !== p.at.join(',') + '|' + p.size.join(',')).length : 0;
+      if (moved) say.value = `${moved} view${moved > 1 ? 's' : ''} moved inside the new drawing area.`;
+    }
+  };
   const title = (values: { readonly [k: string]: string | boolean | null }) => change('sheet.title', { values });
   const used = placedMap();
+  const MT = masterUi.value?.MasterThumb;
   const add = <Part title="Views">
     <div class="sheet-add">
       <button class="act main g2" onClick={(e) => openAddViewMenu(e.currentTarget, sheet)}>Add view</button>
@@ -146,6 +162,18 @@ export function SheetPanel() {
     {chosen.value && <Frame sheet={sheet} frameKey={chosen.value} />}
     {panning.value && <p class="hint">Click to take hold of the drawing, then click to put it down.</p>}
     {sheet.placed.length > 0 && add}
+    <Part title="Master">
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }}>
+        {masters.value.map((m) => {
+          const on = (sheet.master ?? BUILTIN_MASTER_ID) === m.id;
+          return <button key={m.id} class="btn g2" style={{ width: '64px', height: '48px', padding: '3px', background: 'var(--field)', border: on ? '1.5px solid var(--accent)' : '1px solid var(--divider)', flexDirection: 'column', gap: '2px' }}
+            aria-label={m.name} aria-pressed={on} data-tip={m.name} onClick={() => switchMaster(m.id)}>
+            {MT ? <MT master={m} sheet={sheet} /> : <span style={{ fontSize: '10px' }}>{m.name}</span>}
+          </button>;
+        })}
+      </div>
+      <button class="act g2" onClick={() => openMaster(sheet.master ?? BUILTIN_MASTER_ID)}>Edit master</button>
+    </Part>
     <Part title="This layout">
       <Words key={`${id}name`} label="Name" value={sheet.name} set={(name) => { if (name) change('sheet.rename', { name }); }} />
       <Words key={`${id}number`} label="Number" value={sheet.number} set={(number) => change('sheet.rename', { number })} />
@@ -162,6 +190,10 @@ export function SheetPanel() {
       {([['project', 'Project'], ['client', 'Client'], ['drawnBy', 'Drawn by']] as const).map(([key, label]) =>
         <Words key={key} label={label} value={String(shared[key] ?? (key === 'project' ? app.store.project.header.name : ''))}
           set={(v) => run(call('sheet.project', { values: { [key]: v || null } }))} />)}
+      {customKeys.map((key) =>
+        <Words key={key} label={key[0]!.toUpperCase() + key.slice(1)} value={String(shared[key] ?? '')}
+          set={(v) => run(call('sheet.project', { values: { [key]: v || null } }))} />)}
+      {emptyFields.length > 0 && <p style={{ fontSize: '11px', opacity: 0.7 }}>Empty: {emptyFields.join(', ')}</p>}
     </Part>
     <div class="pdf"><button class="act main g2" disabled={busy.value} onClick={() => publishPdf(sheet)}>{busy.value ? 'Making the PDF' : 'PDF'}</button></div>
   </>;
