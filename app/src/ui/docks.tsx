@@ -5,7 +5,7 @@ import { outer, units } from '../core/group';
 import { Field, Option } from './fields';
 import { Icon } from './icons';
 import { LayerList, ScaleList, StyleList, styleName } from './lists';
-import { activePublisher, app, call, combo, fold, has, isOpen, inPlan, leave, live, menu, modelView, onSheet, openLibrary, openView, redoable, rev, run, say, scale, selected, session, setting, size, step, stories, storyId, toggleMenu, toolId, undoable, viewName } from './state';
+import { activePublisher, app, call, combo, fold, goHome, has, isOpen, inPlan, leave, live, menu, modelView, onSheet, openLibrary, openView, redoable, rev, run, say, scale, selected, session, setting, size, step, stories, storyId, toggleMenu, toolId, undoable, viewName } from './state';
 import { dockSlots, itemOf, lastShown, remove, stop, toggle, regroup, usable, use, type Item } from './tools';
 
 // ───────────── sizes, so that nothing has to be measured
@@ -214,7 +214,8 @@ export function ProjectCorner() {
   lastFailed = failed;
   rev.value;
   return <div class="quiet g2" id="tl" ref={(e) => { if (e) { const w = e.offsetWidth + 8; if (w !== corner.peek()) corner.value = w; } }}>
-    <button class={`q g2 ${menu.value?.id === 'file' ? 'open' : ''}`} aria-haspopup="menu" aria-label={`Project: ${app.store.project.header.name}`} onClick={(e) => openProject(e.currentTarget)}><b>{app.store.project.header.name}</b></button>
+    <button class="q g2" aria-label={`Project: ${app.store.project.header.name}. Back to projects`} data-tip="All projects" onClick={() => { void goHome(); }}><b>{app.store.project.header.name}</b></button>
+    <button class={`q ic g2 ${menu.value?.id === 'file' ? 'open' : ''}`} aria-haspopup="menu" aria-label="Project menu" data-tip="Project menu" onClick={(e) => openProject(e.currentTarget)}><Icon name="down" small /></button>
     <button class="q ic g2" disabled={!undoable.value} aria-label="Undo" data-tip="Undo" data-key="Ctrl+Z" onClick={() => step(true)}><Icon name="undo" small /></button>
     <button class="q ic g2" disabled={!redoable.value} aria-label="Redo" data-tip="Redo" data-key="Ctrl+Y" onClick={() => step(false)}><Icon name="redo" small /></button>
     <button class={`q g2 st ${failed ? 'warn' : two || needPerm ? 'note' : ''}`} data-tip={s.at === 'browser-only' ? s.why : undefined} aria-live="polite" onClick={() => {

@@ -13,7 +13,7 @@ import { bands, sizes } from './docks';
 import { library, settings, sheet } from './later';
 import { begin, clearWay, extras, under } from './palette';
 import { panelShown } from './panel';
-import { app, boxFrom, gear, human, inPlan, inSection, layers, leave, live, onSheet, openSection, rev, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
+import { app, boxFrom, gear, human, inPlan, inSection, isOpen, layers, leave, live, onSheet, openSection, rev, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
 import { applyTo, itemOf, pickUp, focusWords, stop } from './tools';
 
 const rad = (d: number) => d * Math.PI / 180;
@@ -84,8 +84,9 @@ export function fit() {
     const sx = r[0] * x + r[1] * y, sy = (f[0] * x + f[1] * y) * s + z * c;
     x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
   }
-  const [w, h] = size.value, strip = sizes.value.panel + 32, right = setting('workspace.panelSide') === 'right';
-  const room = [right ? 24 : strip, bands.value.top + 8, right ? w - strip : w - 24, h - bands.value.bottom - 8] as const;
+  const [w, h] = size.value, openW = sizes.value.panel + 32, shutW = 40;
+  const propW = isOpen('props') ? openW : shutW, navW = isOpen('nav') ? openW : shutW, right = setting('workspace.panelSide') === 'right';
+  const room = [right ? navW : propW, bands.value.top + 8, w - (right ? propW : navW), h - bands.value.bottom - 8] as const;
   const m = clamp(Math.max((x1 - x0) / (room[2] - room[0]), (y1 - y0) / (room[3] - room[1])) * (v.name === '3d' && !sheet ? 1.2 : 1.06), sheet ? 0.02 : chosen.length ? 2 : 0.67, 1500);
   const x = (x0 + x1) / 2 - ((room[0] + room[2]) / 2 - w / 2) * m, y = ((y0 + y1) / 2 - (h / 2 - (room[1] + room[3]) / 2) * m) / s;
   session.setView({ mmPerPixel: m, centre: [r[0] * x + f[0] * y, r[1] * x + f[1] * y] });
@@ -303,8 +304,9 @@ export function Stage() {
 export const screenOf = (g: Grip) => (g.z !== undefined && extras.at?.(g)) || pixel(g.at);
 /** Beside a point, on the other side when a dock, the panel or an edge is in the way. */
 export function seat(el: HTMLElement, w: number, h: number, x: number, y: number, dx: number, dy: number) {
-  const [W, H] = size.value, side = panelShown.value || gear.value ? setting('workspace.panelSide') : null, strip = sizes.value.panel + 24;
-  const l0 = side === 'left' ? strip : 8, r0 = (side === 'right' ? W - strip : W) - 8, t0 = bands.value.top, b0 = H - bands.value.bottom;
+  const [W, H] = size.value, strip = sizes.value.panel + 24, pSide = setting('workspace.panelSide');
+  const pOn = isOpen('props') && (panelShown.value || gear.value), nOn = isOpen('nav');
+  const l0 = (pSide === 'left' ? pOn : nOn) ? strip : 8, r0 = ((pSide === 'right' ? pOn : nOn) ? W - strip : W) - 8, t0 = bands.value.top, b0 = H - bands.value.bottom;
   let l = x + dx, t = y + dy;
   if (l + w > r0) l = x - Math.abs(dx) - w;
   if (t + h > b0) t = y - Math.abs(dy) - h;

@@ -31,6 +31,8 @@ export function SettingsPanel() {
     <Section id="s.workspace" title="Workspace" open>
       <Row label="Top dock"><Switch label="Top dock" on={isOpen('top')} set={() => fold('top')} /></Row>
       <Row label="Bottom dock"><Switch label="Bottom dock" on={isOpen('bottom')} set={() => fold('bottom')} /></Row>
+      <Row label="Properties"><Switch label="Properties" on={isOpen('props')} set={() => fold('props')} /></Row>
+      <Row label="Navigator"><Switch label="Navigator" on={isOpen('nav')} set={() => fold('nav')} /></Row>
       <Row label="Panel side"><Choose k="workspace.panelSide" label="Panel side" list={words(['left', 'Left'], ['right', 'Right'])} /></Row>
       <Row label="Size"><Choose k="workspace.size" label="Size" list={words(['compact', 'Compact'], ['normal', 'Normal'])} /></Row>
       <OnOff k="workspace.autoGroup" label="Auto-group" />

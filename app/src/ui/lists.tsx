@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { ArgValue, Id } from '../contracts';
 import { styles } from '../library/start';
 import { Option } from './fields';
@@ -9,7 +9,7 @@ import { app, applyCombo, call, combo, combos, has, human, layers, live, menu, r
 /** A name typed in place. Enter keeps it, Esc doesn't. Clicking away keeps it only when something was typed. */
 export function NameLine({ start, label, done }: { start: string; label: string; done(name: string | null): void }) {
   const ref = useRef<HTMLInputElement>(null), over = useRef(false);
-  useEffect(() => { ref.current!.focus(); ref.current!.select(); }, []);
+  useLayoutEffect(() => { ref.current!.focus(); ref.current!.select(); }, []);
   const end = (keep: boolean) => { if (!over.current) { over.current = true; done((keep && ref.current?.value.trim()) || null); } };
   return <input ref={ref} class="fld g2 name" aria-label={label} defaultValue={start} spellcheck={false} onBlur={() => end(ref.current?.value !== start)}
     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(e.key === 'Enter'); } else if (e.ctrlKey) e.stopPropagation(); }} />;

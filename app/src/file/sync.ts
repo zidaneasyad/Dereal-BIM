@@ -101,6 +101,7 @@ export interface SyncOpts {
   backupEveryMs?: number;
   now?: () => number;
   onReload?: () => void;
+  onSaved?: () => void;
 }
 export interface SyncController extends SyncApi {
   attachFolder(folder: ProjectStore): void;
@@ -203,7 +204,7 @@ export function createSync(store: Store, browser: ProjectStore, path: string, op
         if (old && old.stamp.hash === bKnown.hash) await keepBrowser(old.bytes);
       }
       const r = await browser.write(path, bytes, bKnown);
-      if (r.ok) { bKnown = r.stamp; bErr = ''; setState(); }
+      if (r.ok) { bKnown = r.stamp; bErr = ''; setState(); opts.onSaved?.(); }
       else if (r.why === 'changed') { bErr = ''; conflict = { target: 'browser', theirs: r.now, copyPath: copyName(), copy: null }; await saveConflict(browser, bytes); }
       else { bErr = r.detail; setState(); }
     } catch (e) { bErr = errMsg(e); setState(); }

@@ -13,7 +13,7 @@ const choice = (key: SettingKey, initial: Json, choices: readonly Json[]) => def
 const defs: readonly SettingInfo[] = [
   choice('theme', 'system', ['light', 'dark', 'system']),
   def('workspace.docks', 'settings', {}),
-  def('workspace.panelSide', 'side', 'right', { choices: ['left', 'right'] }),
+  def('workspace.panelSide', 'side', 'left', { choices: ['left', 'right'] }),
   choice('workspace.size', 'normal', ['compact', 'normal']),
   def('workspace.autoGroup', 'yes-no', true),
   choice('units.length', 'mm', ['mm', 'cm', 'm']),

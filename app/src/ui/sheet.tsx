@@ -6,7 +6,8 @@ import { chosen, panning, placing } from '../sheet/canvas';
 import { PAPER, projectFields, titleFields } from '../sheet/paper';
 import { extent, problemsOn, scaleOf } from '../sheet/view';
 import { Field, Num, Option, Pick, Row, Seg, Switch } from './fields';
-import { app, call, labelOf, onSheet, parseDeg, rev, run, say, sheets, views } from './state';
+import { Icon } from './icons';
+import { app, call, fold, labelOf, onSheet, parseDeg, rev, run, say, setting, sheets, views } from './state';
 import './sheet.css';
 
 export { createSheetCanvas } from '../sheet/canvas';
@@ -72,7 +73,7 @@ export function SheetPanel() {
     <p>{!views.value.length ? 'No saved views yet: open a plan or 3D, then save it in the Navigator.' : placing.value ? 'Click on the paper to place it.' : ''}</p>
   </Part>;
   return <>
-    <header><h1>Layout</h1><span class="id">{sheet.number}</span></header>
+    <header><h1>Layout</h1><span class="id">{sheet.number}</span><button class={`btn g2 ${setting('workspace.panelSide') === 'left' ? 'flip' : ''}`} aria-label="Collapse properties" data-tip="Collapse properties" onClick={() => fold('props')}><Icon name="chev" small /></button></header>
     {!sheet.placed.length && add}
     {chosen.value && <Frame sheet={sheet} frameKey={chosen.value} />}
     {panning.value && <p class="hint">Click to take hold of the drawing, then click to put it down.</p>}

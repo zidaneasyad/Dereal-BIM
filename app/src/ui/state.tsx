@@ -45,6 +45,21 @@ export const boxFrom = signal<readonly [number, number] | null>(null);
 export const openView = signal<Id | null>(null);
 /** The publisher set currently open in the navigator ('ready' = unsaved default). */
 export const activePublisher = signal<Id | 'ready' | null>(null);
+/** Whether the Home page is showing. Reloading inside an open project returns to that project. */
+const OPEN_KEY = 'bim-studio.open';
+export const atHome = signal((() => { try { return !sessionStorage.getItem(OPEN_KEY); } catch { return true; } })());
+export function enterDrawing() {
+  try { sessionStorage.setItem(OPEN_KEY, '1'); } catch {}
+  atHome.value = false;
+}
+export async function goHome() {
+  batch(() => { menu.value = null; palette.value = null; gear.value = false; });
+  if ([...app.store.project.records.values()].some((r) => 'shape' in r)) {
+    await Promise.all([app.files.saveNow(), app.saveThumb()]);
+  }
+  try { sessionStorage.removeItem(OPEN_KEY); } catch {}
+  atHome.value = true;
+}
 /** The layer combination applied last. */
 const lastCombo = signal<Id | null>(null);
 

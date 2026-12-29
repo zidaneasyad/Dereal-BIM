@@ -1,5 +1,5 @@
 import { look, newProject, openFile, openLayers, saveFile } from './docks';
-import { app, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId } from './state';
+import { app, atHome, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId } from './state';
 import { stepStory, toggleTrace, walkNav } from './navigator';
 import { nextAction } from './palette';
 import { dropBox, fit, nextUnder, pan } from './stage';
@@ -68,7 +68,7 @@ export function listen() {
   if (import.meta.env.DEV && byKey.size < keys.length) console.warn('Shortcuts used twice:', keys.filter((k) => byKey.get(k.key) !== k).map((k) => `${k.key} (${k.does}, ${byKey.get(k.key)!.does})`));
 
   addEventListener('keydown', (e) => {
-    if (e.isComposing) return;
+    if (e.isComposing || atHome.value) return;
     const k = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
     const name = `${e.ctrlKey || e.metaKey ? 'Ctrl+' : ''}${e.altKey ? 'Alt+' : ''}${e.shiftKey && (k.length > 1 || e.ctrlKey) ? 'Shift+' : ''}${k}`;
     const no = () => e.preventDefault();

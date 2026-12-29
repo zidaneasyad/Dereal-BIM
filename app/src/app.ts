@@ -21,7 +21,7 @@ import { createSections } from './sections';
 import { createSession } from './session';
 import { createSettings } from './settings/settings';
 
-const LAST = 'bim-studio.last', END = EXT;
+const LAST = 'bim-studio.last', OPEN = 'bim-studio.open', END = EXT;
 const clean = (name: string) => name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Untitled';
 const isProject = (f: StoredFile) => f.path.endsWith(END) && !f.path.startsWith('backups/');
 
@@ -35,7 +35,11 @@ async function freePath(stores: readonly (ProjectStore | null)[], name: string):
   for (let i = 1; ; i++) { const p = `${clean(name)}${i > 1 ? ` ${i}` : ''}${END}`; if (!used.has(p)) return p; }
 }
 
-function goTo(path: string): void { localStorage.setItem(LAST, path); location.reload(); }
+function goTo(path: string): void {
+  localStorage.setItem(LAST, path);
+  try { sessionStorage.setItem(OPEN, '1'); } catch {}
+  location.reload();
+}
 
 export async function createApp(): Promise<App> {
   const host = createHost(findModules());
@@ -64,7 +68,12 @@ export async function createApp(): Promise<App> {
   const store = createStore(project, (k) => host.modules.get(k));
   const derive = createDerive(store, host);
   const settings = createSettings(store);
-  const files = createSync(store, browser, path, { base, onReload: () => location.reload() });
+  const thumbs = () => import('./file/thumbs');
+  const saveThumbNow = async () => {
+    const t = await thumbs();
+    await t.saveThumb(path, t.makeThumbSvg(store, derive, host));
+  };
+  const files = createSync(store, browser, path, { base, onReload: () => location.reload(), onSaved: () => { void saveThumbNow(); } });
   const style = signal<DrawStyle>(styles[0]!);
 
   let folder: FolderStore | null = null;
@@ -133,6 +142,7 @@ export async function createApp(): Promise<App> {
         const bytes = await format.zip(format.write({ ...store.project, header: { ...store.project.header, name: nextBase } }));
         const r = await renameProject({ oldPath: path, newPath: next, bytes, sync: files, browser, folder, base });
         if (!r.ok) return say(r.say);
+        await (await thumbs()).moveThumb(path, next);
         goTo(next);
       } },
     { name: 'file.save', scope: 'file', ai: 'no', args: [{ name: 'download', type: 'yes-no', optional: true }], async runSession(a) {
@@ -170,11 +180,30 @@ export async function createApp(): Promise<App> {
   };
 
   async function openProject(p: string): Promise<void> {
-    await files.saveNow();
-    if (!p.startsWith('backups/')) return goTo(p);
+    if ([...store.project.records.values()].some((r) => 'shape' in r)) { await files.saveNow(); await saveThumbNow(); }
+    if (!p.startsWith('backups/')) {
+      const local = await browser.read(p).catch(() => null);
+      if (!local && folder?.state === 'ready') {
+        const remote = await folder.read(p).catch(() => null);
+        if (remote) {
+          await browser.write(p, remote.bytes, null).catch(() => {});
+          if (remote.stamp.hash) base.set(baseKey(folder, p), remote.stamp.hash);
+        }
+      }
+      return goTo(p);
+    }
     const data = (folder?.state === 'ready' ? await folder.read(p).catch(() => null) : null) ?? await browser.read(p);
     const r = format.read(await format.unzip(data.bytes), host.modules);
     if (r.ok) await start({ ...r.project, header: { ...r.project.header, name: `${r.project.header.name} (earlier)` } });
+  }
+
+  async function startEmpty(): Promise<boolean> {
+    if ([...store.project.records.values()].some((r) => 'shape' in r)) {
+      await start(emptyProject('Untitled'));
+      return false;
+    }
+    try { sessionStorage.setItem(OPEN, '1'); } catch {}
+    return true;
   }
 
   let session: SessionApi | null = null;
@@ -188,5 +217,5 @@ export async function createApp(): Promise<App> {
   const backdrop = createBackdrop(settings, () => 'light');
   const sections = createSections(store, derive, host, live);
   const tools = createRunner({ store, derive, host, commands, session: () => session, specs: toolSpecs, backdrop: (p, r) => backdrop.snap(p, r), within: () => sections.within() });
-  return { store, host, derive, commands, tools, toolSpecs, session: live, files, hit, sections, style, driveName, connectDrive, resolve: (el) => resolve(store, host, el), projects, openProject, notice };
+  return { store, host, derive, commands, tools, toolSpecs, session: live, files, hit, sections, style, driveName, connectDrive, resolve: (el) => resolve(store, host, el), projects, path, openProject, saveThumb: saveThumbNow, loadThumbs: () => thumbs().then((t) => t.loadThumbs()), startEmpty, notice };
 }

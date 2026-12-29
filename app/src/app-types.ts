@@ -23,8 +23,16 @@ export interface App {
   resolve(el: ElementRecord): ResolvedElement;
   /** Every project on this computer and Drive folder, newest first, without the automatic copies. */
   projects(): Promise<readonly StoredFile[]>;
+  /** Current project file path (e.g. "Untitled.dbim"). */
+  readonly path: string;
   /** An automatic copy opens as a new project; the project itself stays as it is. */
   openProject(path: string): Promise<void>;
+  /** Saves a fresh plan thumbnail of this project in the browser. */
+  saveThumb(): Promise<void>;
+  /** All cached SVG plan thumbnails kept in the browser, keyed by project path. */
+  loadThumbs(): Promise<ReadonlyMap<string, string>>;
+  /** Starts a fresh empty project (reloads only if the current project already has elements). Returns true when already empty. */
+  startEmpty(): Promise<boolean>;
   /** Something I have to know at the start. */
   readonly notice: string;
 }

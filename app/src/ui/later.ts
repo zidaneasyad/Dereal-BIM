@@ -15,3 +15,4 @@ function later<T>(load: () => Promise<T>) {
 export const library = later(() => import('./library'));
 export const sheet = later(() => import('./sheet'));
 export const settings = later(() => import('./settings'));
+export const navSettings = later(() => import('./nav-settings'));

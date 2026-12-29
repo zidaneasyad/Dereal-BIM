@@ -1,18 +1,17 @@
-/** Right-hand navigator: storeys, sections, elevations, saved views, layouts and publisher sets. */
+/** Navigator panel: storeys, sections, elevations, saved views, layouts and publisher sets. */
 import { batch, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import type { ArgValue, Id, Json, Mm, PublisherRecord, SheetRecord, StoryRecord, StoryType, ViewRecord } from '../contracts';
+import type { ArgValue, Id, Json, Mm, PublisherRecord, SheetRecord, StoryRecord, ViewRecord } from '../contracts';
 import { sortedStories, storyComboOf, storyTypeOf } from '../core/stories';
-import { STORY_DEFAULTS, STORY_TYPES } from '../library/start';
-import { bands, sizes, topWidth } from './docks';
-import { Field, Num, Option, Row } from './fields';
+import { STORY_DEFAULTS } from '../library/start';
+import { bands } from './docks';
 import { Icon } from './icons';
-import { sheet as sheetPart } from './later';
+import { navSettings, sheet as sheetPart } from './later';
+import { NameLine, VIEW, lookNow } from './lists';
 import type { PublisherDraft } from './sheet';
-import { NameLine, VIEW, lookNow, styleName } from './lists';
 import { fit } from './stage';
-import { activePublisher, app, applyCombo, call, combos, has, inSection, live, menu, modelView, onSheet, openSaved, openSection, openView, publishers, rev, run, sections, session, sheets, show, size, stories, storyId, viewName, views } from './state';
-import { allItems, use } from './tools';
+import { activePublisher, app, applyCombo, call, fold, has, inSection, isOpen, live, menu, modelView, onSheet, openSaved, openSection, openView, publishers, rev, run, sections, session, setting, sheets, show, size, stories, storyId, viewName, views } from './state';
+import { itemOf, use } from './tools';
 
 const NAV_KEY = 'bim-studio.nav';
 const folded = signal<{ readonly [g: string]: boolean }>((() => {
@@ -29,8 +28,6 @@ const READY_PUB: PublisherDraft = { name: 'All layouts', sheets: 'all', files: '
 
 const unfolded = signal<Id | null>(null);
 const naming = signal<string | null>(null);
-const openPick = signal<string | null>(null);
-const confirmDelete = signal<Id | null>(null);
 
 export function goToStory(id: Id) {
   const prev = app.store.get(session.view.value.story) as StoryRecord | undefined;
@@ -91,47 +88,6 @@ export function walkNav(by: number) {
   next?.open();
 }
 
-// ───────────── inline storey settings (kept from stories.tsx; refined in slice 3)
-
-const elementCount = (id: Id) => {
-  let n = 0;
-  for (const r of app.store.project.records.values()) if ('shape' in r && r.story === id) n++;
-  return n;
-};
-
-function InlinePick({ id, label, value, list, set }: { id: string; label: string; value: string | null; list: readonly { v: string; name: string }[]; set(v: string): void }) {
-  const open = openPick.value === id, cur = list.find((x) => x.v === value)?.name ?? 'None';
-  return <>
-    <Row label={label}><button class="fld g2" aria-expanded={open} onClick={() => { openPick.value = open ? null : id; }}><span class="nm">{cur}</span><Icon name="down" small /></button></Row>
-    {open && <div class="in">{list.map((x) => <Option key={x.v} name={x.name} on={x.v === value} run={() => { openPick.value = null; set(x.v); }} />)}</div>}
-  </>;
-}
-
-function StorySettings({ story }: { story: StoryRecord }) {
-  const type = storyTypeOf(story), preset = STORY_DEFAULTS[type], count = elementCount(story.id), only = stories.value.length < 2;
-  const edit = (args: Record<string, ArgValue>) => !!run(call('story.edit', { do: 'edit', story: story.id, ...args }))?.ok;
-  const traceList = [
-    { v: 'below', name: 'Below' }, { v: 'above', name: 'Above' }, { v: 'off', name: 'Off' },
-    ...stories.value.filter((s) => s.id !== story.id).map((s) => ({ v: s.id, name: s.name })),
-  ];
-  return <div class="more">
-    <Row label="Name"><Field label="Story name" text={story.name} take={(name) => (name.trim() && edit({ name: name.trim() }) ? name.trim() : null)} /></Row>
-    <InlinePick id={`${story.id}.t`} label="Type" value={type} list={STORY_TYPES.map((t) => ({ v: t, name: STORY_DEFAULTS[t].label }))} set={(t) => edit({ type: t as StoryType })} />
-    <Row label="Level"><Num label="Level" value={story.level} set={(v) => edit({ level: v })} /></Row>
-    <Row label="Height"><Num label="Height" value={story.height} min={100} max={30000} set={(v) => edit({ height: v })} /></Row>
-    {preset.mode !== 'top' && <Row label="Cut"><Num label="Cut height" value={story.cut ?? preset.cut ?? 1100} min={-10000} max={30000} set={(v) => edit({ cut: v })} /></Row>}
-    <InlinePick id={`${story.id}.r`} label="Trace" value={story.trace ?? preset.trace} list={traceList} set={(v) => edit({ trace: v })} />
-    <InlinePick id={`${story.id}.l`} label="Layers" value={storyComboOf(story, app.store) ?? null} list={combos.value.map((c) => ({ v: c.id, name: c.name }))} set={(v) => edit({ combo: v })} />
-    <div>
-      <button class="act g2" onClick={() => run(call('story.edit', { do: 'addAbove', story: story.id }))}>Add above</button>
-      <button class="act g2" onClick={() => run(call('story.edit', { do: 'addBelow', story: story.id }))}>Add below</button>
-      {!only && (confirmDelete.value === story.id
-        ? <button class="act main g2" onClick={() => { confirmDelete.value = null; unfolded.value = null; run(call('story.edit', { do: 'delete', story: story.id, force: true })); }}>Delete {count} element{count === 1 ? '' : 's'}</button>
-        : <button class="act g2" onClick={() => { if (count) confirmDelete.value = story.id; else { unfolded.value = null; run(call('story.edit', { do: 'delete', story: story.id })); } }}>Delete</button>)}
-    </div>
-  </div>;
-}
-
 // ───────────── navigator group and rows
 
 function Group({ id, title, count, addTip, onAdd, children }: { id: string; title: string; count: number; addTip?: string; onAdd?: () => void; children: ComponentChildren }) {
@@ -152,7 +108,7 @@ type Saved = ViewRecord | SheetRecord;
 function SavedRow({ r, list }: { r: Saved; list: readonly Saved[] }) {
   const now = !activePublisher.value && r.id === (onSheet.value ?? openView.value), at = list.indexOf(r), k = r.k, ref = { [k]: r.id };
   const says = r.k === 'view' ? `${VIEW[r.view]} · 1:${r.scale}` : `${r.paper}${r.portrait ? ' P' : ''}`;
-  const open = unfolded.value === r.id;
+  const open = unfolded.value === r.id, ns = open ? navSettings.value : null;
   const move = (by: number) => run(call(`${k}.order`, { ...ref, order: at + by }));
   if (naming.value === r.id) return <NameLine start={r.name} label="Name" done={(name) => { naming.value = null; if (name && name !== r.name) run(call(`${k}.rename`, { ...ref, name })); }} />;
   const onKey = (e: KeyboardEvent) => {
@@ -160,6 +116,7 @@ function SavedRow({ r, list }: { r: Saved; list: readonly Saved[] }) {
     if (e.key === 'ArrowUp' && at > 0) { e.preventDefault(); move(-1); }
     else if (e.key === 'ArrowDown' && at < list.length - 1) { e.preventDefault(); move(1); }
   };
+  const close = () => { unfolded.value = null; };
   return <div class={open ? 'saved open g2' : 'saved g2'}>
     <div class="line">
       <button class={`mi g2 ${now ? 'on' : ''}`} aria-current={now ? 'true' : undefined} onClick={() => openSaved(r)}
@@ -171,41 +128,46 @@ function SavedRow({ r, list }: { r: Saved; list: readonly Saved[] }) {
           <button class="btn g2 nav-mv" aria-label={`Move ${r.name} up`} data-tip="Move up" disabled={at === 0} onClick={() => move(-1)}><Icon name="down" small /></button>
           <button class="btn g2" aria-label={`Move ${r.name} down`} data-tip="Move down" disabled={at === list.length - 1} onClick={() => move(1)}><Icon name="down" small /></button>
         </>}
-        <button class="btn g2" aria-label={`Change ${r.name}`} aria-expanded={open} onClick={() => { unfolded.value = open ? null : r.id; }}><Icon name="dots3" small /></button>
+        <button class="btn g2" aria-label={`Settings for ${r.name}`} aria-expanded={open} onClick={() => { activePublisher.value = null; unfolded.value = open ? null : r.id; }}><Icon name="dots3" small /></button>
       </span>
     </div>
-    {open && <div class="more">
-      {r.k === 'view' && <p>{combos.value.find((c) => c.id === r.combo)?.name ?? 'Missing combination'}, {styleName(r.style)}</p>}
-      <div>
-        {r.k === 'view' && has('view.update') && !onSheet.value && <button class="act g2" onClick={() => { openView.value = r.id; run(call('view.update', { ...ref, state: lookNow() as unknown as Json })); }}>Update to what I see</button>}
-        {has(`${k}.rename`) && <button class="act g2" onClick={() => { naming.value = r.id; }}>Rename</button>}
-        {has(`${k}.duplicate`) && <button class="act g2" onClick={() => run(call(`${k}.duplicate`, ref))}>Duplicate</button>}
-        {has(`${k}.delete`) && <button class="act g2" onClick={() => { unfolded.value = null; run(call(`${k}.delete`, ref)); }}>Delete</button>}
-      </div>
-    </div>}
+    {open && ns && (r.k === 'view' ? <ns.ViewSettings view={r} close={close} /> : <ns.LayoutSettings sheet={r} close={close} />)}
   </div>;
 }
 
 function LookRows({ items }: { items: readonly { readonly id: Id; readonly name: string; readonly rawName: string }[] }) {
   return <>{items.map((s) => {
-    const now = !activePublisher.value && s.id === inSection.value && !openView.value;
+    const now = !activePublisher.value && s.id === inSection.value && !openView.value, open = unfolded.value === s.id, ns = open ? navSettings.value : null;
     if (naming.value === s.id) return <NameLine key={s.id} start={s.rawName} label="Name" done={(name) => {
       naming.value = null;
       if (name && name !== s.rawName) run(call('edit.settings', { els: [s.id], set: { name } }));
     }} />;
-    return <div key={s.id} class="saved g2"><div class="line">
-      <button class={`mi g2 ${now ? 'on' : ''}`} aria-current={now ? 'true' : undefined} onClick={() => { openSection(s.id, fit); }}
-        onDblClick={() => { naming.value = s.id; }}>
-        <span class="nm">{s.name}</span>
-      </button>
-    </div></div>;
+    return <div key={s.id} class={open ? 'saved open g2' : 'saved g2'}>
+      <div class="line">
+        <button class={`mi g2 ${now ? 'on' : ''}`} aria-current={now ? 'true' : undefined} onClick={() => { openSection(s.id, fit); }}
+          onDblClick={() => { naming.value = s.id; }}>
+          <span class="nm">{s.name}</span>
+        </button>
+        <span class="nav-acts">
+          <button class="btn g2" aria-label={`Settings for ${s.name}`} aria-expanded={open} onClick={() => { activePublisher.value = null; unfolded.value = open ? null : s.id; }}><Icon name="dots3" small /></button>
+        </span>
+      </div>
+      {open && ns && <ns.SectionSettings id={s.id} close={() => { unfolded.value = null; }} />}
+    </div>;
   })}</>;
 }
 
-const startTool = (id: string) => { const item = allItems().find((i) => i.id === id); if (item) use(item); };
+const startTool = (id: string) => { const item = itemOf(id); if (item) use(item); };
 
 export function Navigator() {
   rev.value;
+  const side = setting('workspace.panelSide') === 'left' ? 'right' : 'left';
+  const [, h] = size.value, top = bands.value.top;
+  if (!isOpen('nav')) {
+    return <button id="nav-strip" class={`strip surface g2 ${side === 'right' ? 'flip' : ''}`} aria-label="Show navigator" data-tip="Show navigator"
+      style={{ [side]: '8px', top: `${top}px` }} onClick={() => fold('nav')}><Icon name="chev" small /></button>;
+  }
+
   const storyList = sortedStories(app.store).reverse(), v = live(session.view).value, nowStory = storyId.value;
   const allLooks = sections.value;
   const secList = allLooks.filter((s) => s.kind === 'section');
@@ -214,9 +176,7 @@ export function Navigator() {
   const sheetList = sheets.value;
   const pubList = publisherList();
   const PublisherSettings = activePublisher.value ? sheetPart.value?.PublisherSettings : null;
-
-  const [w, h] = size.value, p = sizes.value.panel;
-  const top = w / 2 + topWidth.value / 2 + 8 > w - p - 16 ? bands.value.top : 16;
+  const StorySettings = unfolded.value && storyList.some((s) => s.id === unfolded.value) ? navSettings.value?.StorySettings : null;
 
   const createSaved = (kind: 'view' | 'sheet', start: string, args: () => { readonly [k: string]: ArgValue }, label: string) =>
     <NameLine start={start} label={label} done={(name) => {
@@ -235,7 +195,7 @@ export function Navigator() {
   const addPublisher = () => {
     const existing = publishers.value;
     if (!existing.length) run(call('publisher.save', { name: READY_PUB.name, sheets: READY_PUB.sheets, files: READY_PUB.files, fileName: READY_PUB.fileName, colour: READY_PUB.colour }));
-    const used = [...app.store.project.records.values()].filter((r): r is PublisherRecord => r.k === 'publisher').map((r) => r.name);
+    const used = [...app.store.project.records.values()].filter((r): r is PublisherRecord => r.k === 'publisher' && !('shape' in r)).map((r) => r.name);
     let n = 2;
     while (used.includes(`Set ${n}`)) n++;
     const name = `Set ${n}`;
@@ -247,8 +207,11 @@ export function Navigator() {
   let viewFolder: string | undefined;
   const secTitle = allLooks.find((s) => s.id === inSection.value)?.name;
 
-  return <aside id="nav" class="surface g2" aria-label="Navigator" style={{ right: '16px', top: `${top}px`, maxHeight: `${h - top - bands.value.bottom}px` }}>
-    <header><h1>Navigator</h1></header>
+  return <aside id="nav" class="surface g2" aria-label="Navigator" style={{ [side]: '16px', top: `${top}px`, maxHeight: `${h - top - bands.value.bottom}px` }}>
+    <header>
+      <h1>Navigator</h1>
+      <button class={`btn g2 ${side === 'left' ? 'flip' : ''}`} aria-label="Collapse navigator" data-tip="Collapse navigator" onClick={() => fold('nav')}><Icon name="chev" small /></button>
+    </header>
 
     <Group id="storeys" title="Storeys" count={storyList.length} addTip="Add storey above" onAdd={() => run(call('story.edit', { do: 'addAbove' }))}>
       {storyList.map((s) => {
@@ -265,10 +228,10 @@ export function Navigator() {
               <span class="k">{t !== 'floor' ? `${STORY_DEFAULTS[t].label} · ` : ''}{metres(s.level)} · {show(s.height)}</span>
             </button>
             <span class="nav-acts">
-              <button class="btn g2" aria-label={`Settings for ${s.name}`} aria-expanded={open} onClick={() => { confirmDelete.value = null; unfolded.value = open ? null : s.id; }}><Icon name="dots3" small /></button>
+              <button class="btn g2" aria-label={`Settings for ${s.name}`} aria-expanded={open} onClick={() => { activePublisher.value = null; unfolded.value = open ? null : s.id; }}><Icon name="dots3" small /></button>
             </span>
           </div>
-          {open && <StorySettings story={s} />}
+          {open && StorySettings && <StorySettings story={s} close={() => { unfolded.value = null; }} />}
         </div>;
       })}
       <div class="nav-opts">
@@ -315,7 +278,7 @@ export function Navigator() {
         return <div key={key} class={isNow ? 'saved open g2' : 'saved g2'}>
           <div class="line">
             <button class={`mi g2 ${isNow ? 'on' : ''}`} aria-current={isNow ? 'true' : undefined}
-              onClick={() => { activePublisher.value = isNow ? null : key; }}
+              onClick={() => { unfolded.value = null; activePublisher.value = isNow ? null : key; }}
               onDblClick={() => { naming.value = `pub:${key}`; }}>
               <span class="nm">{pub.name}</span>
               <span class="k">{pub.sheets === 'all' ? `${sheetList.length || 'All'}` : `${pub.sheets.length}`}</span>

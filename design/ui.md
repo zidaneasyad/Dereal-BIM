@@ -19,25 +19,29 @@ Three choices give the app its own character:
 ## 2. The screen
 
 ```text
-┌──────────────────────────────────────────────────────────────┐
-│ Rumah A ↶ ↷ Saved    ┌ tools ───────────── ^ ┐   ┌──────────┐ │
-│                      └───────────────────────┘   │ Wall     │ │
-│                                                  │ Position │ │
-│                                                  │ Shape    │ │
-│                    the drawing                   │ Build-up │ │
-│                                                  │ Look     │ │
-│                                                  │ Info     │ │
-│                                                  └──────────┘ │
-│       ┌ [2D|3D|Iso] Lantai 1  1:50  layers  style  snap  v ┐ ⚙ │
-└──────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────┐
+│ Rumah A ⌄ ↶ ↷ Saved     ┌ tools ───────────── ^ ┐                    │
+│ ┌──────────┐                                          ┌────────────┐ │
+│ │ Wall     │                                          │ Navigator  │ │
+│ │ Position │                                          │  Storeys   │ │
+│ │ Shape    │               the drawing                │  Sections  │ │
+│ │ Build-up │                                          │  Elevations│ │
+│ │ Look     │                                          │  Views     │ │
+│ │ Info     │                                          │  Layouts   │ │
+│ └──────────┘                                          │  Publisher │ │
+│                                                       └────────────┘ │
+│           ┌ [2D|3D|Iso]  1:50  layers  style  snap  v ┐            ⚙ │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
 | Place | What is there |
 |---|---|
-| **Top centre** | Tool dock: drawing tools, or modify tools when something is selected |
-| **Bottom centre** | View dock: 2D, 3D and Isometric buttons, then story and view, scale, layers, drawing style, snap, guide lines |
-| **Right, top** (or left, by choice) | The settings panel, 272 px wide, as tall as its content. Absent when nothing is selected and no tool runs |
-| **Top left** | Project name, undo, redo, save state. Plain text on the plan. In 3D it gets a small surface, so it stays readable on any sky |
+| **Home page** | Shown when the app opens fresh: projects from browser and Drive as cards with plan thumbnails, newest first, plus New project and Open file. Reloading returns to the open project |
+| **Top centre** | Tool dock: drawing tools (separate buttons for Column, Beam, Slab, Roof, Stair, Railing), or modify tools when something is selected |
+| **Bottom centre** | View dock: 2D, 3D and Isometric buttons, scale (or 3D storeys), layers, drawing style, snap, suspend groups |
+| **Left** (swaps with right via Panel side) | Properties panel, 272 px wide, as tall as its content. Absent when nothing is selected and no tool runs. Folds independently to a thin strip |
+| **Right** (swaps with left via Panel side) | Navigator: Storeys, Sections, Elevations, Saved views, Layouts, Publisher sets. One click opens, current is lit, settings open inline below each item. Folds independently to a thin strip |
+| **Top left** | Project name (returns to Home), project menu, undo, redo, save state. Plain text on the plan. In 3D it gets a small surface, so it stays readable on any sky |
 | **Bottom right** | Settings, one quiet gear. Always there, also when both docks are collapsed |
 | **Everywhere else** | Drawing |
 
@@ -80,7 +84,7 @@ The gear, or `Ctrl+,`. Settings use the same panel place as everything else, so 
 
 | Group | Settings | Starts as |
 |---|---|---|
-| **Workspace** | Top dock, bottom dock, panel side, size (compact, normal), auto-group | Both open, right, normal, on |
+| **Workspace** | Top dock, bottom dock, properties, navigator, panel side, size (compact, normal), auto-group | All open, left, normal, on |
 | **Theme** | Light, dark, computer | Light |
 | **Units** | Length in mm, cm or m; decimals; angles are in degrees | mm, 0 |
 | **Background grid** | Off, dots or lines; spacing; strength; snap to it | Dots, 1000, mid, off |
