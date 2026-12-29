@@ -1,0 +1,138 @@
+# The plan: what's done, what connects, what's next
+
+29 December 2026, 08:45. This is the one overview. Details are in the linked files. [handoff/BOARD.md](handoff/BOARD.md) says who is working on what.
+
+## 1. What's done and what's not
+
+**Done** = in the app and tested once. I still have to approve the feel.
+
+| Tool | State | Still open |
+|---|---|---|
+| Wall | Done | |
+| Grid | Done | Curved axes |
+| Door, window, opening | Done | Copy to another wall; two openings in one place are only marked red |
+| Column, beam | Done | Beam ends at the face of a column; steel profiles from a library |
+| Slab | Done | Sloped slab; pattern start point; message when its room is open |
+| Zone (room) | Done | Colour by category |
+| Stair | Done | Spiral; "TURUN" on the storey above |
+| Roof | Done | Curved edges; roof windows; flat roof is black in 3D |
+| Railing, fence, gate | Done | Gate with the same slats as its fence; on a stair |
+| Furniture | Done, 17 blocks | Own blocks, CAD blocks |
+| Dimension, text, line, fill | Done | Level mark, label |
+| Section, elevation | Done, first version | Dimensions that follow; four elevations at once; editing inside |
+| Groups, direct editing, plus and minus area | Done | |
+| Composites and materials | Done | Favorites list; profiles |
+| 2D, 3D, isometric | Done | Editing in 3D works but is rough |
+| View Map, layouts, PDF, publisher | Done | Becomes the panel on the right (section 3) |
+| Saving in Google Drive | Done | |
+| **AI connection** | Built, last fixes | Test with a fresh AI, then in the app |
+| **Storeys** | Next | With Foundation and Roof as special types |
+| Schedules: doors, windows, rooms | Not started | |
+| Measuring tape | Not started | |
+| Curtain wall | Not started | |
+| DXF, IFC | Last | |
+
+My own later tools (steel connections, rebar, rainwater, electrical and so on) are in [design/future-tools.md](design/future-tools.md). They come after this list.
+
+## 2. What is connected with what
+
+When the thing on the left changes, the things on the right follow.
+
+| When this changes | This follows today | This should follow later |
+|---|---|---|
+| **Wall** | Joints, doors and windows, room area, slab that follows the room, dimensions, sections, 3D, layouts | Plinth, cladding |
+| **Storey height** | | Walls, columns, stairs, roof, upper storeys, sections |
+| **Room** | Its slab | Ceiling, room schedule, plinth, electrical |
+| **Slab** | | Beam below it, foundation |
+| **Stair** | The hole in the slab above it | Railing, storey above |
+| **Roof** | Walls that end under it | Gutters and downpipes |
+| **Axis** | Dimensions | Columns and beams that stay on it |
+| **Beam and column** | | Each other's ends, rebar, steel connections |
+| **Railing** | Its posts and gates | |
+| **Composite or material** | Every element that uses it | Prices, quantities |
+| **Section line** | Its section or elevation | Dimensions and notes in it |
+| **Any element** | Saved views, layouts, PDF | Schedules, price estimate |
+
+**The biggest gaps:** storeys, columns that stay on their axis, dimensions in sections, and stair with railing.
+
+## 3. The new screen
+
+| Left | Middle | Right |
+|---|---|---|
+| **Element properties.** Appears when something is selected or a tool is active | The drawing | **Navigator.** Everything I can open |
+
+**Navigator, from top to bottom**
+1. Storeys: click to go there. Shows its type and height
+2. Sections
+3. Elevations
+4. Saved views, for plan, 3D and sections
+5. Layouts
+6. Publisher sets
+
+One click opens. The item I'm in is lit. Settings of a view or storey open right there, below it. The panel folds away to a thin strip, and stays the way I left it. It replaces the View Map list in the bottom dock.
+
+**On a small laptop** both panels together take about 540 of 1440 pixels. So the drawing never jumps, and each side folds separately.
+
+## 4. Properties you can see
+
+The aim: I understand a setting by looking at it, without reading.
+
+| Element | Shown as a picture |
+|---|---|
+| **Wall** | Its layers drawn as a section, with the reference line on it. Wall end and corner as small sketches |
+| **Door, window** | A small live front view and plan. Clicking the hinge or the opening side in the picture changes it. Types as thumbnails |
+| **Stair** | Small plan and section with riser and tread written on it. Straight, L, U and landing or turning steps as icons |
+| **Roof** | Small 3D sketch of hip, gable, shed and flat. A pitch triangle I can type in |
+| **Slab, column, beam** | Section with its sizes on it |
+| **Railing, gate** | Thumbnails of the styles, and one bay with its posts |
+| **Furniture** | Thumbnails of all blocks |
+| **Material** | Colour, hatch and later its picture |
+
+**Rule:** the pictures are drawn by the same code as the drawing itself, so they're always right and add little weight. Sizes in a picture can be clicked and typed.
+
+## 5. Measuring tape: `M`
+
+- `M`, click, click: the distance. More clicks: each part and the total. Closed shape: also the area and perimeter.
+- Shows straight distance, horizontal and vertical part, and angle. Snaps like drawing does.
+- Works in plan, sections and 3D, where it also shows the height difference.
+- Leaves nothing in the drawing. `Enter` turns the measurement into a real dimension. `Esc` clears it.
+- **The Dimension tool moves from `M` to `J`**, because `M` can only do one thing.
+
+## 6. Storeys with a type
+
+Every storey has a type, which I can change at any time. The type only sets sensible starting values and what the plan shows.
+
+| Type | What is special |
+|---|---|
+| **Foundation** (Pondasi) | Below ±0.00. Plan looks down on footings, sloof and columns; ground hatch. New walls get their base from the foundation. Ready for my foundation tool |
+| **Normal floor** (Lantai) | As now: cut at 1100, ceiling height, linked to the storey above |
+| **Mezzanine** | Belongs to a floor, own cut-out in the plan |
+| **Roof** (Atap) | Roof plan seen from above without a cut: roof shown solid with arrows and pitch, walls below hidden or thin. Ready for gutters |
+
+Each storey also has: name, level, height, cut height, which storey shows through as trace, and its usual layer combination.
+
+## 7. Order
+
+| # | What | Who | Result |
+|---|---|---|---|
+| 1 | AI connection, last fixes (T2) | Antigravity | Claude or Antigravity draws in the open app |
+| 2 | Storeys, with types (T3) | Antigravity | Two-storey houses |
+| 3 | New screen: properties left, navigator right (T8) | Antigravity | Everything in its place |
+| 4 | Measuring tape (T9) | Antigravity | `M` |
+| 5 | Better sections: dimensions that follow, four elevations at once (T4) | Claude | A drawing set without repair work |
+| 6 | Schedules: doors, windows, rooms (T7) | Antigravity | |
+| 7 | Properties you can see (T10), one element at a time, wall first | Antigravity, then Claude's eye | |
+| 8 | Columns on axes, beam ends, railing on stairs, level mark, label | Claude | The missing connections |
+| 9 | Polish editing in 3D | Claude | |
+| 10 | My own tools from the list | Later | |
+
+Claude reviews every step before it reaches the app.
+
+**Not now:** curtain wall, spiral stairs, DXF and IFC, "Ask AI" inside the app.
+
+## 8. For me to decide, no hurry
+
+1. Is `J` fine for Dimension?
+2. Should the navigator be open or folded when I start?
+3. Weekly limit for Claude: 60%, or more this week?
+4. The roof is hidden behind the Slab button. Own button?

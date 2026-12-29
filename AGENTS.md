@@ -8,7 +8,8 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 
 | What | Where |
 |---|---|
-| Status and next steps | `milestones.md` |
+| The whole plan: done, connected, next | `PLAN.md` |
+| Older milestones | `milestones.md` |
 | Tasks, reports and reviews | `handoff/`, starting with `handoff/BOARD.md` |
 | Types shared by all parts. This is the law | `app/src/contracts.ts` |
 | How it's built and why | `design/architecture.md` |
