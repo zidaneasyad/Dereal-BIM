@@ -10,10 +10,10 @@ import { resolveTrace } from '../core/stories';
 import { gripAt } from '../core/tool/grip';
 import { createCanvas, type Canvas } from '../draw/canvas';
 import { bands, sizes } from './docks';
-import { library, settings, sheet } from './later';
+import { context, library, settings, sheet, toLayout } from './later';
 import { begin, clearWay, extras, under } from './palette';
 import { panelShown } from './panel';
-import { app, boxFrom, gear, human, inPlan, inSection, isOpen, layers, leave, live, onSheet, openSection, rev, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
+import { app, boxFrom, gear, human, inPlan, inSection, isOpen, layers, leave, live, onSheet, openSection, registerFit, rev, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
 import { applyTo, itemOf, pickUp, focusWords, stop } from './tools';
 
 const rad = (d: number) => d * Math.PI / 180;
@@ -127,6 +127,11 @@ const hits = (p: Pt, among: 'all' | readonly Id[] = 'all') => {
   return among === 'all' ? [...list.filter((h) => h.what !== 'handle'), ...list.filter((h) => h.what === 'handle')] : list;
 };
 
+export const pointAt = (px: number, py: number): Pt | null => ground(px, py);
+export const hitsAt = (p: Pt) => hits(p);
+export const highlight = (id: Id | null) => { canvas?.hover(id); };
+export const over3d = (x: number, y: number) => space?.over(x, y, false) ?? null;
+
 /** Tab: the next element under the pointer. False when there is nothing to choose between. */
 export function nextUnder(): boolean {
   const p = mouse.over && inPlan.value && ground(mouse.x, mouse.y);
@@ -164,10 +169,14 @@ function orbit(dx: number, dy: number, p: Pt): void {
 let stage: HTMLElement | null = null, swallow = false;
 /** A click on the drawing that only closed a list does nothing else. */
 export const swallowNext = () => { swallow = true; };
-let middle = 0, held: { x: number; y: number; pivot: Pt | null } | null = null, last = { t: 0, x: 0, y: 0 };
+let middle = 0, held: { x: number; y: number; pivot: Pt | null } | null = null, rightDown: { x: number; y: number } | null = null, last = { t: 0, x: 0, y: 0 };
 
 function press(e: PointerEvent) {
   mouse.x = e.clientX; mouse.y = e.clientY; mouse.over = true;
+  if (e.button === 2) {
+    rightDown = { x: e.clientX, y: e.clientY };
+    return;
+  }
   if (e.button === 1) {
     e.preventDefault();
     if (e.timeStamp - middle < 380) { middle = 0; leave(); fit(); return; }
@@ -260,6 +269,13 @@ function across({ line }: Grip): string {
   return ['ns', 'nwse', 'ew', 'nesw'][Math.round(d / 45) % 4]!;
 }
 function release(e: PointerEvent) {
+  if (e.button === 2 && rightDown) {
+    const moved = Math.hypot(e.clientX - rightDown.x, e.clientY - rightDown.y);
+    rightDown = null;
+    if (moved <= 4) context.call((m) => m.openStageContext(e.clientX, e.clientY));
+    return;
+  }
+  rightDown = null;
   held = null;
   (e.currentTarget as HTMLElement).classList.remove('drag', 'turn');
 }
@@ -275,12 +291,13 @@ export function Stage() {
   const base = useRef<HTMLCanvasElement>(null), top = useRef<HTMLCanvasElement>(null), solid = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     stage = box.current!;
+    registerFit(fit);
     canvas = createCanvas(app);
     canvas.attach(base.current!, top.current!);
     fit();
     box.current!.addEventListener('wheel', wheel, { passive: false });
-    // 3D, the settings, layouts and the library are fetched after the plan has painted, so the first switch is quick.
-    const soon = () => { load3d(solid.current!, top.current!).then(settings.fetch).then(sheet.fetch).then(library.fetch); };
+    // 3D, the settings, layouts, menus and the library are fetched after the plan has painted, so the first switch is quick.
+    const soon = () => { load3d(solid.current!, top.current!).then(settings.fetch).then(sheet.fetch).then(toLayout.fetch).then(context.fetch).then(library.fetch); };
     requestAnimationFrame(() => setTimeout(() => ('requestIdleCallback' in window ? requestIdleCallback(soon, { timeout: 4000 }) : soon()), 200));
     effect(() => { if (viewName.value === '3d' || viewName.value === 'iso') load3d(solid.current!, top.current!); });
     // Shift alone, with the mouse at rest, already shows what the next movement does.

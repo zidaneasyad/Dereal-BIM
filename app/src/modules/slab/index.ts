@@ -246,6 +246,11 @@ const spec: ModuleSpec = {
     }),
   ],
   tools,
+  contextMenu: [
+    { label: 'Add a hole', tool: 'slab.hole' },
+    { label: 'Follow the walls', cmd: 'slab.attach', when: { key: 'followWalls', is: 'off' } },
+    { label: 'Let go of walls', cmd: 'slab.detach', when: { key: 'followWalls', not: 'off' } },
+  ],
 };
 
 export default spec;

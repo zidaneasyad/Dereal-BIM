@@ -244,3 +244,14 @@ export function openingTools(K: string, turns: boolean, opts: OpenOpts = {}): To
     tool('row', [{ key: 'at', ask: 'point', only: { base: ['path'] }, prompt: prompt.split('.')[0]! }, { key: 'count', ask: 'number', fields: ['count'], prompt: 'How many, with equal distances?' }], (k, c) => calls({ ...k, points: { at: k.points.at ?? c ?? undefined }, numbers: { count: k.numbers.count ?? 3 } }, null)),
   ];
 }
+
+export const openingMenu = (kind: string, setting: string) => ({
+  contextMenu: [
+    { label: 'Flip side', cmd: `${kind}.flip` },
+    { label: 'Swap hinge', cmd: `${kind}.hinge` },
+    { label: 'Centre', cmd: `${kind}.centre` },
+    { label: 'Type', picker: { setting } },
+  ],
+  onHostMenu: { label: `Add ${kind} here`, cmd: `${kind}.place`, requiresStrip: true as const },
+});
+

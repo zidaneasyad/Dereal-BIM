@@ -663,6 +663,25 @@ export interface ModuleSpec {
   typeMark?(store: Pick<Store, 'get'>, set: Settings, others: readonly ElementRecord[]): string;
   /** Words this element adds for finding things, such as a room name. */
   readonly words?: readonly WordDef[];
+  /** Extra right-click menu lines declared as data, so ui/ never names an element. */
+  readonly contextMenu?: readonly ContextActionSpec[];
+  /** Offered on the right-click menu of any element that can host this kind (e.g. "Add door here"). */
+  readonly onHostMenu?: HostMenuSpec;
+}
+
+/** One right-click menu line declared by a module as data. */
+export type ContextActionSpec =
+  | { readonly label: string; readonly cmd: string; readonly when?: { readonly key: string; readonly is?: Json; readonly not?: Json } }
+  | { readonly label: string; readonly split: true }
+  | { readonly label: string; readonly area: 'add' | 'cut' }
+  | { readonly label: string; readonly tool: string }
+  | { readonly label: string; readonly picker: 'type' | { readonly setting: string } };
+
+/** Offered on right-click of a compatible host element. */
+export interface HostMenuSpec {
+  readonly label: string;
+  readonly cmd: string;
+  readonly requiresStrip?: true;
 }
 
 /** Record plus defaults: every setting has a value. */

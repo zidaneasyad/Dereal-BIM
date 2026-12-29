@@ -1,0 +1,7 @@
+.ctx-menu{width:228px;max-height:calc(100vh - 16px);z-index:10;padding:4px}
+.ctx-menu .mi{height:26px;padding:0 8px;gap:8px}
+.ctx-menu .mi.open,.ctx-menu .mi:focus,.ctx-menu .mi:focus-visible{background:var(--hover);box-shadow:none}
+.ctx-menu .hr{margin:3px 6px}
+.ctx-menu .sub-arr{margin-left:auto;color:var(--ink-2);display:grid;place-items:center}
+.ctx-menu .k+.sub-arr{margin-left:2px}
+.ctx-sub{z-index:11;width:212px}

@@ -394,7 +394,10 @@ In the mock this is a small painter written in the page. It draws one picture wh
 | `Shift` + middle button | Pan | Turn and tilt | Turn and tilt |
 | `Shift` + wheel | Move sideways | Same | Same |
 | Arrow keys | Pan | Same | Same |
+| Right click | Context menu at pointer (never browser menu outside text fields); right drag does nothing | Same | Same |
 
+- `Shift+F10` or `ContextMenu` opens the context menu from the keyboard; arrows, first letters, `Enter`, and `Esc` navigate it.
+- `Ctrl+C` / `Ctrl+V` copies elements (with hosted openings) and pastes at the pointer across storeys and open projects. `Ctrl+A` selects all visible elements on the active storey.
 - `Shift` can be pressed or let go while the middle button stays down: it switches between pan and turn at once. Turning goes around the selection, or else the middle of the view.
 - The middle button is the one hold-and-drag. It never touches an element.
 - Zoom stops at 1.5 px per mm close up, and when the house is about 100 px wide far away.
@@ -625,6 +628,7 @@ Sheets is `F6`. It was `F4`, which now belongs to Isometric. `F5` stays free bec
 | Snap | Tabler `magnet` |
 | Suspend groups | by hand, `suspend`: dashed frame with a pause sign |
 | Drawing style | by hand, `style`: square, half solid and half hatched |
+| To layout | by hand, `tolayout`: landscape sheet with title strip and arrow entering from left |
 | Guide lines | by hand, `guide`: ruler with a dashed line below |
 | More | Tabler `dots` |
 | Settings | Tabler `settings`, 18 px, thin and grey |

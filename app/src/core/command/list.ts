@@ -6,7 +6,7 @@ import { sortedStories } from '../stories';
 import { hit } from '../tool/hit';
 import { isPt, where } from '../where';
 import { changeArea } from '../edit/area';
-import { elementsOf, gap, layerOf, minus, nameOf, newIdFor, no, piecesOf, pointsAway, renameInSet, show } from '../edit/transform';
+import { elementsOf, gap, layerOf, minus, nameOf, newIdFor, no, piecesOf, pointsAway, renameInSet, shiftShape, show } from '../edit/transform';
 import { besideLine, ringOf, spotOf } from '../edit/stretch';
 
 interface Deps { readonly look: ModelView; readonly run: CommandApi['run']; readonly setStyle: (id: Id) => void }
@@ -31,7 +31,7 @@ const byOrder = (a: { order: number }, b: { order: number }) => a.order - b.orde
 const WORDS: Record<string, string> = { combo: 'layer combination', publisher: 'publisher set' };
 function find<T extends AnyRecord>(look: ModelView, k: string, text: unknown): T | Refusal {
   const list = all<T>(look, k), named = (x: T) => 'name' in x ? String(x.name) : x.id;
-  return list.find(x => x.id === text) ?? list.find(x => named(x) === text)
+  return list.find(x => x.id === text) ?? list.find(x => 'number' in x && x.number === text) ?? list.find(x => named(x) === text)
     ?? no('not-found', `There is no ${WORDS[k] ?? k} ${JSON.stringify(text)}.${list.length ? ` There is: ${list.slice(0, 8).map(named).join(', ')}.` : ''}`);
 }
 const failed = (r: object): r is Refusal => 'refused' in r;
@@ -258,6 +258,21 @@ function storyEdit(tx: Tx, a: Args, look: ModelView): Refusal | void {
   put(tx, next);
 }
 
+function cloneInto(tx: Tx, look: ModelView, items: readonly ElementRecord[], story: Id, by?: Pt): Refusal | void {
+  const map = new Map(items.filter(e => look.modules.has(e.k)).map(e => [e.id, newIdFor(tx, e, look.modules)] as const));
+  if (!map.size) return no('module-off', 'Cannot paste these elements here.');
+  const to = (id: Id) => map.get(id) ?? id, groupOf = copier(tx), hasRec = (id: Id | undefined, k: string) => !!id && look.store.get(id)?.k === k;
+  for (const e of items) {
+    const id = map.get(e.id), s = e.shape;
+    if (!id || (s.base === 'hole' && !map.has(s.host))) continue;
+    const sh = by ? shiftShape(s, by) : s, shape = sh.base === 'hole' ? { ...sh, host: to(sh.host) } : sh, tf = look.modules.get(e.k)!.typeFrom;
+    const type = tf ? (hasRec(e.type, tf.library) ? e.type : tf.first && look.store.get(tf.first) ? tf.first : undefined) : undefined;
+    const layer = hasRec(e.layer, 'layer') ? e.layer : undefined, group = groupOf(e.group);
+    const links = e.links && Object.fromEntries(Object.entries(e.links).filter(([, r]) => map.has(r.el) || look.store.element(r.el)).map(([n, r]): [string, PartRef] => [n, { ...r, el: to(r.el) }]));
+    tx.add({ k: e.k, id, story, shape, ...(type && { type }), ...(layer && { layer }), ...(group && { group }), ...(s.base === 'hole' && e.label !== undefined && { label: e.label }), ...(e.set && { set: { ...e.set, ...renameInSet(e, look.modules, to) } }), ...(links && Object.keys(links).length && { links }) });
+  }
+}
+
 export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec[] {
   const line = ['path', 'area'] as const;
   const onSheet = (go: (tx: Tx, sheet: SheetRecord, a: Args, look: ModelView) => Refusal | void): Run => (tx, a, look) => { const s = find<SheetRecord>(look, 'sheet', a.sheet); return failed(s) ? s : go(tx, s, a, look); };
@@ -348,8 +363,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       for (const id of ids) tx.patch(id, { story: a.story });
     }),
     model('edit.copyToStories', 'els:elements stories:object', (tx, a, look) => {
-      const raw = Array.isArray(a.stories) ? a.stories : [a.stories];
-      const targets: Id[] = [];
+      const raw = Array.isArray(a.stories) ? a.stories : [a.stories], targets: Id[] = [];
       for (const item of raw) {
         const s = find<StoryRecord>(look, 'story', item);
         if (failed(s)) return s;
@@ -359,19 +373,18 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       const ids = collectWithHoles(look, idsOf(a.els));
       if (!Array.isArray(ids)) return ids;
       const els = ids.map(id => tx.element(id)!);
-      for (const storyId of targets) {
-        const map = new Map<Id, Id>(els.map(e => [e.id, newIdFor(tx, e, look.modules)]));
-        const to = (id: Id) => map.get(id) ?? id, groupOf = copier(tx);
-        for (const el of els) {
-          const { label, group: old, ...rest } = el, group = groupOf(old), set = { ...el.set, ...renameInSet(el, look.modules, to) };
-          const shape = el.shape.base === 'hole' ? { ...el.shape, host: to(el.shape.host) } : el.shape;
-          const links = el.links ? Object.fromEntries(Object.entries(el.links).map(([n, r]): [string, PartRef] => [n, { ...r, el: to(r.el) }])) : undefined;
-          tx.add({ ...rest, id: to(el.id), story: storyId, ...(el.shape.base === 'hole' && label !== undefined && { label }), ...(group && { group }), shape, set, ...(links && { links }) });
-        }
-      }
+      for (const storyId of targets) cloneInto(tx, look, els, storyId);
     }),
     model('group.make', 'els:elements', (tx, a, look) => make(tx, look.store, idsOf(a.els))),
     model('group.release', 'els:elements', (tx, a, look) => release(tx, look.store, idsOf(a.els))),
+    model('edit.paste', 'items:object at:point story:story', (tx, a, look) => {
+      const items = Array.isArray(a.items) ? a.items as ElementRecord[] : null;
+      if (!items?.length) return no('bad-argument', 'Nothing copied to paste.');
+      const pts = items.flatMap(e => e.shape.base === 'path' ? e.shape.pts : e.shape.base === 'area' ? e.shape.outline.pts : e.shape.base === 'point' ? [e.shape.at] : []);
+      if (!pts.length) return no('bad-argument', 'Copy an element before pasting.');
+      const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+      return cloneInto(tx, look, items, a.story, [(a.at as Pt)[0] - (Math.min(...xs) + Math.max(...xs)) / 2, (a.at as Pt)[1] - (Math.min(...ys) + Math.max(...ys)) / 2]);
+    }),
 
     // ── layers
     model('layer.set', 'layer:text hidden?:yes-no locked?:yes-no name?:text add?:yes-no', (tx, a, look) => {
@@ -518,6 +531,11 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       // null goes back to the view's own. An empty caption stays: it means none.
       for (const k of ['scale', 'centre', 'caption']) if (next[k] === null) delete next[k];
       put(tx, { ...s, placed: s.placed.map(x => x === p ? next as PlacedView : x) });
+    })),
+    model('sheet.bringToFront', 'sheet:text key:text', onSheet((tx, s, a) => {
+      const p = placedIn(s, a.key);
+      if (failed(p)) return p;
+      put(tx, { ...s, placed: [...s.placed.filter(x => x !== p), p] });
     })),
     model('sheet.title', 'sheet:text values:settings', onSheet((tx, s, a) => {
       const { title, ...rest } = s, next = Object.fromEntries(Object.entries({ ...title, ...a.values }).filter(([, v]) => v !== null && v !== '')) as Settings;

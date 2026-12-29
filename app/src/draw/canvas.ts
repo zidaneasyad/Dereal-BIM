@@ -111,6 +111,7 @@ export function createCanvas(app: App): Canvas {
   /** The view of the last sharp paint. */
   let drawn: ViewState | null = null;
   let cost = 0, segments = 0, count = 0, sharpTimer = 0;
+  let glowIds: readonly Id[] = [], glowTimer = 0;
   /** A copy of the last sharp picture, shown shifted and scaled while the view moves on a heavy drawing. */
   let still: { canvas: HTMLCanvasElement; view: ViewState } | null = null;
   const previews = new WeakMap<DeriveApi, Set<Id>>();
@@ -378,14 +379,25 @@ export function createCanvas(app: App): Canvas {
       ctx.globalAlpha = 1;
     }
 
-    for (const id of hovered && !selection.includes(hovered) ? groups ? whole(app.store, [hovered]) : [hovered] : []) {
-      const over = drawnOf(id);
-      if (!over) continue;
+    const trace = (g: ReturnType<typeof drawnOf>) => {
+      if (!g) return;
+      for (const f of g.fills) ctx.stroke(f.path);
+      for (const l of g.lines) ctx.stroke(l.path);
+    };
+    const overIds = hovered && !selection.includes(hovered) ? groups ? whole(app.store, [hovered]) : [hovered] : [];
+    if (overIds.length) {
       ctx.strokeStyle = p.accent;
       ctx.lineWidth = 1.5 * mpp;
       ctx.globalAlpha = 0.7;
-      for (const f of over.fills) ctx.stroke(f.path);
-      for (const l of over.lines) ctx.stroke(l.path);
+      for (const id of overIds) trace(drawnOf(id));
+      ctx.globalAlpha = 1;
+    }
+
+    if (glowIds.length) {
+      ctx.strokeStyle = p.accent;
+      ctx.lineWidth = 3 * mpp;
+      ctx.globalAlpha = 0.4;
+      for (const id of glowIds) trace(drawnOf(id));
       ctx.globalAlpha = 1;
     }
 
@@ -501,11 +513,18 @@ export function createCanvas(app: App): Canvas {
     app.style.subscribe(s => { if (s !== style) { style = s; styleRev++; restyle = true; all(); } });
     app.store.onCommit(c => {
       model = true;
+      const touched: Id[] = [];
       // A material, hatch, layer or story can change paths of elements that did not change themselves.
-      for (const { before, after } of c.changes.values()) {
+      for (const [id, { before, after }] of c.changes) {
         const k = (after ?? before)!.k;
         if (k === 'material' || k === 'hatch') { styleRev++; restyle = true; }
         else if (k === 'layer' || k === 'story') restyle = true;
+        else if (after && 'shape' in after) touched.push(id);
+      }
+      if (touched.length && touched.length <= 24) {
+        glowIds = touched;
+        clearTimeout(glowTimer);
+        glowTimer = setTimeout(() => { glowIds = []; liveDue = true; ask(); }, 120);
       }
       liveDue = true;
       ask();

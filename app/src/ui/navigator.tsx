@@ -6,11 +6,13 @@ import { sortedStories, storyComboOf, storyTypeOf } from '../core/stories';
 import { STORY_DEFAULTS } from '../library/start';
 import { bands } from './docks';
 import { Icon } from './icons';
-import { navSettings, sheet as sheetPart } from './later';
+import { context, navSettings, sheet as sheetPart } from './later';
+import type { NavContextRequest } from './context';
 import { NameLine, VIEW, lookNow } from './lists';
 import type { PublisherDraft } from './sheet';
 import { fit } from './stage';
 import { activePublisher, app, applyCombo, call, fold, has, inSection, isOpen, live, menu, modelView, onSheet, openSaved, openSection, openView, publishers, rev, run, sections, session, setting, sheets, show, size, stories, storyId, viewName, views } from './state';
+import type { LayoutItem } from './to-layout';
 import { itemOf, use } from './tools';
 
 const NAV_KEY = 'bim-studio.nav';
@@ -28,6 +30,31 @@ const READY_PUB: PublisherDraft = { name: 'All layouts', sheets: 'all', files: '
 
 const unfolded = signal<Id | null>(null);
 const naming = signal<string | null>(null);
+const navPicked = signal<readonly LayoutItem[]>([]);
+const keyOf = (x: LayoutItem) => `${x.kind}:${'id' in x ? x.id : ''}`;
+const isPicked = (item: LayoutItem) => navPicked.value.some((x) => keyOf(x) === keyOf(item));
+const openItemSettings = (id: Id) => { activePublisher.value = null; unfolded.value = id; };
+function bindRow(lay: LayoutItem | null, onOpen: () => void, req: Omit<NavContextRequest, 'x' | 'y' | 'onOpen' | 'layoutItems' | 'onRename' | 'onSettings'> & { readonly rename?: string | false; readonly settings?: () => void }) {
+  const picked = !!lay && isPicked(lay);
+  return {
+    picked,
+    onClick: (e: MouseEvent) => {
+      if (lay && (e.ctrlKey || e.metaKey || e.shiftKey)) { navPicked.value = picked ? navPicked.value.filter((x) => keyOf(x) !== keyOf(lay)) : [...navPicked.value, lay]; return; }
+      navPicked.value = [];
+      onOpen();
+    },
+    onContextMenu: (e: MouseEvent) => {
+      e.preventDefault(); e.stopPropagation();
+      const layoutItems = lay ? (picked && navPicked.value.length > 1 ? navPicked.value : [lay]) : undefined;
+      const { rename, settings, ...rest } = req;
+      context.call((m) => m.openNavContext({
+        x: e.clientX, y: e.clientY, ...rest, onOpen, ...(layoutItems && { layoutItems }),
+        ...(rename !== false && { onRename: () => { naming.value = rename ?? rest.id; } }),
+        onSettings: settings ?? (() => openItemSettings(rest.id)),
+      }));
+    },
+  };
+}
 
 export function goToStory(id: Id) {
   const prev = app.store.get(session.view.value.story) as StoryRecord | undefined;
@@ -117,9 +144,17 @@ function SavedRow({ r, list }: { r: Saved; list: readonly Saved[] }) {
     else if (e.key === 'ArrowDown' && at < list.length - 1) { e.preventDefault(); move(1); }
   };
   const close = () => { unfolded.value = null; };
+  const inUse = r.k === 'view' && sheets.value.some((s) => s.placed.some((p) => p.view === r.id));
+  const row = bindRow(r.k === 'view' ? { kind: 'view', id: r.id } : null, () => openSaved(r), {
+    row: r.k === 'view' ? 'view' : 'sheet', id: r.id,
+    ...(!has(`${k}.rename`) && { rename: false as const }),
+    ...(has(`${k}.duplicate`) && { onDuplicate: () => { run(call(`${k}.duplicate`, ref)); } }),
+    ...(has(`${k}.delete`) && !inUse && { onDelete: () => { run(call(`${k}.delete`, ref)); } }),
+  });
   return <div class={open ? 'saved open g2' : 'saved g2'}>
     <div class="line">
-      <button class={`mi g2 ${now ? 'on' : ''}`} aria-current={now ? 'true' : undefined} onClick={() => openSaved(r)}
+      <button class={`mi g2 ${now ? 'on' : ''} ${row.picked ? 'picked' : ''}`} aria-current={now ? 'true' : undefined}
+        onClick={row.onClick} onContextMenu={row.onContextMenu}
         onDblClick={() => { if (has(`${k}.rename`)) naming.value = r.id; }} onKeyDown={onKey}>
         <span class="nm">{r.k === 'sheet' ? `${r.number} ${r.name}` : r.name}</span><span class="k">{says}</span>
       </button>
@@ -142,9 +177,14 @@ function LookRows({ items }: { items: readonly { readonly id: Id; readonly name:
       naming.value = null;
       if (name && name !== s.rawName) run(call('edit.settings', { els: [s.id], set: { name } }));
     }} />;
+    const row = bindRow({ kind: 'section', id: s.id }, () => { openSection(s.id, fit); }, {
+      row: 'look', id: s.id,
+      ...(has('edit.delete') && { onDelete: () => { run(call('edit.delete', { els: [s.id] })); } }),
+    });
     return <div key={s.id} class={open ? 'saved open g2' : 'saved g2'}>
       <div class="line">
-        <button class={`mi g2 ${now ? 'on' : ''}`} aria-current={now ? 'true' : undefined} onClick={() => { openSection(s.id, fit); }}
+        <button class={`mi g2 ${now ? 'on' : ''} ${row.picked ? 'picked' : ''}`} aria-current={now ? 'true' : undefined}
+          onClick={row.onClick} onContextMenu={row.onContextMenu}
           onDblClick={() => { naming.value = s.id; }}>
           <span class="nm">{s.name}</span>
         </button>
@@ -220,9 +260,14 @@ export function Navigator() {
           naming.value = null;
           if (name && name !== s.name) run(call('story.edit', { do: 'rename', story: s.id, name }));
         }} />;
+        const row = bindRow({ kind: 'story', id: s.id }, () => { menu.value = null; goToStory(s.id); }, {
+          row: 'story', id: s.id,
+          ...(storyList.length > 1 && { onDelete: () => { run(call('story.edit', { do: 'delete', story: s.id })); } }),
+        });
         return <div key={s.id} class={open ? 'saved open g2' : 'saved g2'}>
           <div class="line">
-            <button class={`mi g2 ${isNow ? 'on' : ''}`} aria-current={isNow ? 'true' : undefined} onClick={() => { menu.value = null; goToStory(s.id); }}
+            <button class={`mi g2 ${isNow ? 'on' : ''} ${row.picked ? 'picked' : ''}`} aria-current={isNow ? 'true' : undefined}
+              onClick={row.onClick} onContextMenu={row.onContextMenu}
               onDblClick={() => { naming.value = s.id; }}>
               <span class="nm">{s.name}</span>
               <span class="k">{t !== 'floor' ? `${STORY_DEFAULTS[t].label} · ` : ''}{metres(s.level)} · {show(s.height)}</span>
@@ -275,10 +320,15 @@ export function Navigator() {
             if (created && isNow) activePublisher.value = created.id;
           }
         }} />;
+        const row = bindRow(null, () => { unfolded.value = null; activePublisher.value = isNow ? null : key; }, {
+          row: 'publisher', id: key, rename: `pub:${key}`,
+          settings: () => { unfolded.value = null; activePublisher.value = key; },
+          ...(pub.id && { onDelete: () => { run(call('publisher.delete', { publisher: pub.id! })); activePublisher.value = null; } }),
+        });
         return <div key={key} class={isNow ? 'saved open g2' : 'saved g2'}>
           <div class="line">
             <button class={`mi g2 ${isNow ? 'on' : ''}`} aria-current={isNow ? 'true' : undefined}
-              onClick={() => { unfolded.value = null; activePublisher.value = isNow ? null : key; }}
+              onClick={row.onClick} onContextMenu={row.onContextMenu}
               onDblClick={() => { naming.value = `pub:${key}`; }}>
               <span class="nm">{pub.name}</span>
               <span class="k">{pub.sheets === 'all' ? `${sheetList.length || 'All'}` : `${pub.sheets.length}`}</span>

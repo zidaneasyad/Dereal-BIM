@@ -1,6 +1,6 @@
 /** Window: a frame with glass in a hole of a wall. "side" is the outside. */
 import type { ModuleSpec, Piece, PlanItem, SettingDef, Solid } from '../../contracts';
-import { type Frame, buildIn, drawIn, frameIn, frameSettings, frameSolids, gapItem, markSetting, openingCommands, openingTools, placeIn, positionSettings, sizeSettings, spotIn, typeMark } from '../../core/edit/openings';
+import { type Frame, buildIn, drawIn, frameIn, frameSettings, frameSolids, gapItem, markSetting, openingCommands, openingMenu, openingTools, placeIn, positionSettings, sizeSettings, spotIn, typeMark } from '../../core/edit/openings';
 
 const KIND = 'window', GLASS = 'm-kaca', OVER = 40;
 const settings: readonly SettingDef[] = [
@@ -59,5 +59,6 @@ const spec: ModuleSpec = {
     });
   },
   commands: openingCommands(base), tools: openingTools(KIND, true),
+  ...openingMenu(KIND, 'panelType'),
 };
 export default spec;

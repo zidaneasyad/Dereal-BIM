@@ -96,5 +96,6 @@ const spec: ModuleSpec = {
     }),
   ],
   tools: [tool('section.draw'), tool('elevation.draw')],
+  contextMenu: [{ label: 'Flip', cmd: 'section.flip' }],
 };
 export default spec;

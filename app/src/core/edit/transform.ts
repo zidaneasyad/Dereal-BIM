@@ -102,6 +102,7 @@ function moveShape(s: Shape, m: Motion): Shape {
   if (s.base === 'point') return { ...s, at: m.to(s.at), angle: m.mirror === undefined ? (s.angle ?? 0) + m.turn : m.mirror - (s.angle ?? 0) };
   return s.outline ? { ...s, outline: moveRing(s.outline, m) } : m.mirror === undefined ? s : { ...s, ...flipHold(s) };
 }
+export const shiftShape = (s: Shape, by: Vec): Shape => moveShape(s, moving(by));
 
 export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi, 'move' | 'rotate' | 'mirror' | 'multiply'> {
   /** What a hole does when it is moved without its host: it slides along. */

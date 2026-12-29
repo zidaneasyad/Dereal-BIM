@@ -16,9 +16,7 @@ export const extras: { of?(g: Grip, plan: readonly Action[]): readonly Action[];
 const MOVE: Action = { name: 'Move', icon: 'move', tool: 'edit.move' }, COPY: Action = { name: 'Copy', icon: 'copy', tool: 'edit.move', keep: true };
 const CURVE: Action = { name: 'Curve this side', icon: 'arcm', tool: 'edit.curveEdge.curve' };
 const AREA: readonly Action[] = [{ name: 'Add an area', icon: 'plusarea', tool: 'edit.addArea' }, { name: 'Take away an area', icon: 'minusarea', tool: 'edit.cutArea' }];
-const QUICK: Record<string, readonly [string, string]> = { 'wall.reverse': ['Swap outside and inside', 'flip'], 'door.centre': ['Centre between the walls', 'onlines'], 'window.centre': ['Centre between the walls', 'onlines'], 'opening.centre': ['Centre between the walls', 'onlines'],
-  'door.flip': ['Flip side', 'flip'], 'door.hinge': ['Swap hinge', 'mirror'], 'window.flip': ['Flip side', 'flip'], 'window.hinge': ['Swap hinge', 'mirror'],
-  'slab.attach': ['Follow the walls of this room', 'lock'], 'slab.detach': ['Let go of the walls', 'unlock'] };
+const QICON: Record<string, string> = { reverse: 'flip', flip: 'flip', hinge: 'mirror', centre: 'onlines', attach: 'lock', detach: 'unlock' };
 
 const specOf = (a: Action) => app.toolSpecs.find((t) => t.id === a.tool) ?? allItems().filter((i) => i.id === a.tool).map(wayOf)[0];
 
@@ -51,23 +49,31 @@ function inPlace(g: Grip): readonly Action[] {
     ...(area ? AREA.filter(specOf) : []),
     // What its own tool can do to an element that is there, such as cutting a hole in this floor.
     ...allItems().flatMap((i) => (i.draws && i.id === el.k ? i.specs.filter((s) => s.steps[0]?.ask === 'element' && s.steps[0].only?.base?.includes(base)).map((s): Action => ({ name: human(s.mode ?? i.name), icon: 'opening', tool: s.id })) : [])),
-    ...quickCommands(el.k).filter((c) => c.name !== (app.resolve(el).set.followWalls === 'off' ? 'slab.detach' : 'slab.attach')).slice(0, 3).map((c): Action => ({ name: QUICK[c.name]?.[0] ?? human(c.name.replace(/^.*\./, '')), icon: QUICK[c.name]?.[1] ?? 'flip', run: () => runQuick(c.name, [el.id]) })),
+    ...quickCommands(el.k).flatMap((c): Action[] => {
+      const m = app.host.modules.get(el.k)?.contextMenu?.find((x) => 'cmd' in x && x.cmd === c.name);
+      if (m && 'when' in m && m.when) {
+        const v = app.resolve(el).set[m.when.key];
+        if ((m.when.is !== undefined && v !== m.when.is) || (m.when.not !== undefined && v === m.when.not)) return [];
+      }
+      const tail = c.name.replace(/^.*\./, '');
+      return [{ name: m?.label ?? human(tail), icon: QICON[tail] ?? 'flip', run: () => runQuick(c.name, [el.id]) }];
+    }).slice(0, 3),
   ];
 }
-function act(a: Action, g: Grip) {
+export function runAction(a: Action, g: Grip) {
   const own = a.from?.(g), spec = own ? own.spec : specOf(a);
   if (a.run) { stop(); a.run(); }
   else if (spec) takeUp(g, spec, a.name, !!a.keep, own?.grip);
 }
 /** A click on something selected acts at once. */
-export function begin(g: Grip) { const [first] = actionsAt(g); if (first) act(first, g); }
+export function begin(g: Grip) { const [first] = actionsAt(g); if (first) runAction(first, g); }
 
 const list = computed(() => (palette.value ? actionsAt(palette.value.grip) : []));
 /** F: the next action from the same spot. V, in 3D: flat, or up and down. False when none is running. */
 export function nextAction(turn: boolean): boolean {
   const p = palette.value, all = list.value.filter((a) => a.tool && !a.once), at = all.findIndex((a) => a.name === p?.now), up = (a: Action | undefined) => a?.icon === 'updown';
   const next = turn ? all.find((a) => up(a) !== up(all[at])) : all[(at + 1) % all.length];
-  if (p && next && (!turn || p.grip.z !== undefined)) act(next, p.grip);
+  if (p && next && (!turn || p.grip.z !== undefined)) runAction(next, p.grip);
   return !!p;
 }
 
@@ -116,6 +122,6 @@ export function Palette() {
   useLayoutEffect(() => { el = ref.current; place(); });
   if (!p || onSheet.value) return null;
   return <div ref={ref} id="pal" class="surface g2" role="toolbar" aria-label="Change here" onPointerEnter={(e) => crossing(e, false)} onPointerLeave={(e) => crossing(e, true)}>
-    {list.value.map((a) => <button key={a.name} class={a.name === p.now ? 'btn g2 lit' : 'btn g2'} aria-label={a.name} aria-pressed={a.name === p.now} data-tip={a.name} data-key={a.icon === 'updown' ? 'V' : a.name === p.now ? 'F: next' : undefined} onClick={() => act(a, p.grip)}><Icon name={a.icon} /></button>)}
+    {list.value.map((a) => <button key={a.name} class={a.name === p.now ? 'btn g2 lit' : 'btn g2'} aria-label={a.name} aria-pressed={a.name === p.now} data-tip={a.name} data-key={a.icon === 'updown' ? 'V' : a.name === p.now ? 'F: next' : undefined} onClick={() => runAction(a, p.grip)}><Icon name={a.icon} /></button>)}
   </div>;
 }

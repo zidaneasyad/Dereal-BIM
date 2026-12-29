@@ -4,8 +4,9 @@ import type { Orbit, SaveState, ViewName, StoredFile } from '../contracts';
 import { outer, units } from '../core/group';
 import { Field, Option } from './fields';
 import { Icon } from './icons';
+import { toLayout } from './later';
 import { LayerList, ScaleList, StyleList, styleName } from './lists';
-import { activePublisher, app, call, combo, fold, goHome, has, isOpen, inPlan, leave, live, menu, modelView, onSheet, openLibrary, openView, redoable, rev, run, say, scale, selected, session, setting, size, step, stories, storyId, toggleMenu, toolId, undoable, viewName } from './state';
+import { activePublisher, app, call, combo, fold, fromSheet, goHome, has, isOpen, inPlan, leave, live, menu, modelView, onSheet, openLibrary, openSaved, openView, redoable, rev, run, say, scale, selected, session, setting, sheets, size, step, stories, storyId, toggleMenu, toolId, undoable, viewName } from './state';
 import { dockSlots, itemOf, lastShown, remove, stop, toggle, regroup, usable, use, type Item } from './tools';
 
 // ───────────── sizes, so that nothing has to be measured
@@ -124,6 +125,10 @@ export function ViewDock() {
       <span class="gap" />
       {opt('layers', `${c.is?.name ?? 'Layers'}${c.changed ? ', changed' : ''}`, 'Layers', { icon: 'stack', k: 'Ctrl+L' }, (e) => openLayers(e.currentTarget))}
       {opt('style', styleName(live(app.style).value.id), 'Drawing style', { icon: 'style' }, (e) => toggleMenu({ id: 'style', by: e.currentTarget, place: 'up', body: () => <StyleList /> }))}
+      {!onSheet.value && has('sheet.place') && opt('tolayout', 'To layout', 'Send to layout', { icon: 'tolayout' }, (e) => toggleMenu({
+        id: 'tolayout', by: e.currentTarget, place: 'up', width: 272,
+        body: () => { const m = toLayout.value; return m ? <m.ToLayoutList items={[{ kind: 'current' }]} /> : <div class="cap">Loading layouts…</div>; },
+      }))}
       <span class="gap" />
       <button class={`opt ic g2 ${snap ? 'on' : ''}`} disabled={!flat} aria-pressed={snap} aria-label="Snap" data-tip={`Snap ${snap ? 'on' : 'off'}`} data-key="Q" onClick={() => session.setSnap(!snap)}><Icon name="magnet" small /></button>
     </>}
@@ -153,7 +158,7 @@ const connectDrive = (pickNew: boolean) => {
   menu.value = null;
   app.connectDrive(pickNew).catch((e) => { say.value = String(e?.message ?? e); });
 };
-const test50Changes = async () => {
+const test50Changes = import.meta.env.DEV ? async () => {
   menu.value = null;
   const pickWall = () => [...app.store.project.records.values()].find((r) => 'shape' in r && r.shape.base === 'path')?.id;
   let id = pickWall();
@@ -170,7 +175,7 @@ const test50Changes = async () => {
   }
   const s = app.files.state.value;
   say.value = s.at === 'browser-only' ? `50 quick changes done. Saved here only: ${s.why}` : '50 quick changes done. Saving to Drive shortly.';
-};
+} : () => {};
 const files = signal<{ readonly others: readonly StoredFile[]; readonly copies: readonly StoredFile[] }>({ others: [], copies: [] });
 const nameOf = (f: StoredFile) => f.path.replace(/\.dbim$/, ''), timeOf = (f: StoredFile) => new Date(f.stamp.modified).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const Files = ({ title, list, words }: { title: string; list: readonly StoredFile[]; words: (f: StoredFile) => string }) => (list.length ? <>
@@ -213,6 +218,7 @@ export function ProjectCorner() {
   lastStateAt = s.at;
   lastFailed = failed;
   rev.value;
+  const back = !onSheet.value && fromSheet.value ? sheets.value.find((x) => x.id === fromSheet.value) : null;
   return <div class="quiet g2" id="tl" ref={(e) => { if (e) { const w = e.offsetWidth + 8; if (w !== corner.peek()) corner.value = w; } }}>
     <button class="q g2" aria-label={`Project: ${app.store.project.header.name}. Back to projects`} data-tip="All projects" onClick={() => { void goHome(); }}><b>{app.store.project.header.name}</b></button>
     <button class={`q ic g2 ${menu.value?.id === 'file' ? 'open' : ''}`} aria-haspopup="menu" aria-label="Project menu" data-tip="Project menu" onClick={(e) => openProject(e.currentTarget)}><Icon name="down" small /></button>
@@ -223,6 +229,7 @@ export function ProjectCorner() {
       else if (needPerm) connectDrive(false);
       else app.files.saveNow();
     }}>{saveLabel(s)}</button>
+    {back && <button class="q g2 back-sheet" aria-label={`Back to ${back.number}`} data-tip={`Return to ${back.number} ${back.name}`} onClick={() => openSaved(back)}>Back to {back.number}</button>}
   </div>;
 }
 

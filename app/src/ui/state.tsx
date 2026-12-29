@@ -43,6 +43,14 @@ export const palette = signal<{ readonly grip: Grip; readonly now: string; reado
 export const boxFrom = signal<readonly [number, number] | null>(null);
 /** The saved view that was opened last and is still on screen. */
 export const openView = signal<Id | null>(null);
+/** The sheet we jumped from when editing a placed view, for the "Back to A-101" button. */
+export const fromSheet = signal<Id | null>(null);
+/** Frame key to select (and briefly glow) as soon as its sheet opens. */
+export const pendingFrame = signal<string | null>(null);
+/** One-click next likely action shown quietly in the status bar after certain edits. */
+export const nextAct = signal<{ readonly label: string; readonly run: () => void } | null>(null);
+let fitStage: (() => void) | null = null;
+export const registerFit = (fn: () => void) => { fitStage = fn; };
 /** The publisher set currently open in the navigator ('ready' = unsaved default). */
 export const activePublisher = signal<Id | 'ready' | null>(null);
 /** Whether the Home page is showing. Reloading inside an open project returns to that project. */
@@ -53,7 +61,7 @@ export function enterDrawing() {
   atHome.value = false;
 }
 export async function goHome() {
-  batch(() => { menu.value = null; palette.value = null; gear.value = false; });
+  batch(() => { menu.value = null; palette.value = null; gear.value = false; fromSheet.value = null; nextAct.value = null; });
   if ([...app.store.project.records.values()].some((r) => 'shape' in r)) {
     await Promise.all([app.files.saveNow(), app.saveThumb()]);
   }
@@ -144,6 +152,7 @@ export const call = (cmd: string, args: { readonly [arg: string]: ArgValue } = {
 /** Model commands finish before this returns, so the screen answers in the same frame. */
 export function run(...calls: CommandCall[]): RunResult | null {
   say.value = '';
+  nextAct.value = null;
   if (!calls.length) return null;
   const tell = (r: RunResult) => { if (!r.ok) say.value = r.say; return r; };
   if (app.commands.specs.get(calls[0]!.cmd)?.scope === 'model') return tell(app.commands.run(calls, { by: 'user' }));
@@ -152,6 +161,7 @@ export function run(...calls: CommandCall[]): RunResult | null {
 }
 export function step(back: boolean) {
   stepping = true;
+  nextAct.value = null;
   try {
     const c = back ? app.store.undo() : app.store.redo();
     if (c) batch(() => { undoable.value = Math.max(0, undoable.value + (back ? -1 : 1)); redoable.value = Math.max(0, redoable.value + (back ? 1 : -1)); });
@@ -188,19 +198,25 @@ function toPlanWhenGone() {
 /** Opens a section or an elevation. The first time its part is fetched before anything changes on screen. */
 export async function openSection(id: Id, fit: () => void) {
   menu.value = null; palette.value = null;
+  for (let i = 0; i < 99 && app.tools.state.value.tool; i++) app.tools.key('Escape');
   if (!await app.sections.load()) { say.value = 'Sections could not be loaded. Check the connection and try again.'; return; }
   if (inSection.value !== id) leave();
   keepPlan();
   batch(() => { openView.value = null; activePublisher.value = null; session.setStage({ at: 'model' }); session.setView({ ...(onSheet.value && modelView), name: 'section', section: id }); session.select([], 'replace'); });
   fit();
 }
-export function openSaved(r: ViewRecord | SheetRecord) {
+export function openSaved(r: ViewRecord | SheetRecord, backToSheet?: Id | null) {
   leave();
   keepPlan();
   batch(() => {
-    menu.value = null; palette.value = null; activePublisher.value = null;
-    if (r.k === 'view') { openView.value = r.id; lastCombo.value = r.combo; run(call('view.open', { view: r.id })); }
-    else { openView.value = null; run(call('sheet.open', { sheet: r.id })); }
+    menu.value = null; palette.value = null; activePublisher.value = null; nextAct.value = null;
+    if (r.k === 'view') {
+      fromSheet.value = backToSheet ?? null;
+      openView.value = r.id; lastCombo.value = r.combo; run(call('view.open', { view: r.id }));
+    } else {
+      fromSheet.value = null;
+      openView.value = null; run(call('sheet.open', { sheet: r.id }));
+    }
   });
 }
 
@@ -234,11 +250,20 @@ export function start(a: App) {
   a.store.onCommit((c) => batch(() => {
     // A corner that was added, rounded or chamfered makes new pieces of what is selected; they belong to the selection too.
     if (/Corner$/.test(palette.value?.tool ?? '')) session.select([...c.changes].flatMap(([id, x]) => (!x.before && a.store.element(id) ? [id] : [])), 'add');
-    if (!stepping) { undoable.value++; redoable.value = 0; }
+    if (!stepping) {
+      undoable.value++; redoable.value = 0;
+      const addedLooks = [...c.changes].filter(([, x]) => !x.before && x.after && 'shape' in x.after && a.host.modules.get(x.after.k)?.offers.includes('looks'));
+      if (addedLooks.length === 1) {
+        const id = addedLooks[0]![0];
+        const title = allLooks(a.store, a.host).find((l) => l.id === id)?.looks.title;
+        if (title) nextAct.value = { label: `Open ${title}`, run: () => { nextAct.value = null; openSection(id, () => fitStage?.()); } };
+      }
+    }
     const groupIn = (r?: AnyRecord) => (r as ElementRecord | undefined)?.group;
     if ([...c.changes.values()].some((x) => !x.after || groupIn(x.before) !== groupIn(x.after))) {
       session.refresh();
       if (openView.value && !a.store.get(openView.value)) openView.value = null;
+      if (fromSheet.value && !a.store.get(fromSheet.value)) fromSheet.value = null;
       if (activePublisher.value && activePublisher.value !== 'ready' && !a.store.get(activePublisher.value)) activePublisher.value = null;
       if (!a.store.get(session.view.value.story) && stories.value[0]) session.setView({ story: stories.value[0].id });
     }

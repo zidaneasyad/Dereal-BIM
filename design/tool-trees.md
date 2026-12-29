@@ -1391,15 +1391,17 @@ Sheet
 ├── Base shape: area (the paper)
 ├── Ways to draw it
 │   ├── New sheet: choose size and title block [3]
-│   └── Place a view: pick view and scale, click position [3]
+│   ├── Place a view: pick view and scale, click position [3]
+│   └── To layout (bottom dock) / Place on layout (navigator): auto-save view, smart-place in largest free space, one undo step [3]
 ├── Settings
 │   ├── Position: view placement on paper
-│   ├── Shape: A3 landscape (default), A2, A1, A4 (check)
+│   ├── Shape: A3 landscape (default), A2, A1, A4, A0 (check)
 │   ├── Build-up: none
 │   ├── Look: title block, margins, north arrow, scale bar
 │   └── Info: drawing number (A-101) (check), title, revision, date, project, client, scale
 ├── Own edits
-│   ├── Crop a view; change its scale, style and layer combination
+│   ├── Crop a view; change its scale, style and layer combination; align, fit to drawing, bring to front
+│   ├── Double click opens the view to edit; "Back to A-101" returns
 │   └── Reorder and renumber sheets
 ├── Connects to: plan, section, elevation, schedules
 ├── Updates by itself: views, numbers, drawing list, section markers referring to sheets
@@ -1448,6 +1450,8 @@ The toolbar, shortcuts and AI all use these names. Modify commands are shared: `
 | `select.clear` | Deselect | 1 |
 | `edit.settings` | Change settings on one or many | 1 |
 | `edit.move` | Move, optionally keeping the original | 1 |
+| `edit.paste` | Paste copied elements (with hosted openings) at a point onto any storey or project | 1 |
+| `sheet.bringToFront` | Move a placed view on a layout above overlapping frames | 3 |
 | `edit.rotate` | Rotate, optionally keeping the original | 1 |
 | `edit.mirror` | Mirror, optionally keeping the original | 1 |
 | `edit.multiply` | Repeat by number and spacing | 1 |

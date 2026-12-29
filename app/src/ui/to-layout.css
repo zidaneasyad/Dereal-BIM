@@ -1,0 +1,12 @@
+.tolay .papers{display:flex;gap:4px;padding:2px 4px 4px}
+.tolay .paper-btn{flex:1;height:28px;border-radius:var(--r-field);background:var(--field);text-align:center;font-weight:600;color:var(--ink)}
+.tolay .paper-btn:hover{background:var(--accent);color:var(--on-accent)}
+.tolay .lay-row{height:auto;padding:5px 8px;gap:10px}
+.tolay .paper-pic{width:44px;height:31px;flex:none;display:block;border-radius:2px}
+.tolay .pp-bg{fill:var(--canvas);stroke:var(--divider);stroke-width:4}
+.tolay .pp-fr{fill:none;stroke:var(--ink-2);stroke-width:2.5}
+.tolay .pp-tb{fill:var(--field);stroke:var(--ink-2);stroke-width:2}
+.tolay .pp-v{fill:var(--accent-soft);stroke:var(--accent);stroke-width:3}
+.tolay .lay-meta{display:flex;flex-direction:column;min-width:0;flex:1}
+.tolay .lay-meta b{font-weight:600}
+.tolay .lay-meta small{color:var(--ink-2);font-size:var(--text-s);line-height:var(--line-s)}

@@ -63,6 +63,7 @@ export const iconOfKind = (kind: Kind) => KNOWN[kind]?.[2] ?? kind;
 const lastSpec = new Map<string, ToolSpec>();
 const lastSet = new Map<Kind, ToolInput['settings']>();
 export const lastShown = signal<{ readonly [group: string]: string }>({});
+export const lastDrawTool = signal<Item | null>(null);
 
 /** Changes the settings the next element will get, and remembers them. */
 export function pickSettings(kind: Kind, s: ToolInput['settings']) {
@@ -99,7 +100,7 @@ export function use(item: Item, spec: ToolSpec = lastSpec.get(item.id) ?? item.s
     gear.value = false; palette.value = null;
     const group = [...dockSlots().draw, ...dockSlots().modify].find((s) => s?.includes(item));
     if (group && group.length > 1) lastShown.value = { ...lastShown.value, [group[0]!.id]: item.id };
-    if (item.draws) session.select([], 'replace');
+    if (item.draws) { lastDrawTool.value = item; session.select([], 'replace'); }
     session.setPicked(item.draws ? lastSet.get(item.kind) ?? { set: {} } : keep ? { set: { keep: true } } : null);
     app.tools.start(spec.id, preset);
   });
@@ -139,7 +140,9 @@ export function regroup(cmd: 'group.make' | 'group.release') {
 }
 export function pickUp(id: Id) {
   const el = app.store.element(id);
-  if (el) pickSettings(el.k, { set: el.set ?? {}, ...(el.type && { type: el.type }), ...(el.layer && { layer: el.layer }) });
+  if (!el) return;
+  const type = el.type ?? app.resolve(el).type;
+  pickSettings(el.k, { set: el.set ?? {}, ...(type && { type }), ...(el.layer && { layer: el.layer }) });
 }
 /** Puts the picked settings on another element of the same kind. */
 export function applyTo(id: Id) {

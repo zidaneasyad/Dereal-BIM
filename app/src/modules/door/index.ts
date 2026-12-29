@@ -1,6 +1,6 @@
 /** Door: a frame and a leaf in a hole of a wall. */
 import type { ModuleSpec, Piece, PlanItem, Pt, ResolvedElement, SettingDef, Solid } from '../../contracts';
-import { type Frame, buildIn, drawIn, frameIn, frameSettings, frameSolids, gapItem, markSetting, openingCommands, openingTools, placeIn, positionSettings, sizeSettings, spotIn, typeMark } from '../../core/edit/openings';
+import { type Frame, buildIn, drawIn, frameIn, frameSettings, frameSolids, gapItem, markSetting, openingCommands, openingMenu, openingTools, placeIn, positionSettings, sizeSettings, spotIn, typeMark } from '../../core/edit/openings';
 import { piecesOf } from '../../core/edit/transform';
 
 const KIND = 'door', LEAF = 'm-kusen-kayu';
@@ -82,5 +82,6 @@ const spec: ModuleSpec = {
     });
   },
   commands: openingCommands(base), tools: openingTools(KIND, true),
+  ...openingMenu(KIND, 'leaf'),
 };
 export default spec;

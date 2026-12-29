@@ -1,8 +1,9 @@
 import { look, newProject, openFile, openLayers, saveFile } from './docks';
+import { context } from './later';
 import { app, atHome, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId } from './state';
 import { stepStory, toggleTrace, walkNav } from './navigator';
 import { nextAction } from './palette';
-import { dropBox, fit, nextUnder, pan } from './stage';
+import { dropBox, fit, mouse, nextUnder, pan } from './stage';
 import { allItems, flip, regroup, remove, use } from './tools';
 
 interface Key { readonly key: string; readonly does: string; readonly run: () => void }
@@ -18,6 +19,11 @@ function table(): Key[] {
     ...k('Ctrl+Z', 'Undo', () => step(true)),
     ...k('Ctrl+Y', 'Redo', () => step(false)),
     ...k('Ctrl+Shift+Z', 'Redo', () => step(false)),
+    ...k('Ctrl+C', 'Copy', () => context.call((m) => m.copySelection())),
+    ...k('Ctrl+V', 'Paste', () => context.call((m) => m.pasteAt())),
+    ...k('Ctrl+A', 'Select all', () => context.call((m) => m.selectAllVisible())),
+    ...k('Shift+F10', 'Menu', openContextAtKey),
+    ...k('ContextMenu', 'Menu', openContextAtKey),
     ...k('Delete', 'Delete', remove),
     ...k('Ctrl+G', 'Group', () => regroup('group.make')),
     ...k('Ctrl+Shift+G', 'Ungroup', () => regroup('group.release')),
@@ -50,10 +56,14 @@ function focusPanel() {
   gear.value = false;
   requestAnimationFrame(() => document.querySelector<HTMLElement>('#panel input, #panel .body button')?.focus());
 }
+function openContextAtKey() {
+  context.call((m) => m.openStageContext(mouse.over ? mouse.x : Math.round(innerWidth / 2), mouse.over ? mouse.y : Math.round(innerHeight / 2)));
+}
 
 /** Esc: exactly one step back. */
 function back() {
-  if (menu.value) menu.value = null;
+  if (context.value?.isOpenContext()) context.value.closeContext();
+  else if (menu.value) menu.value = null;
   else if (dropBox()) return;
   else if (gear.value) gear.value = false;
   else if (toolId.value) app.tools.key('Escape');
@@ -72,7 +82,8 @@ export function listen() {
     const k = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
     const name = `${e.ctrlKey || e.metaKey ? 'Ctrl+' : ''}${e.altKey ? 'Alt+' : ''}${e.shiftKey && (k.length > 1 || e.ctrlKey) ? 'Shift+' : ''}${k}`;
     const no = () => e.preventDefault();
-    if (e.target instanceof HTMLInputElement && (TYPING.test(name) || !/^(Ctrl|F\d|Page)/.test(name))) return;
+    if ((e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) && (TYPING.test(name) || !/^(Ctrl|F\d|Page)/.test(name))) return;
+    if (context.value?.isOpenContext() && context.value.handleContextKey(e)) return no();
     if (k === 'Escape') { no(); return back(); }
     const open = menu.value;
     if (open?.keys && listKeys(e, k)) return no();

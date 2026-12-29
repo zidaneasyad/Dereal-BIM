@@ -284,5 +284,9 @@ const wall: ModuleSpec = {
   },
 
   commands, tools,
+  contextMenu: [
+    { label: 'Swap outside and inside', cmd: 'wall.reverse' },
+    { label: 'Split here', split: true },
+  ],
 };
 export default wall;

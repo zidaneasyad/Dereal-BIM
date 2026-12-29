@@ -253,5 +253,9 @@ const spec: ModuleSpec = {
     }),
   ],
   tools,
+  contextMenu: [
+    { label: 'Add a hole', area: 'cut' },
+    { label: 'Form', picker: { setting: 'form' } },
+  ],
 };
 export default spec;

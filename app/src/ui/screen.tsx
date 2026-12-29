@@ -5,12 +5,12 @@ import { ProjectCorner, TopDock, TwoVersions, ViewDock, bands } from './docks';
 import { Home } from './home';
 import { Icon } from './icons';
 import { listen } from './keys';
-import { library, settings, sheet } from './later';
+import { context, library, settings, sheet } from './later';
 import { Navigator } from './navigator';
 import { ElementPanel, panelShown } from './panel';
 import { Palette } from './palette';
 import { SelectBox, Stage, Tracker, swallowNext } from './stage';
-import { atHome, closeLibrary, fold, gear, inLibrary, isOpen, menu, onSheet, say, setting, size, start, type Menu } from './state';
+import { atHome, closeLibrary, fold, gear, inLibrary, isOpen, menu, nextAct, onSheet, say, setting, size, start, type Menu } from './state';
 
 /** The one panel: settings of the app, the library, or of what I draw or selected. */
 function Panel() {
@@ -47,7 +47,14 @@ function OpenMenu({ m }: { m: Menu }) {
   return <div ref={ref} class="menu surface g2 pop" role="menu" style={{ ...at, width: `${wide}px` }}><m.body /></div>;
 }
 const Menus = () => (menu.value ? <OpenMenu key={menu.value.id} m={menu.value} /> : null);
-const Say = () => (say.value ? <div id="say" class="surface g2" role="status">{say.value}</div> : null);
+const Say = () => {
+  const msg = say.value, act = nextAct.value;
+  if (!msg && !act) return null;
+  return <div id="say" class="surface g2" role="status">
+    {msg && <span>{msg}</span>}
+    {act && <button class="act main g2" onClick={act.run}>{act.label}</button>}
+  </div>;
+};
 const Gear = () => { const on = gear.value && !inLibrary.value; return <button id="gear" class={on ? 'q g2 on' : 'q g2'} aria-label="Settings" aria-pressed={on} data-tip="Settings" data-key="Ctrl+,"
   onClick={() => { menu.value = null; if (inLibrary.value) closeLibrary(); else gear.value = !gear.value; }}><Icon name="gearicon" /></button>; };
 
@@ -56,7 +63,7 @@ export function Screen() {
   const home = atHome.value;
   if (!home && !opened.peek()) opened.value = true;
   return <>
-    {opened.value && <><Stage /><SelectBox /><ProjectCorner /><TopDock /><ViewDock /><Panel /><Navigator /><Gear /><Palette /><Tracker /><TwoVersions /><Menus /></>}
+    {opened.value && <><Stage /><SelectBox />{onSheet.value && sheet.value && <sheet.value.EmptySheet />}<ProjectCorner /><TopDock /><ViewDock /><Panel /><Navigator /><Gear /><Palette /><Tracker /><TwoVersions /><Menus />{context.value && <context.value.ContextMenu />}</>}
     {home && <Home />}
     <Say />
   </>;
@@ -99,11 +106,19 @@ export function begin(app: App) {
   addEventListener('resize', () => { size.value = [innerWidth, innerHeight]; });
   // The browser's own page zoom would blur the drawing.
   addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+  // Never show the browser's own context menu outside text fields.
+  document.addEventListener('contextmenu', (e) => {
+    if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) e.preventDefault();
+  });
   document.addEventListener('pointerdown', (e) => {
     const t = e.target as Element, m = menu.value;
-    say.value = '';
+    if (!t.closest('#say')) { say.value = ''; nextAct.value = null; }
     // A field keeps what was typed when I click anywhere else.
     if (document.activeElement instanceof HTMLInputElement && t !== document.activeElement) document.activeElement.blur();
+    if (context.value?.isOpenContext() && !t.closest('.ctx-menu')) {
+      context.value.closeContext();
+      if (e.button === 0 && t.closest('#stage')) swallowNext();
+    }
     if (m && !t.closest('.menu') && !m.by.contains(t)) {
       menu.value = null;
       if (m.keys && t.closest('#stage')) swallowNext();

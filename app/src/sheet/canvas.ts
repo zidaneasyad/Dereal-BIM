@@ -7,7 +7,8 @@ import type { App } from '../app-types';
 import type { Id, Mm, PlacedView, Pt, SheetRecord, ViewRecord } from '../contracts';
 import { toPath2D } from '../draw/paths';
 import { palettes, type Theme } from '../draw/style';
-import { call, gear, menu, modelView, openSaved, run, setting } from '../ui/state';
+import { call, gear, menu, modelView, openSaved, pendingFrame, run, setting } from '../ui/state';
+import { placedAt } from './layout';
 import { drawingArea, frameRect, paperSize, type Op, type Rect } from './paper';
 import { centreOf, defaultFrame, extent, isFlat, panned, scaleOf, sheetOps, shot } from './view';
 
@@ -70,6 +71,12 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
   let grip: Pt | null = null, preview: SheetRecord | null = null;
   let drag: Drag | null = null, ghost: Rect | null = null, lines: { x?: Mm; y?: Mm } = {}, pointer: Pt | null = null;
   let frame = 0, ops: { of: string; list: Op[] } | null = null, baseDue = true;
+  let glowKey: string | null = null, glowTimer = 0;
+  const flash = (key: string | null) => {
+    glowKey = key;
+    clearTimeout(glowTimer);
+    if (key) glowTimer = setTimeout(() => { glowKey = null; ask(false); }, 120);
+  };
 
   const ask = (all = true) => { baseDue ||= all; if (!frame) frame = requestAnimationFrame(render); };
 
@@ -157,6 +164,12 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     const sel = s.placed.find(x => x.key === chosen.value), box = ghost ?? (sel ? rectOf(sel) : null);
     if (!box) return;
     const [x, y, w, h] = box;
+    if (glowKey && sel?.key === glowKey) {
+      ctx.fillStyle = p.accent;
+      ctx.globalAlpha = 0.14;
+      ctx.fillRect(x, y, w, h);
+      ctx.globalAlpha = 1;
+    }
     ctx.lineWidth = 1.5 * mmpp;
     ctx.strokeRect(x, y, w, h);
     if (placing.value) return;
@@ -243,7 +256,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     if (twice) {
       const hit = s.placed.findLast(inside), v = hit && app.store.get(hit.view) as ViewRecord | undefined;
       stop();
-      if (v) openSaved(v);
+      if (v) openSaved(v, s.id);
       return;
     }
     if (drag) {
@@ -291,12 +304,21 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     const stage = session.stage.value, now = stage.at === 'sheet' ? stage.sheet : null;
     if (now !== open) {
       open = now;
-      chosen.value = placing.value = null;
+      const want = pendingFrame.peek();
+      pendingFrame.value = null;
+      chosen.value = want;
+      placing.value = null;
       panning.value = false;
       drag = ghost = ops = grip = preview = null;
       lines = {};
+      flash(want);
       for (const p of pictures.values()) { clearTimeout(p.wait); p.bitmap?.close(); }
       pictures.clear();
+    } else if (pendingFrame.value) {
+      const want = pendingFrame.peek();
+      pendingFrame.value = null;
+      chosen.value = want;
+      flash(want);
     }
     ask();
   });
@@ -317,6 +339,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
 
   return {
     press,
+    hitAt(at: Pt): PlacedView | null { const s = sheet(); return s ? placedAt(s, at) : null; },
     move(at: Pt) {
       const s = sheet();
       pointer = at;

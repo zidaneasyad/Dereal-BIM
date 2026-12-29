@@ -7,7 +7,8 @@ import { PAPER, projectFields, titleFields } from '../sheet/paper';
 import { extent, problemsOn, scaleOf } from '../sheet/view';
 import { Field, Num, Option, Pick, Row, Seg, Switch } from './fields';
 import { Icon } from './icons';
-import { app, call, fold, labelOf, onSheet, parseDeg, rev, run, say, setting, sheets, views } from './state';
+import { toLayout } from './later';
+import { app, call, fold, labelOf, menu, onSheet, parseDeg, rev, run, say, sections, setting, sheets, stories, toggleMenu, views } from './state';
 import './sheet.css';
 
 export { createSheetCanvas } from '../sheet/canvas';
@@ -60,6 +61,56 @@ function Frame({ sheet, frameKey }: { sheet: SheetRecord; frameKey: string }) {
 
 const MARK = { plan: '2D', '3d': '3D', iso: 'Iso', section: 'Section' };
 
+/** Which saved views are already placed on any layout, and which sheet number they appear on. */
+function placedMap(): Map<Id, string> {
+  const m = new Map<Id, string>();
+  for (const s of sheets.value) for (const p of s.placed) if (!m.has(p.view)) m.set(p.view, s.number);
+  return m;
+}
+
+/** Popover menu to add a saved view, storey plan, or section onto the open layout in one click. */
+export function openAddViewMenu(by: Element, sheet: SheetRecord) {
+  toggleMenu({
+    id: 'addview', by, place: 'down', width: 256,
+    body: () => {
+      const used = placedMap(), m = toLayout.value;
+      const place = (item: Parameters<NonNullable<typeof m>['addViewToOpenSheet']>[0]) => {
+        if (m) m.addViewToOpenSheet(item, sheet);
+      };
+      return <>
+        {views.value.length > 0 && <>
+          <div class="cap">Saved views</div>
+          {views.value.map((v) => {
+            const on = used.get(v.id);
+            return <Option key={v.id} name={on ? `${v.name} · ${on}` : v.name} k={MARK[v.view]} on={!!on} run={() => place({ kind: 'view', id: v.id })} />;
+          })}
+        </>}
+        {stories.value.length > 0 && <>
+          {views.value.length > 0 && <div class="hr" />}
+          <div class="cap">Storeys</div>
+          {stories.value.map((st) => <Option key={st.id} name={st.name} k="2D" run={() => place({ kind: 'story', id: st.id })} />)}
+        </>}
+        {sections.value.length > 0 && <>
+          <div class="hr" />
+          <div class="cap">Sections and elevations</div>
+          {sections.value.map((sc) => <Option key={sc.id} name={sc.name} run={() => place({ kind: 'section', id: sc.id })} />)}
+        </>}
+      </>;
+    },
+  });
+}
+
+/** Quiet one-line helper shown on an empty layout, with an "Add view" button. */
+export function EmptySheet() {
+  rev.value;
+  const sheet = sheets.value.find((s) => s.id === onSheet.value);
+  if (!sheet || sheet.placed.length > 0) return null;
+  return <div class="empty-sheet surface g2" role="region" aria-label="Empty layout">
+    <span>This layout is empty. Add a view to place it on the paper.</span>
+    <button class="act main g2" onClick={(e) => openAddViewMenu(e.currentTarget, sheet)}>Add view</button>
+  </div>;
+}
+
 export function SheetPanel() {
   rev.value;
   const sheet = sheets.value.find((s) => s.id === onSheet.value);
@@ -67,10 +118,17 @@ export function SheetPanel() {
   const id = sheet.id, fields = titleFields(app.store.project, sheet, ''), shared = projectFields(app.store.project);
   const change = (cmd: string, args: { readonly [arg: string]: ArgValue }) => run(call(cmd, { sheet: id, ...args }));
   const title = (values: { readonly [k: string]: string | boolean | null }) => change('sheet.title', { values });
-  const add = <Part title="Add view">
-    {views.value.map((v) => <Option key={v.id} name={v.name} k={MARK[v.view]} on={placing.value === v.id}
-      run={() => { chosen.value = null; panning.value = false; placing.value = placing.value === v.id ? null : v.id; }} />)}
-    <p>{!views.value.length ? 'No saved views yet: open a plan or 3D, then save it in the Navigator.' : placing.value ? 'Click on the paper to place it.' : ''}</p>
+  const used = placedMap();
+  const add = <Part title="Views">
+    <div class="sheet-add">
+      <button class="act main g2" onClick={(e) => openAddViewMenu(e.currentTarget, sheet)}>Add view</button>
+    </div>
+    {views.value.map((v) => {
+      const on = used.get(v.id);
+      return <Option key={v.id} name={v.name} k={on ? `${on} · ${MARK[v.view]}` : MARK[v.view]} on={placing.value === v.id}
+        run={() => { chosen.value = null; panning.value = false; placing.value = placing.value === v.id ? null : v.id; }} />;
+    })}
+    <p>{!views.value.length ? 'No saved views yet. Use Add view above, or To layout from any drawing.' : placing.value ? 'Click on the paper to place it.' : ''}</p>
   </Part>;
   return <>
     <header><h1>Layout</h1><span class="id">{sheet.number}</span><button class={`btn g2 ${setting('workspace.panelSide') === 'left' ? 'flip' : ''}`} aria-label="Collapse properties" data-tip="Collapse properties" onClick={() => fold('props')}><Icon name="chev" small /></button></header>
