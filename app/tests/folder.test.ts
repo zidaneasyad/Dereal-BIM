@@ -4,7 +4,7 @@ import { createStore } from '../src/core/store';
 import { sha256 } from '../src/file/browser';
 import { createFolderStore, type DirHandle, type FileHandle, type Writable } from '../src/file/folder';
 import { format } from '../src/file/format';
-import { baseKey, createSync, isBackupOf, pruneBackups, renameProject, resolveOnOpen, syncBrowserOnlyProjects, type BaseHashStore } from '../src/file/sync';
+import { baseKey, createSync, isBackupOf, pruneBackups, renameProject, renameOldFiles, resolveOnOpen, syncBrowserOnlyProjects, type BaseHashStore } from '../src/file/sync';
 import { emptyProject } from '../src/library/start';
 import { createSettings } from '../src/settings/settings';
 import { parsePersonalSettings } from '../src/file/settings-sync';
@@ -168,7 +168,7 @@ describe('folder store and sync', () => {
     const browser = makeMemStore();
     const base = makeBase();
     const store = createStore(emptyProject('Rumah'), () => undefined);
-    const sync = createSync(store, browser, 'Rumah.denah', { folder, base, folderGapMs: 4000 });
+    const sync = createSync(store, browser, 'Rumah.dbim', { folder, base, folderGapMs: 4000 });
     const writes = vi.spyOn(folder, 'write');
 
     for (let i = 0; i < 50; i++) {
@@ -182,24 +182,24 @@ describe('folder store and sync', () => {
     vi.useRealTimers();
     await sync.saveNow();
     expect(sync.state.value.at).toBe('saved');
-    const projectWrites = writes.mock.calls.filter(([p]) => p === 'Rumah.denah');
+    const projectWrites = writes.mock.calls.filter(([p]) => p === 'Rumah.dbim');
     expect(projectWrites).toHaveLength(1);
-    expect(fake.getRaw(['BIM Studio', 'projects', 'Rumah.denah'])).toBeDefined();
+    expect(fake.getRaw(['BIM Studio', 'projects', 'Rumah.dbim'])).toBeDefined();
     expect((await sync.backups()).length).toBe(1);
 
     // Retention keeps latest 20 plus 1 per calendar day for 30 days.
     const now = Date.UTC(2026, 11, 29, 12, 0);
     const day = 24 * 60 * 60_000;
     const many: StoredFile[] = [
-      ...Array.from({ length: 22 }, (_, i) => ({ path: `backups/R ${i}.denah`, stamp: { modified: now - i * 60_000, size: 10 } })),
-      { path: 'backups/R old-same-day-1.denah', stamp: { modified: now - 5 * day, size: 10 } },
-      { path: 'backups/R old-same-day-2.denah', stamp: { modified: now - 5 * day - 3600_000, size: 10 } },
-      { path: 'backups/R too-old.denah', stamp: { modified: now - 40 * day, size: 10 } },
+      ...Array.from({ length: 22 }, (_, i) => ({ path: `backups/R ${i}.dbim`, stamp: { modified: now - i * 60_000, size: 10 } })),
+      { path: 'backups/R old-same-day-1.dbim', stamp: { modified: now - 5 * day, size: 10 } },
+      { path: 'backups/R old-same-day-2.dbim', stamp: { modified: now - 5 * day - 3600_000, size: 10 } },
+      { path: 'backups/R too-old.dbim', stamp: { modified: now - 40 * day, size: 10 } },
     ];
     const dropped = pruneBackups(many, now).map((f) => f.path);
-    expect(dropped).toContain('backups/R old-same-day-2.denah');
-    expect(dropped).toContain('backups/R too-old.denah');
-    expect(dropped).not.toContain('backups/R old-same-day-1.denah');
+    expect(dropped).toContain('backups/R old-same-day-2.dbim');
+    expect(dropped).toContain('backups/R too-old.dbim');
+    expect(dropped).not.toContain('backups/R old-same-day-1.dbim');
   });
 
   test('2. changed elsewhere never overwrites and ignores mtime-only changes with identical hash', async () => {
@@ -209,14 +209,14 @@ describe('folder store and sync', () => {
     const browser = makeMemStore();
     const base = makeBase();
     const store = createStore(emptyProject('Villa'), () => undefined);
-    const sync = createSync(store, browser, 'Villa.denah', { folder, base });
+    const sync = createSync(store, browser, 'Villa.dbim', { folder, base });
 
     bumpStore(store, 'Villa');
     await sync.saveNow();
     expect(sync.state.value.at).toBe('saved');
 
     // Touch mtime without changing content: no false conflict.
-    const f = fake.getRaw(['BIM Studio', 'projects', 'Villa.denah'])!;
+    const f = fake.getRaw(['BIM Studio', 'projects', 'Villa.dbim'])!;
     f.modified += 9999;
     bumpStore(store, 'Villa');
     await sync.saveNow();
@@ -224,11 +224,11 @@ describe('folder store and sync', () => {
 
     // External content edit: never overwrites original, saves second version beside it.
     const outside = await zipProject('Villa Outside');
-    fake.putRaw(['BIM Studio', 'projects', 'Villa.denah'], outside, f.modified + 5000);
+    fake.putRaw(['BIM Studio', 'projects', 'Villa.dbim'], outside, f.modified + 5000);
     bumpStore(store, 'Villa');
     const st = await sync.saveNow();
     expect(st.at).toBe('two-versions');
-    expect(fake.getRaw(['BIM Studio', 'projects', 'Villa.denah'])!.bytes).toEqual(outside);
+    expect(fake.getRaw(['BIM Studio', 'projects', 'Villa.dbim'])!.bytes).toEqual(outside);
     if (st.at === 'two-versions') expect(fake.getRaw(['BIM Studio', 'projects', st.copyPath])).toBeDefined();
   });
 
@@ -242,18 +242,18 @@ describe('folder store and sync', () => {
     const browser = makeMemStore();
     const base = makeBase();
     const store = createStore(emptyProject('Kantor'), () => undefined);
-    const sync = createSync(store, browser, 'Kantor.denah', { folder, base });
+    const sync = createSync(store, browser, 'Kantor.dbim', { folder, base });
     bumpStore(store, 'Kantor');
     const st = await sync.saveNow();
     expect(st.at).toBe('browser-only');
     if (st.at === 'browser-only') expect(st.needsPermission).toBe(true);
-    expect((await browser.list()).some((f) => f.path === 'Kantor.denah')).toBe(true);
+    expect((await browser.list()).some((f) => f.path === 'Kantor.dbim')).toBe(true);
 
     fake.faults.permission = 'granted';
     expect(await folder.connect()).toBe(true);
     await sync.onConnect();
     expect(sync.state.value.at).toBe('saved');
-    expect(fake.getRaw(['BIM Studio', 'projects', 'Kantor.denah'])).toBeDefined();
+    expect(fake.getRaw(['BIM Studio', 'projects', 'Kantor.dbim'])).toBeDefined();
   });
 
   test('4. folder gone keeps work in browser and reports browser-only', async () => {
@@ -264,11 +264,11 @@ describe('folder store and sync', () => {
 
     const browser = makeMemStore();
     const store = createStore(emptyProject('Toko'), () => undefined);
-    const sync = createSync(store, browser, 'Toko.denah', { folder, base: makeBase() });
+    const sync = createSync(store, browser, 'Toko.dbim', { folder, base: makeBase() });
     bumpStore(store, 'Toko');
     const st = await sync.saveNow();
     expect(st.at).toBe('browser-only');
-    expect((await browser.list()).some((f) => f.path === 'Toko.denah')).toBe(true);
+    expect((await browser.list()).some((f) => f.path === 'Toko.dbim')).toBe(true);
 
     fake.faults.gone = false;
     expect((await sync.saveNow()).at).toBe('saved');
@@ -279,13 +279,13 @@ describe('folder store and sync', () => {
     const folder = createFolderStore({ loadHandle: async () => fake.handle });
     await folder.init();
     const initial = await zipProject('Rumah A');
-    const first = await folder.write('Rumah A.denah', initial, null);
+    const first = await folder.write('Rumah A.dbim', initial, null);
     expect(first.ok).toBe(true);
 
     fake.faults.diskFull = true;
-    const res = await folder.write('Rumah A.denah', await zipProject('Rumah A v2'), first.ok ? first.stamp : null);
+    const res = await folder.write('Rumah A.dbim', await zipProject('Rumah A v2'), first.ok ? first.stamp : null);
     expect(res.ok).toBe(false);
-    expect(fake.getRaw(['BIM Studio', 'projects', 'Rumah A.denah'])!.bytes).toEqual(initial);
+    expect(fake.getRaw(['BIM Studio', 'projects', 'Rumah A.dbim'])!.bytes).toEqual(initial);
   });
 
   test('6. interrupted writes abort or fail read-back verification', async () => {
@@ -293,16 +293,16 @@ describe('folder store and sync', () => {
     const folder = createFolderStore({ loadHandle: async () => fake.handle });
     await folder.init();
     const safe = await zipProject('Safe');
-    const ok = await folder.write('Safe.denah', safe, null);
+    const ok = await folder.write('Safe.dbim', safe, null);
     expect(ok.ok).toBe(true);
 
     fake.faults.failMidWrite = 'throw';
-    const thrown = await folder.write('Safe.denah', await zipProject('New1'), ok.ok ? ok.stamp : null);
+    const thrown = await folder.write('Safe.dbim', await zipProject('New1'), ok.ok ? ok.stamp : null);
     expect(thrown.ok).toBe(false);
-    expect(fake.getRaw(['BIM Studio', 'projects', 'Safe.denah'])!.bytes).toEqual(safe);
+    expect(fake.getRaw(['BIM Studio', 'projects', 'Safe.dbim'])!.bytes).toEqual(safe);
 
     fake.faults.failMidWrite = 'truncate';
-    const half = await folder.write('Safe.denah', await zipProject('New2'), ok.ok ? ok.stamp : null);
+    const half = await folder.write('Safe.dbim', await zipProject('New2'), ok.ok ? ok.stamp : null);
     expect(half.ok).toBe(false);
     if (!half.ok && half.why === 'failed') expect(half.detail).toMatch(/did not match/);
   });
@@ -318,18 +318,18 @@ describe('folder store and sync', () => {
     const v2 = await zipProject('V2');
 
     // Both changed since v0 -> conflict.
-    const br0 = await browser.write('Proyek.denah', v1, null);
-    fake.putRaw(['BIM Studio', 'projects', 'Proyek.denah'], v2);
-    base.set('Proyek.denah', await sha256(v0));
-    const opened = await resolveOnOpen('Proyek.denah', browser, folder, base);
+    const br0 = await browser.write('Proyek.dbim', v1, null);
+    fake.putRaw(['BIM Studio', 'projects', 'Proyek.dbim'], v2);
+    base.set('Proyek.dbim', await sha256(v0));
+    const opened = await resolveOnOpen('Proyek.dbim', browser, folder, base);
     expect(opened.kind).toBe('conflict');
     expect(br0.ok).toBe(true);
 
     // Folder newer while browser matches base -> folder wins.
-    const br1 = await browser.write('B.denah', v0, null);
-    fake.putRaw(['BIM Studio', 'projects', 'B.denah'], v1);
-    base.set(baseKey(folder, 'B.denah'), await sha256(v0));
-    const rFolder = await resolveOnOpen('B.denah', browser, folder, base);
+    const br1 = await browser.write('B.dbim', v0, null);
+    fake.putRaw(['BIM Studio', 'projects', 'B.dbim'], v1);
+    base.set(baseKey(folder, 'B.dbim'), await sha256(v0));
+    const rFolder = await resolveOnOpen('B.dbim', browser, folder, base);
     expect(rFolder.kind).toBe('ok');
     if (rFolder.kind === 'ok') expect(rFolder.bytes).toEqual(v1);
     expect(br1.ok).toBe(true);
@@ -338,7 +338,7 @@ describe('folder store and sync', () => {
     const reloaded = vi.fn();
     const store = createStore(emptyProject('Mine'), () => undefined);
     if (opened.kind !== 'conflict') throw new Error('Expected conflict');
-    const sync = createSync(store, browser, 'Proyek.denah', { folder, base, initialConflict: opened.conflict, onReload: reloaded });
+    const sync = createSync(store, browser, 'Proyek.dbim', { folder, base, initialConflict: opened.conflict, onReload: reloaded });
     await sync.choose('mine');
     expect(sync.state.value.at).toBe('saved');
     expect(fake.getRaw(['BIM Studio', 'projects', opened.conflict.copyPath])).toBeUndefined();
@@ -353,15 +353,15 @@ describe('folder store and sync', () => {
     const browser = makeMemStore();
     const base = makeBase();
 
-    await browser.write('LocalOnly.denah', await zipProject('LocalOnly'), null);
-    fake.putRaw(['BIM Studio', 'projects', 'FromOtherPC.denah'], await zipProject('FromOtherPC'));
+    await browser.write('LocalOnly.dbim', await zipProject('LocalOnly'), null);
+    fake.putRaw(['BIM Studio', 'projects', 'FromOtherPC.dbim'], await zipProject('FromOtherPC'));
 
     const copied = await syncBrowserOnlyProjects(browser, folder, base);
-    expect(copied).toEqual(['LocalOnly.denah']);
-    expect((await browser.list()).map((f) => f.path)).toContain('LocalOnly.denah');
+    expect(copied).toEqual(['LocalOnly.dbim']);
+    expect((await browser.list()).map((f) => f.path)).toContain('LocalOnly.dbim');
     const folderPaths = (await folder.list()).map((f) => f.path);
-    expect(folderPaths).toContain('LocalOnly.denah');
-    expect(folderPaths).toContain('FromOtherPC.denah');
+    expect(folderPaths).toContain('LocalOnly.dbim');
+    expect(folderPaths).toContain('FromOtherPC.dbim');
   });
 
   test('9. settings sync merges by newest timestamp, keeps unknown keys, and preserves damaged files', async () => {
@@ -395,7 +395,7 @@ describe('folder store and sync', () => {
 
 // ───────────── round 1 review regressions (points 1-9)
 
-const P = 'Untitled.denah', proj = ['BIM Studio', 'projects', P];
+const P = 'Untitled.dbim', proj = ['BIM Studio', 'projects', P];
 async function setup(o: { mine?: string; theirs?: string; base?: 'mine' | 'theirs' } = {}) {
   const d = makeFakeDir(), browser = makeMemStore(), base = makeBase();
   const folder = createFolderStore({ pick: async () => d.handle, loadHandle: async () => d.handle, saveHandle: async () => {} });
@@ -446,14 +446,14 @@ describe('round 1 safety regressions', () => {
 
   test('4 backups of "Untitled 2" survive saving "Untitled"', async () => {
     const x = await setup({ mine: 'A' }), store = createStore(emptyProject('A'));
-    for (let i = 0; i < 30; i++) x.d.putRaw(['BIM Studio', 'backups', `Untitled 2 2026-01-01 10.${String(i).padStart(2, '0')}.00.denah`], enc.encode(`b${i}`), 1_600_000_000_000 + i);
+    for (let i = 0; i < 30; i++) x.d.putRaw(['BIM Studio', 'backups', `Untitled 2 2026-01-01 10.${String(i).padStart(2, '0')}.00.dbim`], enc.encode(`b${i}`), 1_600_000_000_000 + i);
     const s = createSync(store, x.browser, P, { folder: x.folder, base: x.base });
     bumpStore(store, 'x'); await s.saveNow();
     expect((await x.folder.list()).filter((f) => f.path.includes('Untitled 2 ')).length).toBe(30);
-    expect(isBackupOf('backups/Untitled 2 2026-01-01 10.00.00.denah', 'Untitled')).toBe(false);
-    expect(isBackupOf('backups/Untitled 2026-01-01 10.00.00.denah', 'Untitled')).toBe(true);
-    expect(isBackupOf('backups/Untitled 2 1.denah', 'Untitled')).toBe(false);
-    expect(isBackupOf('backups/Untitled 1.denah', 'Untitled')).toBe(true);
+    expect(isBackupOf('backups/Untitled 2 2026-01-01 10.00.00.dbim', 'Untitled')).toBe(false);
+    expect(isBackupOf('backups/Untitled 2026-01-01 10.00.00.dbim', 'Untitled')).toBe(true);
+    expect(isBackupOf('backups/Untitled 2 1.dbim', 'Untitled')).toBe(false);
+    expect(isBackupOf('backups/Untitled 1.dbim', 'Untitled')).toBe(true);
   });
 
   test('5 another folder with a different project of the same name does not replace mine', async () => {
@@ -472,21 +472,21 @@ describe('round 1 safety regressions', () => {
     // External edit on Drive: rename must refuse and leave the foreign file untouched.
     const foreign = await zipProject('Outside edit');
     x.d.putRaw(proj, foreign);
-    const r1 = await renameProject({ oldPath: P, newPath: 'New.denah', bytes: await zipProject('New'), sync, browser: x.browser, folder: x.folder, base: x.base });
+    const r1 = await renameProject({ oldPath: P, newPath: 'New.dbim', bytes: await zipProject('New'), sync, browser: x.browser, folder: x.folder, base: x.base });
     expect(r1.ok).toBe(false);
     expect(await sha256(x.d.getRaw(proj)!.bytes)).toBe(await sha256(foreign));
-    expect(x.d.getRaw(['BIM Studio', 'projects', 'New.denah'])).toBeUndefined();
+    expect(x.d.getRaw(['BIM Studio', 'projects', 'New.dbim'])).toBeUndefined();
 
     // Unrelated backup of "Untitled 2" survives a valid rename of "Untitled".
     const y = await setup({ mine: 'Clean' }), storeY = createStore(emptyProject('Clean'));
     const syncY = createSync(storeY, y.browser, P, { folder: y.folder, base: y.base });
-    y.d.putRaw(['BIM Studio', 'backups', 'Untitled 2 2026-01-01 10.00.00.denah'], enc.encode('keep'));
+    y.d.putRaw(['BIM Studio', 'backups', 'Untitled 2 2026-01-01 10.00.00.dbim'], enc.encode('keep'));
     await syncY.saveNow();
-    const r2 = await renameProject({ oldPath: P, newPath: 'Renamed.denah', bytes: await zipProject('Renamed'), sync: syncY, browser: y.browser, folder: y.folder, base: y.base });
+    const r2 = await renameProject({ oldPath: P, newPath: 'Renamed.dbim', bytes: await zipProject('Renamed'), sync: syncY, browser: y.browser, folder: y.folder, base: y.base });
     expect(r2.ok).toBe(true);
     expect(y.d.getRaw(['BIM Studio', 'projects', P])).toBeUndefined();
-    expect(y.d.getRaw(['BIM Studio', 'projects', 'Renamed.denah'])).toBeDefined();
-    expect(y.d.getRaw(['BIM Studio', 'backups', 'Untitled 2 2026-01-01 10.00.00.denah'])).toBeDefined();
+    expect(y.d.getRaw(['BIM Studio', 'projects', 'Renamed.dbim'])).toBeDefined();
+    expect(y.d.getRaw(['BIM Studio', 'backups', 'Untitled 2 2026-01-01 10.00.00.dbim'])).toBeDefined();
   });
 
   test('7 background Drive attach loads newer version when unedited and flags two versions when edited', async () => {
@@ -575,4 +575,23 @@ test('8 looking at an empty new project writes nothing to Drive', async () => {
   const x = await setup(), store = createStore(emptyProject('Untitled')), s = createSync(store, x.browser, P, { base: x.base });
   s.attachFolder(x.folder); await s.reconcile();
   expect((await x.folder.list()).length).toBe(0);
+});
+test('files with the old ending get the new one, and nothing is lost', async () => {
+  const x = await setup(), a = await zipProject('A'), b = await zipProject('B'), c = await zipProject('C');
+  x.d.putRaw(['BIM Studio', 'projects', 'TEST.denah'], a);
+  x.d.putRaw(['BIM Studio', 'backups', 'TEST 2026-12-29 07.50.10.denah'], b);
+  x.d.putRaw(['BIM Studio', 'projects', 'Two.denah'], b);
+  x.d.putRaw(['BIM Studio', 'projects', 'Two.dbim'], c);
+  const moved: string[] = [];
+  await renameOldFiles(x.folder, (from, to) => moved.push(`${from}>${to}`));
+  expect((await x.folder.list()).map((f) => f.path).sort()).toEqual(['TEST.dbim', 'Two (old).dbim', 'Two.dbim', 'backups/TEST 2026-12-29 07.50.10.dbim']);
+  expect(moved).toContain('TEST.denah>TEST.dbim');
+  for (const h of [a, b, c]) expect(await everywhere(x.d, x.browser)).toContain(await sha256(h));
+});
+test('an old file stays when the new one could not be written', async () => {
+  const x = await setup(), a = await zipProject('A');
+  x.d.putRaw(['BIM Studio', 'projects', 'TEST.denah'], a);
+  x.d.faults.failMidWrite = 'truncate';
+  await renameOldFiles(x.folder);
+  expect(x.d.getRaw(['BIM Studio', 'projects', 'TEST.denah'])!.bytes).toEqual(a);
 });
