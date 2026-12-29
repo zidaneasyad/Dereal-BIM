@@ -2,7 +2,7 @@
 import '../../abilities/pierces';
 import '../../abilities/section';
 import type { Free } from '../../abilities/pierces';
-import type { Ask, Box, CommandCall, ElementRecord, Issue, Json, LayerRecord, ModuleSpec, PartRef, PathShape, Prism, Pt, Region, ResolvedElement, SettingDef, StoryRecord, ToolInput, ToolStep, Tx } from '../../contracts';
+import type { Ask, Box, CommandCall, ElementRecord, Issue, Json, LayerRecord, ModuleSpec, PartRef, PathShape, Prism, Pt, Region, ResolvedElement, SettingDef, StoryRecord, ToolInput, ToolStep, Tx, ZRange } from '../../contracts';
 import { checkSet, idsOf, model } from '../../core/command/list';
 import { elementsOf, gap, layerOf, nameOf, no, piecesOf, show, valueOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
@@ -65,15 +65,27 @@ function freeRoom(l: Layout, base: number, high: number, stepwise = false): Free
     }),
   ];
 }
+/** Floors and beams near the stair, each with its lowest and highest height. */
+function near(base: number, box: Box, ask: Ask): ReadonlyMap<Region, ZRange> {
+  // The skins of a floor share one outline.
+  const out = new Map<Region, ZRange>();
+  for (const { id } of ask.around(box, 'section')) for (const s of ask.of(id, 'volume') ?? []) if (s.solid === 'prism' && s.z[1] > base) {
+    const old = out.get(s.region) ?? s.z;
+    out.set(s.region, [Math.min(s.z[0], old[0]), Math.max(s.z[1], old[1])]);
+  }
+  return out;
+}
+/** The underside of the floor the stair arrives on. A beam that hangs lower than the flight carries it already. */
+function arrivesUnder(l: Layout, top: number, over: ReadonlyMap<Region, ZRange>): number | undefined {
+  const f = l.flights.at(-1)!, p = l.at(f.leg, f.s1 + 10, 0), found = [...over].filter(([r, z]) => Math.abs(z[1] - top) < 60 && region.contains(r, p)).map(([, z]) => z[0]);
+  return found.length && Math.min(...found) > top - 2 * l.riser ? Math.min(...found) : undefined;
+}
 /** The least height left over a step by what stays above the stair. */
-function headOver(l: Layout, base: number, high: number, box: Box, ask: Ask): number {
-  // Of the skins of a floor only the lowest one counts.
-  const over = new Map<Region, number>();
-  for (const { id } of ask.around(box, 'section')) for (const s of ask.of(id, 'volume') ?? []) if (s.solid === 'prism' && s.z[1] > base) over.set(s.region, Math.min(s.z[0], over.get(s.region) ?? Infinity));
+function headOver(l: Layout, base: number, high: number, over: ReadonlyMap<Region, ZRange>): number {
   let least = Infinity;
   if (over.size) for (const { region: r, z } of freeRoom(l, base, high, true)) {
     const c = centroid(r), spots = [c, ...r[0]!.map(({ a, b }): Pt => [c[0] * 0.1 + (a[0] + b[0]) * 0.45, c[1] * 0.1 + (a[1] + b[1]) * 0.45])];
-    for (const [what, low] of over) if (low > z[0] + 1 && low < Math.min(z[1], z[0] + least) - 1 && spots.some(p => region.contains(what, p))) least = low - z[0];
+    for (const [what, [low]] of over) if (low > z[0] + 1 && low < Math.min(z[1], z[0] + least) - 1 && spots.some(p => region.contains(what, p))) least = low - z[0];
   }
   return least;
 }
@@ -89,8 +101,8 @@ const spec: ModuleSpec = {
     };
   },
   build(el, placed, _joined, ask) {
-    const l = layoutOf(el, ask.story), set = el.set, base = set.base as number, volume = solidsOf(l, set, base), pts = (el.shape as PathShape).pts, line = piecesOf({ pts }, false), n = line.length;
-    const warn = (name: string, say: string): Issue => ({ code: `stair:${name}`, level: 'warning', els: [el.id], at: l.walk[0]!, say }), head = headOver(l, base, set.headroom as number, placed.box, ask);
+    const l = layoutOf(el, ask.story), set = el.set, base = set.base as number, over = near(base, placed.box, ask), volume = solidsOf(l, set, base, arrivesUnder(l, base + l.height, over)), pts = (el.shape as PathShape).pts, line = piecesOf({ pts }, false), n = line.length;
+    const warn = (name: string, say: string): Issue => ({ code: `stair:${name}`, level: 'warning', els: [el.id], at: l.walk[0]!, say }), head = headOver(l, base, set.headroom as number, over);
     const mats = new Map<string, number>();
     for (const s of volume) mats.set(s.mat, (mats.get(s.mat) ?? 0) + volumeOf(s as Prism));
     return {
