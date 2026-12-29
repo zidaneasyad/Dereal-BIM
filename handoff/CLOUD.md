@@ -43,6 +43,7 @@ Saving is never a reason to leave out a part silently, to weaken a test, or to w
 | 1c | **T37 Ready to go online** on Cloudflare. Small | `T37.md` |
 | 2 | T9 Measuring tape on `M`, Dimension on `J` | `T9.md` |
 | 3 | T4 Sections: dimensions that follow, four elevations | `T4.md` |
+| 3a | **T42 Rooms label themselves,** in plan and section: name, floor and ceiling level, area, each on or off | `T42.md` |
 | 3b | **T38 3D on a layout as lines and fills, no image at all** | `T38.md` |
 | 4 | T7 Schedules, mezzanine cut-out | `T7.md` |
 | 5 | T10 Properties you can see: wall, door, window | `T10.md` |

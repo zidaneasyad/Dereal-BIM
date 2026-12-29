@@ -888,7 +888,7 @@ Zone
 ├── Plan look
 │   └── Optional tint; name, number, area in m2 with 2 decimals (check)
 ├── Section and elevation look
-│   └── Room name in section (on); no outline
+│   └── Room name and floor level in section by itself, own switches; no outline (T42)
 ├── Quantities
 │   └── Floor area, perimeter, wall area less openings, volume
 └── Later

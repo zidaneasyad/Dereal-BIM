@@ -22,6 +22,8 @@ The whole picture is in [PLAN.md](../PLAN.md). How Claude judges is in [STANDARD
 
 The first download is 163.3 KB now and may be 180. The table adds up to 180, so there is no room to waste. What isn't needed for the first plan on screen is loaded later (`ui/later.ts`, `import()`).
 
+**The next version goes online when the essentials are done (up to and with T15), the user decided on 29 December.**
+
 **Online since 29 December: version `publish-1` on `bim.dereal.cc`, behind the user's own login ([PUBLISH.md](PUBLISH.md)).** Checked from outside: the page and single files lead to the sign-in, `dereal.cc` and `www` still answer.
 
 **Now, 29 December, evening: Antigravity goes on from [START.md](START.md) on branch `agy/next`, with T35. The order that counts is the queue in [CLOUD.md](CLOUD.md), not the table above.**
