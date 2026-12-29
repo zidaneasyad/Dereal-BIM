@@ -1,10 +1,12 @@
 /** Slab: a floor with a thickness. Its top is at `level` above the story. */
+import { cutsFor } from '../../abilities/pierces';
 import '../../abilities/section';
-import type { AreaShape, CompositeRecord, ElementRecord, Id, LayerRecord, Loop, ModelView, ModuleSpec, PartRef, Piece, PlanItem, Pt, Ring, ToolInput, ToolSpec } from '../../contracts';
+import type { AreaShape, Ask, CompositeRecord, ElementRecord, Id, LayerRecord, Loop, ModelView, ModuleSpec, PartRef, Piece, PlanItem, Pt, Region, Ring, ToolInput, ToolSpec, ZRange } from '../../contracts';
 import { checkSet, checkType, model } from '../../core/command/list';
 import { areaSpots } from '../../core/edit/stretch';
 import { elementsOf, gap, layerOf, nameOf, no, piecesOf, valueOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
+import { combine } from '../../core/geo/combine';
 import { boxesTouch, boxOf, centroid, growBox, inLoop, loopArea } from '../../core/geo/region';
 import { type Beside, type Edge, outlineOf, roomAt } from '../../core/geo/room';
 import { hatch } from '../../draw/hatch';
@@ -21,6 +23,11 @@ const regionOf = (shape: unknown): readonly Loop[] => {
   const s = shape as { outline: Ring; holes?: readonly Ring[] };
   return [loopOf(s.outline, false), ...(s.holes ?? []).map(h => loopOf(h, true))];
 };
+/** What is left of the floor where something needs room to pass, such as the head of someone on a stair. */
+function openAt(own: Region, z: ZRange, ask: Ask): readonly Region[] {
+  const cuts = ask.around(boxOf(own[0]!), 'pierces').flatMap(a => cutsFor(a.value, z));
+  return cuts.reduce<readonly Region[]>((left, cut) => left.flatMap(r => boxesTouch(boxOf(r[0]!), boxOf(cut[0]!)) ? combine(r, cut, 'cut') : [r]), [own]);
+}
 const thickness = (set: Record<string, unknown>, c: CompositeRecord | null) => (set.thickness as number) || (c?.skins.reduce((n, s) => n + s.t, 0) ?? 120);
 
 // ───────────── following the walls around a room
@@ -126,13 +133,13 @@ const spec: ModuleSpec = {
     return { box: boxOf(regionOf(el.shape)[0]!), z, offers: {} };
   },
   build(el, placed, _joined, ask) {
-    const region = regionOf(el.shape), c = el.type ? ask.composite(el.type) : null, [bottom, top] = placed.z, t = top - bottom;
+    const region = regionOf(el.shape), open = openAt(region, placed.z, ask), c = el.type ? ask.composite(el.type) : null, [bottom, top] = placed.z, t = top - bottom;
     // Skins run from the top down.
     let z = top;
     const skins = !(el.set.thickness as number) && c ? c.skins : [{ mat: c?.skins.find(s => s.role === 'core')?.mat ?? 'm-beton', t }];
-    const volume = skins.map(s => ({ solid: 'prism' as const, region, z: [z - s.t, z] as const, mat: (z -= s.t, s.mat) }));
+    const volume = skins.flatMap(s => { z -= s.t; return open.map(region => ({ solid: 'prism' as const, region, z: [z, z + s.t] as const, mat: s.mat })); });
     const faces = region.flatMap((l, r) => l.map((line, i) => ({ part: r ? `face.${r - 1}.${i}` : `face.${i}`, line, z: placed.z, open: 'right' as const })));
-    const area = region.reduce((n, l) => n + loopArea(l), 0), around = region.flat().reduce((n, p) => n + band.length(p), 0);
+    const area = open.flat().reduce((n, l) => n + loopArea(l), 0), around = open.flat(2).reduce((n, p) => n + band.length(p), 0);
     const half = 500, cross: Pt[] = [[-half, -t / 2], [half, -t / 2], [half, t / 2], [-half, t / 2]];
     return {
       offers: { volume, faces, section: { outline: [piecesOf({ pts: cross }, true)], cover: 20 } },
@@ -142,12 +149,12 @@ const spec: ModuleSpec = {
     };
   },
   plan(el, placed, _joined, cut, ask) {
-    const region = regionOf(el.shape), [bottom, top] = placed.z, mat = (el.type && ask.composite(el.type)?.skins[0]?.mat) || 'm-beton';
-    const lines = (pen: 'edge' | 'above'): PlanItem[] => region.map(l => ({ t: 'line', pieces: l, pen }));
+    const region = regionOf(el.shape), open = openAt(region, placed.z, ask), [bottom, top] = placed.z, mat = (el.type && ask.composite(el.type)?.skins[0]?.mat) || 'm-beton';
+    const lines = (pen: 'edge' | 'above'): PlanItem[] => open.flat().map(l => ({ t: 'line', pieces: l, pen }));
     if (bottom >= cut.z) return lines('above');
-    const out: PlanItem[] = [{ t: 'fill', fill: top > cut.z ? 'cut' : 'surface', mat, region }, ...lines('edge')];
+    const out: PlanItem[] = [...open.map(region => ({ t: 'fill' as const, fill: top > cut.z ? 'cut' as const : 'surface' as const, mat, region })), ...lines('edge')];
     const step = Number(el.set.pattern);
-    if (step) {
+    if (step) for (const region of open) {
       const family = (angle: number) => ({ angle, from: [0, 0] as Pt, spacing: step });
       const h = hatch(region, 'h-tiles', 1, { k: 'hatch', id: 'h-tiles', name: 'Tiles', size: 'real', lines: [family(0), family(90)] });
       for (const s of h.lines) out.push({ t: 'line', pieces: [{ a: [s[0], s[1]], b: [s[2], s[3]], turn: 0 }], pen: 'hatch' });
