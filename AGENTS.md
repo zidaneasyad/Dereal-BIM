@@ -24,7 +24,7 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 - Claude's time is scarce: hand in work that needs one review. Try every point of the task yourself in the real app first, and look for what could break it.
 - One task at a time. Read the task file, then only the code you need.
 - Change only the files the task allows. If you need another file, stop and write why in your report.
-- Commit small steps on your branch with one plain sentence each. Never commit to `main` or merge into it, never push. Merging `main` into your own branch is right. There is no online copy and there must not be one.
+- Commit small steps on your branch with one plain sentence each. Never commit to `main` or merge into it. Merging `main` into your own branch is right. The only online copy is the user's private repository `github.com/zidaneasyad/Dereal-BIM`, since 29 December 2026: push your own branch there, never `main`, never with force.
 - When you're done: `npm run check <task>` in `app/` passes, then write `handoff/<task>-report.md` and commit it. That file is the signal that you're finished.
 - Don't stand still while a review is missing: `handoff/START.md` says how to go on with the next task, with at most two reports waiting.
 
@@ -75,7 +75,7 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 
 ## Never
 
-- Save anything of this project in the Enzyme Dropbox, an Enzyme account or online. It's a private project.
+- Save anything of this project in the Enzyme Dropbox, an Enzyme account or anywhere online except the private repository above. Never commit a key, a password or a project file of the user.
 - Delete or overwrite a user's project file. Test with new files and folders only.
 - Edit settings of Claude, Antigravity or the browser. Write down what the user has to do instead.
 - Say something works when you haven't seen it work.

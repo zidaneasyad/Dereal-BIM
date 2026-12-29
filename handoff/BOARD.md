@@ -9,8 +9,8 @@ The whole picture is in [PLAN.md](../PLAN.md). How Claude judges is in [STANDARD
 | | T1 | Saving into the Google Drive folder | | | **Accepted**, in the app |
 | | T5 | Railings that also make fences and gates | | | **Accepted**, in the app |
 | | T2 | My own AI draws in the open app | | 2 KB | Round 2 handed in. **Claude reviews** |
-| 1 | T3 | Storeys with a type | | 5 KB | **Antigravity, about half done** on `agy/T3` |
-| 2 | T8 | New screen and home page. **Taste** | T3 | 3 KB | Ready |
+| 1 | T3 | Storeys with a type | | 5 KB | Handed in on `agy/T3`. **Claude reviews** |
+| 2 | T8 | New screen and home page. **Taste** | T3 | 3 KB | **Gemini in the cloud**, on branch `cloud`. See [CLOUD.md](CLOUD.md) |
 | 3 | T14 | CAD in and out: blocks, drawings under the plan, DWG and DXF. New on 29 December | T8 | 0.2 KB | Ready |
 | 4 | T9 | Measuring tape on `M`, Dimension on `J` | | 1 KB | Ready |
 | 5 | T4 | Sections: dimensions that follow, four elevations at once | T3 | 1 KB | Ready |
