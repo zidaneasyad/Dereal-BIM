@@ -1,4 +1,4 @@
-# T16 to T32. My own tools, and the last big ones
+# T16 to T32, and T41. My own tools, and the last big ones
 
 Short briefs. **`COMPLEX.md` has the method and the test numbers for the hard ones.** Read the same number in `design/future-tools.md` and `design/architecture.md` section 23 first. Each tool is one folder in `src/modules/` (an element) or `src/studies/` (reads the whole project), so it can be taken out again without harm.
 
@@ -8,18 +8,20 @@ Short briefs. **`COMPLEX.md` has the method and the test numbers for the hard on
 - Plan first, then section and elevation, then 3D. Light solids.
 - Everything can be modified afterwards. That is the point of this app.
 
+**In the order of the table.** T19, the ramp, moved forward to right after T36: see `T19.md`.
+
 | Task | Tool | Done when |
 |---|---|---|
 | T16 | **Plinth** (9): follows the walls of a room, stops at doors, profile and height | Move a wall or door: it follows. Length per room in the schedule |
 | T17 | **Foundation**: footplate under columns, continuous stone footing and sloof under walls, on the Pondasi storey | Move a column or wall: its footing follows. Section shows depth and layers. **Also carries the foot of a stair (T36)** |
 | T18 | **Ceiling** (plafon): from a room, height, drop with cove, grid or panels, ceiling plan as a view | Follows the room. Section shows it. m² in the schedule |
-| T19 | **Slope and ramp** (11): straight, arc, full circle, landings, percent or length asked for | Rise 1000 at 10 % is 10,000 long. Railing can stand on it |
+| T24 | **Electrical** (5), with the shared base for installations. Two or three commits. Read `design/installations.md` | Needs T7 and T18. A lamp without switch or power is flagged. Cable: 6000 in the example there, 6.60 m with waste |
+| T41 | **Plumbing** on the same base: clean water, waste, soil; WC and basin are objects with connections. Read `design/installations.md` | Needs T24. A WC without soil pipe is flagged. Diagram and pipe schedule by themselves. No 3D |
 | T20 | **Sun** (14): place, north, date and hour; shadows in 3D and plan; hours of sun per room. BimCraft's `envir/solar.js` may be taken | Bandung, 21 March, noon: sun 82.8 degrees high. Wind only as a rose from a file the user gives |
 | T21 | **Cladding and paint areas** (8): an area drawn on a wall face, in elevation or 3D, around openings, with its own finish | Move the window: the area adapts. m² per finish |
 | T22 | **Clash audit** (13): list of elements that run through each other, one click goes there, "intended" is remembered | Wall in wall joint isn't reported; a beam through a window is |
 | T23 | **Library of assets** (6): materials, blocks, products with brand, size, price, date, link and picture, in the Drive folder that already works | Works without Drive too. A project opens without the library |
-| T24 | **Electrical** (5): lamps, switches, sockets, linked; curved wires in plan; symbols; table per group | Click a switch: its lamps light up. Delete one: the note follows |
-| T25 | **Rainwater** (4): gutter on the eaves, fall, outlets, downpipe, drain. `abilities/eaves.ts` knows how much roof drains there | Change the roof: gutter and area follow. Size warning only with a source |
+| T25 | **Rainwater** (4), a visible part of the design with a real 3D body, not plumbing: gutter with its own profiles on the eaves, fall, outlets, downpipe, drain. `abilities/eaves.ts` knows how much roof drains there | Change the roof: gutter and area follow. Size warning only with a source |
 | T26 | **Parametric walls** (7): leaning, stepped, wavy by numbers, with openings and joints at the ends | Straight again with value 0. Plan is the true cut at 1100 |
 | T27 | **Curtain wall**: grid by spacing or number, mullions, panels glass, solid or door; edit one line or panel. BimCraft's `curtain/layout.js` may be taken | 6 x 3 m at 1500 gives 8 panels. Schedule of glass |
 | T28 | **Spiral and curved stairs**, with winders | Comfortable at the walking line, sentence when the inner end is too narrow |

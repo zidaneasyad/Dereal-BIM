@@ -30,7 +30,7 @@ My ideas from 28 December 2026. **None of these is being built now.** They're he
 
 **11. Slope tool.** Ramps that run straight, along an arc, or in full circles.
 - *Builds on:* paths that carry heights.
-- *Earliest:* after M4. More useful after stories.
+- *Earliest:* right after the stair connections (T36): [../handoff/T19.md](../handoff/T19.md).
 
 **14. Location, sun and wind.** The project knows where it is and where north is.
 - *Builds on:* the 3D view.
@@ -63,6 +63,7 @@ My ideas from 28 December 2026. **None of these is being built now.** They're he
 - *Builds on:* links between elements, and symbols.
 - *Earliest:* after M5.
 - *Keep in mind:* one connection drives the plan, the notes and the diagram, so they can't disagree.
+- *The user's full idea, 29 December, with plumbing:* [installations.md](installations.md).
 
 ### Library, cost and checks
 

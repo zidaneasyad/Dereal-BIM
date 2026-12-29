@@ -47,11 +47,12 @@ Saving is never a reason to leave out a part silently, to weaken a test, or to w
 | 5 | T10 Properties you can see: wall, door, window | `T10.md` |
 | 6 | T11 Missing connections | `T11.md` |
 | 6b | **T36 Stairs connect to beam, slab and foundation,** bottom and top | `T36.md` |
+| 6c | **T19 Ramp,** beside the stair, with the same kind of settings | `T19.md` |
 | 7 | T13 Properties you can see: the rest | `T13.md` |
 | 8 | T12 Editing in 3D | `T12.md` |
 | 9 | T14 CAD in and out. Take the files from `github.com/getcadcraft/bimcraft`, folder `app/`, the release 0.17 | `T14.md` |
 | 10 | T15 Leftovers | `T15.md` |
-| 11 | T16 to T32, my own tools and the last big ones | `LATER.md` |
+| 11 | T16 to T32 and T41, my own tools and the last big ones, in the order of the table there | `LATER.md` |
 
 **From T4 on a task is big. One at a time, in the parts you name in your plan, each part its own push.**
 

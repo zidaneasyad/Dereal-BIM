@@ -38,7 +38,7 @@ For T4, T7, T11, T12, T14 and T17 to T32. Read this once, then the task. The tas
 
 **T22 Clash audit.** Boxes in a grid first, then real bodies, in a worker, only for what changed. Touching isn't a clash: ask for 1 mm at least. Remember "intended" by the pair of ids. *Check:* wall corners, slab on wall, door in its wall: nothing. Beam through a window: one.
 
-**T24 Electrical.** Wires are links between things, not lines that lie there. The curve is calculated. *Check:* move a lamp: its wire follows. Copy a room: the copy is wired within itself, never to the old one.
+**T24 Electrical.** Wires are links between things, not lines that lie there. The curve is calculated. *Check:* move a lamp: its wire follows. Copy a room: the copy is wired within itself, never to the old one. The drawn curve is never the length: see `design/installations.md`, also for T41 Plumbing.
 
 **T25 Rainwater.** Water goes down the slope: area per eaves edge from `abilities/eaves.ts`, shared between outlets by the high points of the gutter. *Check:* the parts add up to the roof seen from above, never the sloped area. Formula and rain intensity are fields with a source, empty at first.
 
