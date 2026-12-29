@@ -175,7 +175,7 @@ const test50Changes = async () => {
   say.value = s.at === 'browser-only' ? `50 quick changes done. Saved here only: ${s.why}` : '50 quick changes done. Saving to Drive shortly.';
 };
 const files = signal<{ readonly others: readonly StoredFile[]; readonly copies: readonly StoredFile[] }>({ others: [], copies: [] });
-const nameOf = (f: StoredFile) => f.path.replace(/\.denah$/, ''), timeOf = (f: StoredFile) => new Date(f.stamp.modified).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const nameOf = (f: StoredFile) => f.path.replace(/\.dbim$/, ''), timeOf = (f: StoredFile) => new Date(f.stamp.modified).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const Files = ({ title, list, words }: { title: string; list: readonly StoredFile[]; words: (f: StoredFile) => string }) => (list.length ? <>
   <div class="hr" /><div class="cap">{title}</div>
   {list.map((f) => <Option key={f.path} name={words(f)} k={words === nameOf ? timeOf(f) : undefined} run={() => { menu.value = null; app.openProject(f.path); }} />)}

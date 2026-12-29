@@ -1,15 +1,15 @@
 import { signal } from '@preact/signals';
 import type { ProjectStore, SaveState, Stamp, Store, StoredFile, SyncApi } from '../contracts';
 import { sha256 } from './browser';
-import { format } from './format';
+import { EXT, OLD_EXT, format } from './format';
 
 const DAY = 86_400_000, HOUR = 3_600_000;
 const isNotFound = (e: unknown) => e instanceof Error && e.name === 'NotFoundError';
 const pad = (n: number) => String(n).padStart(2, '0');
 const dayKey = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 export const stampText = (t: number) => { const d = new Date(t); return `${dayKey(t)} ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}`; };
-const isProj = (f: StoredFile) => f.path.endsWith('.denah') && !f.path.startsWith('backups/');
-const BACKUP_TAIL = /^(\d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}(?:-\d+)?|10|[1-9])\.denah$/;
+const isProj = (f: StoredFile) => f.path.endsWith(EXT) && !f.path.startsWith('backups/');
+const BACKUP_TAIL = /^(\d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}(?:-\d+)?|10|[1-9])\.dbim$/;
 export const isBackupOf = (p: string, base: string) => p.startsWith(`backups/${base} `) && BACKUP_TAIL.test(p.slice(base.length + 9));
 export const baseKey = (folder: ProjectStore | null | undefined, path: string) => {
   const id = (folder as { readonly id?: string } | null | undefined)?.id;
@@ -86,7 +86,7 @@ export async function resolveOnOpen(path: string, browser: ProjectStore, folder:
     return { kind: 'ok', bytes: fFile!.bytes, folderStamp: fFile!.stamp, needsFolderSave: false };
   }
   if (res === 'mine') return { kind: 'ok', bytes: bFile!.bytes, folderStamp: fFile!.stamp, needsFolderSave: true };
-  const copyPath = `${path.replace(/\.denah$/, '')} (dua versi, ${stampText(now)}).denah`;
+  const copyPath = `${path.slice(0, -EXT.length)} (dua versi, ${stampText(now)})${EXT}`;
   const r = await folder!.write(copyPath, bFile!.bytes, null);
   return { kind: 'conflict', bytes: bFile!.bytes, conflict: { theirs: fFile!.stamp, copyPath, copyStamp: r.ok ? r.stamp : null } };
 }
@@ -113,7 +113,7 @@ export function createSync(store: Store, browser: ProjectStore, path: string, op
   let folder: ProjectStore | null = opts.folder ?? null;
   const base = opts.base ?? localBaseStore();
   const folderGap = opts.folderGapMs ?? 4000, backupEvery = opts.backupEveryMs ?? HOUR, now = opts.now ?? Date.now;
-  const stem = path.replace(/\.denah$/, ''), state = signal<SaveState>({ at: 'browser-only', why: 'Checking Google Drive folder.' });
+  const stem = path.slice(0, -EXT.length), state = signal<SaveState>({ at: 'browser-only', why: 'Checking Google Drive folder.' });
   let bKnown: Stamp | null = null, fKnown: Stamp | null = opts.initialFolder ?? null, fVerified = opts.initialFolder != null;
   let bTimer: ReturnType<typeof setTimeout> | undefined, fTimer: ReturnType<typeof setTimeout> | undefined;
   let bLast = 0, bErr = '', fDirty = !!opts.needsFolderSave, fSaving = false, fErr = folderErrOf(folder);
@@ -144,7 +144,7 @@ export function createSync(store: Store, browser: ProjectStore, path: string, op
   const keepBrowser = async (bytes: Uint8Array): Promise<BkRes> => {
     try {
       const all = await backupsIn(browser, stem);
-      const free = Array.from({ length: 10 }, (_, i) => `backups/${stem} ${i + 1}.denah`).find((p) => !all.some((f) => f.path === p));
+      const free = Array.from({ length: 10 }, (_, i) => `backups/${stem} ${i + 1}${EXT}`).find((p) => !all.some((f) => f.path === p));
       const old = all.at(-1), target = free ?? old!.path;
       const r = await browser.write(target, bytes, free ? null : old!.stamp);
       if (!r.ok) return { ok: false, detail: r.why === 'changed' ? 'Backup file changed.' : r.detail };
@@ -160,8 +160,8 @@ export function createSync(store: Store, browser: ProjectStore, path: string, op
     try {
       const all = await backupsIn(folder, stem), used = new Set(all.map((f) => f.path));
       const root = `backups/${stem} ${stampText(now())}`;
-      let p = `${root}.denah`;
-      for (let i = 2; used.has(p); i++) p = `${root}-${i}.denah`;
+      let p = `${root}${EXT}`;
+      for (let i = 2; used.has(p); i++) p = `${root}-${i}${EXT}`;
       const r = await folder.write(p, bytes, null);
       if (!r.ok) return { ok: false, detail: r.why === 'changed' ? 'Backup file changed.' : r.detail };
       if (!(await verifyWritten(folder, p, bytes))) return { ok: false, detail: 'Backup could not be verified.' };
@@ -183,7 +183,7 @@ export function createSync(store: Store, browser: ProjectStore, path: string, op
   /** Refuses when another window saved this project meanwhile. */
   const bPut = async (bytes: Uint8Array) => { const r = await browser.write(path, bytes, bKnown); if (r.ok) bKnown = r.stamp; return r; };
   const mine = () => format.zip(format.write(store.project));
-  const copyName = () => `${stem} (dua versi, ${stampText(now())}).denah`;
+  const copyName = () => `${stem} (dua versi, ${stampText(now())})${EXT}`;
 
   async function saveConflict(to: ProjectStore, bytes: Uint8Array) {
     const c = conflict!, r = await to.write(c.copyPath, bytes, c.copy);
@@ -396,7 +396,7 @@ export async function renameProject(o: {
     }
     if (rf.stamp.hash) base.set(baseKey(folder, newPath), rf.stamp.hash);
   }
-  const oldBase = oldPath.replace(/\.denah$/, ''), newBase = newPath.replace(/\.denah$/, '');
+  const oldBase = oldPath.slice(0, -EXT.length), newBase = newPath.slice(0, -EXT.length);
   const moveBackups = async (s: ProjectStore) => {
     if (s.state !== 'ready') return;
     for (const f of await backupsIn(s, oldBase).catch(() => [])) {
@@ -411,4 +411,20 @@ export async function renameProject(o: {
   if (fReady) await folder!.drop(oldPath).catch(() => {});
   base.remove?.(oldKey);
   return { ok: true };
+}
+
+/** Gives files with the old ending the new one. The old file goes only after the new one is read back and equal. */
+export async function renameOldFiles(to: ProjectStore, moved: (from: string, to: string) => void = () => {}): Promise<void> {
+  for (const f of await to.list()) {
+    if (!f.path.endsWith(OLD_EXT)) continue;
+    const stem = f.path.slice(0, -OLD_EXT.length), { bytes } = await to.read(f.path), hash = await sha256(bytes);
+    // Another file already has the name: both stay.
+    for (const next of [stem + EXT, `${stem} (old)${EXT}`]) {
+      if (!(await to.write(next, bytes, null)).ok) continue;
+      if ((await sha256((await to.read(next)).bytes)) !== hash) break;
+      moved(f.path, next);
+      await to.drop(f.path);
+      break;
+    }
+  }
 }

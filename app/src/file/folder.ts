@@ -1,6 +1,7 @@
 import { createStore, get, set } from 'idb-keyval';
 import type { ProjectStore, Stamp, StoredFile, WriteResult } from '../contracts';
 import { sha256 } from './browser';
+import { EXT, OLD_EXT } from './format';
 
 export interface Writable { write(data: Uint8Array): Promise<void>; close(): Promise<void>; abort(): Promise<void> }
 export interface FileHandle { readonly kind: 'file'; readonly name: string; getFile(): Promise<File>; createWritable(): Promise<Writable> }
@@ -85,7 +86,7 @@ export function createFolderStore(opts: FolderOpts = {}): FolderStore {
       throw e;
     }
     for await (const e of dir.values()) {
-      if (e.kind !== 'file' || !e.name.endsWith('.denah')) continue;
+      if (e.kind !== 'file' || !(e.name.endsWith(EXT) || e.name.endsWith(OLD_EXT))) continue;
       const f = await (e as FileHandle).getFile();
       out.push({ path: prefix + e.name, stamp: { modified: f.lastModified, size: f.size } });
     }

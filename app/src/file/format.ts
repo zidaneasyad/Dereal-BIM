@@ -163,6 +163,8 @@ function read(text: string, modules: ModuleSet): OpenResult {
 const through = (data: BlobPart, s: CompressionStream | DecompressionStream) =>
   new Response(new Blob([data]).stream().pipeThrough(s));
 
+/** Ending of a project file, and the one used until 29 December 2026. */
+export const EXT = '.dbim', OLD_EXT = '.denah';
 export const format: FormatApi = {
   write,
   read,
