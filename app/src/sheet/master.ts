@@ -316,14 +316,15 @@ export function masterCommands(): CommandSpec[] {
       const { master: _, ...r } = s;
       put(tx, clampSheet({ ...r, ...(m && { master: m.id }) }, m ?? null));
     }),
-    model('master.new', 'name?:text paper?:choice=A4|A3|A2|A1|A0|custom portrait?:yes-no size?:object margins?:object area?:object from?:text elements?:object', (tx, a, look) => {
+    model('master.new', 'name?:text paper?:choice=A4|A3|A2|A1|A0|custom portrait?:yes-no size?:object margins?:object area?:object numbering?:object from?:text elements?:object', (tx, a, look) => {
       const list = allRec<MasterRecord>(look.store.project.records, 'master').sort(byOrder);
       const from = a.from === BUILTIN_MASTER_ID ? BUILTIN_MASTER : a.from ? findRec<MasterRecord>(look.store.project.records, 'master', a.from) : undefined;
       if (a.from && !from) return no('not-found', `There is no master ${JSON.stringify(a.from)}.`);
       const paper = a.paper ?? from?.paper ?? 'A3', portrait = a.portrait ?? from?.portrait;
       const margins = a.margins ?? from?.margins ?? { left: 20, right: 10, top: 10, bottom: 10 }, size = a.size ?? from?.size;
       const [bw, bh] = masterBaseSize({ paper, portrait, size } as MasterRecord), id = tx.newId('mr');
-      put(tx, { k: 'master', id, name: a.name || freeName(from?.name ?? 'Master', list.map(m => m.name)), order: nextOrder(list), paper, ...(portrait && { portrait: true }), ...(size && { size }), margins, area: a.area ?? from?.area ?? [margins.left + 5, margins.bottom + 5, Math.max(20, bw - margins.left - margins.right - 10), Math.max(20, bh - margins.top - margins.bottom - 10)], ...(from?.logos && { logos: from.logos }), ...(from?.numbering && { numbering: from.numbering }) });
+      const numbering = a.numbering ?? from?.numbering;
+      put(tx, { k: 'master', id, name: a.name || freeName(from?.name ?? 'Master', list.map(m => m.name)), order: nextOrder(list), paper, ...(portrait && { portrait: true }), ...(size && { size }), margins, area: a.area ?? from?.area ?? [margins.left + 5, margins.bottom + 5, Math.max(20, bw - margins.left - margins.right - 10), Math.max(20, bh - margins.top - margins.bottom - 10)], ...(from?.logos && { logos: from.logos }), ...(numbering && { numbering }) });
       copyEls(tx, Array.isArray(a.elements) ? a.elements : from ? elementsOf(look.store).filter(e => e.story === from.id) : [], id);
     }),
     model('master.update', 'master:text name?:text paper?:choice=A4|A3|A2|A1|A0|custom portrait?:yes-no size?:object margins?:object area?:object logos?:object numbering?:object elements?:object', (tx, a, look) => {

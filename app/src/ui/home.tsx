@@ -2,6 +2,7 @@
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { StoredFile } from '../contracts';
+import { masterUi } from './later';
 import { app, call, enterDrawing, has, live, run, say } from './state';
 
 const items = signal<readonly StoredFile[]>([]);
@@ -21,7 +22,7 @@ export function Home() {
   const drive = live(app.driveName).value;
   useEffect(() => { void refresh(); }, [drive]);
 
-  const onNew = async () => { if (await app.startEmpty()) enterDrawing(); };
+  const onNew = async () => { if (await app.startEmpty()) { enterDrawing(); try { if (localStorage.getItem('bim-studio.master-std')) masterUi.call((mu) => mu.applyStandardMaster()); } catch {} } };
   const onOpen = () => { if (has('file.open')) run(call('file.open')); };
   const openCard = async (f: StoredFile) => {
     if (f.path === app.path) enterDrawing();

@@ -76,11 +76,11 @@ export function renumberLayouts() {
     const key = s.master ?? BUILTIN_MASTER_ID;
     groups.set(key, [...(groups.get(key) ?? []), s]);
   }
-  const calls = [...groups.entries()].flatMap(([mid, gs]) => {
+  const finals = [...groups.entries()].flatMap(([mid, gs]) => {
     const m = masters.value.find((x) => x.id === mid), num = m?.numbering ?? { prefix: 'A-', start: 101, step: 1, pad: 3 };
-    return gs.map((s, i) => call('sheet.rename', { sheet: s.id, number: `${num.prefix}${String(num.start + i * Math.max(1, num.step || 1)).padStart(num.pad ?? 3, '0')}` }));
+    return gs.map((s, i) => ({ sheet: s.id, number: `${num.prefix}${String(num.start + i * Math.max(1, num.step || 1)).padStart(num.pad ?? 3, '0')}` }));
   });
-  if (calls.length) run(...calls);
+  if (finals.length) run(...finals.map((f, i) => call('sheet.rename', { sheet: f.sheet, number: `~${i}` })), ...finals.map((f) => call('sheet.rename', f)));
 }
 
 export function MastersList() {
@@ -184,10 +184,10 @@ export function MasterThumb({ master, sheet }: { master: MasterRecord; sheet?: P
     const ayn = typeof a[1] === 'number' ? a[1] : a[1] === 'top' ? 1 : a[1] === 'middle' ? 0.5 : 0;
     return [p[0] + axn * (W - base[0]), p[1] + ayn * (H - base[1])];
   };
-  return <svg class="paper-pic" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
-    <rect x={0.5} y={0.5} width={W - 1} height={H - 1} class="pp-bg" />
-    <rect x={fx} y={Y(fy, fh)} width={fw} height={fh} class="pp-fr" />
-    <rect x={ax} y={Y(ay, ah)} width={aw} height={ah} class="pp-v" />
+  return <svg class="paper-pic" viewBox={`0 0 ${W} ${H}`} aria-hidden="true" style={{ width: '100%', height: '100%', display: 'block' }}>
+    <rect x={0.5} y={0.5} width={W - 1} height={H - 1} fill="var(--surface)" stroke="var(--divider)" stroke-width={Math.max(2, W / 180)} />
+    <rect x={fx} y={Y(fy, fh)} width={fw} height={fh} fill="none" stroke="var(--ink-2)" stroke-width={Math.max(2, W / 200)} />
+    <rect x={ax} y={Y(ay, ah)} width={aw} height={ah} fill="var(--accent-soft)" stroke="var(--accent)" stroke-width={Math.max(1.5, W / 260)} stroke-dasharray={`${W / 60} ${W / 80}`} />
     {els.slice(0, 40).map((e) => {
       if (e.k !== 'line' || e.shape.base !== 'path') return null;
       const ans = Array.isArray(e.set?.anchors) ? e.set.anchors : null;
