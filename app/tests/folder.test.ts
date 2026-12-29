@@ -550,3 +550,29 @@ describe('round 1 safety regressions', () => {
     }
   });
 });
+
+test('6 a project that exists only in Drive opens, without two versions', async () => {
+  const x = await setup({ theirs: 'From my other computer' }); let reloaded = 0;
+  const store = createStore(emptyProject('Untitled')), s = createSync(store, x.browser, P, { base: x.base, onReload: () => { reloaded++; } });
+  s.attachFolder(x.folder); await s.reconcile();
+  expect(s.state.value.at).not.toBe('two-versions');
+  expect(await sha256((await x.browser.read(P)).bytes)).toBe(await sha256(x.t!));
+  expect(reloaded).toBe(1);
+  expect((await x.folder.list()).length).toBe(1);
+});
+test('7 a newer change from another window in this browser is not replaced', async () => {
+  const x = await setup({ mine: 'A', theirs: 'B', base: 'mine' });
+  const store = createStore(emptyProject('A')), s = createSync(store, x.browser, P, { base: x.base, onReload: () => {} });
+  await s.saveNow();
+  const other = await zipProject('Other window'), now = await x.browser.read(P);
+  s.attachFolder(x.folder); x.base.set(baseKey(x.folder, P), now.stamp.hash!);
+  await x.browser.write(P, other, now.stamp);
+  await s.reconcile();
+  const all = await everywhere(x.d, x.browser);
+  expect(all).toContain(await sha256(other));
+});
+test('8 looking at an empty new project writes nothing to Drive', async () => {
+  const x = await setup(), store = createStore(emptyProject('Untitled')), s = createSync(store, x.browser, P, { base: x.base });
+  s.attachFolder(x.folder); await s.reconcile();
+  expect((await x.folder.list()).length).toBe(0);
+});

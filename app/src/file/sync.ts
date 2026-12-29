@@ -180,7 +180,8 @@ export function createSync(store: Store, browser: ProjectStore, path: string, op
   })().catch(() => {});
   const qB = <T>(fn: () => Promise<T>) => { const p = bChain.then(fn); bChain = p.catch(() => {}); return p; };
   const qF = <T>(fn: () => Promise<T>) => { const p = fChain.then(fn); fChain = p.catch(() => {}); return p; };
-  const bPut = async (bytes: Uint8Array) => browser.write(path, bytes, (await browser.read(path).catch(() => null))?.stamp ?? null);
+  /** Refuses when another window saved this project meanwhile. */
+  const bPut = async (bytes: Uint8Array) => { const r = await browser.write(path, bytes, bKnown); if (r.ok) bKnown = r.stamp; return r; };
   const mine = () => format.zip(format.write(store.project));
   const copyName = () => `${stem} (dua versi, ${stampText(now())}).denah`;
 
@@ -262,6 +263,7 @@ export function createSync(store: Store, browser: ProjectStore, path: string, op
     const fe = folderErrOf(folder);
     if (fe) { fErr = fe; fVerified = false; return setState(); }
     fErr = '';
+    await bChain;
     const res = await readDriveFile();
     if (res.kind === 'err') { fErr = res.detail; fVerified = false; return setState(); }
     if (res.kind === 'unavailable') return setState();
@@ -276,10 +278,15 @@ export function createSync(store: Store, browser: ProjectStore, path: string, op
     const cmp = compare(myHash, fHash, base.get(key()));
     if (cmp === 'same') { fKnown = f.stamp; fVerified = true; fDirty = false; base.set(key(), myHash); setState(); }
     else if (cmp === 'mine') { fKnown = f.stamp; fVerified = true; fDirty = true; await saveFolder(); }
-    else if (cmp === 'theirs' && store.rev === 0) {
+    // Never opened on this computer, or unchanged here since the last time: the one in Drive is the one to open.
+    else if (store.rev === 0 && (cmp === 'theirs' || bKnown === null)) {
       const br = await bPut(f.bytes);
-      if (!br.ok) { bErr = br.why === 'changed' ? 'Browser copy changed elsewhere.' : br.detail; return setState(); }
-      base.set(key(), fHash); fKnown = f.stamp; fVerified = true; fDirty = false; setState(); opts.onReload?.();
+      if (!br.ok) { fErr = br.why === 'changed' ? 'This project is also open in another window.' : br.detail; fVerified = false; return setState(); }
+      base.set(key(), fHash); fKnown = f.stamp; fVerified = true; fDirty = false;
+      if (store.rev === 0) { setState(); opts.onReload?.(); return; }
+      // I drew something in that very moment.
+      conflict = { target: 'folder', theirs: f.stamp, copyPath: copyName(), copy: null };
+      await saveConflict(folder, await mine());
     } else { conflict = { target: 'folder', theirs: f.stamp, copyPath: copyName(), copy: null }; await saveConflict(folder, bytes); }
   };
 
@@ -347,7 +354,8 @@ export function createSync(store: Store, browser: ProjectStore, path: string, op
     const retry = () => {
       if (left || conflict) return;
       if (bErr) flushB();
-      if (folder?.state === 'ready' && (fErr || fDirty || !fVerified)) flushF();
+      if (folder?.state !== 'ready') return;
+      if (fDirty) flushF(); else if (fErr || !fVerified) api.reconcile();
     };
     addEventListener('pagehide', flush);
     addEventListener('focus', retry);
