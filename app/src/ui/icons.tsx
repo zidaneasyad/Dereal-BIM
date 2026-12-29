@@ -14,6 +14,7 @@ const PATHS: Record<string, string> = {
   roof: '<path class="l" d="M6 13v7M18 13v7M6 20h12"/><path class="h" d="M2 13.5L12 5l10 8.5M2 13.5v-3L12 2l10 8.5v3"/>',
   stair: '<path class="l" d="M7.5 6v3.5M7.5 14.5V18M11.5 6v3.5M11.5 14.5V18M15.5 6v3.5M15.5 14.5V18"/><path class="h" d="M21 6H3.5v12H21"/><path d="M6 12h14M17.5 9.5L20 12l-2.5 2.5"/>',
   railing: '<path class="l" d="M7.5 6v10M10.5 6v10M13.5 6v10M16.5 6v10M4 16h16"/><path class="h" d="M2.5 6h19M4 6v14M20 6v14"/>',
+  gate: '<path class="l" d="M1.5 18.5h2M20.5 18.5h2M8.2 7A11 11 0 0 1 17 17"/><rect class="x" x="3.5" y="16.5" width="4" height="4" rx=".5"/><rect class="x" x="16.5" y="16.5" width="4" height="4" rx=".5"/><path class="h" d="M8.2 18.5V7"/>',
   curtain: '<path class="l" d="M9.2 3.5v17M14.8 3.5v17M3.5 14.5h17M5 9l2.5-2.5M10.7 9l2.5-2.5"/><path class="h" d="M3.5 3.5h17v17h-17z"/>',
   zone: '<path class="h" d="M8.5 20.5h-5v-17h17v17h-5"/><path d="M8 10h8M9.5 14h5"/>',
   object: '<path d="M5 11a2 2 0 0 1 2 2v2h10v-2a2 2 0 1 1 4 0v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zM5 11V6a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v5M6 19v2M18 19v2"/>',

@@ -1036,6 +1036,29 @@ Railing
     └── Parapet-mounted railing detail
 ```
 
+### Gate
+
+```text
+Gate
+├── Base shape
+│   └── Hole inside a railing or fence
+├── Ways to draw it
+│   ├── Place on a railing or fence, then click the open side [4]
+│   ├── One click [4]
+│   └── Row with equal spacing [4]
+├── Settings
+│   ├── Position: side (right), hinge (start), hold and distance from end
+│   ├── Shape: width (1000), height (0 = same as railing), leaf (single, double, sliding)
+│   ├── Build-up: thickness (40), material (hollow besi)
+│   └── Look: opening angle (90), type mark
+├── Own edits
+│   └── Flip opening side, swap hinge, centre, repeat
+├── Plan look
+│   └── Two posts from the railing, thin leaf outline, swing arc or sliding track
+└── Quantities
+    └── Count, area
+```
+
 ### Roof
 
 ```text
@@ -1476,6 +1499,8 @@ The toolbar, shortcuts and AI all use these names. Modify commands are shared: `
 | `stair.fit` | Lock tread or fit to length | 4 |
 | `railing.draw` | Draw a railing or put it on a stair or slab | 4 |
 | `railing.post` | Move, add or remove one post | 4 |
+| `gate.place` | Place a gate inside a railing or fence | 4 |
+| `gate.flip` | Flip which way a gate opens | 4 |
 | `roof.draw` | Draw a roof | 4 |
 | `roof.edge` | Set slope or gable, pitch, overhang per edge | 4 |
 | `roof.hole` | Add or remove a roof hole | 4 |
