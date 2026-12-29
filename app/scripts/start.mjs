@@ -35,5 +35,5 @@ else if (answer !== null) stop('Another program is using port 5180. Close it, th
 else {
   process.chdir(app);
   const { preview } = await import('vite');
-  await preview({ root: app, preview: { port: 5180, strictPort: true, open: false } }).then(open, (e) => stop(`The app couldn't start: ${e.message}`));
+  await preview({ root: app, preview: { host: 'localhost', port: 5180, strictPort: true, open: false } }).then(open, (e) => stop(`The app couldn't start: ${e.message}`));
 }

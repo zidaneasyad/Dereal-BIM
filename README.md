@@ -19,7 +19,7 @@ No account, no server, no subscription. Your drawings are files in a folder you 
 ## What it does
 
 - **Draws with real elements.** Wall corners join by themselves, and what belongs to a wall follows it.
-- **2D, 3D and sections of one model.** Change it in one, and the others follow.
+- **2D, 3D and sections of one model.** Change it in one, and the others follow. The 3D view turns all the way round, also below the ground to see the foundation.
 - **Layouts and PDF** with several views at their own scale, title block, north arrow and scale bar.
 - **Click, move, click.** No hold and drag. Keys and terms are close to Archicad's.
 
@@ -66,7 +66,7 @@ Not there yet: DXF and IFC, tables, and working together on one file. A 3D view 
 | Paper | A4 to A0, PDF to scale |
 | 3D | three.js, loaded only when you open it |
 | Interface | English, with Indonesian names for materials and layers |
-| Checks | 164 automatic tests |
+| Checks | 172 automatic tests |
 
 ## Use it on your computer
 
