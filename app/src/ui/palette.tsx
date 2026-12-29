@@ -1,7 +1,8 @@
 import { computed } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { ElementRecord, Grip, ToolSpec } from '../contracts';
+import type { ElementRecord, Grip, Pt, ToolSpec } from '../contracts';
 import { spotOf } from '../core/edit/stretch';
+import { sidesAt } from '../core/tool/grip';
 import { Icon } from './icons';
 import { mouse, screenOf, seat } from './stage';
 import { app, call, has, human, live, onSheet, palette, run, session, size } from './state';
@@ -71,7 +72,13 @@ export function nextAction(turn: boolean): boolean {
 }
 
 let el: HTMLElement | null = null, aside: Grip | null = null;
-/** Beside the spot, never straight left, right, above or below it, nor on the way a pushed side goes. */
+/** The way this spot is mostly pulled: a side square to itself, a corner through its middle. */
+function pullOf(g: Grip): Pt {
+  if (g.line) return [g.line.a[1] - g.line.b[1], g.line.b[0] - g.line.a[0]];
+  const el = g.what === 'node' && app.store.element(g.id), [u, v = [0, 0]] = el ? sidesAt(el, g.part) : [];
+  return u ? [v[0] - u[0], v[1] - u[1]] : [0, 0];
+}
+/** Beside the spot, never straight left, right, above or below it, nor on the way it is pulled. */
 function place() {
   const p = palette.value;
   if (!el || !p) return;
@@ -79,8 +86,8 @@ function place() {
   el.classList.toggle('aside', aside === p.grip);
   // Once the pointer has gone further, it waits under the tools, out of the way.
   if (aside === p.grip) return seat(el, w, 40, (size.value[0] - w) / 2, 0, 0, 0);
-  const [x, y] = screenOf(p.grip), l = p.grip.line, falls = !!l && (l.b[0] - l.a[0]) * (l.b[1] - l.a[1]) < 0;
-  seat(el, w, 40, x, y, 18, falls ? 22 : -62);
+  const [x, y] = screenOf(p.grip), { at } = p.grip, by = pullOf(p.grip), m = 40 * session.view.value.mmPerPixel / (Math.hypot(...by) || 1), [u, v] = screenOf({ ...p.grip, at: [at[0] + by[0] * m, at[1] + by[1] * m] });
+  seat(el, w, 40, x, y, 18, (u - x) * (v - y) < -1 ? 22 : -62);
 }
 /** The bottom of the palette when it lies over this place, so the tracker can go under it. */
 export function under(x: number, y: number, w: number, h: number): number | null {
