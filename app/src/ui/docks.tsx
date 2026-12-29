@@ -136,11 +136,12 @@ const saveLabel = (s: SaveState) => {
     case 'saved': return 'Saved in Drive';
     case 'waiting': case 'saving': return 'Saving';
     case 'two-versions': return 'Two versions';
-    case 'browser-only': return s.needsPermission ? 'Reconnect Drive' : 'Saved here only';
+    case 'browser-only': return s.failed ? 'Not saved' : s.needsPermission ? 'Reconnect Drive' : 'Saved here only';
   }
 };
 export const twoOpen = signal(true);
 let lastStateAt: SaveState['at'] | null = null;
+let lastFailed = false;
 export const newProject = () => { menu.value = null; run(call('file.new', { name: 'Untitled' })); };
 export const openFile = () => { menu.value = null; run(call('file.open')); };
 export const saveFile = () => { menu.value = null; run(call('file.save')); };
@@ -203,15 +204,17 @@ export function openProject(by: Element) {
 }
 
 export function ProjectCorner() {
-  const s = live(app.files.state).value, two = s.at === 'two-versions', needPerm = s.at === 'browser-only' && !!s.needsPermission;
+  const s = live(app.files.state).value, two = s.at === 'two-versions', needPerm = s.at === 'browser-only' && !!s.needsPermission, failed = s.at === 'browser-only' && !!s.failed;
   if (s.at === 'two-versions' && lastStateAt !== 'two-versions') twoOpen.value = true;
+  if (s.at === 'browser-only' && s.failed && !lastFailed) say.value = s.why;
   lastStateAt = s.at;
+  lastFailed = failed;
   rev.value;
   return <div class="quiet g2" id="tl" ref={(e) => { if (e) { const w = e.offsetWidth + 8; if (w !== corner.peek()) corner.value = w; } }}>
     <button class={`q g2 ${menu.value?.id === 'file' ? 'open' : ''}`} aria-haspopup="menu" aria-label={`Project: ${app.store.project.header.name}`} onClick={(e) => openProject(e.currentTarget)}><b>{app.store.project.header.name}</b></button>
     <button class="q ic g2" disabled={!undoable.value} aria-label="Undo" data-tip="Undo" data-key="Ctrl+Z" onClick={() => step(true)}><Icon name="undo" small /></button>
     <button class="q ic g2" disabled={!redoable.value} aria-label="Redo" data-tip="Redo" data-key="Ctrl+Y" onClick={() => step(false)}><Icon name="redo" small /></button>
-    <button class={`q g2 st ${two || needPerm ? 'note' : ''}`} data-tip={s.at === 'browser-only' ? s.why : undefined} aria-live="polite" onClick={() => {
+    <button class={`q g2 st ${failed ? 'warn' : two || needPerm ? 'note' : ''}`} data-tip={s.at === 'browser-only' ? s.why : undefined} aria-live="polite" onClick={() => {
       if (two) twoOpen.value = !twoOpen.value;
       else if (needPerm) connectDrive(false);
       else app.files.saveNow();
@@ -229,6 +232,7 @@ export function TwoVersions() {
     <button class={`act g2 ${which === 'mine' ? 'main' : ''}`} onClick={() => choose(which)}>Continue this one</button></div>;
   return <div id="two" class="surface g2 pop" role="dialog" aria-label="Two versions">
     <h1>{app.store.project.header.name} was changed in two places</h1><p>Both are kept. Which one do you want to continue?</p>
+    {s.error && <p class="warn">{s.error}</p>}
     {line('This window', s.mine.modified, 'mine')}{line('The other one', s.theirs.modified, 'theirs')}
     <button class="btn g2" aria-label="Close" onClick={() => { twoOpen.value = false; }}><Icon name="cross" small /></button></div>;
 }

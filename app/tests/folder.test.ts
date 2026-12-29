@@ -4,7 +4,7 @@ import { createStore } from '../src/core/store';
 import { sha256 } from '../src/file/browser';
 import { createFolderStore, type DirHandle, type FileHandle, type Writable } from '../src/file/folder';
 import { format } from '../src/file/format';
-import { createSync, pruneBackups, resolveOnOpen, syncBrowserOnlyProjects, type BaseHashStore } from '../src/file/sync';
+import { baseKey, createSync, isBackupOf, pruneBackups, renameProject, resolveOnOpen, syncBrowserOnlyProjects, type BaseHashStore } from '../src/file/sync';
 import { emptyProject } from '../src/library/start';
 import { createSettings } from '../src/settings/settings';
 import { parsePersonalSettings } from '../src/file/settings-sync';
@@ -328,7 +328,7 @@ describe('folder store and sync', () => {
     // Folder newer while browser matches base -> folder wins.
     const br1 = await browser.write('B.denah', v0, null);
     fake.putRaw(['BIM Studio', 'projects', 'B.denah'], v1);
-    base.set('B.denah', await sha256(v0));
+    base.set(baseKey(folder, 'B.denah'), await sha256(v0));
     const rFolder = await resolveOnOpen('B.denah', browser, folder, base);
     expect(rFolder.kind).toBe('ok');
     if (rFolder.kind === 'ok') expect(rFolder.bytes).toEqual(v1);
@@ -390,5 +390,142 @@ describe('folder store and sync', () => {
     const merged = parsePersonalSettings(fake.getRaw(['BIM Studio', 'settings.json'])!.bytes)!;
     expect(merged.values['future.key']?.v).toBe(42);
     expect(dec.decode(fake.getRaw(['BIM Studio', rootFiles.find((n) => n.startsWith('settings.damaged-'))!])!.bytes)).toBe('{not valid json');
+  });
+});
+
+// ───────────── round 1 review regressions (points 1-9)
+
+const P = 'Untitled.denah', proj = ['BIM Studio', 'projects', P];
+async function setup(o: { mine?: string; theirs?: string; base?: 'mine' | 'theirs' } = {}) {
+  const d = makeFakeDir(), browser = makeMemStore(), base = makeBase();
+  const folder = createFolderStore({ pick: async () => d.handle, loadHandle: async () => d.handle, saveHandle: async () => {} });
+  const m = o.mine ? await zipProject(o.mine) : null, t = o.theirs ? await zipProject(o.theirs) : null;
+  if (m) await browser.write(P, m, null);
+  if (t) d.putRaw(proj, t);
+  if (o.base === 'mine' && m) base.set(P, await sha256(m));
+  if (o.base === 'theirs' && t) base.set(P, await sha256(t));
+  await folder.init();
+  return { d, browser, base, folder, m, t };
+}
+const everywhere = async (d: ReturnType<typeof makeFakeDir>, b: ProjectStore) => {
+  const out: string[] = [];
+  const walk = async (n: FakeNode) => { for (const f of n.files.values()) out.push(await sha256(f.bytes)); for (const c of n.dirs.values()) await walk(c); };
+  await walk(d.root); for (const f of await b.list()) out.push(await sha256((await b.read(f.path)).bytes)); return out;
+};
+
+describe('round 1 safety regressions', () => {
+  test('1 a failed save in the browser is told', async () => {
+    const browser = { ...makeMemStore(), write: async () => ({ ok: false as const, why: 'failed' as const, detail: 'Storage is full.' }) } as ProjectStore;
+    const store = createStore(emptyProject('Untitled')), s = createSync(store, browser, P, { base: makeBase() });
+    bumpStore(store, 'x'); await s.saveNow();
+    expect(JSON.stringify(s.state.value)).toContain('full');
+  });
+
+  test('2 choosing the other version keeps mine, also when the backup fails', async () => {
+    const x = await setup({ mine: 'A', theirs: 'B' }), store = createStore(emptyProject('A'));
+    const folder = new Proxy(x.folder, { get: (t, k) => k === 'write' ? async (p: string, b: Uint8Array, e: Stamp | null) => p.startsWith('backups/') ? { ok: false, why: 'failed', detail: 'full' } : t.write(p, b, e) : Reflect.get(t, k) }) as ProjectStore;
+    const r = await resolveOnOpen(P, x.browser, folder, x.base);
+    const s = createSync(store, x.browser, P, { folder, base: x.base, initialConflict: r.kind === 'conflict' ? r.conflict : null });
+    bumpStore(store, 'x'); await s.saveNow();
+    const mine = await sha256(await format.zip(format.write(store.project)));
+    expect(await everywhere(x.d, x.browser)).toContain(mine);
+    await s.choose('theirs');
+    expect(await everywhere(x.d, x.browser)).toContain(mine);
+  });
+
+  test('3 Drive slow at the start: a newer version from elsewhere is not overwritten', async () => {
+    const x = await setup({ mine: 'A', theirs: 'B', base: 'mine' }), store = createStore(emptyProject('A'));
+    let first = true;
+    const folder = new Proxy(x.folder, { get: (t, k) => k === 'read' ? async (p: string) => { if (first) { first = false; throw err('NotReadableError', 'Drive is still loading'); } return t.read(p); } : Reflect.get(t, k) }) as ProjectStore;
+    const r = await resolveOnOpen(P, x.browser, folder, x.base);
+    const s = createSync(store, x.browser, P, { folder, base: x.base, initialFolder: r.kind === 'ok' ? r.folderStamp : null, needsFolderSave: r.kind === 'ok' && r.needsFolderSave });
+    bumpStore(store, 'x'); await s.saveNow();
+    expect(await sha256(x.d.getRaw(proj)!.bytes)).toBe(await sha256(x.t!));
+    expect(s.state.value.at).toBe('two-versions');
+  });
+
+  test('4 backups of "Untitled 2" survive saving "Untitled"', async () => {
+    const x = await setup({ mine: 'A' }), store = createStore(emptyProject('A'));
+    for (let i = 0; i < 30; i++) x.d.putRaw(['BIM Studio', 'backups', `Untitled 2 2026-01-01 10.${String(i).padStart(2, '0')}.00.denah`], enc.encode(`b${i}`), 1_600_000_000_000 + i);
+    const s = createSync(store, x.browser, P, { folder: x.folder, base: x.base });
+    bumpStore(store, 'x'); await s.saveNow();
+    expect((await x.folder.list()).filter((f) => f.path.includes('Untitled 2 ')).length).toBe(30);
+    expect(isBackupOf('backups/Untitled 2 2026-01-01 10.00.00.denah', 'Untitled')).toBe(false);
+    expect(isBackupOf('backups/Untitled 2026-01-01 10.00.00.denah', 'Untitled')).toBe(true);
+    expect(isBackupOf('backups/Untitled 2 1.denah', 'Untitled')).toBe(false);
+    expect(isBackupOf('backups/Untitled 1.denah', 'Untitled')).toBe(true);
+  });
+
+  test('5 another folder with a different project of the same name does not replace mine', async () => {
+    const x = await setup({ mine: 'A', theirs: 'Other project', base: 'mine' });
+    const store = createStore(emptyProject('A')), s = createSync(store, x.browser, P, { folder: x.folder, base: x.base });
+    await s.onConnect();
+    expect(await sha256((await x.browser.read(P)).bytes)).toBe(await sha256(x.m!));
+  });
+
+  test('6 rename refuses to drop old Drive file when changed elsewhere or in conflict', async () => {
+    const x = await setup({ mine: 'A' }), store = createStore(emptyProject('A'));
+    const sync = createSync(store, x.browser, P, { folder: x.folder, base: x.base });
+    bumpStore(store, 'x');
+    expect((await sync.saveNow()).at).toBe('saved');
+
+    // External edit on Drive: rename must refuse and leave the foreign file untouched.
+    const foreign = await zipProject('Outside edit');
+    x.d.putRaw(proj, foreign);
+    const r1 = await renameProject({ oldPath: P, newPath: 'New.denah', bytes: await zipProject('New'), sync, browser: x.browser, folder: x.folder, base: x.base });
+    expect(r1.ok).toBe(false);
+    expect(await sha256(x.d.getRaw(proj)!.bytes)).toBe(await sha256(foreign));
+    expect(x.d.getRaw(['BIM Studio', 'projects', 'New.denah'])).toBeUndefined();
+
+    // Unrelated backup of "Untitled 2" survives a valid rename of "Untitled".
+    const y = await setup({ mine: 'Clean' }), storeY = createStore(emptyProject('Clean'));
+    const syncY = createSync(storeY, y.browser, P, { folder: y.folder, base: y.base });
+    y.d.putRaw(['BIM Studio', 'backups', 'Untitled 2 2026-01-01 10.00.00.denah'], enc.encode('keep'));
+    await syncY.saveNow();
+    const r2 = await renameProject({ oldPath: P, newPath: 'Renamed.denah', bytes: await zipProject('Renamed'), sync: syncY, browser: y.browser, folder: y.folder, base: y.base });
+    expect(r2.ok).toBe(true);
+    expect(y.d.getRaw(['BIM Studio', 'projects', P])).toBeUndefined();
+    expect(y.d.getRaw(['BIM Studio', 'projects', 'Renamed.denah'])).toBeDefined();
+    expect(y.d.getRaw(['BIM Studio', 'backups', 'Untitled 2 2026-01-01 10.00.00.denah'])).toBeDefined();
+  });
+
+  test('7 background Drive attach loads newer version when unedited and flags two versions when edited', async () => {
+    // Unedited local window: background reconcile updates browser and requests reload.
+    const x = await setup({ mine: 'A', theirs: 'B' });
+    x.base.set(baseKey(x.folder, P), await sha256(x.m!));
+    const reloaded = vi.fn();
+    const store1 = createStore(emptyProject('A'));
+    const s1 = createSync(store1, x.browser, P, { base: x.base, onReload: reloaded });
+    expect(s1.state.value.at).toBe('browser-only');
+    s1.attachFolder(x.folder);
+    await s1.reconcile();
+    expect(reloaded).toHaveBeenCalledTimes(1);
+    expect(await sha256((await x.browser.read(P)).bytes)).toBe(await sha256(x.t!));
+
+    // User already edited before Drive responded: reconcile never reloads or overwrites, flags two versions.
+    const y = await setup({ mine: 'A', theirs: 'B' });
+    y.base.set(baseKey(y.folder, P), await sha256(y.m!));
+    const reloaded2 = vi.fn();
+    const store2 = createStore(emptyProject('A'));
+    const s2 = createSync(store2, y.browser, P, { base: y.base, onReload: reloaded2 });
+    bumpStore(store2, 'edit');
+    s2.attachFolder(y.folder);
+    await s2.reconcile();
+    expect(reloaded2).not.toHaveBeenCalled();
+    expect(s2.state.value.at).toBe('two-versions');
+    expect(await sha256(y.d.getRaw(proj)!.bytes)).toBe(await sha256(y.t!));
+  });
+
+  test('8 unreachable folder at init never claims Saved in Drive', async () => {
+    const d = makeFakeDir();
+    d.faults.gone = true;
+    const folder = createFolderStore({ loadHandle: async () => d.handle });
+    await folder.init();
+    expect(folder.error).not.toBe('');
+    const store = createStore(emptyProject('A'));
+    const s = createSync(store, makeMemStore(), P, { folder, base: makeBase() });
+    expect(s.state.value.at).toBe('browser-only');
+    await s.reconcile();
+    expect(s.state.value.at).toBe('browser-only');
   });
 });
