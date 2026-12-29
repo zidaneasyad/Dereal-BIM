@@ -47,39 +47,27 @@ export const snap: SnapApi = {
     if (!on) return null;
     let point: (SnapHit & { d: number }) | null = null;
     const lines: { line: Piece; id: Id; part?: PartName; d: number }[] = [];
-    for (const el of shown(look, 'all')) {
-      if (skip.includes(el.id)) continue;
-      const d = look.derive.of(el.id);
-      if (!d) continue;
-      const s = spotsOf(el, d), of = (part?: PartName) => ({ el: el.id, ...(part && { part }) });
-      for (const x of s.points) {
-        const far = gap(p, x.at);
-        if (far > radius) continue;
-        // The end of the drawn line always wins over a face or core corner beside it, or walls would look joined without being joined.
-        const rank = far - (x.kind === 'end' ? radius : 0);
-        if (!point || rank < point.d) point = { at: x.at, kind: x.kind, of: of(x.part), d: rank };
-      }
-      const b = d.placed.box;
-      if (p[0] < b[0] - radius || p[0] > b[2] + radius || p[1] < b[1] - radius || p[1] > b[3] + radius) continue;
-      for (const x of s.lines) { const far = distTo(x.line, p); if (far <= radius) lines.push({ line: x.line, id: el.id, d: far, ...(x.part && { part: x.part }) }); }
-    }
-    if (!look.within && look.traceStory && look.traceStory !== look.story) {
-      for (const el of elementsOf(look.store)) {
-        if (el.story !== look.traceStory || skip.includes(el.id) || layerOf(el, look.store, look.modules)?.hidden) continue;
+    const scan = (els: readonly ElementRecord[], keepRef: boolean) => {
+      for (const el of els) {
+        if (skip.includes(el.id)) continue;
         const d = look.derive.of(el.id);
         if (!d) continue;
         const s = spotsOf(el, d);
         for (const x of s.points) {
           const far = gap(p, x.at);
           if (far > radius) continue;
+          // The end of the drawn line always wins over a face or core corner beside it, or walls would look joined without being joined.
           const rank = far - (x.kind === 'end' ? radius : 0);
-          if (!point || rank < point.d) point = { at: x.at, kind: x.kind, d: rank };
+          if (!point || rank < point.d) point = { at: x.at, kind: x.kind, ...(keepRef && { of: { el: el.id, ...(x.part && { part: x.part }) } }), d: rank };
         }
         const b = d.placed.box;
         if (p[0] < b[0] - radius || p[0] > b[2] + radius || p[1] < b[1] - radius || p[1] > b[3] + radius) continue;
-        for (const x of s.lines) { const far = distTo(x.line, p); if (far <= radius) lines.push({ line: x.line, id: '', d: far }); }
+        for (const x of s.lines) { const far = distTo(x.line, p); if (far <= radius) lines.push({ line: x.line, id: keepRef ? el.id : '', d: far, ...(keepRef && x.part && { part: x.part }) }); }
       }
-    }
+    };
+    scan(shown(look, 'all'), true);
+    if (!look.within && look.traceStory && look.traceStory !== look.story)
+      scan(elementsOf(look.store).filter(el => el.story === look.traceStory && !layerOf(el, look.store, look.modules)?.hidden), false);
     if (look.within) {
       for (const at of look.within.points) { const far = gap(p, at); if (far <= radius && (!point || far < point.d)) point = { at, kind: 'corner', d: far }; }
       for (const line of look.within.lines) { const far = distTo(line, p); if (far <= radius) lines.push({ line, id: '', d: far }); }

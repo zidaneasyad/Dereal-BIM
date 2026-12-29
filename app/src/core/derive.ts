@@ -294,12 +294,12 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       const e = entries.get(id), target = store.get(targetStoryId);
       if (!e || e.hidden || !e.out || e.rec.story === targetStoryId || target?.k !== 'story') return empty;
       if (!e.out.built.offers.volume?.length) return empty;
-      const ownStory = answer(['story', e.rec.story], id) as StoryRecord, tc = cutOfStory(target as StoryRecord);
-      const next = storyAbove(store, targetStoryId), ceil = next ? next.level : target.level + target.height, p = e.out.placed;
+      const ts = target as StoryRecord, ownStory = answer(['story', e.rec.story], id) as StoryRecord, tc = cutOfStory(ts);
+      const next = storyAbove(store, targetStoryId), ceil = next ? next.level : ts.level + ts.height, p = e.out.placed;
       const risesThrough = p.z[0] < tc.z && p.z[1] > tc.z;
-      const isAbove = ownStory.level > target.level && p.z[0] >= tc.z && p.z[0] <= ceil + 1200;
-      const isBelow = tc.mode === 'top' && ownStory.level < target.level && p.z[1] >= target.level - 500;
-      const isFoundAbove = tc.mode === 'down' && ownStory.level > target.level && p.z[0] <= target.level + target.height + 100;
+      const isAbove = ownStory.level > ts.level && p.z[0] >= tc.z && p.z[0] <= ceil + 1200;
+      const isBelow = tc.mode === 'top' && ownStory.level < ts.level && p.z[1] >= ts.level - 500;
+      const isFoundAbove = tc.mode === 'down' && ownStory.level > ts.level && p.z[0] <= ts.level + ts.height + 100;
       if (!risesThrough && !isAbove && !isBelow && !isFoundAbove) return empty;
       const key = `${id}@${targetStoryId}`, old = extraPlans.get(key);
       if (old && old.el === e.el && old.built === e.out.built && old.z === tc.z && old.mode === tc.mode) return old.items;
