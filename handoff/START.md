@@ -15,11 +15,15 @@ You build BIM Studio, Claude Code reviews and merges. Gemini in the cloud built 
 3. The task file, its review if there is one, and only the code you need. From T4 on also `handoff/COMPLEX.md`.
 
 ## Now
-**T35b, master layouts corrected** ([T35b.md](T35b.md)). Read [T35-review.md](T35-review.md) first: part A of T35 is accepted, B and C come back, with one cause behind most of it. Two parts, each its own commit ("T35b: part A, ...") and push:
-- **A. One drawing, not two.** This one matters most. Write the test named there first and see it fail.
-- **B. Usable without thinking.**
+**Package 1: T35b, then T37, then T9.** The packages and their rules are in `CLOUD.md` under "The queue". Three tasks in a row, each with its own commits, push and short report. No waiting in between, stop after the third.
 
-`npm run check` once at the end of each part, at most 5 lines for each in `handoff/T35b-report.md`. Look at the same master and its layout side by side, once in light and once in dark. After part B: stop, and tell the user in one line that Claude can review.
+1. **T35b, master layouts corrected** ([T35b.md](T35b.md)). Read [T35-review.md](T35-review.md) first. Part A, one drawing instead of two, matters most: write the test named there first and see it fail. Then part B. Look at the same master and its layout side by side, once in light and once in dark.
+2. **T37, ready to go online** ([T37.md](T37.md)). Only points 1, 4, 5 and 6; the rest is done. You prepare, you never deploy.
+3. **T9, measuring tape** ([T9.md](T9.md)).
+
+After T35b the first download is at most 178 KB, after T9 at most 179. The limit in the check stays as it is; Claude raises it for package 2.
+
+`npm run check` once at the end of each part or small task. After T9: stop, and tell the user in one line that Claude can review.
 
 ## Afterwards
-Look for `handoff/<task>-review.md` after the merge. Something to repair comes first, then the next task of the queue in `CLOUD.md`. One task, push, stop. Ask the user only when a step needs their own hands or a choice is really theirs.
+Look for `handoff/<task>-review.md` after the merge. Something to repair comes first, then the next package in `CLOUD.md`. Ask the user only when a step needs their own hands or a choice is really theirs.

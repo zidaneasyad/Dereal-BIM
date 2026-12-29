@@ -2,7 +2,7 @@
 
 **Antigravity: read [START.md](START.md) first. You use your own branch `agy/next`, not `cloud`.**
 
-You build BIM Studio, a private BIM drawing app for one architect. **T8, T33, T34, T34b, T39 and T40 are accepted: good work. T35 part A too. Next is T35b.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
+You build BIM Studio, a private BIM drawing app for one architect. **T8, T33, T34, T34b, T39 and T40 are accepted: good work. T35 part A too. Next is package 1.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
 
 ## The user pays for every step you take
 This part goes before every other rule about testing, here, in `AGENTS.md`, in `STANDARD.md` and in the task files.
@@ -14,7 +14,7 @@ This part goes before every other rule about testing, here, in `AGENTS.md`, in `
 5. **Look at the running app once for each task,** at its two or three most important points, one picture each at most. Claude does the full round by hand. Don't go looking for more ways to break it.
 6. **The same mistake twice: stop.** Undo that piece, write one line in the report, go on. No third try.
 7. **Nothing extra:** no tidying of code that works, no second version, no new tests for what is already tested, no long summaries. The report has at most 15 lines.
-8. **After each task: push and stop.** Say in one line what is done, and wait. The next one starts when the user says so.
+8. **After each task: push, and go straight on with the next one of the package. After the package: stop,** and say in one line what is done. The next package starts when the user says so.
 
 Saving is never a reason to leave out a part silently, to weaken a test, or to write "works" for something you haven't seen. "Not tried" is a good answer.
 
@@ -32,30 +32,29 @@ Saving is never a reason to leave out a part silently, to weaken a test, or to w
 1. Build it in small steps. The app works after each one.
 2. `npm run check` in `app/`: types, tests, size. A failing check is fixed before anything new. Never delete or weaken a test or a limit to pass.
 3. Write `handoff/<task>-report.md`, at most 15 lines: what works and was seen, what wasn't tried, what is half done. Honest is better than complete.
-4. **Commit and push, with the task's name first: `T9: ...`. One task per push, never two together**, so Claude can take one out without losing the rest.
-5. Stop and wait for the user. When something fails twice: undo it and write why in the report.
+4. **Commit and push, with the task's name first: `T9: ...`. One task per commit and push, never two mixed**, so Claude can take one out without losing the rest.
+5. Go on with the next task of the package, stop after the last. When something fails twice: undo it and write why in the report.
 
-## The queue
-| # | Task | File |
+## The queue, in packages
+Done: T8, T33, T34, T34b, T39, T40, part A of T35.
+
+| Package | Tasks, in this order | Files |
 |---|---|---|
-| done | T8 new screen, T33 send to layout and right click, T34 and T34b fixes, T39 below the ground, T40 unweld, align, copy | |
-| 1 | **T35b Master layouts, corrected:** what I draw on a master is what the sheet shows | `T35b.md` |
-| 1c | **T37 Ready to go online** on Cloudflare. Small | `T37.md` |
-| 2 | T9 Measuring tape on `M`, Dimension on `J` | `T9.md` |
-| 3 | T4 Sections: dimensions that follow, four elevations | `T4.md` |
-| 3a | **T42 Rooms label themselves,** in plan and section: name, floor and ceiling level, area, each on or off | `T42.md` |
-| 3b | **T38 3D on a layout as lines and fills, no image at all** | `T38.md` |
-| 4 | T7 Schedules, mezzanine cut-out | `T7.md` |
-| 5 | T10 Properties you can see: wall, door, window | `T10.md` |
-| 6 | T11 Missing connections | `T11.md` |
-| 6b | **T36 Stairs connect to beam, slab and foundation,** bottom and top | `T36.md` |
-| 6c | **T19 Ramp,** beside the stair, with the same kind of settings | `T19.md` |
-| 7 | T13 Properties you can see: the rest | `T13.md` |
-| 8 | T12 Editing in 3D | `T12.md` |
-| 9 | T14 CAD in and out. Take the files from `github.com/getcadcraft/bimcraft`, folder `app/`, the release 0.17 | `T14.md` |
-| 10 | T15 Leftovers | `T15.md` |
-| 11 | T16 to T32 and T41, my own tools and the last big ones, in the order of the table there | `LATER.md` |
+| **1. Sheets and measuring** | **T35b** masters corrected: what I draw on a master is what the sheet shows. **T37** ready to go online, points 1, 4, 5, 6. **T9** measuring tape on `M`, Dimension on `J` | `T35b.md`, `T37.md`, `T9.md` |
+| **2. Sections and drawings** | **T4** dimensions that follow, four elevations. **T42** rooms label themselves in plan and section. **T38** 3D on a layout as lines and fills, no image at all | `T4.md`, `T42.md`, `T38.md` |
+| **3. Lists and visual properties** | **T7** schedules, mezzanine cut-out. **T10** properties you can see: wall, door, window | `T7.md`, `T10.md` |
+| **4. Everything connects** | **T11** missing connections. **T36** stairs on beam, slab and foundation. **T19** ramp. **T13** properties you can see: the rest | `T11.md`, `T36.md`, `T19.md`, `T13.md` |
+| **5. Last of the essentials** | **T12** editing in 3D. **T14** CAD in and out; take the files from `github.com/getcadcraft/bimcraft`, folder `app/`, the release 0.17. **T15** leftovers | `T12.md`, `T14.md`, `T15.md` |
+| Afterwards | T16 to T32 and T41, my own tools and the last big ones, in the order of the table there | `LATER.md` |
 
-**From T4 on a task is big. One at a time, in the parts you name in your plan, each part its own push.**
+**Rules for a package**
+- One task after the other, never two at once. Each has its own commits (`T9: ...`), its own push and its own report, so Claude can accept one and send back another.
+- **Read a task file only when you begin that task.** Not the whole package at the start.
+- A task isn't finished until `npm run check` passes. Never start the next one on a failing check.
+- When a part doesn't work after two tries: undo it, write it down, go on. **When the next task needs that part, stop there.**
+- Low on limit: finish or undo the part you are in, push, stop. In a new session, the reports and `git log` say where to go on.
+- Something Claude sent back comes before the next package.
+
+**From T4 on a task is big: build it in the parts you name in your plan, each part its own commit and push.**
 
 **Quality before number.** Ten tasks that hold are worth more than thirty that almost work. Stop cleanly when the budget is nearly used: finish or undo what is open, write the report, push.

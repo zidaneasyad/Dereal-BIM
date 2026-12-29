@@ -22,11 +22,11 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 
 - **Antigravity works in its own copy** of the project, on its own branch, and runs the app on port **5181**: `npm run dev:agy` in `app/`. Claude uses the main folder and port 5180. Port 5173 belongs to another app: never open it.
 - Claude's time is scarce: hand in work that needs one review. Try every point of the task yourself in the real app first, and look for what could break it.
-- One task at a time. Read the task file, then only the code you need.
+- One task at a time, several in a row as a package (`handoff/CLOUD.md`). Read the task file, then only the code you need.
 - Change only the files the task allows. If you need another file, stop and write why in your report.
 - Commit small steps on your branch with one plain sentence each. Never commit to `main` or merge into it. Merging `main` into your own branch is right. The online copy is `github.com/zidaneasyad/Dereal-BIM`. **Everyone can read it,** old versions too: nothing personal in code, tasks, reports or commit messages (names, clients, employer, addresses, folders of a PC). Push your own branch there, never `main`, never with force.
 - When you're done: `npm run check <task>` in `app/` passes, then write `handoff/<task>-report.md` and commit it. That file is the signal that you're finished.
-- Don't stand still while a review is missing: `handoff/START.md` says how to go on with the next task, with at most two reports waiting.
+- Don't stand still while a review is missing: `handoff/START.md` says how to go on with the next task, with at most one package waiting.
 
 ## Light
 
