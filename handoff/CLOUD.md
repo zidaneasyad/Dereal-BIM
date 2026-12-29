@@ -2,7 +2,7 @@
 
 **Antigravity: read [START.md](START.md) first. You use your own branch `agy/next`, not `cloud`.**
 
-You build BIM Studio, a private BIM drawing app for one architect. **T8, T33, T34, T34b, T39 and T40 are accepted: good work. Next is T35.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
+You build BIM Studio, a private BIM drawing app for one architect. **T8, T33, T34, T34b, T39 and T40 are accepted: good work. T35 part A too. Next is T35b.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
 
 ## The user pays for every step you take
 This part goes before every other rule about testing, here, in `AGENTS.md`, in `STANDARD.md` and in the task files.
@@ -22,7 +22,7 @@ Saving is never a reason to leave out a part silently, to weaken a test, or to w
 - A finished codebase, not a starting point. **Don't scaffold, rewrite or convert it.** TypeScript, **Preact with signals (not React)**, Vite, our own CSS. No new packages, no Gemini API or other service in the app, no API key in any file.
 - Gemini in the cloud: branch `cloud` only. Antigravity: `agy/next` only. Never `main`. Never force.
 - Read `AGENTS.md`, `handoff/STANDARD.md` and part C of `handoff/T33.md` once. From T4 on also `handoff/COMPLEX.md`: how to build the complicated ones and the numbers they are checked with. Then per task: its file and only the code it needs. Search `contracts.ts`, don't read it whole.
-- Each task file says which files may change. The "at most KB" in it counts too. **2.4 KB are left of the 180:** what isn't needed for the first plan on screen loads later (`ui/later.ts`, `import()`). `app/package.json`, `vite.config.ts` and the root `package.json` stay as they are now. So do `app/scripts/start.mjs` and `Start BIM Studio.cmd`: other people start the app with them.
+- Each task file says which files may change. The "at most KB" in it counts too. **0.9 KB are left of the 180, and T35b gives some back:** what isn't needed for the first plan on screen loads later (`ui/later.ts`, `import()`). `app/package.json`, `vite.config.ts` and the root `package.json` stay as they are now. So do `app/scripts/start.mjs` and `Start BIM Studio.cmd`: other people start the app with them.
 - "What Claude will do" in a task file is what Claude checks afterwards. Build so that it holds. You try only its two or three most important points yourself.
 - Where a task says "wait until accepted" or "Taste": the user has lifted that. Go on.
 - **No Firebase**, no login, no database, also when AI Studio offers it. The user hosts on their own Cloudflare: `T37.md`. You prepare, you never deploy.
@@ -39,7 +39,7 @@ Saving is never a reason to leave out a part silently, to weaken a test, or to w
 | # | Task | File |
 |---|---|---|
 | done | T8 new screen, T33 send to layout and right click, T34 and T34b fixes, T39 below the ground, T40 unweld, align, copy | |
-| 1 | **T35 Master layouts:** own frame, title block and fields | `T35.md` |
+| 1 | **T35b Master layouts, corrected:** what I draw on a master is what the sheet shows | `T35b.md` |
 | 1c | **T37 Ready to go online** on Cloudflare. Small | `T37.md` |
 | 2 | T9 Measuring tape on `M`, Dimension on `J` | `T9.md` |
 | 3 | T4 Sections: dimensions that follow, four elevations | `T4.md` |
