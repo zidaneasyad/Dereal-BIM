@@ -230,6 +230,8 @@ export interface ViewRecord {
   readonly crop?: Box;
   /** Which section or elevation, for view 'section'. */
   readonly section?: Id;
+  readonly stories3d?: 'all' | 'up-to';
+  readonly showAbove?: boolean;
 }
 export interface SheetRecord {
   readonly k: 'sheet';
@@ -305,12 +307,17 @@ export interface LayerComboRecord {
   readonly hidden: readonly Id[];
   readonly locked: readonly Id[];
 }
+export type StoryType = 'foundation' | 'floor' | 'mezzanine' | 'roof';
 export interface StoryRecord {
   readonly k: 'story';
   readonly id: Id;
   readonly name: string;
   readonly level: Mm;
   readonly height: Mm;
+  readonly type?: StoryType;
+  readonly cut?: Mm;
+  readonly trace?: Id | 'below' | 'above' | 'off';
+  readonly combo?: Id;
 }
 export interface FavoriteRecord {
   readonly k: 'favorite';
@@ -582,6 +589,7 @@ export interface SlopePlane {
 /** What place() and build() may use. Every question is remembered, so an answer that changes brings the asker up to date. */
 export interface Ask {
   readonly story: StoryRecord;
+  readonly storyAbove: StoryRecord | null;
   material(id: Id): MaterialRecord;
   composite(id: Id): CompositeRecord | null;
   /** Null when the element is gone, broken or doesn't offer this. A circle of questions also gives null and a warning. */
@@ -747,6 +755,8 @@ export interface Cut {
   readonly z: Mm;
   /** Left out = everywhere no other cut applies. */
   readonly area?: Region;
+  readonly mode?: 'cut' | 'down' | 'top';
+  readonly otherStory?: true;
 }
 export interface Built {
   readonly offers: Partial<AbilityMap>;
@@ -946,6 +956,7 @@ export interface DeriveApi {
   /** The same model on a draft store; shares all results that don't differ. */
   onDraft(draft: Store): DeriveApi;
   issues(): readonly Issue[];
+  planOn?(id: Id, story: Id): readonly PlanItem[];
 }
 
 /** Something that isn't right. Shown, never blocking, never saved. */
@@ -1013,6 +1024,8 @@ export interface ModelView {
   readonly edit: EditApi;
   /** Only for pointing with the mouse, while a section is on screen: what counts is what was drawn in it (its story is the section) and what its picture shows. */
   readonly within?: Within | null;
+  readonly story?: Id;
+  readonly traceStory?: Id | null;
 }
 export interface Within {
   readonly id: Id;
@@ -1279,6 +1292,10 @@ export interface ViewState {
   /** Camera direction, remembered apart for '3d' and 'iso'. */
   readonly turn3d: Orbit;
   readonly turnIso: Orbit;
+  readonly traceOn?: boolean;
+  readonly traceStory?: Id | 'below' | 'above' | 'off';
+  readonly showAbove?: boolean;
+  readonly stories3d?: 'all' | 'up-to';
 }
 export interface Orbit {
   /** Compass direction the camera stands in, 0 = east, turning left. */

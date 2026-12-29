@@ -90,7 +90,7 @@ function normalize(r: AnyRecord, get: (id: Id) => AnyRecord | undefined, lookup?
     }) as unknown as AnyRecord;
   }
   const fix: Obj =
-    r.k === 'story' ? { level: mm(r.level), height: mm(r.height) }
+    r.k === 'story' ? { level: mm(r.level), height: mm(r.height), ...(r.cut !== undefined && { cut: mm(r.cut) }) }
     : r.k === 'guide' ? { at: pt(r.at), angle: deg(r.angle) }
     : r.k === 'composite' ? { skins: r.skins.map(s => ({ ...s, t: mm(s.t) })) }
     : r.k === 'view' ? { centre: pt(r.centre), crop: r.crop?.map(mm) }

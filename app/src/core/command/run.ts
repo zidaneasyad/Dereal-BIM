@@ -152,7 +152,7 @@ export function createCommands(store: Store, derive: DeriveApi, host: ModuleHost
       }
     }
     // Floors that follow walls, and the like. Hiding a layer changes no shape, so it doesn't count.
-    if ([...changes.values()].some(c => [c.before, c.after].some(r => r && (isElement(r) || r.k === 'composite' || r.k === 'defaults')))) for (const m of host.modules.values()) if (m.follow) {
+    if ([...changes.values()].some(c => [c.before, c.after].some(r => r && (isElement(r) || r.k === 'composite' || r.k === 'defaults' || r.k === 'story')))) for (const m of host.modules.values()) if (m.follow) {
       const tx = draft.begin('follow', 'user');
       try { m.follow(tx, look, changes); } catch (e) { console.error(e); continue; }
       take(draft.commit(tx) as StoreCommit);

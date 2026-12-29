@@ -1,4 +1,13 @@
-import type { AnyRecord, CompositeRecord, DrawStyle, HatchId, Kind, ModuleSpec, PenRole, Project, Skin, Tx } from '../contracts';
+import type { AnyRecord, CompositeRecord, DrawStyle, HatchId, Kind, Mm, ModuleSpec, PenRole, Project, Skin, StoryType, Tx } from '../contracts';
+
+export const STORY_TYPES: readonly StoryType[] = ['foundation', 'floor', 'mezzanine', 'roof'];
+export interface StoryPreset { readonly name: string; readonly label: string; readonly height: Mm; readonly cut?: Mm; readonly mode: 'cut' | 'down' | 'top'; readonly trace: 'below' | 'above' | 'off'; readonly combo: string }
+export const STORY_DEFAULTS: Record<StoryType, StoryPreset> = {
+  foundation: { name: 'Pondasi', label: 'Pondasi', height: 1200, cut: 0, mode: 'down', trace: 'above', combo: 'b-struktur' },
+  floor: { name: 'Lantai', label: 'Lantai', height: 3500, cut: 1100, mode: 'cut', trace: 'below', combo: 'b-arsitektur' },
+  mezzanine: { name: 'Mezzanine', label: 'Mezzanine', height: 2600, cut: 1100, mode: 'cut', trace: 'below', combo: 'b-arsitektur' },
+  roof: { name: 'Atap', label: 'Atap', height: 2500, mode: 'top', trace: 'below', combo: 'b-arsitektur' },
+};
 
 const layers: readonly (readonly [string, string])[] = [
   ['grid', 'Grid'], ['dinding', 'Dinding'], ['kolom', 'Kolom'], ['balok', 'Balok'], ['pelat', 'Pelat'],
