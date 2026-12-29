@@ -216,6 +216,10 @@ The user: "i think i need a DBIM for interior too, that fetch the BIM project an
 - The dock is a list of tools, not fixed, so another set can stand there.
 - Tools ask a wall or room for its faces, never for "a wall of this project".
 
+## Portfolio: work goes to dereal.cc (idea of 29 December, not in the queue)
+
+The app prepares a project for the user's own portfolio: pictures and matching line drawings from the same cameras, short texts, size from the rooms. One button, one yes. The standard and the way there: [portfolio-standard.md](portfolio-standard.md). After T38, which makes the line drawings.
+
 ## Is the door open?
 
 I checked every idea against the architecture. The connecting method held up, but ten things were closed and are now open. Each idea has a small typed version that passes the check. They only prove that the parts fit, not that the tools work.
