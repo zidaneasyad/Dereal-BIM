@@ -1,6 +1,6 @@
 # Handoff for Gemini, working in the cloud
 
-You build BIM Studio, a private BIM drawing app for one architect. **T8, T33 and T34 are accepted: good work. Next are five small points, T34b in `T34-review.md`, then T35.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
+You build BIM Studio, a private BIM drawing app for one architect. **T8, T33, T34 and T34b are accepted: good work. Next is T39, small, then T35.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
 
 ## Rules that are easy to break
 - A finished codebase, not a starting point. **Don't scaffold, rewrite or convert it.** TypeScript, **Preact with signals (not React)**, Vite, our own CSS. No new packages, no Gemini API or other service in the app, no API key in any file.
@@ -22,8 +22,8 @@ You build BIM Studio, a private BIM drawing app for one architect. **T8, T33 and
 ## The queue
 | # | Task | File |
 |---|---|---|
-| done | T8 new screen, T33 send to layout and right click, T34 fixes | |
-| 1 | **T34b Five small points.** First | `T34-review.md` |
+| done | T8 new screen, T33 send to layout and right click, T34 and T34b fixes | |
+| 1 | **T39 Turn below the ground in 3D.** Small, first | `T39.md` |
 | 1b | **T35 Master layouts:** own frame, title block and fields | `T35.md` |
 | 1c | **T37 Ready to go online** on Cloudflare. Small | `T37.md` |
 | 2 | T9 Measuring tape on `M`, Dimension on `J` | `T9.md` |
