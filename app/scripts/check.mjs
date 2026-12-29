@@ -1,5 +1,5 @@
 // npm run check [task]: the rules a machine can check. With a task name it also checks which files were changed.
-import { execSync, spawnSync } from 'node:child_process';
+import { execSync, spawn } from 'node:child_process';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -8,8 +8,8 @@ const files = (dir) => readdirSync(dir, { recursive: true, withFileTypes: true }
 const lines = (list, re, say) => { for (const f of list) readFileSync(f, 'utf8').split('\n').forEach((l, i) => { if (re.test(l) && !/^\s*(\/\/|\*|\/\*)/.test(l)) bad.push(`${say}: ${f}:${i + 1}  ${l.trim().slice(0, 90)}`); }); };
 const git = (args) => execSync(`git ${args}`, { encoding: 'utf8' }).trim();
 
-// 'grid', 'line', 'text' and 'fill' are also ordinary drawing words.
-const kinds = readdirSync('src/modules').filter((k) => !['grid', 'line', 'text', 'fill'].includes(k));
+// These names are also ordinary words in code.
+const kinds = readdirSync('src/modules').filter((k) => !['grid', 'line', 'text', 'fill', 'object'].includes(k));
 lines(['core', 'draw', 'view3d'].flatMap((d) => files(`src/${d}`)), new RegExp(`['"\`](${kinds.join('|')})['"\`.]`), 'Names an element');
 for (const k of readdirSync('src/modules')) lines(files(`src/modules/${k}`), /from '\.\.\/(?!\.\.)/, 'Module imports another module');
 lines(files('src').filter((f) => !f.startsWith('src/view3d/')), /from 'three/, 'three outside view3d');
@@ -30,11 +30,16 @@ if (task) {
   }
 }
 
-for (const [name, cmd] of [['Types', 'npx tsc --noEmit -p .'], ['Tests', 'npx vitest run'], ['Build and size', 'npm run build']]) {
-  const r = spawnSync(cmd, { shell: true, encoding: 'utf8' }), out = `${r.stdout}${r.stderr}`;
-  const word = name === 'Types' ? '' : out.split('\n').filter((l) => /First download|^\s*Tests /.test(l)).join(' ').trim();
-  console.log(`${r.status ? 'FAIL' : 'ok  '} ${name} ${word}`);
-  if (r.status) bad.push(`${name} failed:\n${out.split('\n').filter((l) => /error|FAIL|×|Error/.test(l)).slice(0, 12).join('\n')}`);
-}
+const run = (name, cmd) => new Promise((done) => {
+  let out = '';
+  const p = spawn(cmd, { shell: true });
+  for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { out += d; });
+  p.on('close', (code) => {
+    console.log(`${code ? 'FAIL' : 'ok  '} ${name} ${out.split('\n').filter((l) => /First download|^\s*Tests /.test(l)).join(' ').trim()}`);
+    if (code) bad.push(`${name} failed:\n${out.split('\n').filter((l) => /error|FAIL|×|Error/.test(l)).slice(0, 12).join('\n')}`);
+    done();
+  });
+});
+await Promise.all([run('Types', 'npx tsc --noEmit -p .'), run('Tests', 'npx vitest run'), run('Build and size', 'npm run build')]);
 console.log(bad.length ? `\n${bad.length} to fix:\n${bad.join('\n')}` : '\nAll rules hold.');
 process.exit(bad.length ? 1 : 0);
