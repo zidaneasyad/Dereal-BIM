@@ -49,13 +49,14 @@ const spec: ModuleSpec = {
     { key: 'name', type: 'text', initial: '', group: 'info', placed: true },
     { key: 'looks', type: 'side', initial: 'left', group: 'position', placed: true },
     { key: 'depth', type: 'mm', initial: 0, min: 0, max: 1000000, group: 'shape', zero: 'Everything' },
+    { key: 'width', type: 'choice', choices: ['everything', 'line'], initial: 'everything', group: 'shape' },
     { key: 'marker', type: 'choice', choices: ['section', 'elevation'], initial: 'section', group: 'look', placed: true },
   ],
   place(el) {
     const p = lineOf(el), name = String(el.set.name);
     return {
       box: growBox(boxOf([p]), R * 250), z: [0, 0],
-      offers: { looks: { line: el.set.looks === 'right' ? band.reverse(p) : p, depth: el.set.depth as number, title: el.set.marker === 'elevation' ? `Tampak ${name}` : `Potongan ${name}-${name}` } },
+      offers: { looks: { line: el.set.looks === 'right' ? band.reverse(p) : p, depth: el.set.depth as number, cropped: el.set.width === 'line', title: el.set.marker === 'elevation' ? `Tampak ${name}` : `Potongan ${name}-${name}` } },
     };
   },
   build(el, placed) {

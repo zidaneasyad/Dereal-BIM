@@ -165,12 +165,13 @@ const views = new WeakMap<readonly Solid[], { readonly from: string; readonly ra
 export interface Part { readonly id: Id; readonly solids: readonly Solid[] }
 export interface Around { readonly priority: (mat: Id) => number; readonly stories: readonly Pick<StoryRecord, 'name' | 'level'>[]; readonly ground: Mm }
 
-export function draw(parts: readonly Part[], { line, depth }: Pick<Looks, 'line' | 'depth'>, { priority, stories, ground }: Around): Picture {
+export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Looks, 'line' | 'depth' | 'cropped'>, { priority, stories, ground }: Around): Picture {
   const [ax, ay] = line.a, L = Math.hypot(line.b[0] - ax, line.b[1] - ay) || 1, ux = (line.b[0] - ax) / L, uy = (line.b[1] - ay) / L, u: Vec = [ux, uy];
+  const [lo, hi] = cropped ? [0, L] : [-1e7, 1e7];
   const strong = (mat: Id) => priority(mat) >= STRONG;
 
   // ───────────── what the plane cuts
-  const raw: Cut[] = [], faces: Face[] = [], from0 = [...line.a, ...line.b, depth].join();
+  const raw: Cut[] = [], faces: Face[] = [], from0 = [...line.a, ...line.b, depth, cropped].join();
   for (const { id, solids } of parts) {
     let own = views.get(solids);
     if (own?.from !== from0) views.set(solids, own = { from: from0, ...look(id, solids) });
@@ -180,7 +181,7 @@ export function draw(parts: readonly Part[], { line, depth }: Pick<Looks, 'line'
     const raw: Cut[] = [], faces: Face[] = [];
     for (const s of solids) {
       for (const loop of kinds.get(s.solid)?.cut(s, line.a, u) ?? []) {
-        const kept = clip(clip(loop.map(([x, y]): V => ({ x, y, d: 0, ink: 1 })), v => v.x), v => L - v.x);
+        const kept = clip(clip(loop.map(([x, y]): V => ({ x, y, d: 0, ink: 1 })), v => v.x - lo), v => hi - v.x);
         if (kept.length > 2) { const r = [loopOf(kept.map((v): Pt => [v.x, v.y]))]; raw.push({ id, mat: s.mat, r, box: boxOf(r[0]!) }); }
       }
 
@@ -192,7 +193,7 @@ export function draw(parts: readonly Part[], { line, depth }: Pick<Looks, 'line'
           let c: readonly V[] = ring.map(({ p: [x, y, z], soft }) => ({ x: (x - ax) * ux + (y - ay) * uy, y: z, d: (y - ay) * ux - (x - ax) * uy, ink: soft ? 2 : 1 }));
           c = clip(c, w => w.d);
           if (depth) c = clip(c, w => depth - w.d);
-          return clip(clip(c, w => w.x), w => L - w.x);
+          return clip(clip(c, w => w.x - lo), w => hi - w.x);
         }).filter(c => c.length > 2);
         if (!seen.length || !rings.length) continue;
         const box = boxAround(seen[0]!);
@@ -244,10 +245,10 @@ export function draw(parts: readonly Part[], { line, depth }: Pick<Looks, 'line'
   // ───────────── hiding
   const covers: Cover[] = done.map(({ r, box }) => ({ rings: r.map(l => l.map(({ a }): V => ({ x: a[0], y: a[1], d: 0, ink: 1 }))), A: 0, B: 0, C: 0, near: 0, far: 0, box, convex: false, slack: 0 }));
   // Seen from outside, the soil hides what is under it. A section shows the basement.
-  if (!done.length) covers.push({ rings: [[[0, -1e6], [L, -1e6], [L, ground], [0, ground]].map(([x, y]): V => ({ x: x!, y: y!, d: -2, ink: 0 }))], A: 0, B: 0, C: -2, near: -2, far: -2, box: [0, -1e6, L, ground], convex: true, slack: 0 });
+  if (!done.length) covers.push({ rings: [[[lo, -1e6], [hi, -1e6], [hi, ground], [lo, ground]].map(([x, y]): V => ({ x: x!, y: y!, d: -2, ink: 0 }))], A: 0, B: 0, C: -2, near: -2, far: -2, box: [lo, -1e6, hi, ground], convex: true, slack: 0 });
   covers.push(...faces);
   covers.sort((a, b) => a.near - b.near);
-  const STEPS = 64, step = L / STEPS, slot = (x: number) => Math.max(0, Math.min(STEPS - 1, Math.floor(x / step)));
+  const STEPS = 64, left0 = Math.min(...faces.map(f => f.box[0])), step = (Math.max(...faces.map(f => f.box[2])) - left0) / STEPS || 1, slot = (x: number) => Math.max(0, Math.min(STEPS - 1, Math.floor((x - left0) / step) || 0));
   const slots: Cover[][] = Array.from({ length: STEPS }, () => []);
   for (const c of covers) for (let i = slot(c.box[0] - TOL); i <= slot(c.box[2] + TOL); i++) slots[i]!.push(c);
 
