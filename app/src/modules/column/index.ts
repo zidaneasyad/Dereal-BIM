@@ -64,9 +64,9 @@ const spec: ModuleSpec = {
       issues: [],
     };
   },
-  plan(el, placed, _joined, cut) {
+  plan(el, placed, _joined, cut, ask) {
     const g = shapeOf(el), mat = el.set.material as string;
-    if ((el.set.height as number) < cut.z) return [{ t: 'line', pieces: g.outer, pen: 'edge' }];
+    if ((el.set.height as number) < cut.z - ask.story.level) return [{ t: 'line', pieces: g.outer, pen: 'edge' }];
     if (!g.plaster) return [{ t: 'fill', fill: 'cut', mat, region: [g.core], over: true }];
     const out: PlanItem[] = [
       { t: 'fill', fill: 'cut', mat, region: [g.outer], over: true, when: 'merged' },

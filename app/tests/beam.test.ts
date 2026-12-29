@@ -78,4 +78,25 @@ describe('beam', () => {
     m.store.undo();
     expect(format.write(m.store.project).split('\n').slice(1)).toEqual(before.split('\n').slice(1));
   });
+  it('rounding keeps the slope of each side, inside one beam and between two', () => {
+    const m = open(), one = m.made({ path: [[0, 0], [2000, 0], [2000, 2000]], heights: [3000, 3500, 4000] });
+    m.run('edit.roundCorner', { part: `${one}:corner.1`, radius: 500 });
+    expect(m.shape(one).heights).toEqual([3000, 3375, 3625, 4000]);
+    const a = m.made({ path: [[0, 5000], [4000, 5000]], heights: [3000, 3400] }), b = m.made({ path: [[4000, 5000], [4000, 8000]], heights: [3400, 4000] });
+    const arc = m.run('edit.roundCorner', { part: `${a}:end.end`, radius: 500 }).created[0]!.id;
+    expect([m.shape(a).heights, m.shape(arc).heights, m.shape(b).heights]).toEqual([[3000, 3350], [3350, 3500], [3500, 4000]]);
+  });
+  it('split at a corner leaves no empty piece and keeps heights of 0', () => {
+    const m = open(), id = m.made({ path: [[0, 0], [2000, 0], [4000, 0]], heights: [1000, 0, 0] });
+    const second = m.run('edit.split', { els: [id], at: [2000, 0] }).created[0]!.id;
+    expect([m.shape(id).pts, m.shape(second).pts]).toEqual([[[0, 0], [2000, 0]], [[2000, 0], [4000, 0]]]);
+    expect([m.shape(id).heights, m.shape(second).heights]).toEqual([[1000, 0], [0, 0]]);
+  });
+  it('a column on an upper story is cut by the plan like on the ground', () => {
+    const m = open(), tx = m.store.begin('story', 'user');
+    tx.put({ k: 'story', id: 's2', name: 'Lantai 2', level: 3500, height: 3500 });
+    m.store.commit(tx);
+    const id = m.run('column.place', { at: [[0, 0]], story: 's2' }).created[0]!.id;
+    expect(m.derive.of(id)!.plans[0]!.items[0]!.t).toBe('fill');
+  });
 });
