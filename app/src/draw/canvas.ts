@@ -61,9 +61,10 @@ export function marker(ctx: CanvasRenderingContext2D, p: Colours, x: number, y: 
   ctx.lineJoin = 'round';
   ctx.lineWidth = 4;
   ctx.strokeStyle = p.floor;
-  const words = snapName[name as SnapHit['kind']] ?? name;
-  ctx.strokeText(words, x - 12, y - 14);
-  ctx.fillText(words, x - 12, y - 14);
+  const words = snapName[name as SnapHit['kind']] ?? name, room = x - 16 > ctx.measureText(words).width, at = room ? x - 12 : x + 12;
+  if (!room) ctx.textAlign = 'left';
+  ctx.strokeText(words, at, y - 14);
+  ctx.fillText(words, at, y - 14);
 }
 
 const overlaps = (a: Box, b: Box) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
