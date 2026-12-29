@@ -13,7 +13,7 @@ const words = <const T,>(...list: readonly (readonly [T, string])[]): Choice<T>[
 function Choose<K extends SettingKey>({ k, label, list }: { k: K; label: string; list: readonly Choice<SettingKeys[K]>[] }) {
   return <Seg label={label} value={setting(k)} list={list} set={(v) => put(k, v)} />;
 }
-const OnOff = ({ k, label }: { k: 'workspace.autoGroup' | 'backdrop.snap' | 'scene.ground' | 'scene.shadows'; label: string }) =>
+const OnOff = ({ k, label }: { k: 'workspace.autoGroup' | 'backdrop.snap' | 'scene.shadows'; label: string }) =>
   <Row label={label}><Switch label={label} on={setting(k)} set={(v) => put(k, v)} /></Row>;
 
 const SKY = [['#d3e0ec', 'Pale blue'], ['#eee3d2', 'Warm'], ['#dcdcd8', 'Grey'], ['#c9d6cb', 'Green'], ['#34445a', 'Dusk'], ['#121316', 'Night']] as const;
@@ -56,11 +56,9 @@ export function SettingsPanel() {
     <Section id={`s.scene.${flat}`} title="3D" short={{ plain: 'Plain sky', soft: 'Soft sky', colour: 'Own sky' }[sky]} open={!flat}>
       <Row label="Sky"><Choose k="scene.sky" label="Sky" list={words(['plain', 'Plain'], ['soft', 'Soft'], ['colour', 'Colour'])} /></Row>
       {sky === 'colour' && <Colours k="scene.skyColour" list={SKY} label="Sky colour" />}
-      <OnOff k="scene.ground" label="Ground" />
-      {setting('scene.ground') && <>
-        <Colours k="scene.groundColour" list={SOIL} label="Ground colour" />
-        <Row label="Ground level"><Num label="Ground level" value={setting('scene.groundLevel')} min={-100000} max={100000} set={(v) => put('scene.groundLevel', v)} /></Row>
-      </>}
+      <Row label="Ground"><Choose k="scene.ground" label="Ground" list={words(['solid', 'Solid'], ['see-through', 'See-through'], ['off', 'Off'])} /></Row>
+      {setting('scene.ground') !== 'off' && <Colours k="scene.groundColour" list={SOIL} label="Ground colour" />}
+      <Row label="Ground level"><Num label="Ground level" value={setting('scene.groundLevel')} min={-100000} max={100000} set={(v) => put('scene.groundLevel', v)} /></Row>
       <OnOff k="scene.shadows" label="Shadows" />
     </Section>
   </>;

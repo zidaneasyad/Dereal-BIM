@@ -112,8 +112,9 @@ function viewFrom(tx: Tx, look: ModelView, s: Args, name: string, old?: ViewReco
   if (!isPt(centre) || !(scale > 0) || !(mmPerPixel > 0)) return no('bad-argument', 'A view needs a centre [x, y], and a scale and zoom above 0.');
   if (s.crop && !(Array.isArray(s.crop) && s.crop.length === 4 && s.crop[0] < s.crop[2] && s.crop[1] < s.crop[3])) return no('bad-argument', 'crop is [left, bottom, right, top] in mm.');
   const orbit = s.orbit ?? old?.orbit, crop = s.crop === null ? undefined : s.crop ?? old?.crop;
+  const centreZ = typeof s.centreZ === 'number' && Number.isFinite(s.centreZ) ? s.centreZ : s.centreZ === null ? undefined : old?.centreZ;
   const stories3d = s.stories3d ?? old?.stories3d, showAbove = s.showAbove ?? old?.showAbove;
-  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, mmPerPixel, ...(view !== 'plan' && !section && orbit && { orbit }), ...(crop && { crop }), ...(section && { section }), ...(stories3d && { stories3d }), ...(showAbove !== undefined && { showAbove }) };
+  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, ...(view !== 'plan' && !section && centreZ !== undefined && { centreZ }), mmPerPixel, ...(view !== 'plan' && !section && orbit && { orbit }), ...(crop && { crop }), ...(section && { section }), ...(stories3d && { stories3d }), ...(showAbove !== undefined && { showAbove }) };
 }
 /** Puts one record at a place in its list and numbers all of them again. */
 function reorder(tx: Tx, list: readonly (ViewRecord | SheetRecord)[], r: ViewRecord | SheetRecord, to: number): void {
@@ -468,7 +469,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       return failed(v) ? v : put(tx, { k: 'view', id: tx.newId('v'), name, order: nextOrder(list), ...(a.folder && { folder: a.folder }), ...v } as ViewRecord);
     }),
     model('view.update', 'view:text state:settings', onView((tx, r, a, look) => {
-      const v = viewFrom(tx, look, a.state, r.name, r), { orbit: _, crop: __, ...old } = r;
+      const v = viewFrom(tx, look, a.state, r.name, r), { orbit: _, crop: __, centreZ: ___, ...old } = r;
       return failed(v) ? v : put(tx, { ...old, ...v } as ViewRecord);
     })),
     model('view.rename', 'view:text name?:text folder?:text', onView((tx, r, a, look) => {
@@ -507,7 +508,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       for (const p of all<PublisherRecord>(look, 'publisher')) if (p.sheets !== 'all' && p.sheets.includes(s.id)) put(tx, { ...p, sheets: p.sheets.filter(x => x !== s.id) });
     })),
     // at: lower left corner of the frame, mm on paper. Left out = in the middle of the sheet.
-    model('sheet.place', 'sheet:text view:text at?:point size?:object scale?:number centre?:point auto?:yes-no', onSheet((tx, s, a, look) => {
+    model('sheet.place', 'sheet:text view:text at?:point size?:object scale?:number centre?:point centreZ?:number auto?:yes-no', onSheet((tx, s, a, look) => {
       const v = find<ViewRecord>(look, 'view', a.view);
       if (failed(v)) return v;
       if (a.scale != null && !(a.scale > 0)) return no('out-of-range', 'The scale must be above 0: 50 means 1:50.');
@@ -515,13 +516,14 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       const fit = (n: number, max: number) => Math.min(max - 20, Math.max(40, Math.ceil(n)));
       const size = a.size ? pair(a.size) : [fit(b ? (b[2] - b[0]) / k + edge : W * 0.6, W), fit(b ? (b[3] - b[1]) / k + edge : H * 0.6, H)] as const;
       if (failed(size)) return size;
+      const cz = typeof a.centreZ === 'number' && Number.isFinite(a.centreZ) ? a.centreZ : undefined;
       const placed: PlacedView = { key: tx.newId('k'), view: v.id, at: a.at ?? [(W - size[0]) / 2, (H - size[1]) / 2], size, ...(a.scale && a.scale !== v.scale && { scale: a.scale }),
         // Kept from the start, so the picture in the frame doesn't slide when something is drawn elsewhere.
-        centre: a.centre ?? (b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : v.centre), ...(a.auto && { auto: true as const }) };
+        centre: a.centre ?? (b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : v.centre), ...(cz !== undefined && { centreZ: cz }), ...(a.auto && { auto: true as const }) };
       put(tx, { ...s, placed: [...s.placed, placed] });
     })),
     model('sheet.unplace', 'sheet:text key:text', onSheet((tx, s, a) => { const p = placedIn(s, a.key); return failed(p) ? p : put(tx, { ...s, placed: s.placed.filter(x => x !== p) }); })),
-    model('sheet.setPlaced', 'sheet:text key:text view?:text at?:point size?:object scale?:number centre?:point caption?:text auto?:yes-no', onSheet((tx, s, a, look) => {
+    model('sheet.setPlaced', 'sheet:text key:text view?:text at?:point size?:object scale?:number centre?:point centreZ?:number caption?:text auto?:yes-no', onSheet((tx, s, a, look) => {
       const p = placedIn(s, a.key), v = a.view ? find<ViewRecord>(look, 'view', a.view) : null, size = a.size ? pair(a.size) : null;
       if (failed(p)) return p;
       if (v && failed(v)) return v;
@@ -532,7 +534,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       if (auto === true) next.auto = true;
       else if (auto === false || a.at !== undefined || a.size !== undefined) delete next.auto;
       // null goes back to the view's own. An empty caption stays: it means none.
-      for (const k of ['scale', 'centre', 'caption']) if (next[k] === null) delete next[k];
+      for (const k of ['scale', 'centre', 'centreZ', 'caption']) if (next[k] === null) delete next[k];
       put(tx, { ...s, placed: s.placed.map(x => x === p ? next as PlacedView : x) });
     })),
     model('sheet.bringToFront', 'sheet:text key:text', onSheet((tx, s, a) => {
@@ -566,7 +568,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       if (failed(v)) return v;
       if (v.section && !base.store.element(v.section)) return no('not-found', `The section or elevation that ${v.name} shows was deleted. Undo that, or delete this view.`);
       app.setStage({ at: 'model' });
-      app.setView({ name: v.view, story: v.story, section: v.section, scale: v.scale, centre: v.centre, mmPerPixel: v.mmPerPixel, ...(v.orbit && { [v.view === '3d' ? 'turn3d' : 'turnIso']: v.orbit }), ...(v.stories3d && { stories3d: v.stories3d }), ...(v.showAbove !== undefined && { showAbove: v.showAbove }) });
+      app.setView({ name: v.view, story: v.story, section: v.section, scale: v.scale, centre: v.centre, centreZ: v.centreZ, mmPerPixel: v.mmPerPixel, ...(v.orbit && { [v.view === '3d' ? 'turn3d' : 'turnIso']: v.orbit }), ...(v.stories3d && { stories3d: v.stories3d }), ...(v.showAbove !== undefined && { showAbove: v.showAbove }) });
       setStyle(v.style);
       const r = base.store.get(v.combo) ? run([{ cmd: 'layer.combination', args: { do: 'apply', name: v.combo } }], { by: 'user', title: `Layers of ${v.name}` }) : null;
       return r && !r.ok ? r : undefined;

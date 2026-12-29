@@ -1,4 +1,4 @@
-import { look, newProject, openFile, openLayers, saveFile } from './docks';
+import { look, lookBelow, newProject, openFile, openLayers, saveFile } from './docks';
 import { context } from './later';
 import { app, atHome, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId } from './state';
 import { stepStory, toggleTrace, walkNav } from './navigator';
@@ -32,7 +32,9 @@ function table(): Key[] {
     ...k('F2', '2D plan', () => look('plan')),
     ...k('Alt+F2', 'Trace other storey', toggleTrace),
     ...k('F3', '3D', () => look('3d')),
+    ...k('Shift+F3', '3D from below', lookBelow),
     ...k('F4', 'Isometric, next corner', () => look('iso')),
+    ...k('Shift+F4', 'Isometric from below', () => look('iso', true)),
     ...k('Home', 'Fit', () => { leave(); fit(); }),
     ...k('Ctrl+PageUp', 'Storey above', () => stepStory(1)),
     ...k('Ctrl+PageDown', 'Storey below', () => stepStory(-1)),

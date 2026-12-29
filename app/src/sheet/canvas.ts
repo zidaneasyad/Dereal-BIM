@@ -11,7 +11,7 @@ import { context } from '../ui/later';
 import { call, gear, menu, modelView, openSaved, pendingFrame, run, setting } from '../ui/state';
 import { placedAt } from './layout';
 import { drawingArea, frameRect, paperSize, type Op, type Rect } from './paper';
-import { centreOf, defaultFrame, isFlat, panned, scaleOf, sheetOps, shot } from './view';
+import { centreOf, centreZOf, defaultFrame, isFlat, panned, scaleOf, sheetOps, shot } from './view';
 
 /** The key of the selected frame, and the view waiting to be placed. */
 export const chosen = signal<string | null>(null);
@@ -85,7 +85,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
   function picture(p: PlacedView, v: ViewRecord): Op {
     const mmpp = session.view.value.mmPerPixel, k = Math.min((devicePixelRatio || 1) / mmpp, 2048 / Math.max(...p.size));
     const step = Math.pow(1.5, Math.ceil(Math.log(Math.max(k, 0.5)) / Math.log(1.5)));
-    const key = `${app.store.rev} ${v.view} ${p.size} ${scaleOf(app, p)} ${p.centre} ${step.toFixed(3)}`;
+    const key = `${app.store.rev} ${v.view} ${p.size} ${scaleOf(app, p)} ${p.centre} ${p.centreZ} ${step.toFixed(3)}`;
     let kept = pictures.get(p.key);
     if (!kept) pictures.set(p.key, kept = { key: '' });
     if (kept.key !== key && !kept.busy) {
@@ -95,7 +95,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
         it.busy = true;
         try {
           const px = [Math.max(1, Math.round(p.size[0] * step)), Math.max(1, Math.round(p.size[1] * step))] as const;
-          const bitmap = await createImageBitmap(await shot(app, v, centreOf(app, p, v), scaleOf(app, p), p.size, px));
+          const bitmap = await createImageBitmap(await shot(app, v, centreOf(app, p, v), scaleOf(app, p), p.size, px, centreZOf(app, p, v)));
           it.bitmap?.close();
           it.bitmap = bitmap;
         } catch (e) { console.error(e); }
@@ -229,9 +229,9 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
   function stop(): void { drag = null; ghost = null; lines = {}; placing.value = null; drop(); }
 
   /** The chosen frame's drawing slid from where it was taken hold of to here. */
-  function slid(s: SheetRecord, at: Pt): { p: PlacedView; centre: Pt } | null {
+  function slid(s: SheetRecord, at: Pt): { p: PlacedView; centre: Pt; centreZ?: Mm } | null {
     const p = s.placed.find(x => x.key === chosen.value), v = p && app.store.get(p.view) as ViewRecord | undefined;
-    return p && v && grip ? { p, centre: panned(app, p, v, at[0] - grip[0], at[1] - grip[1]) } : null;
+    return p && v && grip ? { p, ...panned(app, p, v, at[0] - grip[0], at[1] - grip[1]) } : null;
   }
 
   function press(at: Pt, twice: boolean): void {
@@ -240,9 +240,9 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     const view = placing.value && app.store.get(placing.value) as ViewRecord | undefined;
     if (view) {
       follow(s, at);
-      const [x, y] = ghost!, { scale, size, centre } = defaultFrame(app, s, view), before = new Set(s.placed.map(p => p.key));
+      const [x, y] = ghost!, { scale, size, centre, centreZ } = defaultFrame(app, s, view), before = new Set(s.placed.map(p => p.key));
       stop();
-      run(call('sheet.place', { sheet: s.id, view: view.id, at: [x, y], size: [...size], ...(scale !== view.scale && { scale }), centre: [...centre] }));
+      run(call('sheet.place', { sheet: s.id, view: view.id, at: [x, y], size: [...size], ...(scale !== view.scale && { scale }), centre: [...centre], ...(centreZ !== undefined && { centreZ }) }));
       chosen.value = sheet()?.placed.find(p => !before.has(p.key))?.key ?? null;
       return;
     }
@@ -251,7 +251,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
       if (!grip) { grip = pointer = at; return ask(false); }
       const to = slid(s, at);
       drop();
-      if (to) run(call('sheet.setPlaced', { sheet: s.id, key: to.p.key, centre: to.centre }));
+      if (to) run(call('sheet.setPlaced', { sheet: s.id, key: to.p.key, centre: to.centre, ...(to.centreZ !== undefined && { centreZ: to.centreZ }) }));
       return;
     }
     if (twice) {

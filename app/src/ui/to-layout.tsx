@@ -61,7 +61,7 @@ function snapshotFor(item: LayoutItem): { readonly snap: ViewSnapshot; readonly 
     return {
       snap: {
         view: v.view, story: v.story, section: v.section, combo: v.combo, style: v.style,
-        scale: v.scale, centre: v.centre, mmPerPixel: v.mmPerPixel,
+        scale: v.scale, centre: v.centre, ...(v.centreZ !== undefined && { centreZ: v.centreZ }), mmPerPixel: v.mmPerPixel,
         ...(v.orbit && { orbit: v.orbit }), ...(v.stories3d && { stories3d: v.stories3d }), ...(v.showAbove !== undefined && { showAbove: v.showAbove }),
       },
       existing: v,
@@ -97,6 +97,7 @@ function snapshotFor(item: LayoutItem): { readonly snap: ViewSnapshot; readonly 
     style: (now.style as Id) || styleId,
     scale: now.scale as number,
     centre: now.centre as [number, number],
+    ...(typeof now.centreZ === 'number' && { centreZ: now.centreZ }),
     mmPerPixel: now.mmPerPixel as number,
     ...(now.orbit && { orbit: now.orbit as unknown as ViewSnapshot['orbit'] }),
     ...(now.stories3d && { stories3d: now.stories3d as ViewSnapshot['stories3d'] }),
@@ -126,7 +127,7 @@ export function sendToLayout(items: readonly LayoutItem[], target: SheetRecord |
     const vRec: ViewRecord = entry.existing ?? {
       k: 'view', id: `__tmp_${app.store.rev}_${idx}`, name, order: 0,
       view: entry.snap.view, story: entry.snap.story, combo: entry.snap.combo, style: entry.snap.style,
-      scale: entry.snap.scale, centre: entry.snap.centre, mmPerPixel: entry.snap.mmPerPixel,
+      scale: entry.snap.scale, centre: entry.snap.centre, ...(entry.snap.centreZ !== undefined && { centreZ: entry.snap.centreZ }), mmPerPixel: entry.snap.mmPerPixel,
       ...(entry.snap.section && { section: entry.snap.section }),
       ...(entry.snap.orbit && { orbit: entry.snap.orbit }),
       ...(entry.snap.stories3d && { stories3d: entry.snap.stories3d }),
@@ -155,6 +156,7 @@ export function sendToLayout(items: readonly LayoutItem[], target: SheetRecord |
       size: [...m.size],
       scale: m.scale,
       centre: [...m.centre],
+      ...(m.centreZ !== undefined && { centreZ: m.centreZ }),
       auto: true,
     }));
   }
@@ -167,6 +169,7 @@ export function sendToLayout(items: readonly LayoutItem[], target: SheetRecord |
       size: [...pl.size],
       ...(pl.scale !== p.vRec.scale && { scale: pl.scale }),
       centre: [...pl.centre],
+      ...(pl.centreZ !== undefined && { centreZ: pl.centreZ }),
       auto: true,
     }));
   });

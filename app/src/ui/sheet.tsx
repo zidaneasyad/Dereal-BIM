@@ -59,8 +59,11 @@ function Frame({ sheet, frameKey }: { sheet: SheetRecord; frameKey: string }) {
     <button class="act g2" onClick={() => {
       if (v.view === '3d') {
         const fitted = fit3dFrame(app, v, p.size);
-        if (fitted) set({ centre: [...fitted.centre], scale: fitted.scale });
-      } else set({ centre: extent(app, v, scale).centre });
+        if (fitted) set({ centre: [...fitted.centre], centreZ: fitted.centreZ, scale: fitted.scale });
+      } else {
+        const e = extent(app, v, scale);
+        set({ centre: e.centre, ...(e.centreZ !== undefined && { centreZ: e.centreZ }) });
+      }
     }}>Centre again</button>{' '}
     <button class="act g2" onClick={() => { panning.value = false; chosen.value = null; run(call('sheet.unplace', { sheet: sheet.id, key: p.key })); }}>Remove from sheet</button>
   </Part>;

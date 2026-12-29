@@ -25,7 +25,7 @@ export function cameraFor(v: ViewState, [w, h]: Size): OrthographicCamera | Pers
     camera = flat;
   }
   camera.quaternion.setFromRotationMatrix(basis.makeBasis(right, up, back));
-  camera.position.set(v.centre[0], v.centre[1], EYE).addScaledVector(back, far);
+  camera.position.set(v.centre[0], v.centre[1], v.centreZ ?? EYE).addScaledVector(back, far);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
   return camera;

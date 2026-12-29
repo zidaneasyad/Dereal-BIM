@@ -71,8 +71,8 @@ Three joined buttons at the left end of the bottom dock. One click each, and the
 | Button | Shows | Shortcut |
 |---|---|---|
 | **2D** | The plan | `F2` |
-| **3D** | Perspective, turned freely | `F3` |
-| **Iso** | Parallel projection, turned freely | `F4` gives a true isometric corner; again for the next corner |
+| **3D** | Perspective, turned freely (`-88°` to `+88°`) | `F3`; `Shift+F3` looks from straight below and back |
+| **Iso** | Parallel projection, turned freely | `F4` gives a true isometric corner from above; `Shift+F4` from below; again for the next corner |
 
 - **The buttons say how I look. The story control beside them says what I look at.** So 3D is no longer in the story list. When a section, sheet or schedule is open, none of the three is marked, and clicking one goes back to the building.
 - Switching keeps the selection, the zoom and the middle of the screen. If the whole building was fitted, it's fitted again.
@@ -88,7 +88,7 @@ The gear, or `Ctrl+,`. Settings use the same panel place as everything else, so 
 | **Theme** | Light, dark, computer | Light |
 | **Units** | Length in mm, cm or m; decimals; angles are in degrees | mm, 0 |
 | **Background grid** | Off, dots or lines; spacing; strength; snap to it | Dots, 1000, mid, off |
-| **3D** | Sky: plain, soft or a colour. Ground: on or off, colour, level. Shadows | Soft, on, neutral, -300, on |
+| **3D** | Sky: plain, soft or a colour. Ground: solid, see-through or off, colour, level. Shadows | Soft, solid, neutral, -300, on |
 
 - Every change shows at once. There is no Save or Apply button.
 - In 2D the 3D group starts closed. In 3D the Background grid group does.
@@ -239,7 +239,7 @@ One marker at a time, always blue, with its name in small text ("End", "In line 
 - The first control in the bottom dock opens one list: storeys (top to bottom, with type, level, and inline settings that can move to the right navigator in T8), views, sections and elevations, sheets, schedules.
 - The same list has the switches for Trace (`Alt+F2`) and Edges above.
 - `Ctrl+PageUp` and `Ctrl+PageDown` switch storey in the same frame, keeping centre and zoom.
-- In 3D and Isometric, a one-click switch in the bottom dock toggles between `All storeys` and `Up to <current storey>`.
+- In 3D and Isometric, the bottom dock adds `All storeys` / `Up to <current storey>` and `Ground` (solid, see-through, or off).
 - Scale lists 1:20, 1:50, 1:100, 1:200. It changes line detail and text size, not the zoom.
 
 ### Snap and guide lines
@@ -389,16 +389,16 @@ In the mock this is a small painter written in the page. It draws one picture wh
 | Action | 2D | 3D | Isometric |
 |---|---|---|---|
 | Wheel | Zoom at the pointer | Same | Same |
-| Middle button | Pan | Pan along the ground | Pan along the ground |
+| Middle button | Pan | Pan in screen plane | Pan in screen plane |
 | Middle button twice | Fit | Fit | Fit |
-| `Shift` + middle button | Pan | Turn and tilt | Turn and tilt |
+| `Shift` + middle button | Pan | Turn and tilt (`-88°` to `+88°`) | Turn and tilt (`-88°` to `+88°`) |
 | `Shift` + wheel | Move sideways | Same | Same |
 | Arrow keys | Pan | Same | Same |
 | Right click | Context menu at pointer (never browser menu outside text fields); right drag does nothing | Same | Same |
 
 - `Shift+F10` or `ContextMenu` opens the context menu from the keyboard; arrows, first letters, `Enter`, and `Esc` navigate it.
 - `Ctrl+C` / `Ctrl+V` copies elements (with hosted openings) and pastes at the pointer across storeys and open projects. `Ctrl+A` selects all visible elements on the active storey.
-- `Shift` can be pressed or let go while the middle button stays down: it switches between pan and turn at once. Turning goes around the selection, or else the middle of the view.
+- `Shift` can be pressed or let go while the middle button stays down: it switches between pan and turn at once. Turning goes around the 3D middle of the selection, else the 3D point under the pointer, else the 3D middle of the visible model.
 - The middle button is the one hold-and-drag. It never touches an element.
 - Zoom stops at 1.5 px per mm close up, and when the house is about 100 px wide far away.
 - Handles, palette and tracker keep their size and follow the drawing.
@@ -506,8 +506,8 @@ In the mock this is a small painter written in the page. It draws one picture wh
 | `view.zoom` | Mouse wheel and middle button | `Home` fits |
 | `view.guide` | Bottom dock, guide lines | `Shift+G` |
 | `view.snap` | Bottom dock, magnet | `Q` |
-| `view.3d` | Bottom dock, 3D | `F3` |
-| `view.iso` | Bottom dock, Iso; again for the next corner | `F4` |
+| `view.3d` | Bottom dock, 3D | `F3` (`Shift+F3` straight below) |
+| `view.iso` | Bottom dock, Iso; again for the next corner | `F4` (`Shift+F4` from below) |
 | `view.style` | Bottom dock, drawing style | |
 | `view.story` | Bottom dock, story and view; trace switch in the same list | `PageUp`, `PageDown`; trace `Alt+F2` |
 | `view.section` | Bottom dock, story and view; second click on a section line | |

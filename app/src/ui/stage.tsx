@@ -1,7 +1,7 @@
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { Box, Derived, Grip, Id, LayerRecord, MaterialRecord, ModelView, Pt, SceneApi, SceneLook, TrackerField, ViewState } from '../contracts';
-import { modelBox, paperSize } from '../core/command/list';
+import type { Box, Derived, Grip, Id, LayerRecord, MaterialRecord, ModelView, Orbit, Pt, SceneApi, SceneLook, TrackerField, ViewState } from '../contracts';
+import { paperSize } from '../core/command/list';
 import { band } from '../core/geo/band';
 import { region } from '../core/geo/region';
 import { outer } from '../core/group';
@@ -16,80 +16,82 @@ import { panelShown } from './panel';
 import { app, boxFrom, gear, human, inPlan, inSection, isOpen, layers, leave, live, onSheet, openSection, registerFit, rev, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
 import { applyTo, itemOf, pickUp, focusWords, stop } from './tools';
 
-const rad = (d: number) => d * Math.PI / 180;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
-const TAN = Math.tan(rad(20)); // half of the 40 degree view of the 3D camera
 
 // ───────────── screen and ground
 
-/** Which way is right and which way is away on the ground, for the camera of this view. The plan looks straight down. */
-function camera(v: ViewState) {
-  const o = !onSheet.value && v.name === '3d' ? v.turn3d : !onSheet.value && v.name === 'iso' ? v.turnIso : { around: 270, up: 90 };
-  const a = rad(o.around), u = rad(o.up);
-  return { r: [-Math.sin(a), Math.cos(a)] as const, f: [-Math.cos(a), -Math.sin(a)] as const, s: Math.sin(u), c: Math.cos(u) };
-}
-/** The point on the ground under a pixel. Null on the sky. */
-function ground(px: number, py: number, v = session.view.value): Pt | null {
-  const [w, h] = size.value, m = v.mmPerPixel, dx = (px - w / 2) * m, dy = (h / 2 - py) * m, { r, f, s, c } = camera(v);
-  let x = dx, y = dy / s;
-  if (v.name === '3d' && !onSheet.value) {
-    const far = h * m / (2 * TAN), low = far * s - dy * c;
-    if (low < far * 0.02) return null;
-    const t = far * s / low;
-    x = dx * t;
-    y = t * (far * c + dy * s) - far * c;
+export type P3 = readonly [number, number, number];
+const EYE = 1200;
+const isFlatView = (v = session.view.value) => onSheet.value || v.name === 'plan' || v.name === 'section';
+
+/** The point on the ground under a pixel. Null on the sky or horizon. */
+const ground = (px: number, py: number, v = session.view.value): Pt | null => {
+  if (isFlatView(v)) {
+    const [w, h] = size.value;
+    return [v.centre[0] + (px - w / 2) * v.mmPerPixel, v.centre[1] + (h / 2 - py) * v.mmPerPixel];
   }
-  return [v.centre[0] + r[0] * x + f[0] * y, v.centre[1] + r[1] * x + f[1] * y];
-}
+  return space?.groundAt(v, px, py, size.value) ?? null;
+};
 export const pixel = (p: Pt): readonly [number, number] => {
   const v = session.view.value, [w, h] = size.value;
   return [w / 2 + (p[0] - v.centre[0]) / v.mmPerPixel, h / 2 - (p[1] - v.centre[1]) / v.mmPerPixel];
 };
 function zoomAt(px: number, py: number, k: number) {
-  const v = session.view.value, m = clamp(v.mmPerPixel * k, onSheet.value ? 0.02 : 0.67, 1500);
-  if (m === v.mmPerPixel) return;
-  const a = ground(px, py, v), b = ground(px, py, { ...v, mmPerPixel: m });
-  session.setView({ mmPerPixel: m, ...(a && b && { centre: [v.centre[0] + a[0] - b[0], v.centre[1] + a[1] - b[1]] }) });
+  const v = session.view.value, min = onSheet.value ? 0.02 : 0.67;
+  if (isFlatView(v)) {
+    const m = clamp(v.mmPerPixel * k, min, 1500), [w, h] = size.value;
+    if (m === v.mmPerPixel) return;
+    const s = v.mmPerPixel - m;
+    session.setView({ mmPerPixel: m, centre: [v.centre[0] + (px - w / 2) * s, v.centre[1] + (h / 2 - py) * s] });
+    return;
+  }
+  const next = space?.zoomAt(v, px, py, k, size.value, min, 1500);
+  if (next && next.mmPerPixel !== v.mmPerPixel) session.setView({ mmPerPixel: next.mmPerPixel, centre: next.centre, ...(next.centreZ !== v.centreZ && { centreZ: next.centreZ }) });
 }
 export function pan(dx: number, dy: number) {
-  const v = session.view.value, { r, f, s } = camera(v), x = -dx * v.mmPerPixel, y = dy * v.mmPerPixel / Math.max(0.25, s);
-  session.setView({ centre: [v.centre[0] + r[0] * x + f[0] * y, v.centre[1] + r[1] * x + f[1] * y] });
+  const v = session.view.value;
+  if (isFlatView(v)) { session.setView({ centre: [v.centre[0] - dx * v.mmPerPixel, v.centre[1] + dy * v.mmPerPixel] }); return; }
+  const next = space?.pan(v, dx, dy);
+  if (next) session.setView({ centre: next.centre, ...(next.centreZ !== v.centreZ && { centreZ: next.centreZ }) });
+}
+
+export function turnView(base: ViewState, to: Orbit, stepIso?: boolean): Partial<ViewState> {
+  const key = base.name === 'iso' ? 'turnIso' : 'turn3d';
+  const next = stepIso !== undefined ? space?.nextCorner(base, 1, space.pivot3d(), stepIso) : space?.turnTo(base, to, space.pivot3d());
+  return next ? { [key]: next[key], centre: next.centre, centreZ: next.centreZ } : { [key]: to };
 }
 
 /** Fits everything, or the selection, between the two docks and beside the panel's place, so nothing that appears can cover it. */
 export function fit() {
   const v = session.view.value, sheet = sheets.value.find((s) => s.id === onSheet.value), chosen = session.selection.value;
-  const boxes: (readonly [Box, number, number])[] = [];
-  if (sheet) boxes.push([[0, 0, ...paperSize(sheet)], 0, 0]);
-  else if (inSection.value && !chosen.some((id) => app.store.element(id)?.story === inSection.value)) {
-    // With room for the level marks on the left.
-    const b = app.sections.now()?.box;
-    if (b) boxes.push([[b[0] - 1500 - 26 * v.scale, b[1] - 5 * v.scale, b[2] + 1500, b[3] + 5 * v.scale], 0, 0]);
-  } else {
-    const off = new Set(layers.value.filter((l) => l.hidden).map((l) => l.id));
-    const curLevel = (app.store.get(v.story) as { level?: number } | undefined)?.level ?? 0;
-    for (const r of app.store.project.records.values()) {
-      if (!('shape' in r) || (chosen.length ? !chosen.includes(r.id) : off.has(r.layer ?? app.host.modules.get(r.k)?.defaultLayer ?? ''))) continue;
-      if (inSection.value) { if ((app.store.element(r.story)?.id ?? null) !== inSection.value) continue; }
-      else if (inPlan.value) { if (r.story !== v.story) continue; }
-      else if (app.store.element(r.story) || (v.stories3d === 'up-to' && ((app.store.get(r.story) as { level?: number } | undefined)?.level ?? 0) > curLevel)) continue;
-      const p = app.derive.of(r.id)?.placed;
-      if (p && p.box.every(Number.isFinite)) boxes.push([p.box, p.z[0], p.z[1]]);
-    }
-  }
-  if (!boxes.length) boxes.push([[0, 0, 12000, 9000], 0, 0]);
-  const { r, f, s, c } = camera(v), xs: number[] = [], ys: number[] = [];
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const [b, z0, z1] of boxes) for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) for (const z of inPlan.value || sheet ? [0] : [z0 - 1200, z1 - 1200]) {
-    const sx = r[0] * x + r[1] * y, sy = (f[0] * x + f[1] * y) * s + z * c;
-    x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
-  }
   const [w, h] = size.value, openW = sizes.value.panel + 32, shutW = 40;
   const propW = isOpen('props') ? openW : shutW, navW = isOpen('nav') ? openW : shutW, right = setting('workspace.panelSide') === 'right';
   const room = [right ? navW : propW, bands.value.top + 8, w - (right ? propW : navW), h - bands.value.bottom - 8] as const;
-  const m = clamp(Math.max((x1 - x0) / (room[2] - room[0]), (y1 - y0) / (room[3] - room[1])) * (v.name === '3d' && !sheet ? 1.2 : 1.06), sheet ? 0.02 : chosen.length ? 2 : 0.67, 1500);
-  const x = (x0 + x1) / 2 - ((room[0] + room[2]) / 2 - w / 2) * m, y = ((y0 + y1) / 2 - (h / 2 - (room[1] + room[3]) / 2) * m) / s;
-  session.setView({ mmPerPixel: m, centre: [r[0] * x + f[0] * y, r[1] * x + f[1] * y] });
+  const min = sheet ? 0.02 : chosen.length ? 2 : 0.67;
+  if (!inPlan.value && !sheet) {
+    const next = space?.fitView(room, min);
+    if (next) session.setView(next);
+    return;
+  }
+  const boxes: Box[] = [];
+  if (sheet) boxes.push([0, 0, ...paperSize(sheet)]);
+  else if (inSection.value && !chosen.some((id) => app.store.element(id)?.story === inSection.value)) {
+    const b = app.sections.now()?.box;
+    if (b) boxes.push([b[0] - 1500 - 26 * v.scale, b[1] - 5 * v.scale, b[2] + 1500, b[3] + 5 * v.scale]);
+  } else {
+    const off = new Set(layers.value.filter((l) => l.hidden).map((l) => l.id));
+    for (const r of app.store.project.records.values()) {
+      if (!('shape' in r) || (chosen.length ? !chosen.includes(r.id) : off.has(r.layer ?? app.host.modules.get(r.k)?.defaultLayer ?? ''))) continue;
+      if (inSection.value ? (app.store.element(r.story)?.id ?? null) !== inSection.value : r.story !== v.story) continue;
+      const b = app.derive.of(r.id)?.placed.box;
+      if (b?.every(Number.isFinite)) boxes.push(b);
+    }
+  }
+  if (!boxes.length) boxes.push([0, 0, 12000, 9000]);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const b of boxes) { if (b[0] < x0) x0 = b[0]; if (b[1] < y0) y0 = b[1]; if (b[2] > x1) x1 = b[2]; if (b[3] > y1) y1 = b[3]; }
+  const m = clamp(Math.max((x1 - x0) / (room[2] - room[0]), (y1 - y0) / (room[3] - room[1])) * 1.06, min, 1500);
+  session.setView({ mmPerPixel: m, centre: [(x0 + x1) / 2 - ((room[0] + room[2]) / 2 - w / 2) * m, (y0 + y1) / 2 - (h / 2 - (room[1] + room[3]) / 2) * m] });
 }
 
 // ───────────── the drawing and 3D
@@ -154,22 +156,16 @@ function aimAt(p: Pt, shift: boolean): { readonly grip?: Grip; readonly other?: 
 
 /** While the middle button is down, Shift decides at every moment: with it turn, without it pan. */
 const turns = (e: MouseEvent | KeyboardEvent) => e.shiftKey && !inPlan.value && !onSheet.value;
-/** Turns the camera around a point, which keeps its place on screen and its distance. */
-function orbit(dx: number, dy: number, p: Pt): void {
-  const v = session.view.value, iso = v.name === 'iso', key = iso ? 'turnIso' : 'turn3d', o = v[key];
-  const to = { around: (o.around - dx * 0.35 + 360) % 360, up: clamp(o.up + dy * 0.3, 4, 88) }, a = camera(v), b = camera({ ...v, [key]: to });
-  const u = p[0] - v.centre[0], w = p[1] - v.centre[1], x = u * a.r[0] + w * a.r[1], y = u * a.f[0] + w * a.f[1], y2 = y * a.s / b.s;
-  // The middle of the screen lies nearer or further on the ground now, so in perspective its scale changes along.
-  const mmPerPixel = v.mmPerPixel + (iso ? 0 : (y * a.c - y2 * b.c) * 2 * TAN / size.value[1]);
-  // The camera would go under the ground: turn only.
-  if (dy && (mmPerPixel < 0.67 || mmPerPixel > 1500)) return orbit(dx, 0, p);
-  session.setView({ [key]: to, mmPerPixel, centre: [p[0] - b.r[0] * x - b.f[0] * y2, p[1] - b.r[1] * x - b.f[1] * y2] });
+/** Turns the camera around a 3D point, which keeps its place on screen and its distance. */
+function orbit(dx: number, dy: number, p: P3): void {
+  const v = session.view.value, key = v.name === 'iso' ? 'turnIso' : 'turn3d', next = space?.orbit(v, dx, dy, p);
+  if (next) session.setView({ [key]: next[key], centre: next.centre, centreZ: next.centreZ });
 }
 
 let stage: HTMLElement | null = null, swallow = false;
 /** A click on the drawing that only closed a list does nothing else. */
 export const swallowNext = () => { swallow = true; };
-let middle = 0, held: { x: number; y: number; pivot: Pt | null } | null = null, rightDown: { x: number; y: number } | null = null, last = { t: 0, x: 0, y: 0 };
+let middle = 0, held: { x: number; y: number; pivot: P3 | null } | null = null, rightDown: { x: number; y: number } | null = null, last = { t: 0, x: 0, y: 0 };
 
 function press(e: PointerEvent) {
   mouse.x = e.clientX; mouse.y = e.clientY; mouse.over = true;
@@ -181,8 +177,8 @@ function press(e: PointerEvent) {
     e.preventDefault();
     if (e.timeStamp - middle < 380) { middle = 0; leave(); fit(); return; }
     middle = e.timeStamp;
-    const b = session.selection.value.length ? modelBox(model(), undefined, session.selection.value) : null;
-    held = { x: e.clientX, y: e.clientY, pivot: b && [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] };
+    const pivot = !inPlan.value && !onSheet.value ? space?.pivot3d(space.hitPoint(e.clientX, e.clientY)) ?? null : null;
+    held = { x: e.clientX, y: e.clientY, pivot };
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
     el.classList.add('drag');
@@ -237,7 +233,7 @@ function move(e: PointerEvent) {
     const dx = e.clientX - held.x, dy = e.clientY - held.y;
     held.x = e.clientX; held.y = e.clientY;
     if (Math.abs(dx) + Math.abs(dy) > 2) middle = 0;
-    if (turns(e)) orbit(dx, dy, held.pivot ?? session.view.value.centre); else pan(dx, dy);
+    if (turns(e)) { const v = session.view.value; orbit(dx, dy, held.pivot ?? [v.centre[0], v.centre[1], v.centreZ ?? EYE]); } else pan(dx, dy);
     return;
   }
   if (onSheet.value) {

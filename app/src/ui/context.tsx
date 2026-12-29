@@ -372,6 +372,7 @@ function sheetMenu(sheet: SheetRecord, placed: PlacedView | null): CtxItem[] {
           at: [...fitted.at],
           size: [...fitted.size],
           centre: [...fitted.centre],
+          ...(fitted.centreZ !== undefined && { centreZ: fitted.centreZ }),
           ...(fitted.scale !== undefined && { scale: fitted.scale }),
         }));
       },

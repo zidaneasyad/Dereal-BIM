@@ -24,7 +24,7 @@ const defs: readonly SettingInfo[] = [
   def('backdrop.snap', 'yes-no', false),
   choice('scene.sky', 'soft', ['plain', 'soft', 'colour']),
   def('scene.skyColour', 'text', '#d3e0ec'),
-  def('scene.ground', 'yes-no', true),
+  choice('scene.ground', 'solid', ['solid', 'see-through', 'off']),
   def('scene.groundColour', 'text', '#e6e6e1'),
   def('scene.groundLevel', 'mm', -300, { min: -100000, max: 100000 }),
   def('scene.shadows', 'yes-no', true),
@@ -59,10 +59,12 @@ export function createSettings(store: Store): SyncedSettingsApi {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(file)); } catch { /* kept for this window only */ }
   };
 
+  const normalize = (key: SettingKey, v: unknown): unknown =>
+    key === 'scene.ground' && typeof v === 'boolean' ? (v ? 'solid' : 'off') : v;
   const scene = () => (store.get('scene') as SceneRecord | undefined)?.set ?? {};
   const get = <K extends SettingKey>(key: K): SettingKeys[K] => {
     const d = info(key)!;
-    const v = d.scope === 'project' ? scene()[key] : file.values[key]?.v;
+    const v = normalize(key, d.scope === 'project' ? scene()[key] : file.values[key]?.v);
     return (v !== undefined && !check(d, v) ? v : d.initial) as SettingKeys[K];
   };
 
@@ -105,7 +107,8 @@ export function createSettings(store: Store): SyncedSettingsApi {
     set(key, value) {
       const d = info(key);
       if (!d) return { refused: 'not-found', say: `There is no setting ${key}.` };
-      const v = d.type === 'mm' && typeof value === 'number' ? mm(value) : value as Json;
+      const raw = normalize(key, value);
+      const v = d.type === 'mm' && typeof raw === 'number' ? mm(raw) : raw as Json;
       const no = check(d, v);
       if (no) return no;
       put(key, v);

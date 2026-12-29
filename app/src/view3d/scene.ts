@@ -7,7 +7,7 @@ import type { Id, Mm, Pt, SceneApi, SceneLook, Solid, SolidInput, ViewState } fr
 import { cameraFor } from './cameras';
 import type { Size } from './orbit';
 import { meetPlane, meetUpright, nearest, project, rayAt, type Hit3, type Lens, type P3 } from './pointer';
-import { sky, surroundings, THEME, type Theme } from './surroundings';
+import { groundMode, sky, surroundings, THEME, type Theme } from './surroundings';
 
 /** An upright face for the edge lines: the open air is right of a to b. za and zb are [bottom, top] at each end. */
 export interface Upright {
@@ -347,7 +347,7 @@ function surround() {
   moved = false;
   const box = new Box3();
   for (const it of items.values()) box.union(it.box);
-  environment(look!, colours, box);
+  environment.update(look!, colours, box);
   if (renderer) renderer.shadowMap.needsUpdate = true;
 }
 
@@ -362,7 +362,9 @@ function frame() {
     renderer.setViewport(0, 0, canvas!.width / ratio, canvas!.height / ratio);
   }
   sift();
-  renderer.render(world, cameraFor(view, [w, h]));
+  const camera = cameraFor(view, [w, h]);
+  environment.forCamera(camera.position.z);
+  renderer.render(world, camera);
 }
 
 function open(el: HTMLCanvasElement) {
@@ -410,7 +412,7 @@ export const scene: SceneApi = {
     const warm = new Mesh(g, solid);
     warm.castShadow = warm.receiveShadow = true;
     world.add(warm);
-    environment({ sky: 'plain', skyColour: '#ffffff', ground: true, groundColour: '#ffffff', groundLevel: 0, shadows: true, colourOf: () => '#ffffff' }, THEME, new Box3());
+    environment.update({ sky: 'plain', skyColour: '#ffffff', ground: 'solid', groundColour: '#ffffff', groundLevel: 0, shadows: true, colourOf: () => '#ffffff' }, THEME, new Box3());
     renderer.compile(world, cameraFor({ name: '3d', centre: [0, 0], mmPerPixel: 10, story: '', scale: 100, turn3d: { around: 238, up: 32 }, turnIso: { around: 225, up: 35 } }, [800, 600]));
     world.remove(warm);
     g.dispose();
@@ -455,8 +457,8 @@ export function pickAt(clientX: number, clientY: number, among?: readonly Id[]):
   const l = lens();
   if (!l) return null;
   const shown = [...(among ?? new Set([...items.keys(), ...drafts.keys()]))].flatMap((id) => { const s = drafts.get(id) ?? items.get(id); return s ? [[id, s] as const] : []; });
-  // The ground covers what lies under it.
-  return nearest(rayAt(l, clientX, clientY), shown, !among && look?.ground && l.camera.position.z > look.groundLevel ? look.groundLevel - 0.1 : undefined);
+  // Solid ground covers what lies under it when viewed from above; see-through, off, or below-ground views pick through it.
+  return nearest(rayAt(l, clientX, clientY), shown, !among && groundMode(look?.ground) === 'solid' && l.camera.position.z > look!.groundLevel ? look!.groundLevel - 0.1 : undefined);
 }
 /** Client pixels of a point in the model. Null behind the camera. */
 export function toScreen(p: P3): readonly [x: number, y: number] | null {
@@ -503,13 +505,13 @@ export function preview(changed: readonly Id[] | null, source: (id: Id) => Solid
   frame();
 }
 
-/** The plan point in the middle of these elements, to turn around. Undefined when 3D holds none of them. */
-export function centreOf(ids: readonly Id[]): Pt | undefined {
+/** The 3D midpoint of these elements, to turn around. Undefined when 3D holds none of them. */
+export function centreOf(ids: readonly Id[]): P3 | undefined {
   const box = new Box3();
   for (const id of ids) { const it = items.get(id); if (it) box.union(it.box); }
   if (box.isEmpty()) return undefined;
   const c = box.getCenter(new Vector3());
-  return [c.x, c.y];
+  return [c.x, c.y, c.z];
 }
 
 /**
@@ -542,6 +544,7 @@ export async function snapshot(v: ViewState, width: number, height: number, sour
   g.fillStyle = grad;
   g.fillRect(0, 0, w, h);
   const camera = cameraFor(v, [w, h]), target = new WebGLRenderTarget(Math.min(w, TILE), Math.min(h, TILE), { samples: 4 });
+  environment.forCamera(camera.position.z);
   const pixels = new Uint8Array(target.width * target.height * 4);
   renderer.setRenderTarget(target);
   // In tiles, so any size works within little memory.

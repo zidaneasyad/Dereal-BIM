@@ -15,6 +15,7 @@ export interface ViewSnapshot {
   readonly style: Id;
   readonly scale: number;
   readonly centre: Pt;
+  readonly centreZ?: Mm;
   readonly mmPerPixel: number;
   readonly orbit?: Orbit;
   readonly stories3d?: 'all' | 'up-to';
@@ -27,6 +28,7 @@ export interface Placement {
   readonly scale: number;
   readonly shrunk: boolean;
   readonly centre: Pt;
+  readonly centreZ?: Mm;
   readonly note?: string;
 }
 
@@ -77,22 +79,23 @@ export function bestFreeRect(area: Rect, taken: readonly Rect[], wantW = 0, want
 }
 
 /** Ideal paper size for a flat or isometric view at a given scale. */
-function idealSize(app: App, v: ViewRecord, scale: number, area: Rect): { readonly w: Mm; readonly h: Mm; readonly centre: Pt } {
+function idealSize(app: App, v: ViewRecord, scale: number, area: Rect): { readonly w: Mm; readonly h: Mm; readonly centre: Pt; readonly centreZ?: Mm } {
   const e = extent(app, v, scale);
   const flat = isFlat(v);
   if (!e.w || !e.h) {
-    return { w: Math.min(area[2], flat ? 120 : Math.round(area[2] * 0.45)), h: Math.min(area[3], flat ? 90 : Math.round(area[3] * 0.45)), centre: e.centre };
+    return { w: Math.min(area[2], flat ? 120 : Math.round(area[2] * 0.45)), h: Math.min(area[3], flat ? 90 : Math.round(area[3] * 0.45)), centre: e.centre, ...(e.centreZ !== undefined && { centreZ: e.centreZ }) };
   }
   const margin = v.crop ? 0 : 8;
   return {
     w: Math.max(30, Math.round(e.w / scale + margin)),
     h: Math.max(30, Math.round(e.h / scale + margin)),
     centre: e.centre,
+    ...(e.centreZ !== undefined && { centreZ: e.centreZ }),
   };
 }
 
 /** Paper size and exact perspective camera framing for a 3D perspective view (no true architectural scale). */
-function size3d(app: App, v: ViewRecord, maxW: Mm, maxH: Mm): { readonly w: Mm; readonly h: Mm; readonly scale: number; readonly centre: Pt } {
+function size3d(app: App, v: ViewRecord, maxW: Mm, maxH: Mm): { readonly w: Mm; readonly h: Mm; readonly scale: number; readonly centre: Pt; readonly centreZ?: Mm } {
   return fit3d(app, v, maxW, maxH);
 }
 
@@ -122,6 +125,7 @@ export function placeSmart(app: App, sheet: SheetRecord, v: ViewRecord, extraTak
       scale: box.scale,
       shrunk: false,
       centre: box.centre,
+      ...(box.centreZ !== undefined && { centreZ: box.centreZ }),
     };
   }
 
@@ -131,6 +135,7 @@ export function placeSmart(app: App, sheet: SheetRecord, v: ViewRecord, extraTak
   let chosenRect = candidates[0]!;
   let size: [Mm, Mm] = [Math.min(chosenRect[2], 120), Math.min(chosenRect[3], 90)];
   let centre = v.centre;
+  let centreZ = v.centreZ;
   let matched = false;
 
   for (const s of scales) {
@@ -143,6 +148,7 @@ export function placeSmart(app: App, sheet: SheetRecord, v: ViewRecord, extraTak
       chosenRect = fit;
       size = [Math.min(fit[2], need.w), Math.min(fit[3], need.h)];
       centre = need.centre;
+      centreZ = need.centreZ;
       matched = true;
       break;
     }
@@ -154,6 +160,7 @@ export function placeSmart(app: App, sheet: SheetRecord, v: ViewRecord, extraTak
     const need = idealSize(app, v, chosenScale, area);
     size = [Math.max(24, Math.round(Math.min(chosenRect[2], need.w))), Math.max(24, Math.round(Math.min(chosenRect[3], need.h)))];
     centre = need.centre;
+    centreZ = need.centreZ;
   }
 
   const x = chosenRect[0] + (chosenRect[2] - size[0]) / 2;
@@ -166,6 +173,7 @@ export function placeSmart(app: App, sheet: SheetRecord, v: ViewRecord, extraTak
     scale: chosenScale,
     shrunk,
     centre,
+    ...(centreZ !== undefined && { centreZ }),
     ...(shrunk && { note: `Placed at 1:${chosenScale} so it fits on ${sheet.paper}.` }),
   };
 }
@@ -218,23 +226,26 @@ function fitInCell(app: App, sheet: SheetRecord, entry: PackEntry, cellW: Mm, ce
     const capW = Math.min(cellW, Math.round(area[2] * 0.58));
     const capH = Math.min(cellH, Math.round(area[3] * 0.58));
     const box = size3d(app, v, Math.max(24, capW), Math.max(24, capH));
-    return { at: [0, 0], size: [box.w, box.h], scale: box.scale, shrunk: false, centre: box.centre };
+    return { at: [0, 0], size: [box.w, box.h], scale: box.scale, shrunk: false, centre: box.centre, ...(box.centreZ !== undefined && { centreZ: box.centreZ }) };
   }
   const scales: number[] = [reqScale, ...USUAL_SCALES.filter((s) => s > reqScale)];
   let chosenScale = scales.at(-1)!;
   let size: [Mm, Mm] = [Math.max(24, Math.round(cellW)), Math.max(24, Math.round(cellH))];
   let centre = v.centre;
+  let centreZ = v.centreZ;
   for (const s of scales) {
     const need = idealSize(app, v, s, area);
     if (need.w <= cellW + 0.5 && need.h <= cellH + 0.5) {
       chosenScale = s;
       size = [Math.min(Math.round(cellW), need.w), Math.min(Math.round(cellH), need.h)];
       centre = need.centre;
+      centreZ = need.centreZ;
       break;
     }
     if (s === scales.at(-1)) {
       size = [Math.max(24, Math.round(Math.min(cellW, need.w))), Math.max(24, Math.round(Math.min(cellH, need.h)))];
       centre = need.centre;
+      centreZ = need.centreZ;
     }
   }
   const shrunk = chosenScale !== reqScale;
@@ -244,6 +255,7 @@ function fitInCell(app: App, sheet: SheetRecord, entry: PackEntry, cellW: Mm, ce
     scale: chosenScale,
     shrunk,
     centre,
+    ...(centreZ !== undefined && { centreZ }),
     ...(shrunk && { note: `Placed at 1:${chosenScale} so it fits on ${sheet.paper}.` }),
   };
 }
@@ -397,6 +409,7 @@ export interface ReflowMove {
   readonly size: readonly [Mm, Mm];
   readonly scale: number;
   readonly centre: Pt;
+  readonly centreZ?: Mm;
 }
 
 export interface SheetPlan {
@@ -494,7 +507,7 @@ export function planSheetLayout(app: App, sheet: SheetRecord, newViews: readonly
 
   const moves: ReflowMove[] = movableEntries.map((m, i) => {
     const pl = packed.placements[i]!;
-    return { key: m.p.key, at: pl.at, size: pl.size, scale: pl.scale, centre: pl.centre };
+    return { key: m.p.key, at: pl.at, size: pl.size, scale: pl.scale, centre: pl.centre, ...(pl.centreZ !== undefined && { centreZ: pl.centreZ }) };
   });
   const placed = packed.placements.slice(movableEntries.length);
   const note = noteFor(
@@ -573,7 +586,7 @@ export function alignPlaced(sheet: SheetRecord, key: string, edge: AlignEdge): P
 }
 
 /** Fits a placed view's frame snugly around its drawing, staying inside the drawing area. */
-export function fitPlaced(app: App, sheet: SheetRecord, p: PlacedView, v: ViewRecord): { readonly at: Pt; readonly size: readonly [Mm, Mm]; readonly centre: Pt; readonly scale?: number } {
+export function fitPlaced(app: App, sheet: SheetRecord, p: PlacedView, v: ViewRecord): { readonly at: Pt; readonly size: readonly [Mm, Mm]; readonly centre: Pt; readonly centreZ?: Mm; readonly scale?: number } {
   const [ax, rawAy, aw, rawAh] = drawingArea(sheet);
   const ay = rawAy + BOTTOM_PAD, ah = Math.max(24, rawAh - BOTTOM_PAD);
   const midX = p.at[0] + p.size[0] / 2, midY = p.at[1] + p.size[1] / 2;
@@ -581,7 +594,7 @@ export function fitPlaced(app: App, sheet: SheetRecord, p: PlacedView, v: ViewRe
     const box = size3d(app, v, Math.min(aw, Math.max(p.size[0], Math.round(aw * 0.48))), Math.min(ah, Math.max(p.size[1], Math.round(ah * 0.48))));
     const x = Math.max(ax, Math.min(ax + aw - box.w, midX - box.w / 2));
     const y = Math.max(ay, Math.min(ay + ah - box.h, midY - box.h / 2));
-    return { at: [Math.round(x * 10) / 10, Math.round(y * 10) / 10], size: [box.w, box.h], centre: box.centre, scale: box.scale };
+    return { at: [Math.round(x * 10) / 10, Math.round(y * 10) / 10], size: [box.w, box.h], centre: box.centre, ...(box.centreZ !== undefined && { centreZ: box.centreZ }), scale: box.scale };
   }
   const sc = scaleOf(app, p);
   const need = idealSize(app, v, sc, [ax, ay, aw, ah]);
@@ -589,5 +602,5 @@ export function fitPlaced(app: App, sheet: SheetRecord, p: PlacedView, v: ViewRe
   const h = Math.max(24, Math.min(ah, need.h));
   const x = Math.max(ax, Math.min(ax + aw - w, midX - w / 2));
   const y = Math.max(ay, Math.min(ay + ah - h, midY - h / 2));
-  return { at: [Math.round(x * 10) / 10, Math.round(y * 10) / 10], size: [Math.round(w), Math.round(h)], centre: need.centre };
+  return { at: [Math.round(x * 10) / 10, Math.round(y * 10) / 10], size: [Math.round(w), Math.round(h)], centre: need.centre, ...(need.centreZ !== undefined && { centreZ: need.centreZ }) };
 }

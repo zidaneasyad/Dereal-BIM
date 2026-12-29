@@ -1,11 +1,12 @@
 import type { TargetedMouseEvent } from 'preact';
 import { computed, signal } from '@preact/signals';
-import type { Orbit, SaveState, ViewName, StoredFile } from '../contracts';
+import type { GroundLook, Orbit, SaveState, StoredFile, ViewName, ViewState } from '../contracts';
 import { outer, units } from '../core/group';
 import { Field, Option } from './fields';
 import { Icon } from './icons';
 import { sheet as sheetPart, toLayout } from './later';
 import { LayerList, ScaleList, StyleList, styleName } from './lists';
+import { turnView } from './stage';
 import { activePublisher, app, call, combo, fold, fromSheet, goHome, has, isOpen, inPlan, leave, live, menu, modelView, onSheet, openLibrary, openSaved, openView, redoable, rev, run, say, scale, selected, session, setting, sheets, size, step, stories, storyId, toggleMenu, toolId, undoable, viewName } from './state';
 import { dockSlots, itemOf, lastShown, remove, stop, toggle, regroup, usable, use, type Item } from './tools';
 
@@ -104,20 +105,43 @@ export function TopDock() {
 // ───────────── view dock
 
 const ISO = 35.264;
-/** The nearest true isometric corner, or the one after it. */
-const corner4 = (o: Orbit, next = false): Orbit => ({ around: (Math.round((o.around - 45) / 90) * 90 + (next ? 495 : 405)) % 360, up: ISO });
-/** 2D, 3D, Iso. Keeps the place, the size and the selection. Iso again turns to the next corner. */
-export function look(name: ViewName) {
+const GROUNDS: readonly (readonly [GroundLook, string])[] = [['solid', 'Solid'], ['see-through', 'See-through'], ['off', 'Off']];
+const corner4 = (o: Orbit, below = false): Orbit => ({ around: (Math.round((o.around - 45) / 90) * 90 + 405) % 360, up: below ? -ISO : ISO });
+let beforeBelow: Partial<ViewState> | null = null;
+/** 2D, 3D, Iso. Keeps the place, the size and the selection. Iso again turns to the next corner (below = from underneath). */
+export function look(name: ViewName, below = false) {
+  beforeBelow = null;
   const v = session.view.value, onPaper = !!onSheet.value;
   if (v.name === name && !onPaper) {
-    if (name === 'iso') session.setView({ turnIso: corner4(v.turnIso, v.turnIso.up === ISO && v.turnIso.around % 90 === 45) });
+    if (name === 'iso') {
+      const sameSide = (v.turnIso.up < 0) === below && Math.abs(Math.abs(v.turnIso.up) - ISO) < 0.01 && v.turnIso.around % 90 === 45;
+      session.setView(turnView(v, corner4(v.turnIso, below), sameSide ? below : undefined));
+    }
     return;
   }
   leave();
   menu.value = null; openView.value = null; activePublisher.value = null;
   stop();
   if (onPaper) session.setStage({ at: 'model' });
-  session.setView({ ...((onPaper || v.name === 'section') && modelView), name, ...(name === 'iso' && { turnIso: corner4(v.turnIso) }) });
+  const base: ViewState = { ...v, ...((onPaper || v.name === 'section') && modelView), name };
+  session.setView({ ...((onPaper || v.name === 'section') && modelView), name, ...(name === 'iso' && turnView(base, corner4(base.turnIso, below))) });
+}
+/** Shift+F3: look from straight below (-88°); pressing again goes back to where I was. */
+export function lookBelow() {
+  const v = session.view.value, onPaper = !!onSheet.value;
+  if (beforeBelow && !onPaper && v.name === '3d' && v.turn3d.up <= -87.5) {
+    session.setView(beforeBelow);
+    beforeBelow = null;
+    return;
+  }
+  const saved = onPaper && modelView ? modelView : v;
+  beforeBelow = { name: saved.name, centre: saved.centre, centreZ: saved.centreZ, mmPerPixel: saved.mmPerPixel, turn3d: saved.turn3d, turnIso: saved.turnIso, section: saved.section };
+  leave();
+  menu.value = null; openView.value = null; activePublisher.value = null;
+  stop();
+  if (onPaper) session.setStage({ at: 'model' });
+  const base: ViewState = { ...saved, name: '3d' };
+  session.setView({ ...(onPaper && modelView), name: '3d', ...turnView(base, { around: base.turn3d.around, up: -88 }) });
 }
 const VIEWS: readonly (readonly [ViewName, string, string, string])[] = [['plan', '2D', '2D plan', 'F2'], ['3d', '3D', '3D', 'F3'], ['iso', 'Iso', 'Isometric', 'F4']];
 
@@ -128,6 +152,7 @@ export function ViewDock() {
   const opt = (id: string, words: string, tip: string, more: { icon?: string; k?: string; off?: boolean }, act: (e: Click) => void) =>
     <button class={`opt g2 ${now === id ? 'open' : ''}`} id={`opt-${id}`} disabled={more.off} aria-haspopup="menu" aria-expanded={now === id} aria-label={`${tip}: ${words}`} data-tip={tip} data-key={more.k} onClick={act}>
       {more.icon && <Icon name={more.icon} small />}<span class="nm">{words}</span></button>;
+  const groundNow = setting('scene.ground');
   return <nav class={`dock surface g2 ${open ? '' : 'shut'}`} id="bot" aria-label="View">
     <div class="views g2" role="group" aria-label="View">{VIEWS.map(([v, words, tip, k]) => {
       const on = !onSheet.value && viewName.value === v;
@@ -136,8 +161,14 @@ export function ViewDock() {
     {flat ? opt('scale', `1:${scale.value}`, 'Scale', {}, (e) => toggleMenu({ id: 'scale', by: e.currentTarget, place: 'up', width: 120, body: () => <ScaleList /> }))
       : !onSheet.value && (() => {
           const upTo = live(session.view).value.stories3d === 'up-to', name = stories.value.find((s) => s.id === storyId.value)?.name ?? 'Storey';
-          return <button class={`opt g2 ${upTo ? 'open' : ''}`} id="opt-stories3d" aria-pressed={upTo} aria-label="Storeys shown in 3D" data-tip={upTo ? 'Show all storeys' : `Only ${name} and below`}
-            onClick={() => session.setView({ stories3d: upTo ? 'all' : 'up-to' })}><span class="nm">{upTo ? `Up to ${name}` : 'All storeys'}</span></button>;
+          return <>
+            <button class={`opt g2 ${upTo ? 'open' : ''}`} id="opt-stories3d" aria-pressed={upTo} aria-label="Storeys shown in 3D" data-tip={upTo ? 'Show all storeys' : `Only ${name} and below`}
+              onClick={() => session.setView({ stories3d: upTo ? 'all' : 'up-to' })}><span class="nm">{upTo ? `Up to ${name}` : 'All storeys'}</span></button>
+            {opt('ground', `Ground: ${groundNow}`, 'Ground', {}, (e) => toggleMenu({
+              id: 'ground', by: e.currentTarget, place: 'up', width: 152,
+              body: () => GROUNDS.map(([m, label]) => <Option key={m} name={label} on={groundNow === m} run={() => { menu.value = null; session.settings.set('scene.ground', m); }} />),
+            }))}
+          </>;
         })()}
     {open && <>
       <span class="gap" />

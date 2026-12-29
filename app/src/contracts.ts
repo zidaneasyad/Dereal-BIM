@@ -223,6 +223,8 @@ export interface ViewRecord {
   /** Paper scale: 100 means 1:100. */
   readonly scale: number;
   readonly centre: Pt;
+  /** Height of the 3D/isometric turning point. Left out = 1200 mm. */
+  readonly centreZ?: Mm;
   readonly mmPerPixel: number;
   /** Camera of a 3D or isometric view. */
   readonly orbit?: Orbit;
@@ -255,6 +257,8 @@ export interface PlacedView {
   readonly scale?: number;
   /** Plan point in the middle of the frame. Left out = the middle of the drawing. */
   readonly centre?: Pt;
+  /** Height of the 3D/isometric turning point in the frame. Left out = the view's own or 1200 mm. */
+  readonly centreZ?: Mm;
   readonly caption?: string;
   /** True while placed automatically and not yet moved or resized by hand. */
   readonly auto?: true;
@@ -1306,6 +1310,8 @@ export interface ViewState {
   readonly name: ViewName;
   /** The plan point in the middle of the screen; in 3D, the point the camera turns around. */
   readonly centre: Pt;
+  /** Height of the 3D/isometric turning point. Left out = 1200 mm. */
+  readonly centreZ?: Mm;
   readonly mmPerPixel: number;
   readonly story: Id;
   /** Which section or elevation is shown, for name 'section'. Then centre is [along its line, height]. */
@@ -1323,7 +1329,7 @@ export interface ViewState {
 export interface Orbit {
   /** Compass direction the camera stands in, 0 = east, turning left. */
   readonly around: Deg;
-  /** Height above the horizon, 1 to 90. */
+  /** Height above or below the horizon, -88 to 88 (90 in plan). */
   readonly up: Deg;
 }
 
@@ -1489,11 +1495,13 @@ export interface SettingKeys {
   /** 'soft' = a gentle gradient. 'colour' uses scene.skyColour. */
   'scene.sky': 'plain' | 'soft' | 'colour';
   'scene.skyColour': string;
-  'scene.ground': boolean;
+  'scene.ground': GroundLook | boolean;
   'scene.groundColour': string;
   'scene.groundLevel': Mm;
   'scene.shadows': boolean;
 }
+/** How the ground plane is drawn in 3D: solid, see-through, or off. */
+export type GroundLook = 'solid' | 'see-through' | 'off';
 export type SettingKey = keyof SettingKeys;
 
 /** settings/settings.ts. The panel only calls this; so do commands and AI. */
@@ -1554,7 +1562,7 @@ export interface SceneApi {
 export interface SceneLook {
   readonly sky: SettingKeys['scene.sky'];
   readonly skyColour: string;
-  readonly ground: boolean;
+  readonly ground: GroundLook | boolean;
   readonly groundColour: string;
   readonly groundLevel: Mm;
   readonly shadows: boolean;

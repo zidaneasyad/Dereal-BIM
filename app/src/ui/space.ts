@@ -1,6 +1,6 @@
 /** Working in 3D and isometric: what is under the pointer, heights, the live picture and what is drawn over it. Comes with the 3D part, after the plan is on screen. */
 import { effect, untracked } from '@preact/signals';
-import type { CommandCall, DeriveApi, Derived, ElementRecord, Grip, Id, LayerRecord, MaterialRecord, Mm, Piece, Pt, SceneLook, StoryRecord, ToolSpec } from '../contracts';
+import type { Box, CommandCall, DeriveApi, Derived, ElementRecord, Grip, Id, LayerRecord, MaterialRecord, Mm, Piece, Pt, SceneLook, StoryRecord, ToolSpec } from '../contracts';
 import { heightsOf } from '../core/edit/height';
 import { spotOf } from '../core/edit/stretch';
 import { gap, valueOf } from '../core/edit/transform';
@@ -10,10 +10,58 @@ import { distTo } from '../core/tool/hit';
 import { marker, node } from '../draw/canvas';
 import { palettes } from '../draw/style';
 import { onPlane, onUpright, pickAt, preview, scene, toScreen, type Hit3, type P3 } from '../view3d/index';
+import { angles, axes } from '../view3d/orbit';
+export { groundAt, nextCorner, orbit, pan, turnTo, zoomAt } from '../view3d/orbit';
 import { extras, type Action } from './palette';
 import { hoverAgain, model, mouse } from './stage';
 import { app, call, inPlan, labelOf, live, onSheet, palette, rev, session, setting, show, size, toolId } from './state';
 import { itemOf } from './tools';
+
+const visibleBoxes = (ids?: readonly Id[]): (readonly [Box, number, number])[] => {
+  const boxes: (readonly [Box, number, number])[] = [];
+  for (const e of elements()) {
+    if (ids?.length && !ids.includes(e.id)) continue;
+    const p = (ids?.length ? app.derive.of(e.id) : visible(e.id))?.placed;
+    if (p && p.box.every(Number.isFinite)) boxes.push([p.box, p.z[0], p.z[1]]);
+  }
+  return boxes;
+};
+const middle3 = (boxes: readonly (readonly [Box, number, number])[]): P3 | null => {
+  if (!boxes.length) return null;
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (const [b, lo, hi] of boxes) {
+    if (b[0] < x0) x0 = b[0]; if (b[1] < y0) y0 = b[1]; if (lo < z0) z0 = lo;
+    if (b[2] > x1) x1 = b[2]; if (b[3] > y1) y1 = b[3]; if (hi > z1) z1 = hi;
+  }
+  return [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
+};
+/** Turning point in 3D/Iso: selection middle, else pointer hit, else visible model middle, else current target. */
+export function pivot3d(hit?: P3 | null): P3 {
+  const chosen = session.selection.value, v = session.view.value;
+  return (chosen.length ? middle3(visibleBoxes(chosen)) : null) ?? hit ?? middle3(visibleBoxes()) ?? [v.centre[0], v.centre[1], v.centreZ ?? 1200];
+}
+export function fitView(room: readonly [number, number, number, number], min: number): { readonly mmPerPixel: number; readonly centre: Pt; readonly centreZ: Mm } {
+  const v = session.view.value, [w, h] = size.value, chosen = session.selection.value;
+  const boxes = visibleBoxes(chosen.length ? chosen : undefined);
+  if (!boxes.length) boxes.push([[0, 0, 12000, 9000], 0, 0]);
+  const { r, up, back } = axes(angles(v));
+  let r0 = Infinity, r1 = -Infinity, u0 = Infinity, u1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+  for (const [b, z0, z1] of boxes) for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) for (const z of [z0, z1]) {
+    const sr = r[0] * x + r[1] * y + r[2] * z, su = up[0] * x + up[1] * y + up[2] * z, sb = back[0] * x + back[1] * y + back[2] * z;
+    if (sr < r0) r0 = sr; if (sr > r1) r1 = sr;
+    if (su < u0) u0 = su; if (su > u1) u1 = su;
+    if (sb < b0) b0 = sb; if (sb > b1) b1 = sb;
+  }
+  const m = Math.max(min, Math.min(1500, Math.max((r1 - r0) / (room[2] - room[0]), (u1 - u0) / (room[3] - room[1])) * (v.name === '3d' ? 1.2 : 1.06)));
+  const mr = (r0 + r1) / 2 - ((room[0] + room[2]) / 2 - w / 2) * m;
+  const mu = (u0 + u1) / 2 - (h / 2 - (room[1] + room[3]) / 2) * m;
+  const mb = (b0 + b1) / 2;
+  return {
+    mmPerPixel: m,
+    centre: [r[0] * mr + up[0] * mu + back[0] * mb, r[1] * mr + up[1] * mu + back[1] * mb],
+    centreZ: r[2] * mr + up[2] * mu + back[2] * mb,
+  };
+}
 
 const NEAR = 8, HEIGHT = 'edit.height';
 const at3 = (p: Pt, z: Mm): P3 => [p[0], p[1], z];
@@ -97,6 +145,8 @@ export function over(x: number, y: number, shift: boolean): { readonly grip?: Gr
   if (!free && now.includes(h.id)) return { grip: gripOn(h) };
   return free || session.suspended.value ? { other: h.id } : {};
 }
+/** Exact 3D surface point under the pointer, for orbiting around what I point at. */
+export const hitPoint = (x: number, y: number): P3 | null => pickAt(x, y)?.at ?? null;
 
 // ───────────── where the pointer is, for a running tool
 

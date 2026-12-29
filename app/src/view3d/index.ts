@@ -25,4 +25,4 @@
  */
 export { centreOf, onPlane, onUpright, pickAt, preview, scene, snapshot, toScreen } from './scene';
 export type { Hit3, P3 } from './pointer';
-export { groundAt, nextCorner, orbit, pan, zoomAt } from './orbit';
+export { groundAt, nextCorner, orbit, pan, turnTo, zoomAt } from './orbit';
