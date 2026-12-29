@@ -10,7 +10,8 @@ import { resolveTrace } from '../stories';
 import { units } from '../units';
 import { answers, CARRIES, sidesAt } from './grip';
 import { hit } from './hit';
-import { snap } from './snap';
+import { markAt, markLines, sameMark, snap } from './snap';
+import type { SnapMark } from '../../contracts';
 
 export interface RunnerDeps {
   readonly store: Store;
@@ -24,6 +25,8 @@ export interface RunnerDeps {
   readonly backdrop?: (p: Pt, radius: number) => Pt | null;
   /** What there is to point at while a section is on screen. */
   readonly within?: () => Within | null;
+  /** Hover dwell before an alignment mark is placed. */
+  readonly dwellMs?: number;
 }
 
 /** Pixels within which the pointer is caught. */
@@ -46,7 +49,7 @@ export function nextWay(settings: readonly SettingDef[], is: (d: SettingDef) => 
   return end ? { [end.key]: 'end' } : null;
 }
 
-export function createRunner({ store, derive, host, commands, session, specs, backdrop, within }: RunnerDeps): ToolRunner {
+export function createRunner({ store, derive, host, commands, session, specs, backdrop, within, dwellMs = 250 }: RunnerDeps): ToolRunner {
   const state = signal<ToolState>(IDLE);
   const look: ModelView = Object.defineProperties(createLook(store, derive, host), {
     within: { get: () => within?.() ?? null },
@@ -67,7 +70,10 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   let grip: Grip | null = null, pointed: number | null = null; // where the tool was taken up, and what the pointer says to a question for a number
   let aside: Vec | null = null; // taken well beside the place that moves, such as a door beside its middle: it keeps that distance
   let moving = new Set<Id>(); // goes with the pointer, so it can't be snapped to
-  let own = false, refusal: Refusal | null = null, stopWatching: (() => void) | null = null;
+  let hoverMarks: SnapMark[] = [], dwellTimer: ReturnType<typeof setTimeout> | undefined, dwellAt: Pt | null = null, lastAlign: SnapHit | null = null;
+  let own = false, refusal: Refusal | null = null, stopWatching: (() => void) | null = null, stopSnapWatch: (() => void) | null = null;
+  const clearDwell = () => { if (dwellTimer !== undefined) { clearTimeout(dwellTimer); dwellTimer = undefined; } dwellAt = null; };
+  const clearMarks = () => { clearDwell(); hoverMarks = []; lastAlign = null; };
   let shown: { key: string; rev: number; preview: DeriveApi | null; made: Id | undefined; same: boolean; refusal: Refusal | null } | null = null;
   let carrier: Host | null = null; // what an opening would sit in here
   /** Values used last, so a tool starts with what I typed the time before. */
@@ -128,7 +134,17 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     const { host: h } = found, on = (s: number) => band.at(h.line, s, (h.across[0] + h.across[1]) / 2), free = freeAt(h.clear, h.L, found.s);
     if (p && p.jamb !== null) { const from = p.span[p.jamb]!; return { at: on(v === undefined ? found.s : from + (found.s < from ? -v : v)), snap: null }; }
     const mid = free && (free[0] + free[1]) / 2;
-    if (v === undefined && mid !== null && (session()?.snapOn.value ?? true) && Math.abs(found.s - mid) <= radius()) return { at: on(mid), snap: { at: on(mid), kind: 'middle' } };
+    if (v === undefined && (session()?.snapOn.value ?? true)) {
+      if (mid !== null && Math.abs(found.s - mid) <= radius()) return { at: on(mid), snap: { at: on(mid), kind: 'middle' } };
+      if (hoverMarks.length) {
+        let best: { s: number; d: number; origin: Pt; label?: string } | null = null;
+        for (const m of markLines(hoverMarks, null)) for (const pt of band.meet(h.line, m.line, true)) {
+          const s0 = band.st(h.line, pt)[0], d = Math.abs(found.s - s0);
+          if (s0 >= 0 && s0 <= h.L && d <= radius() && (!best || d < best.d)) best = { s: s0, d, origin: m.origin, ...(m.label && { label: m.label }) };
+        }
+        if (best) return { at: on(best.s), snap: { at: on(best.s), kind: 'crossing', guide: { a: best.origin, b: on(best.s), turn: 0 }, ...(best.label && { label: best.label }) } };
+      }
+    }
     if (!p) return { at: on(found.s), snap: null };
     const [a, b] = fitAt(h, found.s, p.span[1] - p.span[0], { step: 10, ...(v !== undefined && { dist: v }) }).span;
     return { at: on((a + b) / 2), snap: null };
@@ -149,7 +165,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     // After a place in a host only the side of the pointer counts.
     if (inHost(spec!.steps[0]) && !s.fields) return { at: pointer, snap: null };
     const from = origin(s), r = radius(), on = !still() && (session()?.snapOn.value ?? true), ways = grip?.what === 'node' && CARRIES.includes(spec!.command) ? sidesAt(store.element(grip.id)!, grip.part) : [], many = !!spec!.steps[0]!.many, prev = !many && chain.length > 1 ? minus(chain.at(-1)!, chain.at(-2)!) : null, L = prev && Math.hypot(...prev);
-    let found = snap.find(pointer, r, from, look, { on, lockDirection: lock, skip: [...moving], lastDirection: prev && L ? [prev[0] / L, prev[1] / L] : null, ...(ways.length && { along: ways }) });
+    let found = snap.find(pointer, r, from, look, { on, lockDirection: lock, skip: [...moving], lastDirection: prev && L ? [prev[0] / L, prev[1] / L] : null, ...(ways.length && { along: ways }), ...(hoverMarks.length && { marks: hoverMarks }), prefer: lastAlign });
     if (on && !lock && !many) {
       // The first point of a chain can be clicked to close it, also before anything is there.
       if (chain.length > 1 && gap(pointer, chain[0]!) <= r && !(found && POINTS.includes(found.kind) && gap(pointer, found.at) < gap(pointer, chain[0]!))) found = { at: chain[0]!, kind: 'end' };
@@ -163,11 +179,13 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
         break;
       }
       // A caught point holds until the pointer is clearly gone, or another point is clearly closer.
+      const realPoint = found && POINTS.includes(found.kind) && !!found.of;
       const away = held ? gap(pointer, held.at) : Infinity;
-      if (held && away <= r * 1.5 && !(found && POINTS.includes(found.kind) && gap(pointer, found.at) < away / 2)) found = held;
+      if (held && away <= r * 1.5 && !(realPoint && !held.of) && !(found && POINTS.includes(found.kind) && gap(pointer, found.at) < away / 2)) found = held;
       held = found && POINTS.includes(found.kind) ? found : null;
       if (!found) { const b = backdrop?.(pointer, r); if (b) found = { at: b, kind: 'guide' }; }
     }
+    lastAlign = found && !found.of && found.kind !== 'edge' && found.kind !== 'crossing' ? found : null;
     let at = found?.at ?? pointer;
     const v = typed(), side = edgeOf(s), turned = turnFrom(s);
     if (side && fieldsOf(s).includes('distance')) {
@@ -280,7 +298,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       shown = { key, rev: store.rev, preview: r?.result.ok ? r.derive : null, made: r?.result.ok ? r.result.created[0]?.id : undefined, same: !!r?.result.ok && !!r.result.note, refusal: r && !r.result.ok && !quiet ? r.result : null };
     }
     state.value = {
-      tool: spec.id, step, prompt: s.prompt, snap: marker, ...((spec.steps[0]!.many || s.corners) && { marks: [...chain] }), preview: shown.preview, refusal: refusal ?? shown.refusal,
+      tool: spec.id, step, prompt: s.prompt, snap: marker, ...((spec.steps[0]!.many || s.corners) && { marks: [...chain] }), ...(hoverMarks.length && { hoverMarks: [...hoverMarks] }), preview: shown.preview, refusal: refusal ?? shown.refusal,
       tracker: fieldsOf(s).map((field, i) => ({ field, value: measure(field, s, at), fixed: fixed[field] !== undefined || (i === active && !!typing && typedNow[field] !== undefined), typing: i === active ? typing : null })),
     };
   }
@@ -297,9 +315,10 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
 
   const clearTyping = () => { fixed = {}; typing = null; active = 0; };
   function stop(): void {
-    stopWatching?.();
-    stopWatching = null; spec = null; shown = null; refusal = null; held = null; lock = null; rest = null; grip = null; aside = null; pointed = null; moving = new Set(); attachedOver = undefined;
+    stopWatching?.(); stopSnapWatch?.();
+    stopWatching = stopSnapWatch = null; spec = null; shown = null; refusal = null; held = null; lock = null; rest = null; grip = null; aside = null; pointed = null; moving = new Set(); attachedOver = undefined;
     chain = []; sides = new Set(); made = [];
+    clearMarks();
     clearTyping();
     state.value = IDLE;
   }
@@ -307,6 +326,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   function restart(): void {
     const kept = Object.fromEntries(spec!.steps.slice(0, first).map(s => [s.key, parts[s.key]]));
     step = first; points = {}; parts = kept; numbers = {}; chain = []; sides = new Set(); made = []; held = null; lock = null;
+    clearMarks();
     clearTyping();
     show();
   }
@@ -334,6 +354,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       if (chain.length > 3 && gap(end, chain[0]!) < 0.1) return restart();
       points = { [s.from]: end };
       held = null; lock = null;
+      clearMarks();
       clearTyping();
       return show();
     }
@@ -350,6 +371,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       points = {}; numbers = {}; parts = { [lead.key]: next };
       if (selection.length && r.created[0]) selection = [r.created[0].id];
       step = 1; held = null; typing = null; active = 0; fixed = typedLast;
+      clearMarks();
       return show();
     }
     restart();
@@ -394,11 +416,12 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       if (!p) { refusal = no('not-found', `Nothing here fits. ${s.prompt}`); return show(); }
       parts[s.key] = p;
     }
-    if (step < spec.steps.length - 1) { step++; held = null; lock = null; clearTyping(); return show(); }
+    if (step < spec.steps.length - 1) { step++; held = null; lock = null; clearDwell(); clearTyping(); return show(); }
     finish({ ...known(at), points: { ...points }, parts: { ...parts }, numbers: { ...numbers } });
   }
 
   function back(): void {
+    if (hoverMarks.length) { clearMarks(); return show(); }
     if (typing !== null || Object.keys(fixed).length) { clearTyping(); return show(); }
     if ((spec!.then === 'chain' || now()?.many) && chain.length) return restart();
     if (now()?.corners && chain.length > (grip ? 1 : 0)) { chain.pop(); return show(); }
@@ -445,6 +468,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       if (step === spec.steps.length) return finish(known(null));
       let ready = false;
       stopWatching = session()?.picked.subscribe(() => { if (ready && spec) show(); }) ?? null;
+      stopSnapWatch = session()?.snapOn.subscribe(on => { if (!on) { clearMarks(); if (ready && spec) show(); } }) ?? null;
       ready = true;
       show();
     },
@@ -460,6 +484,22 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       if (rest && gap(p, rest.at) > rest.r) rest = null;
       pointer = rest?.as ?? p;
       refusal = null;
+      if (s?.ask === 'point' && !still() && (session()?.snapOn.value ?? true)) {
+        if (!dwellAt || gap(pointer, dwellAt) > radius() * 0.4) {
+          clearDwell();
+          dwellAt = pointer;
+          dwellTimer = setTimeout(() => {
+            dwellTimer = undefined;
+            if (!spec || !pointer || now()?.ask !== 'point' || !(session()?.snapOn.value ?? true)) return;
+            const m = markAt(pointer, radius(), look, [...moving]);
+            if (!m) return;
+            const i = hoverMarks.findIndex(x => sameMark(x, m));
+            if (i >= 0) hoverMarks.splice(i, 1);
+            else { hoverMarks.push(m); if (hoverMarks.length > 3) hoverMarks.shift(); }
+            show();
+          }, dwellMs);
+        }
+      } else clearDwell();
       soon();
     },
     click,

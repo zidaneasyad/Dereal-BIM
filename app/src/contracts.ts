@@ -1272,15 +1272,23 @@ export interface ToolState {
   readonly snap: SnapHit | null;
   /** Points clicked so far in a step with many points. */
   readonly marks?: readonly Pt[];
+  /** Hover-alignment marks kept while drawing or moving. */
+  readonly hoverMarks?: readonly SnapMark[];
   readonly preview: DeriveApi | null;
   readonly refusal: Refusal | null;
 }
 
+export type SnapMark =
+  | { readonly what: 'point'; readonly at: Pt; readonly dirs?: readonly Vec[] }
+  | { readonly what: 'line'; readonly line: Piece };
 export interface SnapHit {
   readonly at: Pt;
   readonly kind: 'end' | 'corner' | 'middle' | 'centre' | 'crossing' | 'edge' | 'guide' | 'horizontal' | 'vertical' | 'diagonal' | 'parallel' | 'perpendicular' | 'locked';
   readonly of?: PartRef;
   readonly guide?: Piece;
+  readonly guides?: readonly Piece[];
+  readonly label?: string;
+  readonly lookAt?: Pt;
 }
 export interface SnapApi {
   /** radius is in mm at the current zoom. Point beats crossing beats line beats direction. */
@@ -1293,6 +1301,8 @@ export interface SnapOptions {
   readonly lastDirection: Vec | null;
   /** More directions to catch, such as those of the two sides at a corner. */
   readonly along?: readonly Vec[];
+  readonly marks?: readonly SnapMark[];
+  readonly prefer?: SnapHit | null;
 }
 export interface HitApi {
   /** Everything under the point, best first: handle, edge, body. Tab walks through the list. */

@@ -297,7 +297,10 @@ export function Stage() {
     requestAnimationFrame(() => setTimeout(() => ('requestIdleCallback' in window ? requestIdleCallback(soon, { timeout: 4000 }) : soon()), 200));
     effect(() => { if (viewName.value === '3d' || viewName.value === 'iso') load3d(solid.current!, top.current!); });
     // Shift alone, with the mouse at rest, already shows what the next movement does.
-    for (const k of ['keydown', 'keyup'] as const) addEventListener(k, (e) => { if (held && e.key === 'Shift') box.current!.classList.toggle('turn', turns(e)); });
+    for (const k of ['keydown', 'keyup'] as const) addEventListener(k, (e) => {
+      if (held && e.key === 'Shift') box.current!.classList.toggle('turn', turns(e));
+      else if (toolId.value && !onSheet.value && mouse.over && e.key === 'Shift') follow(e.shiftKey);
+    });
     // A tool that starts, or a view that moves under a resting mouse, aims at where the mouse is now.
     effect(() => { live(session.view).value; if (toolId.value && !onSheet.value && mouse.over && !held) untracked(() => follow(false)); });
     // When an action ends, or the selection changes, the resting mouse shows what the next click does.

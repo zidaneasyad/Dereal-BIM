@@ -429,10 +429,19 @@ function paintOver() {
   }
   const at = state.snap?.at ?? last;
   if (at && Math.abs(plane - level) > 1) shadow(at, plane);
-  if (state.snap?.guide) line(1, p.accent, [3, 4], ...bent(state.snap.guide, () => plane));
+  for (const m of state.hoverMarks ?? []) {
+    if (m.what === 'line') { ctx.globalAlpha = 0.55; line(1.5, p.accent, [4, 4], ...bent(m.line, () => plane)); ctx.globalAlpha = 1; }
+    else { const ms = toScreen(at3(m.at, plane)); if (ms) { ctx.strokeStyle = p.accent; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(ms[0], ms[1], 6, 0, Math.PI * 2); ctx.stroke(); } }
+  }
+  const snapGuides = state.snap?.guides ?? (state.snap?.guide ? [state.snap.guide] : []);
+  for (const sg of snapGuides) line(1, p.accent, [2, 4], ...bent(sg, () => plane));
+  if (state.snap?.lookAt) {
+    const ls = toScreen(at3(state.snap.lookAt, plane));
+    if (ls) { ctx.strokeStyle = p.accent; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(ls[0], ls[1], 5, 0, Math.PI * 2); ctx.moveTo(ls[0] - 3, ls[1]); ctx.lineTo(ls[0] + 3, ls[1]); ctx.moveTo(ls[0], ls[1] - 3); ctx.lineTo(ls[0], ls[1] + 3); ctx.stroke(); }
+  }
   for (const m of state.marks ?? []) { const s = toScreen(at3(m, plane)); if (s) marker(ctx, p, s[0], s[1], null, false); }
   const s = state.snap && toScreen(at3(state.snap.at, plane));
-  if (s) marker(ctx, p, s[0], s[1], state.snap!.kind, false);
+  if (s) marker(ctx, p, s[0], s[1], state.snap!.label ?? state.snap!.kind, false);
 }
 
 /** Shows what a click takes, over the picture. */

@@ -70,7 +70,10 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
   const pictures = new Map<string, Picture>();
   /** Where the drawing was taken hold of, and the sheet as it would be after letting go here. */
   let grip: Pt | null = null, preview: SheetRecord | null = null;
-  let drag: Drag | null = null, ghost: Rect | null = null, lines: { x?: Mm; y?: Mm } = {}, pointer: Pt | null = null;
+  let drag: Drag | null = null, ghost: Rect | null = null, lines: { x?: Mm; y?: Mm } = {}, pointer: Pt | null = null, shiftHeld = false;
+  let marks: Pt[] = [], dwellTimer: ReturnType<typeof setTimeout> | undefined, dwellAt: Pt | null = null;
+  const clearDwell = () => { if (dwellTimer !== undefined) { clearTimeout(dwellTimer); dwellTimer = undefined; } dwellAt = null; };
+  const clearMarks = () => { clearDwell(); marks = []; };
   let frame = 0, ops: { of: string; list: Op[] } | null = null, baseDue = true;
   let glowKey: string | null = null, glowTimer = 0;
   const flash = (key: string | null) => {
@@ -156,6 +159,11 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     if (lines.y !== undefined) { ctx.moveTo(px, lines.y); ctx.lineTo(px + pw, lines.y); }
     ctx.stroke();
     ctx.setLineDash([]);
+    for (const m of marks) {
+      ctx.beginPath();
+      ctx.arc(m[0], m[1], 6 * mmpp, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     if (grip && pointer) {
       ctx.beginPath();
       ctx.moveTo(...grip);
@@ -185,15 +193,16 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
 
   // ───────────── snapping
 
-  /** Margins, the middle and the other frames' edges and middles. */
+  /** Margins, the middle, hover marks, and the other frames' edges and middles. */
   function targets(s: SheetRecord, axis: 0 | 1, not: string | null): Mm[] {
     const [ax, ay, aw, ah] = drawingArea(s), from = axis ? ay : ax, size = axis ? ah : aw;
-    return [from, from + size / 2, from + size, ...s.placed.filter(p => p.key !== not).flatMap(p => [p.at[axis], p.at[axis] + p.size[axis] / 2, p.at[axis] + p.size[axis]])];
+    return [from, from + size / 2, from + size, ...marks.map(m => m[axis]), ...s.placed.filter(p => p.key !== not).flatMap(p => [p.at[axis], p.at[axis] + p.size[axis] / 2, p.at[axis] + p.size[axis]])];
   }
   /** How far to shift so that one of `marks` lands on a target, and where the line is. */
-  function snap(s: SheetRecord, axis: 0 | 1, not: string | null, marks: readonly Mm[]): [by: Mm, line?: Mm] {
+  function snap(s: SheetRecord, axis: 0 | 1, not: string | null, pts: readonly Mm[]): [by: Mm, line?: Mm] {
+    if (!session.snapOn.value) return [0];
     let by = 0, line: Mm | undefined, near = 7 * session.view.value.mmPerPixel;
-    for (const t of targets(s, axis, not)) for (const m of marks) if (Math.abs(t - m) < near) { near = Math.abs(t - m); by = t - m; line = t; }
+    for (const t of targets(s, axis, not)) for (const m of pts) if (Math.abs(t - m) < near) { near = Math.abs(t - m); by = t - m; line = t; }
     return [by, line];
   }
   function moved(s: SheetRecord, key: string | null, x: Mm, y: Mm, w: Mm, h: Mm): Rect {
@@ -208,7 +217,8 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
       const { size: [w, h] } = defaultFrame(app, s, view);
       ghost = moved(s, null, at[0] - w / 2, at[1] - h / 2, w, h);
     } else if (drag) {
-      const [x, y, w, h] = drag.start, dx = at[0] - drag.from[0], dy = at[1] - drag.from[1];
+      let [x, y, w, h] = drag.start, dx = at[0] - drag.from[0], dy = at[1] - drag.from[1];
+      if (!drag.hx && !drag.hy && shiftHeld) { if (Math.abs(dx) >= Math.abs(dy)) dy = 0; else dx = 0; }
       if (!drag.hx && !drag.hy) ghost = moved(s, drag.key, x + dx, y + dy, w, h);
       else {
         const side = (axis: 0 | 1, from: Mm, size: Mm, which: number, by: Mm): [Mm, Mm, Mm?] => {
@@ -225,7 +235,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     ask(false);
   }
 
-  function drop(): void { const was = !!preview; grip = null; preview = null; panning.value = false; ask(was); }
+  function drop(): void { const was = !!preview; grip = null; preview = null; panning.value = false; clearMarks(); ask(was); }
   function stop(): void { drag = null; ghost = null; lines = {}; placing.value = null; drop(); }
 
   /** The chosen frame's drawing slid from where it was taken hold of to here. */
@@ -287,7 +297,8 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     // An open menu, list or the settings take Esc first.
     if (!s || menu.value || gear.value || context.value?.isOpenContext() || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const remove = e.key === 'Delete' || (e.key === 'Backspace' && !!chosen.value);
-    if (e.key === 'Escape' && (drag || placing.value || panning.value)) stop();
+    if (e.key === 'Escape' && marks.length) clearMarks(), ask(false);
+    else if (e.key === 'Escape' && (drag || placing.value || panning.value)) stop();
     else if (e.key === 'Escape' && chosen.value) chosen.value = null;
     else if (remove) {
       const key = chosen.value;
@@ -334,6 +345,9 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     if (open && !app.store.get(open)) { session.setStage({ at: 'model' }); if (modelView) session.setView(modelView); }
     ask();
   });
+  addEventListener('keydown', e => { if (e.key === 'Shift') { shiftHeld = true; const s = sheet(); if (s && pointer && drag) follow(s, pointer); } });
+  addEventListener('keyup', e => { if (e.key === 'Shift') { shiftHeld = false; const s = sheet(); if (s && pointer && drag) follow(s, pointer); } });
+  session.snapOn.subscribe(on => { if (!on) { clearMarks(); lines = {}; ask(false); } });
   dark.addEventListener('change', () => ask());
   // After the drawing's own observer has resized the canvases.
   new ResizeObserver(() => { baseDue = true; render(); }).observe(base);
@@ -349,7 +363,31 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
         // A 3D picture is only taken again once it is let go.
         if (to && isFlat(app.store.get(to.p.view) as ViewRecord)) preview = { ...s, placed: s.placed.map(x => (x === to.p ? { ...x, centre: to.centre } : x)) };
         ask(!!preview);
-      } else if (s && (drag || placing.value)) follow(s, at);
+      } else if (s && (drag || placing.value)) {
+        if (session.snapOn.value) {
+          const r = 7 * session.view.value.mmPerPixel;
+          if (!dwellAt || Math.hypot(at[0] - dwellAt[0], at[1] - dwellAt[1]) > r * 0.4) {
+            clearDwell();
+            dwellAt = at;
+            dwellTimer = setTimeout(() => {
+              dwellTimer = undefined;
+              const cur = sheet();
+              if (!cur || (!drag && !placing.value) || !session.snapOn.value) return;
+              let best: Pt | null = null, d = r;
+              for (const p of cur.placed) if (p.key !== drag?.key) for (const cx of [p.at[0], p.at[0] + p.size[0]]) for (const cy of [p.at[1], p.at[1] + p.size[1]]) {
+                const dist = Math.hypot(at[0] - cx, at[1] - cy);
+                if (dist < d) { d = dist; best = [cx, cy]; }
+              }
+              if (!best) return;
+              const i = marks.findIndex(m => Math.hypot(m[0] - best![0], m[1] - best![1]) < 1);
+              if (i >= 0) marks.splice(i, 1);
+              else { marks.push(best); if (marks.length > 3) marks.shift(); }
+              ask(false);
+            }, 250);
+          }
+        } else clearMarks();
+        follow(s, at);
+      }
     },
   };
 }

@@ -420,9 +420,21 @@ export function createCanvas(app: App): Canvas {
       ctx.lineWidth = 3.5 * mpp;
       ctx.stroke(toPath2D(commands([line])));
     }
-    if (state.snap?.guide) {
+    for (const m of state.hoverMarks ?? []) {
+      if (m.what !== 'line') continue;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1.5 * mpp;
+      ctx.setLineDash([4 * mpp, 4 * mpp]);
+      ctx.stroke(toPath2D(commands([m.line])));
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+    }
+    const snapGuides = state.snap?.guides ?? (state.snap?.guide ? [state.snap.guide] : []);
+    if (snapGuides.length) {
       ctx.lineWidth = mpp;
-      dashed(toPath2D(commands([state.snap.guide])));
+      ctx.setLineDash([2 * mpp, 4 * mpp]);
+      for (const sg of snapGuides) ctx.stroke(toPath2D(commands([sg])));
+      ctx.setLineDash([]);
     }
 
     // Handles and the snap marker have a fixed size on screen.
@@ -453,8 +465,26 @@ export function createCanvas(app: App): Canvas {
       }
     }
 
+    for (const m of state.hoverMarks ?? []) {
+      if (m.what !== 'point') continue;
+      ctx.strokeStyle = p.accent;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(X(m.at[0]), Y(m.at[1]), 6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (state.snap?.lookAt) {
+      const lx = X(state.snap.lookAt[0]), ly = Y(state.snap.lookAt[1]);
+      ctx.strokeStyle = p.accent;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 5, 0, Math.PI * 2);
+      ctx.moveTo(lx - 3, ly); ctx.lineTo(lx + 3, ly);
+      ctx.moveTo(lx, ly - 3); ctx.lineTo(lx, ly + 3);
+      ctx.stroke();
+    }
     for (const m of state.marks ?? []) marker(ctx, p, X(m[0]), Y(m[1]), null, false);
-    if (state.tool && state.snap) marker(ctx, p, X(state.snap.at[0]), Y(state.snap.at[1]), state.snap.kind, false);
+    if (state.tool && state.snap) marker(ctx, p, X(state.snap.at[0]), Y(state.snap.at[1]), state.snap.label ?? state.snap.kind, false);
   }
 
   function sharpen(): void { sharpTimer = 0; still = null; dirty = 'all'; drawn = null; liveDue = true; ask(); }
