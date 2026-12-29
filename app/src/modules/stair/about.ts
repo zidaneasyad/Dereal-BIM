@@ -1,0 +1,46 @@
+import type { ModuleAbout } from '../../contracts';
+
+const about: ModuleAbout = {
+  title: 'Stair',
+  summary: 'Straight, L, or U stair with landings or winders that can open the floor above.',
+  settings: {
+    base: { means: 'Bottom offset above home story in mm.', example: 0 },
+    height: { means: 'Total rise in mm (0 reaches next floor).', example: 0 },
+    ref: { means: 'Reference edge along path: left, centre, or right.', example: 'centre' },
+    ends: { means: 'Which end is bottom and which is top.', example: ['bottom', 'top'] },
+    width: { means: 'Stair width in mm.', example: 1000 },
+    riser: { means: 'Preferred riser height in mm.', example: 175 },
+    lockRisers: { means: 'Fixed riser count (0 calculates automatically).', example: 0 },
+    tread: { means: 'Tread depth in mm.', example: 280 },
+    fit: { means: 'Keep tread depth or stretch to fit drawn length.', example: 'keep tread' },
+    turn: { means: 'Corner treatment: landing or winders.', example: 'landing' },
+    winders: { means: 'Number of winder steps at a turn.', example: 3 },
+    firstFlight: { means: 'Risers in the first flight (0 splits automatically).', example: 0 },
+    nosing: { means: 'Tread nosing overhang in mm.', example: 0 },
+    turnsTo: { means: 'Turn direction for U-stair tool.', example: 'left' },
+    gap: { means: 'Well gap between U-stair flights in mm.', example: 100 },
+    structure: { means: 'Material type: concrete, steel, or wood.', example: 'concrete' },
+    waist: { means: 'Concrete waist slab thickness in mm.', example: 150 },
+    finish: { means: 'Finish layer thickness in mm.', example: 0 },
+    finishMaterial: { means: 'Finish material id.', example: 'm-keramik' },
+    treadThickness: { means: 'Wood/steel tread thickness in mm.', example: 40 },
+    treadMaterial: { means: 'Tread material id.', example: 'm-kayu' },
+    opensFloor: { means: 'Cut a stairwell hole in the slab above.', example: true },
+    headroom: { means: 'Minimum headroom clearance in mm.', example: 2000 },
+    text: { means: 'Plan annotation detail.', example: 'steps, size, 2R+T' },
+    numbers: { means: 'Show step numbers in plan.', example: false },
+  },
+  parts: { 'end.start': 'Start end.', 'end.end': 'End end.' },
+  commands: {
+    'stair.draw': {
+      does: 'Draws a stair along a 2, 3, or 4 point path.',
+      args: { path: 'Walk line points in mm.', layer: 'Layer id or name.', story: 'Story id or name.', set: 'Settings overrides.' },
+      example: { cmd: 'stair.draw', args: { path: [[0, 0], [0, 3000]] } },
+    },
+    'stair.flip': { does: 'Swaps bottom and top ends of stairs.', args: { els: 'Stair ids.' }, example: { cmd: 'stair.flip', args: { els: 'st1' } } },
+    'stair.turn': { does: 'Switches turn style between landing and winders.', args: { els: 'Stair ids.', to: 'landing or winders.' }, example: { cmd: 'stair.turn', args: { els: 'st1', to: 'winders' } } },
+    'stair.fit': { does: 'Switches between keeping tread depth and fitting length.', args: { els: 'Stair ids.', on: 'Boolean.' }, example: { cmd: 'stair.fit', args: { els: 'st1', on: true } } },
+    'stair.split': { does: 'Sets number of risers in the first flight.', args: { els: 'Stair ids.', risers: 'Riser count.' }, example: { cmd: 'stair.split', args: { els: 'st1', risers: 10 } } },
+  },
+};
+export default about;
