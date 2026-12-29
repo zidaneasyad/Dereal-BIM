@@ -9,6 +9,7 @@ import { offset, split, trim } from '../edit/cut';
 import { addCorner, chamferCorner, curveEdge, heightChange, removeCorner, roundCorner } from '../edit/corners';
 import { stretch } from '../edit/stretch';
 import { createTransform, elementsOf, layerOf, lengthOf, nameOf, no, show } from '../edit/transform';
+import { heightCommands } from '../edit/height';
 import { sharedCommands } from './list';
 
 /** Everything a command, a snap or a pick may read of one store. */
@@ -243,6 +244,6 @@ export function createCommands(store: Store, derive: DeriveApi, host: ModuleHost
       return refused ? fail(refused) : { ok: true, rev: store.rev, dry: false, created: [], changed: [], followed: [], removed: [], newIssues: [], solved: [] };
     },
   };
-  for (const c of [...sharedCommands({ look: base, run, setStyle }), ...[...host.modules.values()].flatMap(m => m.commands), ...extra]) specs.set(c.name, c);
+  for (const c of [...sharedCommands({ look: base, run, setStyle }), ...heightCommands, ...[...host.modules.values()].flatMap(m => m.commands), ...extra]) specs.set(c.name, c);
   return api;
 }

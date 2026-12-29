@@ -69,11 +69,16 @@ function outline(faces: readonly Flat[]): { at: number[]; id: Id }[] {
   const out: { at: number[]; id: Id }[] = [];
   // A sloped top that meets the bottom leaves no face there, only an edge.
   for (const f of faces) if (f.t0 - f.b0 < 0.1 && f.t1 - f.b1 < 0.1) out.push({ at: [f.s0, f.b0, f.s1, f.b1], id: f.id });
-  let left: Run[] = [];
+  let left: Run[] = [], here: Flat[] = [], n = 0;
+  // From left to right: only faces that have begun and haven't ended are looked at, so a long row of walls stays quick.
+  const queue = [...faces].sort((a, b) => a.s0 - b.s0), smooth = faces.flatMap((f) => f.smooth).sort((a, b) => a - b);
+  let k0 = 0;
   for (let i = 0; i < xs.length; i++) {
     const x = xs[i]!, next = xs[i + 1], runs: Run[] = [];
     if (next !== undefined) {
-      const mid = (x + next) / 2, active = faces.filter((f) => f.s0 < mid && f.s1 > mid);
+      const mid = (x + next) / 2;
+      while (n < queue.length && queue[n]!.s0 < mid) here.push(queue[n++]!);
+      const active = here = here.filter((f) => f.s1 > mid);
       const levels = active.flatMap((f) => [(s: number) => along(f, f.b0, f.b1, s), (s: number) => along(f, f.t0, f.t1, s)]).sort((a, b) => a(mid) - b(mid));
       for (let k = 0; k + 1 < levels.length; k++) {
         const lo = levels[k]!, hi = levels[k + 1]!, z = (lo(mid) + hi(mid)) / 2;
@@ -93,7 +98,8 @@ function outline(faces: readonly Flat[]): { at: number[]; id: Id }[] {
         line(r.hi);
       });
     }
-    if (!faces.some((f) => f.smooth.some((s) => Math.abs(s - x) < 0.1))) {
+    while (k0 < smooth.length && smooth[k0]! <= x - 0.1) k0++;
+    if (!(smooth[k0]! < x + 0.1)) {
       const zs = [...left, ...runs].flatMap((r) => [r.lo(x), r.hi(x)]).sort((a, b) => a - b);
       for (let k = 0; k + 1 < zs.length; k++) {
         const z0 = zs[k]!, z1 = zs[k + 1]!, z = (z0 + z1) / 2;

@@ -42,7 +42,7 @@ const spec: ModuleSpec = {
     { key: 'profile', type: 'choice', choices: ['rectangular', 'round'], initial: 'rectangular', group: 'shape' },
     { key: 'width', type: 'mm', initial: 300, min: 50, max: 5000, group: 'shape' },
     { key: 'depth', type: 'mm', initial: 300, min: 50, max: 5000, group: 'shape' },
-    { key: 'height', type: 'mm', initial: 3500, min: 1, max: 30000, group: 'shape' },
+    { key: 'height', type: 'mm', initial: 3500, min: 1, max: 30000, group: 'shape', rises: true },
     { key: 'material', type: 'material', initial: 'm-beton', group: 'build-up' },
     { key: 'plaster', type: 'mm', initial: 0, min: 0, max: 100, group: 'build-up' },
   ],

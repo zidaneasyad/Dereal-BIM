@@ -1,6 +1,6 @@
 import { computed } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { ElementRecord, Grip } from '../contracts';
+import type { ElementRecord, Grip, ToolSpec } from '../contracts';
 import { spotOf } from '../core/edit/stretch';
 import { Icon } from './icons';
 import { mouse, screenOf, seat } from './stage';
@@ -8,7 +8,9 @@ import { app, call, has, human, live, onSheet, palette, run, session, size } fro
 import { allItems, quickCommands, runQuick, stop, takeUp, wayOf } from './tools';
 
 /** One icon. tool: goes on from the clicked spot. once: done at once, so stepping through with F passes it by. */
-interface Action { readonly name: string; readonly icon: string; readonly tool?: string; readonly keep?: true; readonly once?: true; run?(): void }
+export interface Action { readonly name: string; readonly icon: string; readonly tool?: string; readonly keep?: true; readonly once?: true; run?(): void; /** Its own tool for this spot. */ from?(g: Grip): { readonly spec: ToolSpec; readonly grip: Grip } | null }
+/** What the 3D part adds once it is there: more actions, and where a spot is on screen. */
+export const extras: { of?(g: Grip, plan: readonly Action[]): readonly Action[]; at?(g: Grip): readonly [number, number] | null } = {};
 
 const MOVE: Action = { name: 'Move', icon: 'move', tool: 'edit.move' }, COPY: Action = { name: 'Copy', icon: 'copy', tool: 'edit.move', keep: true };
 const CURVE: Action = { name: 'Curve this side', icon: 'arcm', tool: 'edit.curveEdge.curve' };
@@ -25,7 +27,8 @@ function jointHere(el: ElementRecord, i: 0 | 1, met: boolean): Action[] {
   return apart || (met && has(cmd)) ? [{ name: apart ? 'Join' : 'Leave apart', icon: apart ? 'corner' : 'split', run: () => { run(call(cmd, { el: el.id, end: i ? 'end' : 'start', do: apart ? 'auto' : 'apart' })); } }] : [];
 }
 /** What this spot allows. The first one runs at once. */
-export function actionsAt(g: Grip): readonly Action[] {
+export const actionsAt = (g: Grip): readonly Action[] => (g.z !== undefined && extras.of ? extras.of(g, inPlace(g)) : inPlace(g));
+function inPlace(g: Grip): readonly Action[] {
   const el = app.store.element(g.id);
   if (!el) return [];
   const { base } = el.shape, area = base === 'area', rule = app.host.modules.get(el.k)?.shapeRule;
@@ -46,25 +49,25 @@ export function actionsAt(g: Grip): readonly Action[] {
     ...(base === 'hole' ? [{ name: 'Move along', icon: 'move', tool: 'edit.stretch' }, COPY] : [MOVE, COPY, { name: 'Rotate', icon: 'rotate', tool: 'edit.rotate' }, { name: 'Mirror', icon: 'mirror', tool: 'edit.mirror' }]),
     ...(area ? AREA.filter(specOf) : []),
     // What its own tool can do to an element that is there, such as cutting a hole in this floor.
-    ...allItems().flatMap((i) => (i.draws && i.id === el.k ? i.specs.filter((s) => s.steps[0]?.ask === 'element' && s.steps[0].only).map((s): Action => ({ name: human(s.mode ?? i.name), icon: 'opening', tool: s.id })) : [])),
+    ...allItems().flatMap((i) => (i.draws && i.id === el.k ? i.specs.filter((s) => s.steps[0]?.ask === 'element' && s.steps[0].only?.base?.includes(base)).map((s): Action => ({ name: human(s.mode ?? i.name), icon: 'opening', tool: s.id })) : [])),
     ...quickCommands(el.k).filter((c) => c.name !== (app.resolve(el).set.followWalls === 'off' ? 'slab.detach' : 'slab.attach')).slice(0, 3).map((c): Action => ({ name: QUICK[c.name]?.[0] ?? human(c.name.replace(/^.*\./, '')), icon: QUICK[c.name]?.[1] ?? 'flip', run: () => runQuick(c.name, [el.id]) })),
   ];
 }
 function act(a: Action, g: Grip) {
-  const spec = specOf(a);
+  const own = a.from?.(g), spec = own ? own.spec : specOf(a);
   if (a.run) { stop(); a.run(); }
-  else if (spec) takeUp(g, spec, a.name, !!a.keep);
+  else if (spec) takeUp(g, spec, a.name, !!a.keep, own?.grip);
 }
 /** A click on something selected acts at once. */
 export function begin(g: Grip) { const [first] = actionsAt(g); if (first) act(first, g); }
 
 const list = computed(() => (palette.value ? actionsAt(palette.value.grip) : []));
-/** F: the next action from the same spot. */
-export function nextAction(): boolean {
-  const p = palette.value, all = list.value.filter((a) => a.tool && !a.once);
-  if (!p) return false;
-  act(all[(all.findIndex((a) => a.name === p.now) + 1) % all.length]!, p.grip);
-  return true;
+/** F: the next action from the same spot. V, in 3D: flat, or up and down. False when none is running. */
+export function nextAction(turn: boolean): boolean {
+  const p = palette.value, all = list.value.filter((a) => a.tool && !a.once), at = all.findIndex((a) => a.name === p?.now), up = (a: Action | undefined) => a?.icon === 'updown';
+  const next = turn ? all.find((a) => up(a) !== up(all[at])) : all[(at + 1) % all.length];
+  if (p && next && (!turn || p.grip.z !== undefined)) act(next, p.grip);
+  return !!p;
 }
 
 let el: HTMLElement | null = null, aside: Grip | null = null;
@@ -106,6 +109,6 @@ export function Palette() {
   useLayoutEffect(() => { el = ref.current; place(); });
   if (!p || onSheet.value) return null;
   return <div ref={ref} id="pal" class="surface g2" role="toolbar" aria-label="Change here" onPointerEnter={(e) => crossing(e, false)} onPointerLeave={(e) => crossing(e, true)}>
-    {list.value.map((a) => <button key={a.name} class={a.name === p.now ? 'btn g2 lit' : 'btn g2'} aria-label={a.name} aria-pressed={a.name === p.now} data-tip={a.name} data-key={a.name === p.now ? 'F: next' : undefined} onClick={() => act(a, p.grip)}><Icon name={a.icon} /></button>)}
+    {list.value.map((a) => <button key={a.name} class={a.name === p.now ? 'btn g2 lit' : 'btn g2'} aria-label={a.name} aria-pressed={a.name === p.now} data-tip={a.name} data-key={a.icon === 'updown' ? 'V' : a.name === p.now ? 'F: next' : undefined} onClick={() => act(a, p.grip)}><Icon name={a.icon} /></button>)}
   </div>;
 }

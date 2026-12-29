@@ -9,7 +9,7 @@ import { boxOf } from '../../core/geo/region';
 import { ensureDefaults } from '../../library/start';
 
 const KIND = 'beam';
-const LEVEL: SettingDef = { key: 'level', type: 'mm', initial: 3500, min: -30000, max: 30000, group: 'position' };
+const LEVEL: SettingDef = { key: 'level', type: 'mm', initial: 3500, min: -30000, max: 30000, group: 'position', rises: true };
 type Z = readonly [top: number, bottom: number];
 /** A stretch of one segment over which top and bottom run evenly. f0, f1: fractions of the segment. */
 interface Run { readonly k: number; readonly f0: number; readonly f1: number; readonly z0: Z; readonly z1: Z }
@@ -84,7 +84,7 @@ function strip(g: ReturnType<typeof shapeOf>, right: number, left: number, z: (a
 }
 
 const spec: ModuleSpec = {
-  kind: KIND, version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true }, idPrefix: 'bm', labelPrefix: 'B', defaultLayer: 'l-balok',
+  kind: KIND, version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true, heights: true }, idPrefix: 'bm', labelPrefix: 'B', defaultLayer: 'l-balok',
   offers: ['axis', 'section', 'volume'],
   settings: [
     { key: 'ref', type: 'choice', choices: ['left', 'centre', 'right'], initial: 'centre', group: 'position' },
@@ -92,7 +92,7 @@ const spec: ModuleSpec = {
     LEVEL,
     { key: 'profile', type: 'choice', choices: ['rectangle', 'I'], initial: 'rectangle', group: 'shape' },
     { key: 'width', type: 'mm', initial: 200, min: 20, max: 5000, group: 'shape' },
-    { key: 'height', type: 'mm', initial: 400, min: 20, max: 5000, group: 'shape' },
+    { key: 'height', type: 'mm', initial: 400, min: 20, max: 5000, group: 'shape', rises: true },
     { key: 'web', type: 'mm', initial: 8, min: 1, max: 500, group: 'shape' },
     { key: 'flange', type: 'mm', initial: 13, min: 1, max: 500, group: 'shape' },
     { key: 'material', type: 'material', initial: 'm-beton', group: 'build-up' },

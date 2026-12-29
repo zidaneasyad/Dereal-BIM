@@ -46,6 +46,7 @@ const PATHS: Record<string, string> = {
   round: '<path class="l" d="M4 4h9M4 4v9"/><path class="h" d="M4 21v-2A15 15 0 0 1 19 4h2"/>',
   chamfer: '<path class="l" d="M4 4h9M4 4v9"/><path class="h" d="M4 21v-4L17 4h4"/>',
   push: '<path class="l" d="M4 20h16"/><path class="h" d="M4 13h16"/><path d="M12 10V3M9 6l3-3 3 3"/>',
+  updown: '<path class="l" d="M4 21h16"/><path d="M12 3v14M8.5 6.5L12 3l3.5 3.5M8.5 13.5L12 17l3.5-3.5"/>',
   copy: '<rect class="l" x="3.5" y="8.5" width="12" height="12" rx="1.5"/><path class="h" d="M8.5 3.5h12v12"/>',
   slope: '<path class="h" d="M3.5 20V13L20.5 5v15z"/><path class="l" d="M3.5 5h9"/>',
   pick: '<path d="M11 7l6 6M4 16L15.7 4.3a1 1 0 0 1 1.4 0l2.6 2.6a1 1 0 0 1 0 1.4L8 20H4z"/>',

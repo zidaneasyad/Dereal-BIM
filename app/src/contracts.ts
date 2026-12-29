@@ -624,7 +624,7 @@ export interface ModuleSpec {
   readonly api: 1;
   readonly base: Shape['base'];
   /** Rules for the base shape. */
-  readonly shapeRule: { readonly segments?: 'one' | 'many'; readonly curved?: boolean };
+  readonly shapeRule: { readonly segments?: 'one' | 'many'; readonly curved?: boolean; /** Every point can have a height of its own. */ readonly heights?: true };
   readonly idPrefix: string;
   readonly labelPrefix: string;
   readonly defaultLayer: Id;
@@ -697,6 +697,8 @@ export interface SettingDef {
   readonly tool?: string;
   /** The other way round: only for a placed element, never while drawing one. */
   readonly placed?: true;
+  /** It moves the top or the bottom up and down, so in 3D it can be pulled there. */
+  readonly rises?: true;
 }
 export type ValueType =
   | 'mm' | 'deg' | 'number' | 'count' | 'choice' | 'yes-no' | 'text'
@@ -1161,9 +1163,11 @@ export interface ToolStep {
   readonly optional?: true;
   /** Any number of points on elements, until Enter, a second click on the last one, or a click beside everything. They come in chain and sides. */
   readonly many?: true;
+  /** The corners of an outline, each measured from the one before, until Enter, the first corner again or a second click on the last one. They come in chain. */
+  readonly corners?: true;
   readonly prompt: string;
 }
-export type TrackerField = 'length' | 'angle' | 'x' | 'y' | 'radius' | 'height' | 'width' | 'distance' | 'count' | 'spacing';
+export type TrackerField = 'level' | 'length' | 'angle' | 'x' | 'y' | 'radius' | 'height' | 'width' | 'distance' | 'count' | 'spacing';
 export interface ToolInput {
   readonly points: { readonly [key: string]: Pt | undefined };
   readonly parts: { readonly [key: string]: PartRef | undefined };

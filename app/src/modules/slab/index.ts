@@ -114,11 +114,11 @@ const spec: ModuleSpec = {
   kind: KIND, version: 1, api: 1, base: 'area', shapeRule: { curved: true }, idPrefix: 'sl', labelPrefix: 'SL', defaultLayer: 'l-pelat',
   typeFrom: { library: 'composite', first: 'c-lantai-120' }, offers: ['volume', 'faces', 'section'],
   settings: [
-    { key: 'level', type: 'mm', initial: 0, min: -30000, max: 30000, group: 'position' },
+    { key: 'level', type: 'mm', initial: 0, min: -30000, max: 30000, group: 'position', rises: true },
     FOLLOW,
     { key: 'roomEdge', type: 'choice', choices: ['inner face', 'core', 'outer face'], initial: 'inner face', group: 'shape', tool: 'slab.room' },
     // 0 = as thick as the composite.
-    { key: 'thickness', type: 'mm', initial: 0, min: 0, max: 2000, group: 'build-up' },
+    { key: 'thickness', type: 'mm', initial: 0, min: 0, max: 2000, group: 'build-up', rises: true },
     { key: 'pattern', type: 'choice', choices: ['none', '600', '400', '300'], initial: 'none', group: 'look' },
   ],
   place(el, ask) {

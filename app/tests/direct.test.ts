@@ -72,3 +72,21 @@ test('another action goes on from the same spot', () => {
   tools.key('Enter');
   expect(area(s!)[1]).toEqual([2500, 4300]);
 });
+
+test('one point of a beam goes up alone; a wall and a slab are pulled by the settings that say so', () => {
+  const { tools, session, add, store, derive } = open(), [b] = add('beam.draw', { path: [[0, 0], [4000, 0], [8000, 0]] });
+  add('edit.pointHeight', { part: `${b}:corner.1`, z: 4200 });
+  expect((store.element(b!)!.shape as PathShape).heights).toEqual([3500, 4200, 3500]);
+  add('edit.pointHeight', { part: `${b}:corner.1`, z: 3500 });
+  // A number asked in 3D comes from the pointer, and typing wins.
+  const spec = { id: 'x', command: 'edit.pointHeight', then: 'finish' as const, steps: [{ key: 'z', ask: 'number' as const, fields: ['level' as const], prompt: '' }],
+    calls: (k: any) => k.numbers.z === undefined ? null : [{ cmd: 'edit.pointHeight', args: { part: `${b}:end.end`, z: k.numbers.z } }] };
+  const grip = { id: b!, what: 'node' as const, part: 'end.end', at: [8000, 0] as Pt, by: [8000, 0] as Pt, z: 3500, value: 3500 };
+  session.select([b!], 'replace');
+  tools.start(spec, {}, grip);
+  tools.move([8000, 0], { shift: false, value: 3000 });
+  expect([tools.state.value.tracker[0]!.value, tools.state.value.preview!.of(b!)!.placed.offers.axis!.z]).toEqual([3000, [3500, 3500, 3000]]);
+  for (const k of '2800') tools.key(k);
+  tools.key('Enter');
+  expect(derive.of(b!)!.placed.offers.axis!.z).toEqual([3500, 3500, 2800]);
+});

@@ -46,14 +46,14 @@ export function gripAt(p: Pt, radius: Mm, look: ModelView, among: readonly Id[])
 }
 
 /** The answers a grip already gives to the first questions of a tool. */
-export function answers(spec: ToolSpec, g: Grip): Pick<ToolInput, 'points' | 'parts'> {
+export function answers(spec: ToolSpec, g: Grip): Pick<ToolInput, 'points' | 'parts' | 'chain'> {
   const [first] = spec.steps, points: Record<string, Pt> = {}, parts: Record<string, PartRef> = {};
   // Offsetting works on the whole outline; pushing is there for one side.
   if (first?.ask === 'part' || first?.ask === 'element') parts[first.key] = { el: g.id, ...(first.ask === 'part' && g.part && spec.command !== 'edit.offset' && { part: g.part }) };
   const at = spec.steps.find(s => s.ask === 'point');
   // Only a point that later ones are measured from. Any other one is the place that moves with the pointer.
   if (at && !at.from && spec.steps.some(s => s.from === at.key)) points[at.key] = g.at;
-  return { points, parts };
+  return { points, parts, chain: at?.corners ? [g.at] : [] };
 }
 
 /** What these carry with the pointer isn't something to snap to. */

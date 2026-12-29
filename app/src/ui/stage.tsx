@@ -11,7 +11,7 @@ import { createCanvas, type Canvas } from '../draw/canvas';
 import { createSheetCanvas } from '../sheet/canvas';
 import { paperSize } from '../sheet/paper';
 import { bands, sizes } from './docks';
-import { begin, clearWay, under } from './palette';
+import { begin, clearWay, extras, under } from './palette';
 import { panelShown } from './panel';
 import { app, boxFrom, gear, human, inPlan, layers, leave, live, onSheet, rev, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
 import { applyTo, itemOf, pickUp, focusWords } from './tools';
@@ -87,65 +87,26 @@ export function fit() {
 
 let canvas: Canvas | null = null, sheetCanvas: ReturnType<typeof createSheetCanvas> | null = null;
 
-let scene: SceneApi | null = null, loading: Promise<void> | null = null, asked = 0, shown = false, seen = new Map<Id, Derived | null>(), dirty = true;
-const ready = signal(false);
-function load3d(el: HTMLCanvasElement) {
+/** The 3D part, once it is there. */
+let space: typeof import('./space') | null = null, loading: Promise<void> | null = null;
+function load3d(el: HTMLCanvasElement, top: HTMLCanvasElement) {
   return loading ??= (async () => {
-    const s = (await import('../view3d/index')).scene;
-    await s.prepare(el);
-    scene = s;
-    ready.value = true;
+    const s = await import('./space');
+    await s.open(el, top);
+    space = s;
   })().catch((e) => { loading = null; console.error(e); });
 }
-const visible = (id: Id): Derived | null => {
-  const e = app.store.element(id), l = e && app.store.get(e.layer ?? app.host.modules.get(e.k)?.defaultLayer ?? '') as LayerRecord | undefined;
-  return e && !l?.hidden ? app.derive.of(id) : null;
-};
-/** Puts only the elements whose result changed on the scene's list. Neighbours at a joint are found this way too. */
-function refresh3d() {
-  const next = new Map<Id, Derived | null>(), stale: Id[] = [];
-  for (const r of app.store.project.records.values()) if ('shape' in r) next.set(r.id, visible(r.id));
-  for (const [id, d] of next) if (seen.get(id) !== d) stale.push(id);
-  for (const id of seen.keys()) if (!next.has(id)) stale.push(id);
-  seen = next;
-  if (stale.length) scene!.stale(stale);
-}
-function paint3d() {
-  asked = 0;
-  const v = session.view.value;
-  if (!scene || v.name === 'plan' || onSheet.value) return;
-  const ids = session.selection.value;
-  if (shown && !dirty) return scene.repaint(v, ids);
-  refresh3d();
-  const g = session.settings.get.bind(session.settings);
-  const how: SceneLook = {
-    sky: g('scene.sky'), skyColour: g('scene.skyColour'), ground: g('scene.ground'), groundColour: g('scene.groundColour'), groundLevel: g('scene.groundLevel'), shadows: g('scene.shadows'),
-    colourOf: (mat) => (app.store.get(mat) as MaterialRecord | undefined)?.colour ?? '#dddddd',
-  };
-  scene.show(v, ids, (id) => { const d = seen.get(id); return d ? { id, solids: d.built.offers.volume ?? [] } : null; }, how);
-  shown = true;
-  dirty = false;
-}
-function watch3d() {
-  effect(() => {
-    rev.value;
-    for (const k of ['scene.sky', 'scene.skyColour', 'scene.ground', 'scene.groundColour', 'scene.groundLevel', 'scene.shadows', 'theme'] as const) setting(k);
-    dirty = true;
-  });
-  app.store.onCommit((c) => { if ([...c.changes.values()].some((x) => (x.after ?? x.before)?.k === 'material')) seen = new Map(); });
-  effect(() => {
-    live(session.view).value; live(session.selection).value; rev.value; size.value; setting('theme'); setting('scene.sky'); setting('scene.skyColour'); setting('scene.ground');
-    setting('scene.groundColour'); setting('scene.groundLevel'); setting('scene.shadows');
-    if (!ready.value) return;
-    if (viewName.value === 'plan' || onSheet.value) { if (shown) { scene!.hide(); shown = false; } }
-    else if (!asked) asked = requestAnimationFrame(paint3d);
-  });
+/** Hands the pointer to the running tool. False when it points at nothing, such as the sky. */
+function follow(shift: boolean): boolean {
+  const p = inPlan.value && ground(mouse.x, mouse.y), a = p ? { p } : space?.aim(mouse.x, mouse.y);
+  if (a) app.tools.move(a.p, { shift, ...('value' in a && { value: a.value }) });
+  return !!a;
 }
 
 // ───────────── what is under the pointer
 
 const geo = { ...band, ...region };
-const model = (): ModelView => ({ store: app.store, derive: app.derive, modules: app.host.modules, geo, num } as unknown as ModelView);
+export const model = (): ModelView => ({ store: app.store, derive: app.derive, modules: app.host.modules, geo, num } as unknown as ModelView);
 export const mouse = { x: 0, y: 0, over: false, tab: 0 };
 /** Handles show only on what is selected, so for anything else they come last: a click takes what is seen under it. */
 const hits = (p: Pt, among: 'all' | readonly Id[] = 'all') => {
@@ -212,11 +173,12 @@ function press(e: PointerEvent) {
   const p = ground(e.clientX, e.clientY), twice = e.timeStamp - last.t < 380 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6;
   last = { t: e.timeStamp, x: e.clientX, y: e.clientY };
   if (onSheet.value) { if (p) sheetCanvas?.press(p, twice); return; }
-  if (toolId.value && p) { app.tools.move(p, { shift: e.shiftKey }); app.tools.click(); focusWords(); return; }
+  if (toolId.value) { if (follow(e.shiftKey)) { app.tools.click(); space?.settle(); focusWords(); } return; }
   if (viewName.value !== 'plan') {
-    const id = scene?.pick(e.clientX, e.clientY), now = session.selection.value;
-    if (gear.value) gear.value = false;
-    return session.select(id && (!now.length || e.shiftKey || session.suspended.value) ? [id] : [], e.shiftKey ? id ? 'toggle' : 'add' : 'replace');
+    const at = space?.over(e.clientX, e.clientY, e.shiftKey || e.altKey);
+    if (e.altKey) { if (at?.other) (e.ctrlKey ? applyTo : pickUp)(at.other); }
+    else if (at) take(at, e.shiftKey);
+    return;
   }
   if (!p) return;
   const from = boxFrom.value;
@@ -227,12 +189,16 @@ function press(e: PointerEvent) {
     return;
   }
   if (e.altKey) { const h = hits(p)[0]; if (h) (e.ctrlKey ? applyTo : pickUp)(h.id); return; }
-  const { grip, other } = aimAt(p, e.shiftKey);
+  if (!take(aimAt(p, e.shiftKey), e.shiftKey)) boxFrom.value = p;
+}
+/** False when there was nothing to take and nothing to let go. */
+function take({ grip, other }: ReturnType<typeof aimAt>, shift: boolean): boolean {
   if (gear.value && (grip || other)) gear.value = false;
   if (grip) { session.point(grip.id); begin(grip); }
-  else if (other) session.select([other], e.shiftKey ? 'toggle' : 'replace');
-  else if (session.selection.value.length && !e.shiftKey) session.select([], 'replace');
-  else boxFrom.value = p;
+  else if (other) session.select([other], shift ? 'toggle' : 'replace');
+  else if (session.selection.value.length && !shift) session.select([], 'replace');
+  else return false;
+  return true;
 }
 function move(e: PointerEvent) {
   mouse.x = e.clientX; mouse.y = e.clientY; mouse.over = true;
@@ -249,8 +215,7 @@ function move(e: PointerEvent) {
     return;
   }
   if (toolId.value) {
-    const p = ground(e.clientX, e.clientY);
-    if (p) app.tools.move(p, { shift: e.shiftKey });
+    follow(e.shiftKey);
     seatTracker();
     clearWay();
   } else if (boxFrom.value) drawBox();
@@ -258,11 +223,15 @@ function move(e: PointerEvent) {
 }
 /** Shows what a click would do: which element it takes, or which node, side or body of the selection it acts on. */
 function hover(shift: boolean) {
-  const p = inPlan.value && mouse.over && !toolId.value && !boxFrom.value && ground(mouse.x, mouse.y), { grip = null, other = null } = p ? aimAt(p, shift) : {};
-  canvas?.hover(other);
-  canvas?.grip(grip);
-  if (stage) stage.dataset.grip = grip ? grip.line ? across(grip) : grip.what : '';
+  const flat = inPlan.value, free = mouse.over && !toolId.value && !boxFrom.value && !onSheet.value && !held, p = free && flat && ground(mouse.x, mouse.y);
+  const { grip = null, other = null } = (p ? aimAt(p, shift) : free && !flat && space?.over(mouse.x, mouse.y, shift)) || {};
+  canvas?.hover(flat ? other : null);
+  canvas?.grip(flat ? grip : null);
+  if (!flat) space?.hover(grip, other);
+  if (stage) stage.dataset.grip = grip ? grip.what === 'top' || grip.what === 'base' ? 'ns' : grip.z !== undefined && grip.what === 'side' ? 'node' : grip.line ? across(grip) : grip.what : '';
 }
+/** After the picture has changed under a resting mouse. */
+export const hoverAgain = () => hover(false);
 /** The arrow that points the way a side can go. */
 function across({ line }: Grip): string {
   const { a, b } = line!, d = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI + 360) % 180;
@@ -288,23 +257,21 @@ export function Stage() {
     canvas.attach(base.current!, top.current!);
     sheetCanvas = createSheetCanvas(app, base.current!, top.current!);
     fit();
-    watch3d();
     box.current!.addEventListener('wheel', wheel, { passive: false });
     // 3D is fetched after the plan has painted, so the first switch is quick.
-    const soon = () => { load3d(solid.current!); };
+    const soon = () => { load3d(solid.current!, top.current!); };
     requestAnimationFrame(() => setTimeout(() => ('requestIdleCallback' in window ? requestIdleCallback(soon, { timeout: 4000 }) : soon()), 200));
-    effect(() => { if (viewName.value !== 'plan') load3d(solid.current!); });
+    effect(() => { if (viewName.value !== 'plan') load3d(solid.current!, top.current!); });
     // Shift alone, with the mouse at rest, already shows what the next movement does.
     for (const k of ['keydown', 'keyup'] as const) addEventListener(k, (e) => { if (held && e.key === 'Shift') box.current!.classList.toggle('turn', turns(e)); });
     // A tool that starts, or a view that moves under a resting mouse, aims at where the mouse is now.
-    effect(() => { live(session.view).value; if (toolId.value && inPlan.value && mouse.over && !held) { const p = ground(mouse.x, mouse.y); if (p) untracked(() => app.tools.move(p, { shift: false })); } });
+    effect(() => { live(session.view).value; if (toolId.value && !onSheet.value && mouse.over && !held) untracked(() => follow(false)); });
     // When an action ends, or the selection changes, the resting mouse shows what the next click does.
     effect(() => { toolId.value; live(session.selection).value; live(session.suspended).value; rev.value; untracked(() => hover(false)); });
     // A layout opens fitted.
     effect(() => { if (onSheet.value) queueMicrotask(fit); });
   }, []);
-  const flat = viewName.value === 'plan' || !!onSheet.value;
-  return <div ref={box} id="stage" class={flat && toolId.value ? 'drawing' : ''}
+  return <div ref={box} id="stage" class={toolId.value ? 'drawing' : ''}
     onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onPointerLeave={() => { mouse.over = false; hover(false); }} onContextMenu={(e) => e.preventDefault()}>
     <canvas ref={base} role="img" aria-label="Drawing" /><canvas ref={top} aria-hidden="true" /><canvas ref={solid} id="c3" role="img" aria-label="3D view" />
   </div>;
@@ -312,7 +279,7 @@ export function Stage() {
 
 // ───────────── what floats by the pointer
 
-export const screenOf = (g: Grip) => pixel(g.at);
+export const screenOf = (g: Grip) => (g.z !== undefined && extras.at?.(g)) || pixel(g.at);
 /** Beside a point, on the other side when a dock, the panel or an edge is in the way. */
 export function seat(el: HTMLElement, w: number, h: number, x: number, y: number, dx: number, dy: number) {
   const [W, H] = size.value, side = panelShown.value || gear.value ? setting('workspace.panelSide') : null, strip = sizes.value.panel + 24;
@@ -336,7 +303,7 @@ export function Tracker() {
   const ref = useRef<HTMLDivElement>(null), s = live(app.tools.state).value, fields = s.tracker;
   // Drawing explains itself; collecting points, or working on something that is there, needs a word.
   const plain = itemOf(s.tool)?.draws && !s.marks?.length && app.toolSpecs.find((t) => t.id === s.tool)?.steps[0]?.ask === 'point';
-  const words = s.refusal?.say ?? (fields.length || plain ? '' : s.prompt), on = inPlan.value && !!s.tool && (fields.length > 0 || !!words);
+  const words = s.refusal?.say ?? (fields.length || plain ? '' : s.prompt), on = !onSheet.value && !!s.tool && (fields.length > 0 || !!words);
   useLayoutEffect(() => {
     track.el = on ? ref.current : null;
     if (track.el) { track.w = track.el.offsetWidth; track.h = track.el.offsetHeight; seatTracker(); }

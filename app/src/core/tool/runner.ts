@@ -57,9 +57,10 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   let pointer: Pt | null = null, held: SnapHit | null = null, lock: Vec | null = null;
   let rest: { at: Pt; as: Pt; r: number } | null = null; // after a repeat with a typed distance, a resting pointer keeps to the same side
   let grip: Grip | null = null, pointed: number | null = null; // where the tool was taken up, and what the pointer says to a question for a number
+  let aside: Vec | null = null; // taken well beside the place that moves, such as a door beside its middle: it keeps that distance
   let moving = new Set<Id>(); // goes with the pointer, so it can't be snapped to
   let own = false, refusal: Refusal | null = null, stopWatching: (() => void) | null = null;
-  let shown: { key: string; rev: number; preview: DeriveApi | null; made: Id | undefined; refusal: Refusal | null } | null = null;
+  let shown: { key: string; rev: number; preview: DeriveApi | null; made: Id | undefined; same: boolean; refusal: Refusal | null } | null = null;
   let carrier: Host | null = null; // what an opening would sit in here
   /** Values used last, so a tool starts with what I typed the time before. */
   const last = new Map<string, number>();
@@ -71,10 +72,10 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   const settings = (): ToolInput['settings'] => session()?.picked.value ?? { set: {} };
   /** Until the pointer has left the place where it took something, nothing moves. */
   const still = () => !!grip && !!rest;
-  const slides = () => grip?.what === 'body' && store.element(grip.id)?.shape.base === 'hole';
   /** The place of a new node: measured from where it was taken. */
   const loose = (s: ToolStep | undefined) => (grip && s?.ask === 'point' && !s.from && !s.fields ? grip : null);
   const fieldsOf = (s: ToolStep | undefined): readonly TrackerField[] => {
+    if (s?.corners && !chain.length) return [];
     const all: readonly TrackerField[] = s?.fields ?? (loose(s) ? ['length', 'angle'] : []), p = s?.from ? parts[s.from] : undefined, el = p && store.element(p.el);
     // An edge only moves sideways and an opening along its host, so there is no angle to ask for.
     return el && (el.shape.base === 'hole' || spotOf(el, p.part)?.at === 'edge') ? all.filter(f => f !== 'angle') : all;
@@ -94,6 +95,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   }
   /** Where the tracker measures from. */
   function origin(s: ToolStep | undefined): Pt | null {
+    if (s?.corners) return chain.at(-1) ?? null;
     if (!s?.from) return loose(s)?.at ?? null;
     const p = points[s.from], part = parts[s.from], el = part && store.element(part.el), spot = el ? spotOf(el, part.part) : null;
     if (p || !el || !spot || spot.at === 'whole' || spot.at === 'edge') return p ?? null;
@@ -231,6 +233,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     const wall = hit.at(pointer, radius(), look, 'all').some(h => derive.of(h.id)?.placed.strip);
     return wall ? { at: pointer, side: true } : s ? { at, side: false } : null;
   }
+  /** On the first corner of an outline again, or on the last one. */
+  const closes = (at: Pt) => chain.length > 0 && Math.min(gap(at, chain[0]!), gap(at, chain.at(-1)!)) < 1;
   /** One wall is already two points. */
   const enough = () => chain.length > 1 || sides.size > 0;
   const toNext = () => { step++; held = null; lock = null; clearTyping(); show(); };
@@ -257,16 +261,16 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (!spec || !s) return;
     const { at, snap: marker } = aim(), typedNow = typed();
     let calls: readonly CommandCall[] | null = null;
-    if (!s.many && (pointer || s.ask === 'number')) calls = spec.calls(known(at), s.ask === 'point' ? at : null);
+    if (!s.many && (pointer || s.ask === 'number')) calls = spec.calls(known(at), s.ask === 'point' && !(s.corners && at && closes(at)) ? at : null);
     const key = calls ? JSON.stringify(calls) : '';
     // The same question at the same state of the drawing has the same answer.
     if (shown?.key !== key || shown.rev !== store.rev) {
       const r = calls && commands.preview(calls), quiet = r && !r.result.ok && r.result.refused === 'zero-size';
       if (moving.size && r?.result.ok) for (const x of [...r.result.changed, ...r.result.followed]) if (r.derive.of(x.id)?.placed !== derive.of(x.id)?.placed) moving.add(x.id);
-      shown = { key, rev: store.rev, preview: r?.result.ok ? r.derive : null, made: r?.result.ok ? r.result.created[0]?.id : undefined, refusal: r && !r.result.ok && !quiet ? r.result : null };
+      shown = { key, rev: store.rev, preview: r?.result.ok ? r.derive : null, made: r?.result.ok ? r.result.created[0]?.id : undefined, same: !!r?.result.ok && !!r.result.note, refusal: r && !r.result.ok && !quiet ? r.result : null };
     }
     state.value = {
-      tool: spec.id, step, prompt: s.prompt, snap: marker, ...(spec.steps[0]!.many && { marks: [...chain] }), preview: shown.preview, refusal: refusal ?? shown.refusal,
+      tool: spec.id, step, prompt: s.prompt, snap: marker, ...((spec.steps[0]!.many || s.corners) && { marks: [...chain] }), preview: shown.preview, refusal: refusal ?? shown.refusal,
       tracker: fieldsOf(s).map((field, i) => ({ field, value: measure(field, s, at), fixed: fixed[field] !== undefined || (i === active && !!typing && typedNow[field] !== undefined), typing: i === active ? typing : null })),
     };
   }
@@ -284,7 +288,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   const clearTyping = () => { fixed = {}; typing = null; active = 0; };
   function stop(): void {
     stopWatching?.();
-    stopWatching = null; spec = null; shown = null; refusal = null; held = null; lock = null; rest = null; grip = null; pointed = null; moving = new Set();
+    stopWatching = null; spec = null; shown = null; refusal = null; held = null; lock = null; rest = null; grip = null; aside = null; pointed = null; moving = new Set();
     chain = []; sides = new Set(); made = [];
     clearTyping();
     state.value = IDLE;
@@ -347,7 +351,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (!s) return stop();
     refusal = null;
     // Clicked again where it was taken: nothing was meant.
-    if (still() && CARRIES.includes(spec.command) && spec.command !== 'edit.addCorner' && !Object.keys(typed()).length) return stop();
+    show();
+    if (grip && (shown?.same || (still() && spec.command === 'edit.move')) && !Object.keys(typed()).length) return stop();
     if (s.many) {
       const m = mark(), last = chain.at(-1);
       if (enough() && (!m || (last && gap(last, m.at) <= radius() / 2))) return toNext();
@@ -356,6 +361,11 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       return show();
     }
     const { at } = aim();
+    if (s.corners) {
+      if (!at) return;
+      if (!closes(at)) { chain.push(at); held = null; lock = null; rest = null; clearTyping(); return show(); }
+      return chain.length > 2 ? finish(known(null)) : show();
+    }
     if (s.ask === 'point') {
       if (!at) { if (inHost(s)) { refusal = no('not-found', `There is nothing here it can sit in. ${s.prompt}`); show(); } return; }
       const v = typed();
@@ -381,6 +391,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   function back(): void {
     if (typing !== null || Object.keys(fixed).length) { clearTyping(); return show(); }
     if ((spec!.then === 'chain' || now()?.many) && chain.length) return restart();
+    if (now()?.corners && chain.length > (grip ? 1 : 0)) { chain.pop(); return show(); }
     if (step <= first) return stop();
     step--;
     const s = now()!;
@@ -406,8 +417,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       stop();
       spec = typeof tool === 'string' ? specs.find(s => s.id === tool) ?? null : tool;
       if (!spec) return;
-      const given0 = at && answers(spec, at);
-      points = { ...given0?.points, ...preset.points }; parts = { ...given0?.parts, ...preset.parts }; numbers = { ...preset.numbers };
+      const asked = at && answers(spec, at);
+      points = { ...asked?.points, ...preset.points }; parts = { ...asked?.parts, ...preset.parts }; chain = [...asked?.chain ?? []]; numbers = { ...preset.numbers };
       // A change made for one sort of shape is meant for the one that was clicked, not for everything that is selected with it.
       selection = preset.selection ?? (at && commands.specs.get(spec.command)?.on ? [at.id] : session()?.selection.value ?? []);
       const given = (s: ToolStep) => points[s.key] || parts[s.key] || numbers[s.key] !== undefined || (s.optional && selection.length > 0);
@@ -416,7 +427,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       if (at) {
         grip = at;
         pointer = at.at;
-        rest = { at: slides() ? at.at : at.by, as: at.at, r: radius() * 0.4 };
+        aside = gap(at.at, at.by) > radius() ? minus(at.at, at.by) : null;
+        rest = { at: aside ? at.at : at.by, as: at.at, r: radius() * 0.4 };
         // A copy leaves the original where it is, so that can be snapped to.
         if (CARRIES.includes(spec.command) && !settings().set.keep) moving = new Set(spec.command === 'edit.move' ? selection : [at.id]);
       }
@@ -429,8 +441,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     move(p, { shift, value }) {
       if (!spec) return;
       pointed = value ?? null;
-      // An opening keeps its distance to the pointer, so it doesn't jump when it is taken beside its middle.
-      if (slides()) p = [p[0] + grip!.at[0] - grip!.by[0], p[1] + grip!.at[1] - grip!.by[1]];
+      if (aside) p = plus(p, aside);
       const s = now(), from = origin(s);
       if (shift && !lock && from) {
         const at = state.value.snap?.at ?? pointer ?? p, d = minus(at, from), L = Math.hypot(...d);
@@ -453,11 +464,13 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
         if (typing && read(fields[active]!, typing) === null) { refusal = no('bad-argument', `"${typing}" isn't a number. Type something like 3000 or 3000/2.`); return show(); }
         if (typing !== null || Object.keys(fixed).length || s.ask === 'number') return click();
         if (s.many && enough()) return toNext();
+        if (s.corners) return chain.length > 2 ? finish(known(null)) : undefined;
         if (spec.then === 'chain' && chain.length) return restart();
         return step > first ? click() : stop();
       }
       if (k === 'Backspace') {
         if (typing) { typing = typing.slice(0, -1) || null; return show(); }
+        if (s.corners) return back();
         if (s.many) { const p = chain.pop(); if (p) sides.delete(p); return show(); }
         const m = made.at(-1);
         if (m && m.rev === store.rev) return void store.undo();
