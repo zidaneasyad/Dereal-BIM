@@ -690,6 +690,8 @@ export interface SettingDef {
   readonly choices?: readonly string[];
   /** 'end': the value is [atStart, atEnd]. 'side': [left, right]. Reverse, mirror and split then handle it without the module's help. */
   readonly per?: 'end' | 'side';
+  /** The value is an object by part name, such as { "edge.2": ... }. Mirror and plus and minus area then keep it at the right part, and it isn't copied to other elements. */
+  readonly byPart?: true;
   readonly group: 'position' | 'shape' | 'build-up' | 'look' | 'info';
   /** Not in the panel: it has its own command or tool. */
   readonly quiet?: true;

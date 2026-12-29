@@ -13,8 +13,8 @@ import { type Roof, type RoofSide, solve } from './planes';
 
 const KIND = 'roof', TILES = 'c-atap-genteng';
 type Form = 'hip' | 'gable' | 'shed' | 'flat';
-interface Own { readonly gable?: boolean; readonly pitch?: number; readonly overhang?: number }
-interface Values { readonly form: Form; readonly turn: number; readonly pitch: number; readonly overhang: number; readonly eaves: number; readonly thickness: number; readonly sides: { readonly [part: string]: Own }; readonly showAs: 'above' | 'roof plan'; readonly arrows: boolean }
+interface Own { /** The side a shed slopes from, or one of the two a gable roof slopes from. */ readonly first?: true; readonly gable?: boolean; readonly pitch?: number; readonly overhang?: number }
+interface Values { readonly form: Form; readonly pitch: number; readonly overhang: number; readonly eaves: number; readonly thickness: number; readonly sides: { readonly [part: string]: Own }; readonly showAs: 'above' | 'roof plan'; readonly arrows: boolean }
 type Solved = Placed & { readonly roof: Roof | null };
 const values = (el: ResolvedElement) => el.set as unknown as Values;
 const outlineOf = (el: { readonly shape: unknown }) => (el.shape as AreaShape).outline;
@@ -35,15 +35,20 @@ function runsOf(all: readonly Bare[]) {
   if (out.length > 1 && dot(last.way, r.way) > 0.9999) { r.long += last.long; r.of.push(...last.of); out.pop(); }
   return out;
 }
+/** The run a shed or a gable roof slopes from: the chosen one, or else the longest. */
+const firstOf = (all: readonly Bare[], runs: ReturnType<typeof runsOf>, sides: Values['sides']) => {
+  const k = runs.findIndex(r => r.of.some(i => sides[all[i]!.part]?.first));
+  return k < 0 ? runs.reduce((k, r, i) => r.long > runs[k]!.long + 1 ? i : k, 0) : k;
+};
 /** The sides counterclockwise, each with its own values or those of the whole roof. */
 function sidesOf(ring: Ring, v: Values): RoofSide[] {
   const all = sidesIn(ring), runs = runsOf(all), n = runs.length, at = (i: number) => (i + n) % n;
-  const longest = runs.reduce((k, r, i) => r.long > runs[k]!.long + 1 ? i : k, 0), first = n === 4 && runs[0]!.long + runs[2]!.long + 1 < runs[1]!.long + runs[3]!.long ? 1 : 0;
+  const first = firstOf(all, runs, v.sides);
   const bend = (i: number) => cross(runs[at(i - 1)]!.way, runs[at(i)]!.way);
   // The end of a wing: outer corners on both sides, and an inner one just past it. Of two beside each other it is the shorter.
   const wing = (i: number) => bend(i) > 0 && bend(i + 1) > 0 && (bend(i - 1) < 0 || bend(i + 2) < 0);
   const ends = (i: number) => wing(i) && [at(i - 1), at(i + 1)].every(j => !wing(j) || runs[i]!.long <= runs[j]!.long);
-  const slopes = (i: number) => v.form === 'shed' ? i === at(longest + v.turn) : v.form !== 'gable' || (n === 4 ? i % 2 === (first + v.turn) % 2 : !ends(i));
+  const slopes = (i: number) => v.form === 'shed' ? i === first || runs[i]!.of.some(k => v.sides[all[k]!.part]?.first) : v.form !== 'gable' || (n === 4 ? i % 2 === first % 2 : !ends(i));
   return all.map((s, i) => {
     const own = v.sides[s.part] ?? {}, flat = v.form === 'flat' || !v.pitch;
     return { ...s, slope: flat || !(own.gable ?? !slopes(runs.findIndex(r => r.of.includes(i)))), pitch: flat ? 0 : own.pitch ?? v.pitch, overhang: own.overhang ?? v.overhang };
@@ -80,9 +85,10 @@ const tools: readonly ToolSpec[] = [
   },
 ];
 
-const SIDES: SettingDef = { key: 'sides', type: 'object', initial: {}, group: 'shape', quiet: true };
+const SIDES: SettingDef = { key: 'sides', type: 'object', initial: {}, group: 'shape', quiet: true, byPart: true };
 const FORM: SettingDef = { key: 'form', type: 'choice', choices: ['hip', 'gable', 'shed', 'flat'], initial: 'hip', group: 'shape' };
-const TURN: SettingDef = { key: 'turn', type: 'count', initial: 0, group: 'shape', quiet: true };
+const hasFirst = (form: Json, runs: number) => form === 'shed' || (form === 'gable' && runs === 4);
+const withFirst = (sides: Values['sides'], part?: string): Json => ({ ...Object.fromEntries(Object.entries(sides).flatMap(([k, { first: _, ...own }]) => Object.keys(own).length ? [[k, own]] : [])), ...(part && { [part]: { ...sides[part], first: true } }) }) as Json;
 const roofOf = (tx: Tx, id: Id): ElementRecord | null => { const el = tx.element(id)!; return el.k === KIND ? el : null; };
 const notRoof = (tx: Tx, id: Id) => no('not-for-this-element', `${nameOf(tx.element(id)!)} isn't a roof.`);
 
@@ -91,7 +97,7 @@ const spec: ModuleSpec = {
   typeFrom: { library: 'composite', first: TILES }, offers: ['volume', 'underside', 'eaves'],
   settings: [
     { key: 'eaves', type: 'mm', initial: 3500, min: -30000, max: 60000, group: 'position', rises: true },
-    FORM, TURN, SIDES,
+    FORM, SIDES,
     { key: 'pitch', type: 'deg', initial: 30, min: 0, max: 80, group: 'shape' },
     { key: 'overhang', type: 'mm', initial: 800, min: 0, max: 5000, group: 'shape' },
     { key: 'thickness', type: 'mm', initial: 200, min: 0, max: 2000, zero: 'as composite', group: 'build-up' },
@@ -127,7 +133,9 @@ const spec: ModuleSpec = {
       return { offers: { volume: [] }, ...spots, quantities: [], issues: [{ code: 'roof:open', level: 'warning', els: [el.id], say }] };
     }
     const k = upright(v), t = total(v, c), low = ask.story.level + v.eaves, holes = (el.shape as AreaShape).holes ?? [], volume: ({ solid: 'prism' } & Prism)[] = [];
-    const skins = !v.thickness && c ? c.skins : [{ mat: c?.skins.find(s => s.role === 'core')?.mat ?? 'm-kayu', t }];
+    // A typed thickness is that of the whole: the core takes what the other layers leave.
+    const core = c?.skins.findIndex(s => s.role === 'core') ?? -1, room = t - (c?.skins.reduce((n, s, i) => n + (i === core ? 0 : s.t), 0) ?? 0);
+    const skins = c && !v.thickness ? c.skins : c && core >= 0 && room > 0 ? c.skins.map((s, i) => i === core ? { ...s, t: room } : s) : [{ mat: c?.skins[core]?.mat ?? 'm-kayu', t }];
     let plan = 0, sloped = 0;
     for (const f of roof.faces) for (const r of holes.reduce((all, h) => all.flatMap(x => combine(x, [loopsOf(h)], 'cut')), [[f.loop]] as (readonly Piece[])[][] as ReturnType<typeof combine>)) {
       const zs = r[0]!.map(p => heightAt({ at: f.at, z: low, rise: f.rise }, p.a)), lo = Math.min(...zs), hi = Math.max(...zs), a = region.area(r);
@@ -167,29 +175,30 @@ const spec: ModuleSpec = {
     return out;
   },
 
-  /** What was set for one side stays with that side when corners come or go, and a new form starts without old gables. */
+  /** What was set for one side stays with it when a corner comes or goes, a new form starts without old gables, and the direction is written down so it stays. */
   follow(tx, look, changed) {
     for (const [id, { before, after }] of changed) {
-      if (before?.k !== KIND || after?.k !== KIND) continue;
-      const was = before as ElementRecord, now = after as ElementRecord, sides = valueOf(look.store, now, SIDES) as Values['sides'];
+      if (after?.k !== KIND) continue;
+      const was = before as ElementRecord | undefined, now = after as ElementRecord, form = valueOf(look.store, now, FORM), sides = valueOf(look.store, now, SIDES) as Values['sides'];
       let next = sides;
-      if (!Object.keys(sides).length) continue;
-      const old = piecesOf(outlineOf(was), true), all = piecesOf(outlineOf(now), true);
-      if (old.length !== all.length) next = Object.fromEntries(all.flatMap((p, i) => {
-        const u = unit(sub(p.b, p.a)), k = old.findIndex(q => {
-          const w = unit(sub(q.b, q.a)), s = [dot(sub(p.a, q.a), w), dot(sub(p.b, q.a), w)];
-          return dot(u, w) > 0.999 && Math.abs(cross(w, sub(p.a, q.a))) < 1 && Math.max(...s) > 1 && Math.min(...s) < gap(q.a, q.b) - 1;
-        });
-        return sides[`edge.${k}`] ? [[`edge.${i}`, sides[`edge.${k}`]!]] : [];
-      }));
-      if (valueOf(look.store, was, FORM) !== valueOf(look.store, now, FORM)) next = Object.fromEntries(Object.entries(next).flatMap(([part, { gable: _, ...rest }]) => Object.keys(rest).length ? [[part, rest]] : []));
+      if (was && JSON.stringify(was.set?.sides) === JSON.stringify(now.set?.sides)) {
+        const old = piecesOf(outlineOf(was), true), all = piecesOf(outlineOf(now), true);
+        // A new side goes on from the old one that started or ended in the same corner.
+        if (old.length !== all.length) next = Object.fromEntries(all.flatMap((p, i) => {
+          const a = old.findIndex(q => gap(q.a, p.a) < 1), k = a < 0 ? old.findIndex(q => gap(q.b, p.b) < 1) : a, own = sides[`edge.${k < 0 ? i : k}`];
+          return own && (k >= 0 || (old[i] && dot(unit(sub(p.b, p.a)), unit(sub(old[i].b, old[i].a))) > 0.99)) ? [[`edge.${i}`, own]] : [];
+        }));
+        if (valueOf(look.store, was, FORM) !== form) next = Object.fromEntries(Object.entries(next).map(([part, { gable: _, ...own }]) => [part, own]));
+      }
+      const all = sidesIn(outlineOf(now)), runs = runsOf(all);
+      if (hasFirst(form, runs.length) && !all.some(s => next[s.part]?.first)) next = withFirst(next, all[runs[firstOf(all, runs, next)]!.of[0]!]!.part) as Values['sides'];
       if (JSON.stringify(next) !== JSON.stringify(sides)) tx.patchSettings(id, { sides: next as Json });
     }
   },
 
   commands: [
     model('roof.draw', 'path:points type?:text layer?:layer story?:story set?:settings', (tx, a, look) => {
-      const path = a.path as Pt[], pts = path.filter((p, i) => !path.slice(0, i).some(q => gap(p, q) < 1)), set = (a.set ?? {}) as Settings, bad = checkSet(spec, set);
+      const path = a.path as Pt[], pts = path.filter((p, i) => !path.slice(0, i).some(q => gap(p, q) < 1)), { sides: _, ...set } = (a.set ?? {}) as Settings, bad = checkSet(spec, set);
       if (bad) return bad;
       const layer = look.store.get(a.layer ?? spec.defaultLayer) as LayerRecord | undefined;
       if (layer?.hidden || layer?.locked) return no('locked', `The layer ${layer.name} is hidden or locked.`);
@@ -198,12 +207,16 @@ const spec: ModuleSpec = {
         const el = elementsOf(look.store).reverse().find(r => r.k === KIND && gap(outlineOf(r).pts.at(-1)!, path[0]!) < 1);
         if (!el) return no('not-found', 'No roof ends at that point. Give three points or more to start one.');
         const old = outlineOf(el);
-        if (!old.pts.some(q => gap(q, path[1]!) < 1)) tx.patchShape(el.id, { outline: { pts: [...old.pts, path[1]!] } });
+        if (!old.pts.some(q => gap(q, path[1]!) < 1)) {
+          tx.patchShape(el.id, { outline: { pts: [...old.pts, path[1]!] } });
+          tx.patchSettings(el.id, { sides: withFirst(valueOf(tx, el, SIDES) as Values['sides']) });
+        }
         return;
       }
       if (pts.length < 3 || Math.abs(loopArea(piecesOf({ pts }, true))) < 1e4) return no('zero-size', 'A roof needs three corners that are not in one line.');
       if (!tx.get('m-genteng')) tx.put({ k: 'material', id: 'm-genteng', name: 'Genteng', priority: 120, hatch: 'diagonal', colour: '#b5694c' });
-      if (!tx.get(TILES)) tx.put({ k: 'composite', id: TILES, name: 'Atap genteng', for: [KIND], skins: [{ mat: 'm-genteng', t: 40, role: 'finish' }, { mat: 'm-kayu', t: 30, role: 'other' }, { mat: 'm-kayu', t: 70, role: 'core' }] });
+      if (!tx.get('m-reng')) tx.put({ k: 'material', id: 'm-reng', name: 'Kayu reng', priority: 110, hatch: 'none', colour: '#d2b48c' });
+      if (!tx.get(TILES)) tx.put({ k: 'composite', id: TILES, name: 'Atap genteng', for: [KIND], skins: [{ mat: 'm-genteng', t: 40, role: 'finish' }, { mat: 'm-reng', t: 30, role: 'other' }, { mat: 'm-kayu', t: 70, role: 'core' }] });
       ensureDefaults(tx, spec);
       const story = (a.story ? look.store.get(a.story) : [...look.store.project.records.values()].find(r => r.k === 'story')) as StoryRecord;
       const eaves = set.eaves ?? (story.height || undefined);
@@ -225,9 +238,9 @@ const spec: ModuleSpec = {
       for (const id of idsOf(a.els)) {
         const el = roofOf(tx, id), form = el && valueOf(tx, el, FORM);
         if (!el) return notRoof(tx, id);
-        const n = runsOf(sidesIn(outlineOf(el))).length;
-        if (form !== 'shed' && !(form === 'gable' && n === 4)) return no('not-for-this-element', `${nameOf(el)} has no direction to turn. Choose per side which one slopes.`);
-        tx.patchSettings(id, { turn: ((valueOf(tx, el, TURN) as number) + 1) % (form === 'shed' ? n : 2) });
+        const all = sidesIn(outlineOf(el)), runs = runsOf(all), sides = valueOf(tx, el, SIDES) as Values['sides'];
+        if (!hasFirst(form!, runs.length)) return no('not-for-this-element', `${nameOf(el)} has no direction to turn. Choose per side which one slopes.`);
+        tx.patchSettings(id, { sides: withFirst(sides, all[runs[(firstOf(all, runs, sides) + 1) % runs.length]!.of[0]!]!.part) });
       }
     }),
     model('roof.trimWall', 'els:elements on:yes-no', (tx, a, look) => {

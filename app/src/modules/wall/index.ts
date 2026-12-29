@@ -2,6 +2,7 @@
 import { heightAt, undersideAt } from '../../abilities/underside';
 import type { Ask, CompositeRecord, EdgeChange, Face, HoleCut, Joined, JoinedSlice, ModuleSpec, Part, PathShape, Piece, PlanItem, Prism, Quantity, Region, ResolvedElement, Side, SlopePlane, Solid, Strip, StripEnd, StripLayer, ZRange } from '../../contracts';
 import { type Track, at, band, loc, locate, meetAt, track } from '../../core/geo/band';
+import { combine } from '../../core/geo/combine';
 import { boxOf, centroid, clipPieces, clipRegion, region, regionsOf } from '../../core/geo/region';
 import { commands } from './commands';
 import { tools } from './tools';
@@ -74,7 +75,7 @@ function roofed(el: ResolvedElement, ask: Ask, T: Track, top: readonly Stretch[]
 }
 
 /** What stands above one stretch of the wall, between s and s: full height, or what holes, steps and slopes leave of it. */
-interface Block { readonly from: number; readonly to: number; readonly z: ZRange; readonly top?: Stretch; readonly bottom?: Stretch }
+interface Block { readonly from: number; readonly to: number; readonly z: ZRange; readonly top?: Stretch; readonly bottom?: Stretch; readonly roof?: SlopePlane }
 function blocks(z: ZRange, top: readonly Stretch[], bottom: readonly Stretch[], holes: readonly HoleCut[]): Block[] {
   const cuts = holes.filter(h => h.z[0] < z[1] && h.z[1] > z[0]), marks = new Set([-FAR, FAR, ...cuts.flatMap(h => h.s!)]);
   for (const e of [...top, ...bottom]) {
@@ -85,22 +86,39 @@ function blocks(z: ZRange, top: readonly Stretch[], bottom: readonly Stretch[], 
   for (let i = 1; i < s.length; i++) {
     const from = s[i - 1]!, to = s[i]!, m = (from + to) / 2;
     if (to - from < 0.01) continue;
-    const up = top.find(e => m < e.to)!, down = bottom.find(e => m < e.to)!, hi = Math.min(z[1], up.at + up.rise * m), lo = Math.max(z[0], down.at + down.rise * m);
-    const slopesUp = (up.rise !== 0 || !!up.roof) && hi < z[1], slopesDown = down.rise !== 0 && lo > z[0];
+    const up = top.find(e => m < e.to)!, down = bottom.find(e => m < e.to)!, hi = Math.min(z[1], up.high ?? up.at + up.rise * m), lo = Math.max(z[0], down.at + down.rise * m);
+    const slopesUp = up.rise !== 0 && !up.roof && hi < z[1], slopesDown = down.rise !== 0 && lo > z[0];
     let floor = lo;
     const add = (a: number, b: number) => {
       if (b - a < 0.05) return;
       const t = slopesUp && b === hi ? up : undefined, u = slopesDown && a === lo ? down : undefined;
       const zs = (e: Stretch) => [e.at + e.rise * Math.max(from, -FAR), e.at + e.rise * Math.min(to, FAR)];
-      out.push({ from, to, z: [u ? Math.max(z[0], Math.min(...zs(u))) : a, t ? Math.min(z[1], t.high ?? Math.max(...zs(t))) : b], ...(t && { top: t }), ...(u && { bottom: u }) });
+      out.push({ from, to, z: [u ? Math.max(z[0], Math.min(...zs(u))) : a, t ? Math.min(z[1], Math.max(...zs(t))) : b], ...(t && { top: t }), ...(up.roof && { roof: up.roof }), ...(u && { bottom: u }) });
     };
     for (const h of cuts.filter(h => h.s![0] < m && h.s![1] > m).sort((a, b) => a.z[0] - b.z[0])) { if (h.z[0] > floor) add(floor, Math.min(hi, h.z[0])); floor = Math.max(floor, h.z[1]); }
     if (floor < hi) add(floor, hi);
   }
   return out;
 }
-const plane = (e: Stretch, T: Track): SlopePlane => e.roof ?? ({ at: at(T, 0, 0), z: e.at, rise: [T.dx * e.rise, T.dy * e.rise] });
+const plane = (e: Stretch, T: Track): SlopePlane => ({ at: at(T, 0, 0), z: e.at, rise: [T.dx * e.rise, T.dy * e.rise] });
 const planeAt = (p: SlopePlane, q: readonly [number, number]) => p.z + (q[0] - p.at[0]) * p.rise[0] + (q[1] - p.at[1]) * p.rise[1];
+
+/** What is left of a block under a sloping roof: level where the roof is higher, sloped where it cuts through, nothing where it is lower. */
+function underRoof(r: Region, p: SlopePlane, [lo, hi]: ZRange): { readonly r: Region; readonly up?: SlopePlane }[] {
+  const zs = r[0]!.map(q => heightAt(p, q.a)), low = Math.min(...zs), high = Math.max(...zs), g = Math.hypot(...p.rise);
+  if (low >= hi - 0.05) return [{ r }];
+  if (high <= lo + 0.05) return [];
+  /** Without the ground where the roof is above z (side 1) or below it (side -1). */
+  const less = (all: readonly Region[], z: number, side: 1 | -1) => {
+    if (side > 0 ? high <= z + 0.05 : low >= z - 0.05) return all;
+    const ux = p.rise[0] / g, uy = p.rise[1] / g, k = (z - p.z) / g, c = r[0]![0]!.a, s = (c[0] - p.at[0]) * -uy + (c[1] - p.at[1]) * ux;
+    const spot = (n: number, t: number): [number, number] => [p.at[0] + ux * n - uy * (s + t), p.at[1] + uy * n + ux * (s + t)], far = 1e5 * side;
+    const q = [spot(k, -1e5), spot(k + far, -1e5), spot(k + far, 1e5), spot(k, 1e5)], l = q.map((a, i) => ({ a, b: q[(i + 1) % 4]!, turn: 0 }));
+    return all.flatMap(x => combine(x, [side > 0 ? l : [...l].reverse().map(band.reverse)], 'cut'));
+  };
+  const over = less([r], lo, -1);
+  return [...less(over, hi, 1).map(r => ({ r, up: p })), ...(high > hi + 0.05 ? less(over, hi, -1).map(r => ({ r })) : [])];
+}
 
 const holesIn = (ask: Ask): HoleCut[] => ask.holes().filter(h => h.fits && h.s);
 const isOn = (p: Piece, T: Track, t: number): boolean => { const m = band.at(p, band.length(p) / 2, 0); locate(T, m[0], m[1]); return Math.abs(loc.t - t) < 0.1; };
@@ -150,8 +168,8 @@ const wall: ModuleSpec = {
     const solids: Solid[] = [], volumes = new Map<string, number>(), sides = facesOf(strip, values(el).flip), area = [0, 0], reach = sides.map(() => [Infinity, -Infinity]);
     for (const slice of slices) {
       const all = blocks(slice.z, top, bottom, holes), whole = all.length === 1 && all[0]!.from === -FAR && all[0]!.to === FAR;
-      for (const skin of slice.skins) for (const b of all) for (const r of whole ? [skin.region] : clipRegion(skin.region, T, b.from, b.to, 'inside').regions) {
-        const up = b.top && plane(b.top, T), down = b.bottom && plane(b.bottom, T), prism: Prism = { region: r, z: b.z, mat: skin.mat, ...(up && { top: up }), ...(down && { bottom: down }) };
+      for (const skin of slice.skins) for (const b of all) for (const own of whole ? [skin.region] : clipRegion(skin.region, T, b.from, b.to, 'inside').regions) for (const { r, up } of b.roof ? underRoof(own, b.roof, b.z) : [{ r: own, up: b.top && plane(b.top, T) }]) {
+        const down = b.bottom && plane(b.bottom, T), prism: Prism = { region: r, z: b.z, mat: skin.mat, ...(up && { top: up }), ...(down && { bottom: down }) };
         const c = up || down ? centroid(r) : null, h = (up ? planeAt(up, c!) : b.z[1]) - (down ? planeAt(down, c!) : b.z[0]);
         solids.push({ solid: 'prism', ...prism });
         volumes.set(skin.mat, (volumes.get(skin.mat) ?? 0) + region.area(r) * h);
@@ -162,7 +180,7 @@ const wall: ModuleSpec = {
         for (const b of all) for (const p of whole ? lines : clipPieces(lines, T, b.from, b.to, 'inside')) {
           const m = band.at(p, band.length(p) / 2, 0);
           locate(T, m[0], m[1]);
-          area[i]! += band.length(p) * ((b.top ? b.top.at + b.top.rise * loc.s : b.z[1]) - (b.bottom ? b.bottom.at + b.bottom.rise * loc.s : b.z[0]));
+          area[i]! += band.length(p) * ((b.roof ? Math.min(b.z[1], Math.max(b.z[0], heightAt(b.roof, m))) : b.top ? b.top.at + b.top.rise * loc.s : b.z[1]) - (b.bottom ? b.bottom.at + b.bottom.rise * loc.s : b.z[0]));
         }
       });
     }
@@ -214,7 +232,7 @@ const wall: ModuleSpec = {
 
     const s = sliceAt(joined, cut.z);
     if (!s) return [];
-    const { top, bottom } = edgesOf(el, ask, T), holes = holesIn(ask).filter(h => h.z[0] <= cut.z && h.z[1] > cut.z);
+    const edges = edgesOf(el, ask, T), bottom = edges.bottom, top = edges.top.map(({ roof: _, high: __, ...e }) => e), holes = holesIn(ask).filter(h => h.z[0] <= cut.z && h.z[1] > cut.z);
     // Under a lowered top the cut misses the wall, just as in an opening.
     const gaps: { readonly s: readonly [number, number]; readonly sill: boolean }[] = holes.map(h => ({ s: h.s!, sill: h.z[0] > placed.z[0] + 1 }));
     if (top.length > 1 || bottom.length > 1 || top[0]!.rise || bottom[0]!.rise) {
