@@ -1,6 +1,6 @@
 import type { Box, Candidate, CompositeRecord, DefaultsRecord, ElementRecord, FindQuery, Id, ModelView, PartRef, Piece, Pt, Region, Resolved, ResolvedElement, Side, Where, WhereApi } from '../contracts';
 import { band } from './geo/band';
-import { centroid, contains } from './geo/region';
+import { centroid, region } from './geo/region';
 import { inGroups } from './group';
 
 const err = (why: 'not-found' | 'ambiguous', say: string, candidates: readonly Candidate[] = []): { ok: false; why: 'not-found' | 'ambiguous'; say: string; candidates: readonly Candidate[] } =>
@@ -95,11 +95,11 @@ function facesRoom(el: ElementRecord, rm: Region, look: ModelView, within = 50):
   if (faces?.length) {
     for (const f of faces) {
       const L = band.length(f.line), sign = f.open === 'left' ? 1 : -1;
-      for (const k of [0.2, 0.5, 0.8]) if (contains(rm, band.at(f.line, L * k, sign * 30))) return true;
+      for (const k of [0.2, 0.5, 0.8]) if (region.contains(rm, band.at(f.line, L * k, sign * 30))) return true;
     }
   }
   const pr = probesOf(el, look);
-  if (pr.some(([a, b]) => contains(rm, a) || contains(rm, b))) return true;
+  if (pr.some(([a, b]) => region.contains(rm, a) || region.contains(rm, b))) return true;
   const edge = rm[0] ?? [];
   return edge.some(p => {
     const m = midOf(p);
@@ -170,7 +170,7 @@ function matchElements(w: Where, look: ModelView): Resolved<readonly PartRef[]> 
     let hits: ElementRecord[];
     if (rmA && rmB) {
       hits = elements(look).filter(e => (!w.kind || e.k === w.kind) && e.shape.base === 'path' &&
-        probesOf(e, look).some(([p, q]) => (contains(rmA, p) && contains(rmB, q)) || (contains(rmA, q) && contains(rmB, p))));
+        probesOf(e, look).some(([p, q]) => (region.contains(rmA, p) && region.contains(rmB, q)) || (region.contains(rmA, q) && region.contains(rmB, p))));
     } else {
       const pa = where.point(aW, look), pb = where.point(bW, look);
       if (!pa.ok) return pa;
@@ -283,7 +283,7 @@ export const where: WhereApi = {
     let dA: number, dB: number;
     const asEl = !isPt(target) ? where.element(target, look) : null;
     const refL = asEl?.ok ? refLineOf(asEl.value, look) : null;
-    if (refL && !look.derive.of(asEl!.value.el)?.built.offers.room) {
+    if (asEl?.ok && refL && !look.derive.of(asEl.value.el)?.built.offers.room) {
       dA = Math.abs(band.st(refL, a.a)[1]); dB = Math.abs(band.st(refL, b.b)[1]);
     } else {
       const p = where.point(target, look);

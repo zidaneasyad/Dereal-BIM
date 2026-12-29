@@ -21,7 +21,7 @@ export interface AiDeps {
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
 function briefOf(el: ElementRecord, store: Store, derive: DeriveApi): ElementBrief {
-  const s = el.shape, type = el.type && store.get(el.type) as CompositeRecord | undefined;
+  const s = el.shape, type = el.type ? store.get(el.type) as CompositeRecord | undefined : undefined;
   const size = s.base === 'path' ? `${round1(band.length({ a: s.pts[0]!, b: s.pts[1]!, turn: s.turns?.[0] ?? 0 }))} long`
     : s.base === 'area' ? `${s.outline.pts.length} corners`
     : s.base === 'hole' ? `in ${s.host}`
@@ -50,7 +50,8 @@ function fieldValue(el: ElementRecord, field: string, store: Store, host: Module
     return c?.skins ? round1(c.skins.reduce((n, s) => n + s.t, 0)) : (full.set.thickness ?? null);
   }
   if (field === 'length' && el.shape.base === 'path') {
-    return round1(el.shape.pts.slice(1).reduce((n, b, i) => n + band.length({ a: el.shape.pts[i]!, b, turn: el.shape.turns?.[i] ?? 0 }), 0));
+    const sh = el.shape;
+    return round1(sh.pts.slice(1).reduce((n, b, i) => n + band.length({ a: sh.pts[i]!, b, turn: sh.turns?.[i] ?? 0 }), 0));
   }
   if (field === 'radius' && el.shape.base === 'path' && el.shape.pts.length >= 2) {
     const r = band.radius({ a: el.shape.pts[0]!, b: el.shape.pts[1]!, turn: el.shape.turns?.[0] ?? 0 });
