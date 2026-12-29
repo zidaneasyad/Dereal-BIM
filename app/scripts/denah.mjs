@@ -27,7 +27,7 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const server = await createServer({ root: appDir, server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
 try {
   const { openHeadless, allModules } = await server.ssrLoadModule('/src/headless.ts');
-  const opened = openHeadless(text, allModules());
+  const opened = openHeadless(text, allModules(), { singleShot: true });
   if (!opened.ok) { console.error(JSON.stringify(opened, null, 2)); process.exit(1); }
   const { model } = opened;
   const startRev = model.store.rev;

@@ -15,6 +15,45 @@ const err = (why: 'not-found' | 'ambiguous', say: string, candidates: readonly C
 const lost = (say: string) => err('not-found', say);
 const FORMS = 'Use an id, label, room/axis name, [x, y], {on,from,dist}, {between:[a,b]}, {near}, {cross:[a,b]}, {at,plus}, or {find}.';
 const isPt = (w: unknown): w is Pt => Array.isArray(w) && w.length === 2 && w.every(n => typeof n === 'number' && Number.isFinite(n));
+const VALID_FIND = new Set(['kind', 'type', 'layer', 'story', 'label', 'thickness', 'set', 'inside', 'hasIssue']);
+const NUM_OPS = new Set(['lt', 'gt', 'min', 'max']);
+const fmtW = (w: unknown) => (w === undefined ? 'empty selector' : JSON.stringify(w));
+
+function checkNumFilter(key: string, spec: unknown): string | null {
+  if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) return null;
+  for (const [op, val] of Object.entries(spec)) {
+    if (!NUM_OPS.has(op)) return `Unknown filter operator "${op}" for "${key}". Use a value or { lt, gt, min, max } with numbers.`;
+    if (typeof val !== 'number' || !Number.isFinite(val)) return `Filter operator "${op}" for "${key}" needs a finite number.`;
+  }
+  return null;
+}
+
+export function validateFind(q: unknown): string | null {
+  if (!q || typeof q !== 'object' || Array.isArray(q)) return 'find filter must be an object, such as { kind: "wall" }.';
+  for (const [k, v] of Object.entries(q)) {
+    if (!VALID_FIND.has(k)) return `Unknown find filter "${k}". Valid filters: ${[...VALID_FIND].join(', ')}.`;
+    if (k === 'thickness') { const e = checkNumFilter('thickness', v); if (e) return e; }
+    if (k === 'set') {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return 'find "set" must be an object of setting names and values.';
+      for (const [sk, sv] of Object.entries(v)) { const e = checkNumFilter(`set.${sk}`, sv); if (e) return e; }
+    }
+  }
+  return null;
+}
+
+function matchValue(actual: unknown, want: unknown): boolean {
+  if (want && typeof want === 'object' && !Array.isArray(want)) {
+    if (typeof actual !== 'number' || !Number.isFinite(actual)) return false;
+    const ops = want as Record<string, number>;
+    if (ops.lt !== undefined && !(actual < ops.lt)) return false;
+    if (ops.gt !== undefined && !(actual > ops.gt)) return false;
+    if (ops.min !== undefined && !(actual >= ops.min)) return false;
+    if (ops.max !== undefined && !(actual <= ops.max)) return false;
+    return true;
+  }
+  return JSON.stringify(actual) === JSON.stringify(want);
+}
+
 const isFind = (w: unknown): w is FindQuery => !!w && typeof w === 'object' && 'find' in w;
 
 const refOf = (text: string): PartRef => {
@@ -144,8 +183,8 @@ export function createSemanticWhere({ band, region, centroid, inGroups }: Semant
       if (layerId && (el.layer ?? defLayer) !== layerId) return false;
       if (storyId && el.story !== storyId) return false;
       if (q.label && (el.label ?? '').toLowerCase() !== q.label.toLowerCase()) return false;
-      if (q.thickness !== undefined) { const t = thickOf(el, look); if (t === null || Math.abs(t - q.thickness) > 0.5) return false; }
-      if (q.set) for (const [k, v] of Object.entries(q.set)) if (JSON.stringify(r.set[k]) !== JSON.stringify(v)) return false;
+      if (q.thickness !== undefined) { const t = thickOf(el, look); if (t === null || !matchValue(t, q.thickness)) return false; }
+      if (q.set) for (const [k, v] of Object.entries(q.set)) if (!matchValue(r.set[k], v)) return false;
       if (q.inside) { const b = look.derive.of(el.id)?.placed.box; if (!b || !boxIn(b, q.inside)) return false; }
       if (q.hasIssue !== undefined && (Boolean(look.derive.of(el.id)?.built.issues.length) !== q.hasIssue)) return false;
       return true;
@@ -178,7 +217,11 @@ export function createSemanticWhere({ band, region, centroid, inGroups }: Semant
       if (!m.list.length) return lost(`There is no element "${w}". ${FORMS}`);
       return { ok: true, value: m.list.map(c => ({ el: c.ref, ...(m.part && { part: m.part }) })) };
     }
-    if (isFind(w)) return { ok: true, value: matchFind(w.find, look).map(e => ({ el: e.id })) };
+    if (isFind(w)) {
+      const bad = validateFind(w.find);
+      if (bad) return lost(bad);
+      return { ok: true, value: matchFind(w.find, look).map(e => ({ el: e.id })) };
+    }
     if (w && typeof w === 'object' && 'between' in w) {
       const [aW, bW] = w.between, rmA = roomOf(aW, look), rmB = roomOf(bW, look);
       let hits: ElementRecord[];
@@ -191,7 +234,7 @@ export function createSemanticWhere({ band, region, centroid, inGroups }: Semant
         if (!pb.ok) return pb;
         hits = elements(look).filter(e => (!w.kind || e.k === w.kind) && touchesSeg(e, pa.value, pb.value, look));
       }
-      if (!hits.length) return lost(`No ${w.kind ?? 'element'} sits between ${JSON.stringify(aW)} and ${JSON.stringify(bW)}.`);
+      if (!hits.length) return lost(`No ${w.kind ?? 'element'} sits between ${fmtW(aW)} and ${fmtW(bW)}.`);
       return { ok: true, value: hits.map(e => ({ el: e.id })) };
     }
     if (w && typeof w === 'object' && 'near' in w) {
@@ -199,27 +242,27 @@ export function createSemanticWhere({ band, region, centroid, inGroups }: Semant
       const pool = elements(look).filter(e => (!w.kind || e.k === w.kind) && !(typeof w.near === 'string' && e.id === w.near));
       if (rm) {
         const nearRm = pool.filter(e => facesRoom(e, rm, look, w.within ?? 50));
-        if (!nearRm.length) return lost(`No ${w.kind ?? 'element'} is next to ${JSON.stringify(w.near)}.`);
+        if (!nearRm.length) return lost(`No ${w.kind ?? 'element'} is next to ${fmtW(w.near)}.`);
         return { ok: true, value: nearRm.map(e => ({ el: e.id })) };
       }
       const tp = api.point(w.near, look);
       if (!tp.ok) return tp;
       const scored = pool.map(e => ({ e, d: distToEl(e, tp.value, look) })).sort((a, b) => a.d - b.d);
       const picked = w.within !== undefined ? scored.filter(x => x.d <= w.within!) : scored.length ? scored.filter(x => x.d <= scored[0]!.d + 1) : [];
-      if (!picked.length) return lost(`Nothing found near ${JSON.stringify(w.near)}.`);
+      if (!picked.length) return lost(`Nothing found near ${fmtW(w.near)}.`);
       return { ok: true, value: picked.map(x => ({ el: x.e.id })) };
     }
-    return lost(`${JSON.stringify(w)} doesn't name elements. ${FORMS}`);
+    return lost(`${fmtW(w)} doesn't name elements. ${FORMS}`);
   }
 
   const api: WhereApi = {
     element(w, look) {
       const res = matchElements(w, look);
       if (!res.ok) return res;
-      if (!res.value.length) return lost(`Nothing matched ${JSON.stringify(w)}.`);
+      if (!res.value.length) return lost(`Nothing matched ${fmtW(w)}.`);
       if (res.value.length > 1) {
         const cands = res.value.map(r => cand(look.store.element(r.el)!, look));
-        return err('ambiguous', `${res.value.length} elements match ${JSON.stringify(w)}. Pick one by id or label: ${cands.slice(0, 8).map(c => c.short).join(', ')}.`, cands);
+        return err('ambiguous', `${res.value.length} elements match ${fmtW(w)}. Pick one by id or label: ${cands.slice(0, 8).map(c => c.short).join(', ')}.`, cands);
       }
       return { ok: true, value: res.value[0]! };
     },

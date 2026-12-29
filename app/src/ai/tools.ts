@@ -7,6 +7,7 @@ import type { inGroups } from '../core/group';
 import type { resolve } from '../core/resolve';
 import type { setWhere, where } from '../core/where';
 import { createSvg } from '../draw/svg';
+import { validateFind } from './where';
 
 export interface AiCore {
   readonly createLook: typeof createLook;
@@ -31,19 +32,35 @@ export interface AiDeps {
   readonly style?: () => DrawStyle;
   /** Elements the user is actively editing right now (refused immediately with user-is-editing). */
   readonly editingIds?: () => readonly Id[];
+  /** True for one-shot CLI runs where each call starts fresh from the file. */
+  readonly singleShot?: boolean;
 }
 
 const round1 = (v: number) => Math.round(v * 10) / 10;
 
-function briefOf(el: ElementRecord, store: Store, derive: DeriveApi, core: AiCore): ElementBrief {
-  const s = el.shape, type = el.type ? store.get(el.type) as CompositeRecord | undefined : undefined;
-  const size = s.base === 'path' ? `${round1(core.band.length({ a: s.pts[0]!, b: s.pts[1]!, turn: s.turns?.[0] ?? 0 }))} long`
-    : s.base === 'area' ? `${s.outline.pts.length} corners`
-    : s.base === 'hole' ? `in ${s.host}`
-    : `at ${round1(s.at[0])},${round1(s.at[1])}`;
+function thicknessOf(el: ElementRecord, store: Store, host: ModuleHost, derive: DeriveApi, core: AiCore): number | null {
+  const strip = derive.of(el.id)?.placed.strip;
+  if (strip?.layers.length) return round1(strip.layers.at(-1)!.t1 - strip.layers[0]!.t0);
+  const full = core.resolve(store, host, el);
+  const c = full.type ? store.get(full.type) as CompositeRecord | undefined : undefined;
+  return c?.skins ? round1(c.skins.reduce((n, s) => n + s.t, 0)) : (typeof full.set.thickness === 'number' ? full.set.thickness : null);
+}
+
+function briefOf(el: ElementRecord, store: Store, host: ModuleHost, derive: DeriveApi, core: AiCore): ElementBrief {
+  const s = el.shape, full = core.resolve(store, host, el), type = full.type ? store.get(full.type) as CompositeRecord | undefined : undefined;
+  const parts: string[] = [];
+  if (s.base === 'path') {
+    parts.push(`${round1(s.pts.slice(1).reduce((n, b, i) => n + core.band.length({ a: s.pts[i]!, b, turn: s.turns?.[i] ?? 0 }), 0))} mm long`);
+    if (typeof full.set.height === 'number') parts.push(`h=${round1(full.set.height)} mm`);
+    const t = thicknessOf(el, store, host, derive, core);
+    if (t !== null) parts.push(`t=${t} mm`);
+  } else if (s.base === 'area') parts.push(`${s.outline.pts.length} corners`);
+  else if (s.base === 'hole') parts.push(`in ${s.host}`);
+  else parts.push(`at ${round1(s.at[0])},${round1(s.at[1])}`);
+  if (type?.name) parts.push(type.name);
   const d = derive.of(el.id);
   const extra = d?.built.offers.room ? ` room=${JSON.stringify(d.built.offers.room.name)}` : '';
-  return { id: el.id, kind: el.k, label: el.label ?? el.id, short: [size, type?.name].filter(Boolean).join(', ') + extra };
+  return { id: el.id, kind: el.k, label: el.label ?? el.id, short: parts.join(', ') + extra };
 }
 
 function fieldValue(el: ElementRecord, field: string, store: Store, host: ModuleHost, derive: DeriveApi, core: AiCore): unknown {
@@ -58,12 +75,7 @@ function fieldValue(el: ElementRecord, field: string, store: Store, host: Module
   if (field === 'typeName') { const t = full.type && store.get(full.type); return t && 'name' in t ? t.name : null; }
   if (field === 'shape') return el.shape;
   if (field === 'set') return full.set;
-  if (field === 'thickness') {
-    const strip = d?.placed.strip;
-    if (strip?.layers.length) return round1(strip.layers.at(-1)!.t1 - strip.layers[0]!.t0);
-    const c = full.type ? store.get(full.type) as CompositeRecord | undefined : undefined;
-    return c?.skins ? round1(c.skins.reduce((n, s) => n + s.t, 0)) : (full.set.thickness ?? null);
-  }
+  if (field === 'thickness') return thicknessOf(el, store, host, derive, core);
   if (field === 'length' && el.shape.base === 'path') {
     const sh = el.shape;
     return round1(sh.pts.slice(1).reduce((n, b, i) => n + core.band.length({ a: sh.pts[i]!, b, turn: sh.turns?.[i] ?? 0 }), 0));
@@ -122,12 +134,27 @@ export function createAiTools(deps: AiDeps): AiTools {
 
   return {
     find(q): FindResult {
-      const res = core.where.elements(q.where, look);
+      const raw = (q ?? {}) as Record<string, unknown>;
+      let target: Where;
+      if (raw.where !== undefined) {
+        target = raw.where as Where;
+      } else {
+        const { where: _, fields: __, limit: ___, ...rest } = raw;
+        if (!Object.keys(rest).length) {
+          return { ok: false, rev: store.rev, refused: 'bad-argument', say: 'Give "where" or direct filters such as { kind: "wall" }.' };
+        }
+        target = { find: rest } as Where;
+      }
+      if (target && typeof target === 'object' && 'find' in target) {
+        const bad = validateFind((target as { find: unknown }).find);
+        if (bad) return { ok: false, rev: store.rev, refused: 'bad-argument', say: bad };
+      }
+      const res = core.where.elements(target, look);
       if (!res.ok) return { ok: false, rev: store.rev, refused: res.why, say: res.say, candidates: res.candidates };
       const unique = [...new Set(res.value.map(r => r.el))].flatMap(id => store.element(id) ?? []);
       const limit = q.limit ?? 20;
       const items = unique.slice(0, limit).map(el => {
-        const b = briefOf(el, store, derive, core);
+        const b = briefOf(el, store, host, derive, core);
         if (!q.fields?.length) return b;
         const fields = Object.fromEntries(q.fields.map(f => [f, fieldValue(el, f, store, host, derive, core)])) as unknown as Settings;
         return { ...b, fields };
@@ -159,7 +186,23 @@ export function createAiTools(deps: AiDeps): AiTools {
           if (hit.length) return { ok: false, rev: store.rev, call: 0, refused: 'user-is-editing', say: `The user is editing ${hit.join(', ')} right now. Retry after they finish.` };
         }
       }
-      return commands.send(calls, { by: 'ai', dry: q.dry, basedOn: q.basedOn, title: q.title });
+      const result = await commands.send(calls, { by: 'ai', dry: q.dry, basedOn: q.basedOn, title: q.title });
+      if (!result.ok) return result;
+      if (calls.some(c => c.cmd === 'edit.curveEdge')) {
+        const previewDerive = q.dry ? commands.preview(calls).derive : null;
+        const notes = result.changed.flatMap(ch => {
+          const piece = previewDerive
+            ? (() => { const at = previewDerive.of(ch.id)?.built.parts.find(p => p.name === 'ref' || p.name === 'edge.0')?.at; return at && 'turn' in at ? at : null; })()
+            : (() => { const el = store.element(ch.id); return el && el.shape.base === 'path' && el.shape.pts.length >= 2 ? { a: el.shape.pts[0]!, b: el.shape.pts[1]!, turn: el.shape.turns?.[0] ?? 0 } : null; })();
+          if (!piece) return [];
+          const chord = Math.hypot(piece.b[0] - piece.a[0], piece.b[1] - piece.a[1]);
+          const rad = core.band.radius(piece);
+          const rise = -(chord / 2) * Math.tan((piece.turn * Math.PI / 180) / 4);
+          return [`${ch.id}: radius=${rad === null ? 'straight' : `${round1(rad)} mm`}, rise=${round1(rise)} mm, turn=${round1(piece.turn)} deg`];
+        });
+        if (notes.length) return { ...result, note: [result.note, ...notes].filter(Boolean).join(' | ') };
+      }
+      return result;
     },
 
     async look(q): Promise<LookResult> {
@@ -212,6 +255,9 @@ export function createAiTools(deps: AiDeps): AiTools {
     },
 
     undo(q): RunResult {
+      if (deps.singleShot) {
+        return { ok: false, rev: store.rev, call: 0, refused: 'nothing-to-undo', say: 'Each CLI run starts fresh from the saved file, so there is nothing to undo. Use dry: true on run() to preview changes before saving.' };
+      }
       if (q.rev !== store.rev) return { ok: false, rev: store.rev, call: 0, refused: 'changed-meanwhile', say: `The drawing is at rev ${store.rev}, not ${q.rev}. Read it again first.` };
       if (aiRevs.at(-1) !== store.rev) return { ok: false, rev: store.rev, call: 0, refused: aiRevs.length ? 'only-by-user' : 'nothing-to-undo', say: 'The last change was not made by AI, so AI cannot undo it.' };
       internal = true;

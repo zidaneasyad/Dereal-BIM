@@ -21,7 +21,7 @@ setWhere(semanticWhere);
 export const aiCore: AiCore = { createLook, modelBox, band, region, centroid, inGroups, resolve, setWhere, where: semanticWhere, defaultStyle: styles[0]! };
 export const allModules = (): readonly ModuleSpec[] => findModules();
 
-export const openHeadless: OpenHeadless = (text, modules = allModules()) => {
+export const openHeadless = (text: string | null, modules: readonly ModuleSpec[] = allModules(), opts?: { readonly singleShot?: boolean }): ReturnType<OpenHeadless> => {
   const host = createHost(modules);
   let project = emptyProject('Untitled'), notes: readonly import('./contracts').Issue[] = [];
   if (text !== null) {
@@ -33,7 +33,7 @@ export const openHeadless: OpenHeadless = (text, modules = allModules()) => {
   const store = createStore(project, k => host.modules.get(k));
   const derive = createDerive(store, host);
   const commands = createCommands(store, derive, host, () => null);
-  const ai = createAiTools({ store, derive, host, commands, core: aiCore });
+  const ai = createAiTools({ store, derive, host, commands, core: aiCore, singleShot: opts?.singleShot });
   return {
     ok: true,
     notes,

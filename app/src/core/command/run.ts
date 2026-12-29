@@ -77,13 +77,17 @@ function resolveArg(d: ArgDef, v: unknown, args: Record<string, any>, look: Mode
 }
 
 /** Names become ids, points and sides, or a refusal says which argument is wrong. */
+const argHint = (d: ArgDef) => d.type === 'part' ? `, such as "W-002:middle"` : d.type === 'element' ? `, such as "W-002"` : '';
 function resolveArgs(spec: CommandSpec, given: { readonly [k: string]: ArgValue }, look: ModelView): { readonly args: ResolvedArgs } | Refusal {
   const args: Record<string, any> = {};
   const extra = Object.keys(given).find(k => given[k] !== undefined && !spec.args.some(d => d.name === k));
-  if (extra) return no('bad-argument', `${spec.name} has no argument "${extra}". It takes: ${spec.args.map(d => d.name + (d.optional ? '?' : '')).join(', ') || 'nothing'}.`);
+  if (extra) {
+    const req = spec.args.find(d => !d.optional);
+    return no('bad-argument', `${spec.name} has no argument "${extra}". It takes ${req ? `"${req.name}"${argHint(req)} (all: ${spec.args.map(d => d.name + (d.optional ? '?' : '')).join(', ')})` : spec.args.map(d => d.name + (d.optional ? '?' : '')).join(', ') || 'nothing'}.`);
+  }
   for (const d of spec.args) {
     const v = given[d.name];
-    if (v === undefined && !d.optional) return no('bad-argument', `${spec.name} needs "${d.name}".`);
+    if (v === undefined && !d.optional) return no('bad-argument', `${spec.name} takes "${d.name}"${argHint(d)}.`);
     if (v === undefined) continue;
     if (v === null && (d.optional || d.type === 'object')) { args[d.name] = null; continue; }
     const r = resolveArg(d, v, args, look);

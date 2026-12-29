@@ -30,6 +30,7 @@ const about: ModuleAbout = {
     },
     joint: { means: 'Per-end joint override as [start, end]: "auto", "apart", or another wall id that runs through.', example: ['auto', 'auto'] },
     showLines: { means: 'Draws lines above and below the cut height when true.', example: true },
+    underRoof: { means: 'When true, automatically trims the top of the wall under a roof above it.', example: true },
   },
   parts: {
     ref: 'The drawn reference line.',
