@@ -1,20 +1,21 @@
 # Start here, Antigravity
 
-You build BIM Studio, Claude Code reviews. The user doesn't relay messages, so everything goes through files. **You do all the building now**, also what Claude used to do.
+You build BIM Studio, Claude Code reviews and merges. Gemini in the cloud built from 29 December until its credit was used up; **you go on from there.** The user is an architect, not a programmer, and doesn't relay messages: everything goes through files.
 
-1. Work only in `scratch\bim-studio-antigravity`. Never change the folder `personal-bim-pitch`.
-2. Commit your open work on your branch, then `git merge main`. That brings the newest task files.
-3. Read `AGENTS.md`, `handoff/STANDARD.md` and `handoff/BOARD.md`. The board has the order. Take the first task that is yours and not finished, and read its file.
-4. Small commits on `agy/<task>`. When `npm run check <task>` passes, follow "Before you hand in" in `STANDARD.md`, write and commit the report.
+## Where
+- **Folder:** only `scratch\bim-studio-antigravity`. Never `personal-bim-pitch`, `bim-studio-claude`, `bim-studio-fix` or `bim-studio-publish`.
+- **Branch:** `agy/next`. It is ready and starts from the newest `cloud`, with everything that is accepted. Your old branches `agy/T2` and `agy/T3` are finished and are in it.
+- **Newest version, before every task:** `git fetch github`, then `git merge github/cloud`.
+- **Push only your own branch:** `git push github agy/next`. Never `cloud` or `main`, never with force. Claude takes your work over into `cloud`.
+- **App:** `npm run dev:agy` in `app/`, port 5181. Never open 5180 (the user's own drawings) or 5173. Test with new, empty projects only. Stop your server when you're finished.
 
-## Going on without waiting
+## What to read, once
+1. `AGENTS.md`.
+2. `handoff/CLOUD.md`: the queue and the rules on working lightly. **They count for you too:** the user's limit is small. Where it says branch `cloud`, you use `agy/next`; what it says about the cloud container and AI Studio isn't for you.
+3. The task file, its review if there is one, and only the code you need. From T4 on also `handoff/COMPLEX.md`.
 
-Claude isn't always there. So after a report:
+## Now
+**T40, part B, then part C** ([T40.md](T40.md), [T40-review.md](T40-review.md)). Part A is accepted. Each part: one commit "T40: part B, ...", `npm run check` once at its end, at most 5 lines in `handoff/T40-report.md`, push. After part C: stop, and tell the user in one line that Claude can review.
 
-1. Look for `handoff/<task>-review.md` in your folder, for every task you handed in. A rejected one comes first: `git switch` to its branch, fix, report again, then merge that branch into the later ones.
-2. No review yet: start the next task **on top of your last branch**: `git switch -c agy/T8 agy/T3`. Then `git merge main` and read the board again: tasks and their order can change. Check it with `npm run check T8 agy/T3`, so only the new task's files count.
-3. **At most two reports may wait for review.** Then run `npm run wait <the oldest>` three times. Still nothing: stop, and tell the user in one sentence that Claude has to review.
-4. A task marked **Taste** on the board: don't start a task that builds on it before it's accepted.
-5. When a task was merged, merge `main` into your branch and use plain `npm run check <task>` again.
-
-Ask the user only when a step needs their own hands or a choice is really theirs. They are an architect, not a programmer.
+## Afterwards
+Look for `handoff/<task>-review.md` after the merge. Something to repair comes first, then the next task of the queue in `CLOUD.md`. One task, push, stop. Ask the user only when a step needs their own hands or a choice is really theirs.

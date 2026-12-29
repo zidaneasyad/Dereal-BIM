@@ -1,4 +1,6 @@
-# Handoff for Gemini, working in the cloud
+# The queue and how to work. For Antigravity and for Gemini in the cloud
+
+**Antigravity: read [START.md](START.md) first. You use your own branch `agy/next`, not `cloud`.**
 
 You build BIM Studio, a private BIM drawing app for one architect. **T8, T33, T34, T34b and T39 are accepted: good work. T40 part A too. Next is T40 part B, then C, then T35.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
 
@@ -18,7 +20,7 @@ Saving is never a reason to leave out a part silently, to weaken a test, or to w
 
 ## Rules that are easy to break
 - A finished codebase, not a starting point. **Don't scaffold, rewrite or convert it.** TypeScript, **Preact with signals (not React)**, Vite, our own CSS. No new packages, no Gemini API or other service in the app, no API key in any file.
-- Branch `cloud` only. Never `main` or `agy/`. Never force.
+- Gemini in the cloud: branch `cloud` only. Antigravity: `agy/next` only. Never `main`. Never force.
 - Read `AGENTS.md`, `handoff/STANDARD.md` and part C of `handoff/T33.md` once. From T4 on also `handoff/COMPLEX.md`: how to build the complicated ones and the numbers they are checked with. Then per task: its file and only the code it needs. Search `contracts.ts`, don't read it whole.
 - Each task file says which files may change. The "at most KB" in it counts too. `app/package.json`, `vite.config.ts` and the root `package.json` stay as they are now. So do `app/scripts/start.mjs` and `Start BIM Studio.cmd`: other people start the app with them.
 - "What Claude will do" in a task file is what Claude checks afterwards. Build so that it holds. You try only its two or three most important points yourself.
