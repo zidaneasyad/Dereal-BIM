@@ -245,14 +245,14 @@ function fill(g: Group, from: ReadonlyMap<Id, Shape>) {
     g.spans[glassy] = list.map(({ id, bodies }) => {
       const start = at / 3, on = selected.has(id);
       for (const b of bodies) {
-        let low = Infinity; // a sloped top is dark as a whole or not at all
+        let low = Infinity; // only level tops are dark: a slope is a roof
         for (let i = 2; i < b.pos.length; i += 3) if (b.nor[i]! > 0.5) low = Math.min(low, b.pos[i]!);
         const dark = !glassy && low >= DARK_FROM;
         face.set(on ? colours.sel : look!.colourOf(b.mat));
         top.set(on ? colours['sel-top'] : colours.top);
         pos.set(b.pos, at);
         nor.set(b.nor, at);
-        for (let i = 0; i < b.pos.length; i += 3) (dark && b.nor[i + 2]! > 0.5 ? top : face).toArray(col, at + i);
+        for (let i = 0; i < b.pos.length; i += 3) (dark && b.nor[i + 2]! > 0.999 ? top : face).toArray(col, at + i);
         at += b.pos.length;
       }
       return { key: id, from: start, to: at / 3 };

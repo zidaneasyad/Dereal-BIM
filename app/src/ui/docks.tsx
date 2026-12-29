@@ -98,7 +98,7 @@ export function look(name: ViewName) {
   menu.value = null; openView.value = null;
   stop();
   if (onPaper) session.setStage({ at: 'model' });
-  session.setView({ ...(onPaper && modelView), name, ...(name === 'iso' && { turnIso: corner4(v.turnIso) }) });
+  session.setView({ ...((onPaper || v.name === 'section') && modelView), name, ...(name === 'iso' && { turnIso: corner4(v.turnIso) }) });
 }
 const VIEWS: readonly (readonly [ViewName, string, string, string])[] = [['plan', '2D', '2D plan', 'F2'], ['3d', '3D', '3D', 'F3'], ['iso', 'Iso', 'Isometric', 'F4']];
 

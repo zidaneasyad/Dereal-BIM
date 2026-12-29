@@ -1,4 +1,4 @@
-import type { Deg, EdgeChange, EditApi, ElementRecord, HoleShape, Id, Json, LayerRecord, Mm, ModuleSet, PartRef, PathShape, Piece, Pt, Refusal, Ring, SettingDef, Settings, Shape, Store, Tx, Vec } from '../../contracts';
+import type { AreaShape, Deg, EdgeChange, EditApi, ElementRecord, HoleShape, Id, Json, LayerRecord, Mm, ModuleSet, PartRef, PathShape, Piece, Pt, Refusal, Ring, SettingDef, Settings, Shape, Store, Tx, Vec } from '../../contracts';
 import { band } from '../geo/band';
 import { copier } from '../group';
 import { isElement } from '../store';
@@ -27,9 +27,9 @@ export function valueOf(tx: Pick<Tx, 'get'>, el: ElementRecord, def: SettingDef)
   const own = el.set?.[def.key] ?? (tx.get(`d-${el.k}`) as { set?: Settings } | undefined)?.set?.[def.key] ?? def.initial;
   return def.per && !Array.isArray(own) ? [own, own] : own;
 }
-/** True for a setting that can name another element, such as which one runs through at an end. */
+/** True for a setting that belongs to its own element alone: it can name another one, such as which runs through at an end, or a part of this one. */
 export const pointsAway = (d: SettingDef): boolean =>
-  d.type === 'element' || d.type === 'elements' || d.type === 'part' || (d.type === 'text' && d.per === 'end');
+  d.byPart || d.type === 'element' || d.type === 'elements' || d.type === 'part' || (d.type === 'text' && d.per === 'end');
 
 /** Rewrites the element ids inside the settings. f gives the new id; index is the end for a per-end setting. */
 export function renameInSet(el: ElementRecord, modules: ModuleSet, f: (id: Id, end: number) => Id): Settings | null {
@@ -83,6 +83,16 @@ function moveRing(r: Ring, m: Motion): Ring {
   if (m.mirror === undefined) return { ...r, pts };
   return { ...r, pts: pts.reverse(), ...(r.turns && { turns: r.turns.map((_, i) => r.turns![(2 * n - 2 - i) % n] ?? 0) }) };
 }
+/** Names of parts in another order: in every setting that is kept by part name, and in the changes on single edges. */
+export function renameParts(el: ElementRecord, modules: ModuleSet, f: <T>(byPart: { readonly [part: string]: T }) => { readonly [part: string]: T }): Pick<ElementRecord, 'set' | 'edges'> {
+  const own = (modules.get(el.k)?.settings ?? []).filter(d => d.byPart && el.set?.[d.key]).map(d => [d.key, f(el.set![d.key] as { [part: string]: Json })]);
+  return { ...(own.length && { set: { ...el.set, ...Object.fromEntries(own) } }), ...(el.edges && { edges: f(el.edges) }) };
+}
+/** A mirrored ring runs the other way round, so its corners and edges are counted from the other end. */
+const mirrorParts = (s: AreaShape) => <T,>(byPart: { readonly [part: string]: T }) => Object.fromEntries(Object.entries(byPart).map(([part, v]) => {
+  const [, hole, h, what, i] = /^(hole\.(\d+)\.)?(corner|edge)\.(\d+)$/.exec(part) ?? [], n = (h ? s.holes?.[Number(h)] : s.outline)?.pts.length;
+  return [what && n ? `${hole ?? ''}${what}.${(2 * n - (what === 'edge' ? 2 : 1) - Number(i)) % n}` : part, v];
+}));
 function moveShape(s: Shape, m: Motion): Shape {
   if (s.base === 'path') {
     if (m.mirror === undefined) return { ...s, pts: s.pts.map(m.to) };
@@ -118,8 +128,9 @@ export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi,
         const alone = el.shape.base === 'hole' && !all.includes(el.shape.host);
         const shape = alone ? slide(tx, el, el.shape as HoleShape, m) : moveShape(el.shape, m);
         if ('refused' in shape) return shape;
-        const set: Record<string, Json> = { ...el.set, ...(keep && renameInSet(el, modules, to)), ...(m.mirror !== undefined && el.shape.base === 'hole' && swapEnds(tx, el, modules, false)) };
-        let edges = el.edges;
+        const named = m.mirror !== undefined && el.shape.base === 'area' ? renameParts(el, modules, mirrorParts(el.shape)) : {};
+        const set: Record<string, Json> = { ...(named.set ?? el.set), ...(keep && renameInSet(el, modules, to)), ...(m.mirror !== undefined && el.shape.base === 'hole' && swapEnds(tx, el, modules, false)) };
+        let edges = named.edges ?? el.edges;
         if (m.mirror !== undefined && el.shape.base === 'path') {
           for (const d of modules.get(el.k)?.settings ?? []) {
             const v = set[d.key];

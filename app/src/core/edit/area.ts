@@ -5,7 +5,7 @@ import { combine, middle } from '../geo/combine';
 import { boxesTouch, boxOf, growBox, loopArea } from '../geo/region';
 import { dot } from '../geo/vec';
 import { flat } from './stretch';
-import { elementsOf, gap, nameOf, newIdFor, no, piecesOf } from './transform';
+import { elementsOf, gap, nameOf, newIdFor, no, piecesOf, renameParts } from './transform';
 
 const NEAR = 0.2;
 const turned = (l: Loop): Loop => [...l].reverse().map(band.reverse);
@@ -57,7 +57,7 @@ export function changeArea(tx: Tx, ids: readonly Id[], path: readonly Pt[], turn
     const places = parts.flatMap((r, k) => r.flatMap((l, h) => l.map((p, i) => ({ ...edge(p), el: names[k]!, h, i, L: band.length(p) })))).sort((a, b) => b.L - a.L);
     // A side that was cut off or built out goes on as the new one that looks the same way.
     const fresh = places.filter(x => !all.some(q => along(q, x)));
-    const instead = ({ p }: Edge, h: number) => fresh.filter(x => !h === !x.h && dot(way(p), way(x.p)) > 0.99).sort((a, b) => gap(middle(a.p), middle(p)) - gap(middle(b.p), middle(p)))[0];
+    const instead = ({ p }: Edge, h: number, among = places) => fresh.filter(x => among.includes(x) && !h === !x.h && dot(way(p), way(x.p)) > 0.99).sort((a, b) => gap(middle(a.p), middle(p)) - gap(middle(b.p), middle(p)))[0];
     const own: PartMove[] = sides.flatMap((l, h) => l.flatMap((q, i) => (['corner', 'edge'] as const).map(what => {
       const to = places.find(x => what === 'edge' ? along(q, x) : gap(q.p.a, x.p.a) < NEAR) ?? (what === 'edge' ? instead(q, h) : undefined);
       // What is gone gets no other name, so a dimension stays where it was drawn.
@@ -65,13 +65,25 @@ export function changeArea(tx: Tx, ids: readonly Id[], path: readonly Pt[], turn
     })));
     moves.push(...own.filter(m => m.from.el !== m.to.el || m.from.part !== m.to.part));
 
-    const { label: _, edges, ...rest } = el;
+    const { label: _, ...rest } = el;
+    /** What belongs to one side goes to every part of it that is left in this piece, or to the new side that took its place there. */
+    const carry = (k: number) => <T,>(byPart: { readonly [part: string]: T }) => {
+      const here = places.filter(x => x.el === names[k]), out: Record<string, T> = {};
+      for (const [part, v] of Object.entries(byPart)) {
+        const [, h, i] = /^(?:hole\.(\d+)\.)?edge\.(\d+)$/.exec(part) ?? [], ring = h ? Number(h) + 1 : 0, q = i && sides[ring]?.[Number(i)];
+        if (!q) continue;
+        const stay = here.filter(x => along(q, x)), next = stay.length ? undefined : instead(q, ring, here);
+        for (const x of next ? [next] : stay) out[`${hole(x.h)}edge.${x.i}`] ??= v;
+      }
+      return out;
+    };
     parts.forEach((r, k) => {
       const [outline, ...holes] = r.map(ringFrom), next = { outline: outline!, holes: holes.length ? holes : null };
-      const kept = edges && Object.fromEntries(own.flatMap(m => m.to.el === names[k] && m.to.part !== 'gone' && edges[m.from.part!] ? [[m.to.part!, edges[m.from.part!]!]] : []));
-      if (k) return tx.add({ ...rest, id: names[k]!, shape: { ...s, ...next } as ElementRecord['shape'], ...(kept && { edges: kept }) });
+      const kept = renameParts(el, look.modules, carry(k));
+      if (k) return tx.add({ ...rest, id: names[k]!, shape: { ...s, ...next } as ElementRecord['shape'], ...kept });
       tx.patchShape(id, next as object);
-      if (kept) tx.patch(id, { edges: kept });
+      if (kept.set) tx.patchSettings(id, kept.set);
+      if (kept.edges) tx.patch(id, { edges: kept.edges });
     });
     // What sits in the element goes with the part it lies in.
     if (parts.length > 1) tx.following(() => {

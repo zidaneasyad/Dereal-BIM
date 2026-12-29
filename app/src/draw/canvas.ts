@@ -3,6 +3,7 @@ import type { App } from '../app-types';
 import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, ElementRecord, Grip, GuideRecord, HatchRecord, Id, MaterialRecord, LayerRecord, SnapHit, ViewState } from '../contracts';
 import { outer, whole } from '../core/group';
 import { createBackdrop } from './backdrop';
+import type { Picture } from '../core/section';
 import { commands, prepare, toPath2D, type Cmd, type Look, type Sheet } from './paths';
 import { fillColour, fillOrder, fillPass, palettes, penColour, penOrder, penPx, type Theme } from './style';
 
@@ -92,6 +93,8 @@ export function createCanvas(app: App): Canvas {
   let base: HTMLCanvasElement, live: HTMLCanvasElement, bc: CanvasRenderingContext2D, lc: CanvasRenderingContext2D;
   let dpr = 1, frame = 0, hovered: Id | null = null, held: Grip | null = null;
   let entries = new Map<Id, Entry>();
+  /** The picture of the section on screen, and what it shows of the elements that were pointed at. */
+  let picture: { readonly of: Picture; readonly entry: Entry; readonly parts: Map<Id, Entry> } | null = null;
   /** What the next frame has to do. */
   let model = true, restyle = true, liveDue = true;
   let dirty: Box[] | 'all' = 'all';
@@ -123,7 +126,7 @@ export function createCanvas(app: App): Canvas {
 
   /** Brings the entries up to date and returns the areas that changed. */
   function refresh(): Box[] {
-    const l = look(), story = session.view.value.story, next = new Map<Id, Entry>(), areas: Box[] = [];
+    const l = look(), v = session.view.value, story = v.name === 'section' ? v.section ?? '' : v.story, next = new Map<Id, Entry>(), areas: Box[] = [];
     for (const c of app.derive.takeChanged()) for (const b of [c.before, c.after]) if (b) areas.push(b);
     for (const r of app.store.project.records.values()) {
       if (!('shape' in r) || !visible(r, story)) continue;
@@ -138,7 +141,19 @@ export function createCanvas(app: App): Canvas {
     }
     for (const [id, old] of entries) if (!next.has(id)) areas.push(old.box);
     entries = next;
+    const now = app.sections.now();
+    if (now !== (picture?.of ?? null) || restyle) { dirty = 'all'; picture = now && { of: now, entry: entry('', flat(now.items), l), parts: new Map() }; }
     return areas;
+  }
+
+  const flat = (items: Picture['items']): Derived['plans'] => [{ cut: { z: 0 }, items }];
+  /** One element as it is drawn now: in the plan, or as far as the section shows it. */
+  function drawnOf(id: Id): Entry | undefined {
+    const own = entries.get(id);
+    if (own || !picture) return own;
+    let part = picture.parts.get(id);
+    if (!part) picture.parts.set(id, part = entry(id, flat(picture.of.of(id)), look()));
+    return part;
   }
 
   function previewIds(d: DeriveApi): Set<Id> {
@@ -257,6 +272,8 @@ export function createCanvas(app: App): Canvas {
     planView(ctx, v);
     segments = 0;
     const list = [...entries.values()].filter(e => !away.has(e.id) && overlaps(e.box, box));
+    // What is drawn on top of a section never goes under its faces.
+    if (picture) { draw(ctx, [picture.entry], v, false); segments += picture.of.lines.length; }
     draw(ctx, list, v, false);
     ctx.restore();
     if (areas === 'all') { cost = performance.now() - start; count = list.length; }
@@ -315,9 +332,9 @@ export function createCanvas(app: App): Canvas {
       ctx.lineWidth = 1.75 * mpp;
       ctx.stroke(toPath2D(out));
     };
-    const selection = session.selection.value, groups = !session.suspended.value, chosen = selection.flatMap(id => (!away.has(id) && entries.get(id)) || []);
+    const selection = session.selection.value, groups = !session.suspended.value, chosen = selection.flatMap(id => (!away.has(id) && drawnOf(id)) || []);
     draw(ctx, chosen, v, true);
-    refLines(app.derive, chosen);
+    if (!picture) refLines(app.derive, chosen);
 
     if (state.preview) {
       const l = look(), ink: Entry[] = [], blue: Entry[] = [];
@@ -335,7 +352,7 @@ export function createCanvas(app: App): Canvas {
     }
 
     for (const id of hovered && !selection.includes(hovered) ? groups ? whole(app.store, [hovered]) : [hovered] : []) {
-      const over = entries.get(id);
+      const over = drawnOf(id);
       if (!over) continue;
       ctx.strokeStyle = p.accent;
       ctx.lineWidth = 1.5 * mpp;
@@ -396,7 +413,7 @@ export function createCanvas(app: App): Canvas {
     frame = 0;
     const v = session.view.value;
     // While a sheet is open these canvases are the sheet's.
-    if (session.stage.value.at === 'sheet' || v.name !== 'plan' || !base.width || !base.height) return;
+    if (session.stage.value.at === 'sheet' || (v.name !== 'plan' && v.name !== 'section') || !base.width || !base.height) return;
     if (model || restyle) {
       const areas = refresh();
       if (restyle) dirty = 'all';
@@ -443,15 +460,16 @@ export function createCanvas(app: App): Canvas {
   }
 
   // Callbacks only note what changed; all reading happens in the frame.
-  let scale = 0, story = '', name = '', style: DrawStyle | null = null;
+  let scale = 0, story = '', section: Id | undefined, name = '', style: DrawStyle | null = null;
   function listen(): void {
     session.view.subscribe(v => {
-      if (v.scale !== scale || v.story !== story) restyle = true;
-      if (v.name !== name) { dirty = 'all'; liveDue = true; }
-      scale = v.scale; story = v.story; name = v.name;
+      if (v.scale !== scale || v.story !== story || v.section !== section || v.name !== name) restyle = true;
+      if (v.name !== name || v.section !== section) { dirty = 'all'; liveDue = true; }
+      scale = v.scale; story = v.story; section = v.section; name = v.name;
       ask();
     });
     session.stage.subscribe(() => { drawn = null; all(); });
+    app.sections.ready.subscribe(() => { model = true; all(); });
     app.style.subscribe(s => { if (s !== style) { style = s; restyle = true; all(); } });
     app.store.onCommit(c => {
       model = true;

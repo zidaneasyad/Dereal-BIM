@@ -12,8 +12,8 @@ import { bands, sizes } from './docks';
 import { library, settings, sheet } from './later';
 import { begin, clearWay, extras, under } from './palette';
 import { panelShown } from './panel';
-import { app, boxFrom, gear, human, inPlan, layers, leave, live, onSheet, rev, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
-import { applyTo, itemOf, pickUp, focusWords } from './tools';
+import { app, boxFrom, gear, human, inPlan, inSection, layers, leave, live, onSheet, openSection, rev, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
+import { applyTo, itemOf, pickUp, focusWords, stop } from './tools';
 
 const rad = (d: number) => d * Math.PI / 180;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -60,10 +60,14 @@ export function fit() {
   const v = session.view.value, sheet = sheets.value.find((s) => s.id === onSheet.value), chosen = session.selection.value;
   const boxes: (readonly [Box, number, number])[] = [];
   if (sheet) boxes.push([[0, 0, ...paperSize(sheet)], 0, 0]);
-  else {
+  else if (inSection.value && !chosen.some((id) => app.store.element(id)?.story === inSection.value)) {
+    // With room for the level marks on the left.
+    const b = app.sections.now()?.box;
+    if (b) boxes.push([[b[0] - 1500 - 26 * v.scale, b[1] - 5 * v.scale, b[2] + 1500, b[3] + 5 * v.scale], 0, 0]);
+  } else {
     const off = new Set(layers.value.filter((l) => l.hidden).map((l) => l.id));
     for (const r of app.store.project.records.values()) {
-      if (!('shape' in r) || (chosen.length ? !chosen.includes(r.id) : off.has(r.layer ?? app.host.modules.get(r.k)?.defaultLayer ?? ''))) continue;
+      if (!('shape' in r) || (app.store.element(r.story)?.id ?? null) !== inSection.value || (chosen.length ? !chosen.includes(r.id) : off.has(r.layer ?? app.host.modules.get(r.k)?.defaultLayer ?? ''))) continue;
       const p = app.derive.of(r.id)?.placed;
       if (p && p.box.every(Number.isFinite)) boxes.push([p.box, p.z[0], p.z[1]]);
     }
@@ -71,7 +75,7 @@ export function fit() {
   if (!boxes.length) boxes.push([[0, 0, 12000, 9000], 0, 0]);
   const { r, f, s, c } = camera(v), xs: number[] = [], ys: number[] = [];
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const [b, z0, z1] of boxes) for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) for (const z of v.name === 'plan' || sheet ? [0] : [z0 - 1200, z1 - 1200]) {
+  for (const [b, z0, z1] of boxes) for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) for (const z of inPlan.value || sheet ? [0] : [z0 - 1200, z1 - 1200]) {
     const sx = r[0] * x + r[1] * y, sy = (f[0] * x + f[1] * y) * s + z * c;
     x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
   }
@@ -105,7 +109,7 @@ function follow(shift: boolean): boolean {
 // ───────────── what is under the pointer
 
 const geo = { ...band, ...region };
-export const model = (): ModelView => ({ store: app.store, derive: app.derive, modules: app.host.modules, geo, num } as unknown as ModelView);
+export const model = (): ModelView => ({ store: app.store, derive: app.derive, modules: app.host.modules, geo, num, within: app.sections.within() } as unknown as ModelView);
 export const mouse = { x: 0, y: 0, over: false, tab: 0 };
 /** Handles show only on what is selected, so for anything else they come last: a click takes what is seen under it. */
 const hits = (p: Pt, among: 'all' | readonly Id[] = 'all') => {
@@ -134,7 +138,7 @@ function aimAt(p: Pt, shift: boolean): { readonly grip?: Grip; readonly other?: 
 // ───────────── mouse
 
 /** While the middle button is down, Shift decides at every moment: with it turn, without it pan. */
-const turns = (e: MouseEvent | KeyboardEvent) => e.shiftKey && viewName.value !== 'plan' && !onSheet.value;
+const turns = (e: MouseEvent | KeyboardEvent) => e.shiftKey && !inPlan.value && !onSheet.value;
 /** Turns the camera around a point, which keeps its place on screen and its distance. */
 function orbit(dx: number, dy: number, p: Pt): void {
   const v = session.view.value, iso = v.name === 'iso', key = iso ? 'turnIso' : 'turn3d', o = v[key];
@@ -172,8 +176,9 @@ function press(e: PointerEvent) {
   const p = ground(e.clientX, e.clientY), twice = e.timeStamp - last.t < 380 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6;
   last = { t: e.timeStamp, x: e.clientX, y: e.clientY };
   if (onSheet.value) { if (p) sheetCanvas?.press(p, twice); return; }
+  if (twice && viewName.value === 'plan' && openLine()) return;
   if (toolId.value) { if (follow(e.shiftKey)) { app.tools.click(); space?.settle(); focusWords(); } return; }
-  if (viewName.value !== 'plan') {
+  if (!inPlan.value) {
     const at = space?.over(e.clientX, e.clientY, e.shiftKey || e.altKey);
     if (e.altKey) { if (at?.other) (e.ctrlKey ? applyTo : pickUp)(at.other); }
     else if (at) take(at, e.shiftKey);
@@ -189,6 +194,14 @@ function press(e: PointerEvent) {
   }
   if (e.altKey) { const h = hits(p)[0]; if (h) (e.ctrlKey ? applyTo : pickUp)(h.id); return; }
   if (!take(aimAt(p, e.shiftKey), e.shiftKey)) boxFrom.value = p;
+}
+/** The second click on a section or elevation line opens it. */
+function openLine(): boolean {
+  const [id, more] = session.selection.value;
+  if (!id || more || !sections.value.some((s) => s.id === id)) return false;
+  stop();
+  openSection(id, fit);
+  return true;
 }
 /** False when there was nothing to take and nothing to let go. */
 function take({ grip, other }: ReturnType<typeof aimAt>, shift: boolean): boolean {
@@ -259,7 +272,7 @@ export function Stage() {
     // 3D, the settings, layouts and the library are fetched after the plan has painted, so the first switch is quick.
     const soon = () => { load3d(solid.current!, top.current!).then(settings.fetch).then(sheet.fetch).then(library.fetch); };
     requestAnimationFrame(() => setTimeout(() => ('requestIdleCallback' in window ? requestIdleCallback(soon, { timeout: 4000 }) : soon()), 200));
-    effect(() => { if (viewName.value !== 'plan') load3d(solid.current!, top.current!); });
+    effect(() => { if (viewName.value === '3d' || viewName.value === 'iso') load3d(solid.current!, top.current!); });
     // Shift alone, with the mouse at rest, already shows what the next movement does.
     for (const k of ['keydown', 'keyup'] as const) addEventListener(k, (e) => { if (held && e.key === 'Shift') box.current!.classList.toggle('turn', turns(e)); });
     // A tool that starts, or a view that moves under a resting mouse, aims at where the mouse is now.

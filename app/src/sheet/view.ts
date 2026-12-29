@@ -3,6 +3,7 @@ import type { App } from '../app-types';
 import type { Box, Derived, DeriveApi, ElementRecord, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, DrawStyle, Mm, PlacedView, Pt, SheetRecord, SolidInput, Store, ViewRecord, ViewState } from '../contracts';
 import { prepare, type Cmd, type Look, type Sheet } from '../draw/paths';
 import { fillColour, penColour, penOrder, fillOrder, fillPass } from '../draw/style';
+import { pictureOf } from '../core/section';
 import { styles } from '../library/start';
 import { drawingArea, rectCmds, textWidth, titleBlock, titleFields, type Op, type Rect } from './paper';
 
@@ -77,6 +78,9 @@ function visible(app: App, s: Seen, id: Id): Derived | null {
 }
 const styleOf = (app: App, v: ViewRecord) => styles.find(x => x.id === v.style) ?? app.style.value;
 
+/** Drawn in lines: a plan, a section or an elevation. Everything else is a picture. */
+export const isFlat = (v: Pick<ViewRecord, 'view'>) => v.view === 'plan' || v.view === 'section';
+/** Of a section the first one is its picture; what was drawn in it lies on top. */
 function plan(app: App, v: ViewRecord, scale: number): readonly Sheet[] {
   const s = seen(app, v);
   let entries = s.plans.get(scale);
@@ -89,9 +93,10 @@ function plan(app: App, v: ViewRecord, scale: number): readonly Sheet[] {
     },
   };
   entries = shapes(s.store).flatMap(e => {
-    const d = e.story === v.story ? visible(app, s, e.id) : null;
+    const d = e.story === (v.view === 'section' ? v.section : v.story) ? visible(app, s, e.id) : null;
     return d ? [prepare(d.plans.flatMap(p => p.items), look)] : [];
   });
+  if (v.view === 'section') { const p = pictureOf(s.store, s.derive, app.host, v.section ?? ''); entries = p ? [prepare(p.items, look), ...entries] : []; }
   s.plans.set(scale, entries);
   return entries;
 }
@@ -101,12 +106,12 @@ const orbit = (v: ViewRecord) => v.orbit ?? (v.view === 'iso' ? { around: 225, u
 /** What there is to see, in model mm: its middle on the plan and how wide and high it looks. */
 export function extent(app: App, v: ViewRecord, scale = v.scale): { readonly centre: Pt; readonly w: Mm; readonly h: Mm } {
   let boxes: (readonly [Box, number, number])[];
-  if (v.view === 'plan') boxes = v.crop ? [[v.crop, 0, 0]] : plan(app, v, scale).map(e => [e.box, 0, 0]);
+  if (isFlat(v)) boxes = v.crop ? [[v.crop, 0, 0]] : plan(app, v, scale).map(e => [e.box, 0, 0]);
   else {
     const s = seen(app, v);
-    boxes = shapes(s.store).flatMap(e => { const p = visible(app, s, e.id)?.placed; return p ? [[p.box, p.z[0], p.z[1]] as const] : []; });
+    boxes = shapes(s.store).flatMap(e => { const p = visible(app, s, e.id)?.placed; return p && !s.store.element(e.story) ? [[p.box, p.z[0], p.z[1]] as const] : []; });
   }
-  const flat = v.view === 'plan', o = flat ? { around: 270, up: 90 } : orbit(v), a = o.around * Math.PI / 180, u = o.up * Math.PI / 180;
+  const flat = isFlat(v), o = flat ? { around: 270, up: 90 } : orbit(v), a = o.around * Math.PI / 180, u = o.up * Math.PI / 180;
   const r = [-Math.sin(a), Math.cos(a)] as const, f = [-Math.cos(a), -Math.sin(a)] as const, sin = Math.sin(u), cos = flat ? 0 : Math.cos(u);
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [b, z0, z1] of boxes) if (b.every(Number.isFinite) && b[0] <= b[2]) for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) for (const z of [z0, z1]) {
@@ -146,7 +151,7 @@ export function centreOf(app: App, p: PlacedView, v: ViewRecord): Pt {
 /** The centre after the drawing was slid by dx, dy paper mm inside its frame. */
 export function panned(app: App, p: PlacedView, v: ViewRecord, dx: Mm, dy: Mm): Pt {
   const scale = scaleOf(app, p), [cx, cy] = centreOf(app, p, v);
-  const o = v.view === 'plan' ? { around: 270, up: 90 } : orbit(v), a = o.around * Math.PI / 180, x = dx * scale, y = dy * scale / Math.sin(o.up * Math.PI / 180);
+  const o = isFlat(v) ? { around: 270, up: 90 } : orbit(v), a = o.around * Math.PI / 180, x = dx * scale, y = dy * scale / Math.sin(o.up * Math.PI / 180);
   return [cx + Math.sin(a) * x + Math.cos(a) * y, cy - Math.cos(a) * x + Math.sin(a) * y];
 }
 
@@ -176,7 +181,7 @@ export function marks(scale: number, [x, y, w]: Rect, north: boolean, bar: boole
 
 /** The scale and frame a view gets when it is placed: its own scale, or the first smaller one that fits. */
 export function defaultFrame(app: App, sheet: SheetRecord, v: ViewRecord): { readonly scale: number; readonly size: readonly [Mm, Mm] } {
-  const [, , aw, ah] = drawingArea(sheet), share = v.view === 'plan' ? 1 : 0.5;
+  const [, , aw, ah] = drawingArea(sheet), share = isFlat(v) ? 1 : 0.5;
   let scale = v.scale, e = extent(app, v, scale);
   for (const s of [20, 50, 100, 200, 500, 1000]) {
     if (e.w / scale <= aw * share && e.h / scale <= ah * share) break;
@@ -210,9 +215,10 @@ export function sheetOps(app: App, sheet: SheetRecord, picture: (p: PlacedView, 
     const scale = scaleOf(app, p), [w, h] = p.size, frame: Rect = [p.at[0], p.at[1], w, h];
     if (v.view !== '3d') scales.add(scale);
     let ops: Op[];
-    if (v.view === 'plan') {
+    if (isFlat(v)) {
       const mid: Pt = [p.at[0] + w / 2, p.at[1] + h / 2], centre = centreOf(app, p, v);
-      ops = planOps(plan(app, v, scale), styleOf(app, v), scale, centre, mid, frame);
+      const all = plan(app, v, scale), put = (list: readonly Sheet[]) => planOps(list, styleOf(app, v), scale, centre, mid, frame);
+      ops = v.view === 'section' ? [...put(all.slice(0, 1)), ...put(all.slice(1))] : put(all);
       if (v.crop) {
         const [x0, y0, x1, y1] = v.crop;
         ops = [{ t: 'clip', cmds: rectCmds([mid[0] + (x0 - centre[0]) / scale, mid[1] + (y0 - centre[1]) / scale, (x1 - x0) / scale, (y1 - y0) / scale]), ops }];
@@ -223,7 +229,7 @@ export function sheetOps(app: App, sheet: SheetRecord, picture: (p: PlacedView, 
     }
     body.push({ t: 'clip', cmds: rectCmds(frame), ops });
     // Both are on until the sheet says otherwise.
-    if (v.view === 'plan') body.push(...marks(scale, frame, sheet.title?.north !== false, sheet.title?.scaleBar !== false));
+    if (isFlat(v)) body.push(...marks(scale, frame, v.view === 'plan' && sheet.title?.north !== false, sheet.title?.scaleBar !== false));
     const name = p.caption ?? v.name;
     if (!name) continue;
     body.push({ t: 'text', at: [p.at[0], p.at[1] - 4.5], text: name, size: 3.2, bold: true, colour: '#161617' });

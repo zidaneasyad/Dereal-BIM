@@ -228,6 +228,8 @@ export interface ViewRecord {
   readonly orbit?: Orbit;
   /** Plan only: the part that is shown. Left out = everything. */
   readonly crop?: Box;
+  /** Which section or elevation, for view 'section'. */
+  readonly section?: Id;
 }
 export interface SheetRecord {
   readonly k: 'sheet';
@@ -688,6 +690,8 @@ export interface SettingDef {
   readonly choices?: readonly string[];
   /** 'end': the value is [atStart, atEnd]. 'side': [left, right]. Reverse, mirror and split then handle it without the module's help. */
   readonly per?: 'end' | 'side';
+  /** The value is an object by part name, such as { "edge.2": ... }. Mirror and plus and minus area then keep it at the right part, and it isn't copied to other elements. */
+  readonly byPart?: true;
   readonly group: 'position' | 'shape' | 'build-up' | 'look' | 'info';
   /** Not in the panel: it has its own command or tool. */
   readonly quiet?: true;
@@ -1007,6 +1011,14 @@ export interface ModelView {
   readonly geo: BandApi & RegionApi;
   readonly num: NumApi;
   readonly edit: EditApi;
+  /** Only for pointing with the mouse, while a section is on screen: what counts is what was drawn in it (its story is the section) and what its picture shows. */
+  readonly within?: Within | null;
+}
+export interface Within {
+  readonly id: Id;
+  readonly points: readonly Pt[];
+  readonly lines: readonly Piece[];
+  at(p: Pt): Id | null;
 }
 
 export interface Refusal {
@@ -1251,7 +1263,8 @@ export interface HitResult {
   readonly dist: Mm;
 }
 
-export type ViewName = 'plan' | '3d' | 'iso';
+/** 'section': the picture of the section or elevation in ViewState.section, flat like the plan. */
+export type ViewName = 'plan' | '3d' | 'iso' | 'section';
 /** One shared state for all three views, so switching keeps the same place and size. */
 export interface ViewState {
   readonly name: ViewName;
@@ -1259,6 +1272,8 @@ export interface ViewState {
   readonly centre: Pt;
   readonly mmPerPixel: number;
   readonly story: Id;
+  /** Which section or elevation is shown, for name 'section'. Then centre is [along its line, height]. */
+  readonly section?: Id;
   /** Paper scale for line weights and hatches: 100 means 1:100. */
   readonly scale: number;
   /** Camera direction, remembered apart for '3d' and 'iso'. */

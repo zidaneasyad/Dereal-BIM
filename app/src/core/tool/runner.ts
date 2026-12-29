@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import type { CommandApi, CommandCall, DeriveApi, ElementRecord, Grip, Id, ModelView, ModuleHost, PartRef, Pt, Refusal, SessionApi, SettingDef, SnapHit, Store, ToolInput, ToolRunner, ToolSpec, ToolState, ToolStep, TrackerField, Vec } from '../../contracts';
+import type { Within, CommandApi, CommandCall, DeriveApi, ElementRecord, Grip, Id, ModelView, ModuleHost, PartRef, Pt, Refusal, SessionApi, SettingDef, SnapHit, Store, ToolInput, ToolRunner, ToolSpec, ToolState, ToolStep, TrackerField, Vec } from '../../contracts';
 import { createLook } from '../command/run';
 import { type Host, fitAt, freeAt, hostAt, hostOf } from '../edit/holes';
 import { besideLine, centreOf, ringOf, spotOf } from '../edit/stretch';
@@ -21,6 +21,8 @@ export interface RunnerDeps {
   readonly specs: readonly ToolSpec[];
   /** Nearest point of the background grid, when snapping to it is on. */
   readonly backdrop?: (p: Pt, radius: number) => Pt | null;
+  /** What there is to point at while a section is on screen. */
+  readonly within?: () => Within | null;
 }
 
 /** Pixels within which the pointer is caught. */
@@ -43,9 +45,9 @@ export function nextWay(settings: readonly SettingDef[], is: (d: SettingDef) => 
   return end ? { [end.key]: 'end' } : null;
 }
 
-export function createRunner({ store, derive, host, commands, session, specs, backdrop }: RunnerDeps): ToolRunner {
+export function createRunner({ store, derive, host, commands, session, specs, backdrop, within }: RunnerDeps): ToolRunner {
   const state = signal<ToolState>(IDLE);
-  const look: ModelView = createLook(store, derive, host);
+  const look: ModelView = Object.defineProperty(createLook(store, derive, host), 'within', { get: () => within?.() ?? null });
   let spec: ToolSpec | null = null;
   let step = 0, first = 0; // steps before "first" came with the start and can't be undone
   let points: Record<string, Pt | undefined> = {}, parts: Record<string, PartRef | undefined> = {}, numbers: Record<string, number | undefined> = {};
@@ -254,7 +256,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (s?.only && inHost(s) && at && carrier) p[s.key] = { el: carrier.id };
     return { points, parts: p, numbers: n, chain, sides: [...sides], settings: settings(), story: storyNow(), selection };
   }
-  function storyNow(): Id { return session()?.view.value.story || [...store.project.records.values()].find(r => r.k === 'story')?.id || ''; }
+  function storyNow(): Id { const v = session()?.view.value; return (v?.name === 'section' && v.section) || v?.story || [...store.project.records.values()].find(r => r.k === 'story')?.id || ''; }
 
   function show(): void {
     const s = now();
