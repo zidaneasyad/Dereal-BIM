@@ -1,11 +1,12 @@
 // One hidden scene. Edits only list ids; show() rebuilds what is listed and paints one frame. No loop.
 import {
-  Box3, BufferGeometry, Color, ColorManagement, Float32BufferAttribute, LinearSRGBColorSpace, LineBasicMaterial, LineSegments, Mesh,
-  MeshLambertMaterial, PCFShadowMap, Raycaster, Scene, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget,
+  Box3, BufferAttribute, BufferGeometry, Color, ColorManagement, DynamicDrawUsage, Float32BufferAttribute, LinearSRGBColorSpace, LineBasicMaterial, LineSegments, Mesh,
+  MeshLambertMaterial, PCFShadowMap, Scene, Sphere, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget,
 } from 'three';
-import type { Id, Pt, SceneApi, SceneLook, Solid, SolidInput, ViewState } from '../contracts';
+import type { Id, Mm, Pt, SceneApi, SceneLook, Solid, SolidInput, ViewState } from '../contracts';
 import { cameraFor } from './cameras';
 import type { Size } from './orbit';
+import { meetPlane, meetUpright, nearest, project, rayAt, type Hit3, type Lens, type P3 } from './pointer';
 import { sky, surroundings, THEME, type Theme } from './surroundings';
 
 /** An upright face for the edge lines: the open air is right of a to b. za and zb are [bottom, top] at each end. */
@@ -41,7 +42,8 @@ function flatten(f: Upright, id: Id, mat: Id) {
   const [s0, s1, lo, hi] = back ? [sb, sa, f.zb, f.za] : [sa, sb, f.za, f.zb];
   const smooth = [...(f.smoothA ? [sa] : []), ...(f.smoothB ? [sb] : [])];
   const flat: Flat = { s0, s1, b0: lo[0], t0: lo[1], b1: hi[0], t1: hi[1], sense: back ? -1 : 1, id, mat, smooth };
-  return { key: `${Math.round(Math.atan2(y, x) * 2000)} ${Math.round(offset)}`, u: [x, y] as Pt, offset, flat };
+  // Faces often lie on a whole or half millimetre. Rounding just beside it keeps flush faces in one plane.
+  return { key: `${Math.round(Math.atan2(y, x) * 2000)} ${Math.round(offset - 0.03)}`, u: [x, y] as Pt, offset, flat };
 }
 
 const along = (f: Flat, z0: number, z1: number, s: number) => z0 + (z1 - z0) * (s - f.s0) / (f.s1 - f.s0);
@@ -65,6 +67,8 @@ function outline(faces: readonly Flat[]): { at: number[]; id: Id }[] {
   cuts.sort((a, b) => a - b);
   const xs = cuts.filter((x, i) => !i || x - cuts[i - 1]! > 0.1);
   const out: { at: number[]; id: Id }[] = [];
+  // A sloped top that meets the bottom leaves no face there, only an edge.
+  for (const f of faces) if (f.t0 - f.b0 < 0.1 && f.t1 - f.b1 < 0.1) out.push({ at: [f.s0, f.b0, f.s1, f.b1], id: f.id });
   let left: Run[] = [];
   for (let i = 0; i < xs.length; i++) {
     const x = xs[i]!, next = xs[i + 1], runs: Run[] = [];
@@ -103,11 +107,11 @@ function outline(faces: readonly Flat[]): { at: number[]; id: Id }[] {
   return out;
 }
 
-/** The edge lines of the given bodies as [x, y, z, x, y, z] segments. */
+/** The edge lines of the given bodies as [x, y, z, x, y, z] segments. A corner belongs to two planes and comes twice. */
 export function edgesOf(bodies: readonly { id: Id; body: Body }[]): number[][] {
   const planes = new Map<string, Plane>();
   for (const { id, body } of bodies) addFaces(planes, id, body);
-  return segments(planes).map((s) => s.at);
+  return [...planes.values()].flatMap(linesOf).map((l) => l.at);
 }
 function addFaces(planes: Map<string, Plane>, id: Id, body: Body): string[] {
   return body.uprights.map((f) => {
@@ -121,111 +125,180 @@ function addFaces(planes: Map<string, Plane>, id: Id, body: Body): string[] {
     return key;
   });
 }
-/** Only planes that changed are worked out again. */
-function segments(planes: Map<string, Plane>) {
-  const all: { at: number[]; id: Id }[] = [], seen = new Set<string>(); // a corner belongs to two planes; draw it once
-  for (const p of planes.values()) {
-    p.lines ??= outline([...p.faces.values()].flat()).map(({ at: [s0, z0, s1, z1], id }) => {
-      const x = (s: number) => p.u[0] * s - p.u[1] * p.offset, y = (s: number) => p.u[1] * s + p.u[0] * p.offset;
-      return { at: [x(s0!), y(s0!), z0!, x(s1!), y(s1!), z1!], id };
-    });
-    for (const l of p.lines) {
-      const key = l.at.map(Math.round).join();
-      if (!seen.has(key)) { seen.add(key); all.push(l); }
-    }
-  }
-  return all;
-}
+/** Worked out again only when the plane changed. */
+const linesOf = (p: Plane) => p.lines ??= outline([...p.faces.values()].flat()).map(({ at: [s0, z0, s1, z1], id }) => {
+  const x = (s: number) => p.u[0] * s - p.u[1] * p.offset, y = (s: number) => p.u[1] * s + p.u[0] * p.offset;
+  return { at: [x(s0!), y(s0!), z0!, x(s1!), y(s1!), z1!], id };
+});
 
 // ───────────── the scene
 
-interface Item { bodies: Body[]; planes: string[]; box: Box3; group: Group }
-interface Group { ids: Set<Id>; meshes: [Mesh, Mesh]; owners: [[number, Id][], [number, Id][]] }
+interface Shape { solids: readonly Solid[]; bodies: Body[]; planes: string[]; box: Box3 }
+interface Item extends Shape { group: Group }
+/** A stretch of a buffer, in corners, and what it belongs to. */
+interface Span { key: string; from: number; to: number }
+interface Group { ids: Set<Id>; meshes: [Mesh, Mesh]; spans: [Span[], Span[]] }
 
 ColorManagement.enabled = false; // colours show as written, as in the mock
 const world = new Scene();
-const solid = new MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+// Half a pixel of slope: enough for the edge lines; more lets hidden faces between joined parts shine through.
+const solid = new MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 1 });
 const glass = new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.38, depthWrite: false });
-const edges = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ vertexColors: true }));
-edges.frustumCulled = false;
-world.add(edges);
+const pen = new LineBasicMaterial({ vertexColors: true });
 const environment = surroundings(world);
 
+// Materials stand in a list, because three then draws only the stretches that mask() names.
+function newGroup(): Group {
+  const meshes: [Mesh, Mesh] = [new Mesh(new BufferGeometry(), [solid]), new Mesh(new BufferGeometry(), [glass])];
+  meshes[0].castShadow = meshes[0].receiveShadow = true;
+  world.add(...meshes);
+  return { ids: new Set(), meshes, spans: [[], []] };
+}
+function newLines() {
+  const o = new LineSegments(new BufferGeometry(), [pen]);
+  o.frustumCulled = false;
+  world.add(o);
+  return { o, spans: [] as Span[] };
+}
+const edges = newLines(), draftEdges = newLines(), draftGroup = newGroup();
+draftEdges.o.renderOrder = 1;
+
 const items = new Map<Id, Item>(), planes = new Map<string, Plane>(), groups: Group[] = [], listed = new Set<Id>(), dirty = new Set<Group>();
+/** Elements as they are being edited. They stand in `planes` instead of their item, whose stretches are masked. */
+const drafts = new Map<Id, Shape>();
 let renderer: WebGLRenderer | null = null, canvas: HTMLCanvasElement | null = null, failed = false;
 const off = new Set<Id>(); // left out of a snapshot
-let selected: ReadonlySet<Id> = new Set(), look: SceneLook | null = null, colours: Theme = THEME, view: ViewState | null = null, visible = false, lines = true, moved = true;
+let selected: ReadonlySet<Id> = new Set(), look: SceneLook | null = null, colours: Theme = THEME, view: ViewState | null = null, visible = false, lines = true, moved = true, masked = false;
 
-function drop(id: Id) {
-  const it = items.get(id);
-  if (!it) return;
-  for (const key of it.planes) {
+function make(id: Id, solids: readonly Solid[]): Shape {
+  const bodies = solids.flatMap((s) => kinds.get(s.solid)?.build(s) ?? []), box = new Box3(), v = new Vector3();
+  for (const b of bodies) for (let i = 0; i < b.pos.length; i += 3) box.expandByPoint(v.fromArray(b.pos, i));
+  return { solids, bodies, planes: bodies.flatMap((b) => addFaces(planes, id, b)), box };
+}
+/** Takes the faces of an element out of the planes for the edge lines. */
+function lift(id: Id, shape: Shape | undefined) {
+  for (const key of shape?.planes ?? []) {
     const p = planes.get(key);
     if (!p) continue;
     p.faces.delete(id);
     p.lines = null;
     if (!p.faces.size) planes.delete(key);
   }
+}
+function drop(id: Id) {
+  const it = items.get(id);
+  if (!it) return;
+  lift(id, it);
   it.group.ids.delete(id);
   dirty.add(it.group);
   items.delete(id);
   lines = moved = true;
 }
-function add(input: SolidInput) {
+function add({ id, solids }: SolidInput) {
   let group = groups.find((g) => g.ids.size < GROUP);
-  if (!group) {
-    const meshes: [Mesh, Mesh] = [new Mesh(new BufferGeometry(), solid), new Mesh(new BufferGeometry(), glass)];
-    meshes[0].castShadow = meshes[0].receiveShadow = true;
-    world.add(...meshes);
-    groups.push(group = { ids: new Set(), meshes, owners: [[], []] });
-  }
-  const bodies = input.solids.flatMap((s) => kinds.get(s.solid)?.build(s) ?? []), box = new Box3(), v = new Vector3();
-  for (const b of bodies) for (let i = 0; i < b.pos.length; i += 3) box.expandByPoint(v.fromArray(b.pos, i));
-  items.set(input.id, { bodies, planes: bodies.flatMap((b) => addFaces(planes, input.id, b)), box, group });
-  group.ids.add(input.id);
+  if (!group) groups.push(group = newGroup());
+  items.set(id, { ...make(id, solids), group });
+  group.ids.add(id);
   dirty.add(group);
   lines = moved = true;
 }
-
-/** Joins the elements of one group into its two buffers. */
-function fill(g: Group) {
-  for (const glassy of [0, 1] as const) {
-    const pos: number[] = [], nor: number[] = [], col: number[] = [], owners: [number, Id][] = [];
-    for (const id of g.ids) {
-      if (off.has(id)) continue;
-      const on = selected.has(id);
-      for (const b of items.get(id)!.bodies) {
-        if ((b.mat === GLASS ? 1 : 0) !== glassy) continue;
-        owners.push([pos.length / 9, id]);
-        const face = new Color(on ? colours.sel : look!.colourOf(b.mat)), top = new Color(on ? colours['sel-top'] : colours.top);
-        for (let i = 0; i < b.pos.length; i += 3) {
-          const c = !glassy && b.nor[i + 2]! > 0.5 && b.pos[i + 2]! >= DARK_FROM ? top : face;
-          pos.push(b.pos[i]!, b.pos[i + 1]!, b.pos[i + 2]!);
-          nor.push(b.nor[i]!, b.nor[i + 1]!, b.nor[i + 2]!);
-          col.push(c.r, c.g, c.b);
-        }
-      }
-    }
-    const mesh = g.meshes[glassy];
-    mesh.geometry.dispose();
-    mesh.geometry = new BufferGeometry()
-      .setAttribute('position', new Float32BufferAttribute(pos, 3))
-      .setAttribute('normal', new Float32BufferAttribute(nor, 3))
-      .setAttribute('color', new Float32BufferAttribute(col, 3));
-    mesh.visible = pos.length > 0;
-    g.owners[glassy] = owners;
+function undraft() {
+  for (const [id, d] of drafts) {
+    lift(id, d);
+    for (const b of items.get(id)?.bodies ?? []) addFaces(planes, id, b);
   }
+  if (!drafts.size) return;
+  masked = false;
+  drafts.clear();
+  if (renderer) renderer.shadowMap.needsUpdate = true;
 }
-function drawLines() {
-  const pos: number[] = [], col: number[] = [], plain = new Color(colours.edge), on = new Color(colours['sel-edge']);
-  for (const s of segments(planes)) {
-    if (off.has(s.id)) continue;
-    const c = selected.has(s.id) ? on : plain;
-    pos.push(...s.at);
-    col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+
+/** The arrays of a geometry with room for n corners. The same ones are used again until they are too small. */
+function room(o: Mesh | LineSegments, n: number, names: readonly string[]) {
+  if (!((o.geometry.getAttribute('position')?.count ?? -1) >= n)) {
+    o.geometry.dispose();
+    o.geometry = new BufferGeometry();
+    for (const name of names) o.geometry.setAttribute(name, new BufferAttribute(new Float32Array(Math.ceil(n * 1.25) * 3), 3).setUsage(DynamicDrawUsage));
   }
-  edges.geometry.dispose();
-  edges.geometry = new BufferGeometry().setAttribute('position', new Float32BufferAttribute(pos, 3)).setAttribute('color', new Float32BufferAttribute(col, 3));
+  return names.map((name) => {
+    const a = o.geometry.getAttribute(name) as BufferAttribute;
+    a.clearUpdateRanges();
+    a.addUpdateRange(0, n * 3);
+    a.needsUpdate = true;
+    return a.array as Float32Array;
+  }) as [Float32Array, Float32Array, Float32Array];
+}
+/** Joins the elements of one group into its two buffers. */
+function fill(g: Group, from: ReadonlyMap<Id, Shape>) {
+  const face = new Color(), top = new Color(), box = new Box3();
+  for (const id of g.ids) box.union(from.get(id)!.box);
+  for (const glassy of [0, 1] as const) {
+    const list = [...g.ids].map((id) => ({ id, bodies: from.get(id)!.bodies.filter((b) => (b.mat === GLASS ? 1 : 0) === glassy) })), mesh = g.meshes[glassy];
+    const [pos, nor, col] = room(mesh, list.reduce((n, { bodies }) => bodies.reduce((m, b) => m + b.pos.length / 3, n), 0), ['position', 'normal', 'color']);
+    let at = 0;
+    g.spans[glassy] = list.map(({ id, bodies }) => {
+      const start = at / 3, on = selected.has(id);
+      for (const b of bodies) {
+        let low = Infinity; // a sloped top is dark as a whole or not at all
+        for (let i = 2; i < b.pos.length; i += 3) if (b.nor[i]! > 0.5) low = Math.min(low, b.pos[i]!);
+        const dark = !glassy && low >= DARK_FROM;
+        face.set(on ? colours.sel : look!.colourOf(b.mat));
+        top.set(on ? colours['sel-top'] : colours.top);
+        pos.set(b.pos, at);
+        nor.set(b.nor, at);
+        for (let i = 0; i < b.pos.length; i += 3) (dark && b.nor[i + 2]! > 0.5 ? top : face).toArray(col, at + i);
+        at += b.pos.length;
+      }
+      return { key: id, from: start, to: at / 3 };
+    });
+    mesh.geometry.boundingSphere = box.getBoundingSphere(new Sphere());
+  }
+  masked = false;
+}
+function drawLines(to: typeof edges, keys: Iterable<string>) {
+  const list = [...keys].map((key) => { const p = planes.get(key); return { key, lines: p ? linesOf(p).filter((l) => !off.has(l.id)) : [] }; });
+  const [pos, col] = room(to.o, list.reduce((n, p) => n + 2 * p.lines.length, 0), ['position', 'color']), plain = new Color(colours.edge), on = new Color(colours['sel-edge']);
+  let at = 0;
+  to.spans = list.map(({ key, lines }) => {
+    const from = at / 3;
+    for (const l of lines) {
+      const c = selected.has(l.id) ? on : plain;
+      pos.set(l.at, at);
+      c.toArray(col, at);
+      c.toArray(col, at + 3);
+      at += 6;
+    }
+    return { key, from, to: at / 3 };
+  });
+  masked = false;
+}
+/** Draws only the stretches that are shown. Nothing is sent to the graphics card, so hiding is free. */
+function mask(o: Mesh | LineSegments, spans: readonly Span[], hidden?: (key: string) => boolean) {
+  const g = o.geometry;
+  let from = 0, to = 0;
+  const close = () => { if (to > from) g.addGroup(from, to - from, 0); };
+  g.clearGroups();
+  for (const s of spans) {
+    if (hidden?.(s.key)) continue;
+    if (s.from !== to) { close(); from = s.from; }
+    to = s.to;
+  }
+  close();
+  o.visible = g.groups.length > 0;
+}
+/** What is being edited is drawn from its own small buffers; what it was, and the lines of every plane it touches, are masked. */
+function sift() {
+  if (masked) return;
+  const bent = new Set<string>();
+  for (const [id, d] of drafts) for (const key of [...(items.get(id)?.planes ?? []), ...d.planes]) bent.add(key);
+  draftGroup.ids = new Set(drafts.keys());
+  fill(draftGroup, drafts);
+  drawLines(draftEdges, bent);
+  for (const g of groups) for (const k of [0, 1] as const) mask(g.meshes[k], g.spans[k], (id) => off.has(id) || drafts.has(id));
+  mask(edges.o, edges.spans, (key) => bent.has(key));
+  for (const k of [0, 1] as const) mask(draftGroup.meshes[k], draftGroup.spans[k]);
+  mask(draftEdges.o, draftEdges.spans);
+  masked = true;
 }
 
 function select(ids: readonly Id[]) {
@@ -236,18 +309,21 @@ function select(ids: readonly Id[]) {
 }
 /** Works through the list, then refills only the buffers that changed. */
 function update(source: ((id: Id) => SolidInput | null) | null) {
+  // The buffers hold what is committed, so a draft makes way before any of them is filled. The next preview() draws it again.
+  if ((source && listed.size) || dirty.size || lines) undraft();
   if (source) {
     for (const id of listed) {
+      const input = source(id), it = items.get(id);
+      if (it && it.solids === input?.solids) { dirty.add(it.group); continue; } // only a colour
       drop(id);
-      const input = source(id);
       if (input?.solids.length) add(input);
     }
     listed.clear();
   }
   if (!look) return;
-  for (const g of dirty) fill(g);
+  for (const g of dirty) fill(g, items);
   dirty.clear();
-  if (lines) drawLines();
+  if (lines) drawLines(edges, planes.keys());
   lines = false;
 }
 function setLook(next: SceneLook) {
@@ -276,7 +352,10 @@ function frame() {
   if (now.x !== w || now.y !== h || renderer.getPixelRatio() !== ratio) {
     renderer.setPixelRatio(ratio);
     renderer.setSize(w, h, false);
+    // At a density such as 1.25 the picture must fill the canvas exactly, or it lies up to a pixel beside toScreen().
+    renderer.setViewport(0, 0, canvas!.width / ratio, canvas!.height / ratio);
   }
+  sift();
   renderer.render(world, cameraFor(view, [w, h]));
 }
 
@@ -337,7 +416,7 @@ export const scene: SceneApi = {
     view = v;
     visible = true;
     if (failed) return sayNoGl();
-    select(selection);
+    if (!drafts.size || listed.size) select(selection);
     setLook(next);
     update(source);
     surround();
@@ -352,24 +431,71 @@ export const scene: SceneApi = {
     view = v;
     visible = true;
     if (failed) return sayNoGl();
-    select(selection);
+    if (!drafts.size) select(selection);
     update(null);
     frame();
   },
-  pick(x, y) {
-    if (!renderer || !view || !canvas) return null;
-    const r = canvas.getBoundingClientRect(), ray = new Raycaster();
-    ray.setFromCamera(new Vector2((x - r.left) / r.width * 2 - 1, 1 - (y - r.top) / r.height * 2), cameraFor(view, [r.width, r.height]));
-    const hit = ray.intersectObjects(groups.flatMap((g) => g.meshes.filter((m) => m.visible)), false)[0];
-    if (!hit) return null;
-    for (const g of groups) {
-      const k = g.meshes.indexOf(hit.object as Mesh);
-      if (k >= 0) return g.owners[k as 0 | 1].findLast(([from]) => from <= hit.faceIndex!)?.[1] ?? null;
-    }
-    return null;
-  },
+  pick: (x, y) => pickAt(x, y)?.id ?? null,
   get ready() { return !!renderer; },
 };
+
+/** The camera and the picture as they are now. */
+function lens(): Lens | null {
+  const at = view && canvas?.getBoundingClientRect();
+  return at && at.width && at.height ? { camera: cameraFor(view!, screen()), at } : null;
+}
+/** The element, the exact place and the face under the pointer. among: only these, also through others. Otherwise what is seen there. */
+export function pickAt(clientX: number, clientY: number, among?: readonly Id[]): Hit3 | null {
+  const l = lens();
+  if (!l) return null;
+  const shown = [...(among ?? new Set([...items.keys(), ...drafts.keys()]))].flatMap((id) => { const s = drafts.get(id) ?? items.get(id); return s ? [[id, s] as const] : []; });
+  // The ground covers what lies under it.
+  return nearest(rayAt(l, clientX, clientY), shown, !among && look?.ground && l.camera.position.z > look.groundLevel ? look.groundLevel - 0.1 : undefined);
+}
+/** Client pixels of a point in the model. Null behind the camera. */
+export function toScreen(p: P3): readonly [x: number, y: number] | null {
+  const l = lens();
+  return l && project(l, p);
+}
+/** The plan point under the pointer on the level plane at z. Null when it isn't there, or further away than the camera sees. */
+export function onPlane(clientX: number, clientY: number, z: Mm): Pt | null {
+  const l = lens();
+  return l && meetPlane(rayAt(l, clientX, clientY), z);
+}
+/** The height where the pointer passes closest to the upright line through a plan point. Null when looking straight down. */
+export function onUpright(clientX: number, clientY: number, through: Pt): Mm | null {
+  const l = lens();
+  return l && meetUpright(rayAt(l, clientX, clientY), through);
+}
+
+/**
+ * Shows an edit while it is going on: `changed` are all elements that differ from the committed model at this moment,
+ * neighbours included; for a new element source gives its draft, for a removed one null. One frame, painted at once.
+ * null ends it: call that after the commit, with the committed source, and nothing of the old state is painted in between.
+ */
+export function preview(changed: readonly Id[] | null, source: (id: Id) => SolidInput | null, selection: readonly Id[]): void {
+  if (!changed) {
+    if (!drafts.size) return;
+    for (const id of drafts.keys()) if (source(id)?.solids !== items.get(id)?.solids) listed.add(id);
+    undraft();
+  }
+  if (!renderer || !look || !visible) return;
+  select(selection);
+  update(changed ? null : source);
+  if (changed) {
+    const next = new Map(changed.map((id) => [id, source(id)?.solids ?? []]));
+    if ([...drafts.keys()].some((id) => !next.has(id))) undraft();
+    for (const [id, solids] of next) {
+      const now = drafts.get(id);
+      if (now?.solids === solids) continue;
+      lift(id, now ?? items.get(id));
+      drafts.set(id, make(id, solids));
+      masked = false;
+    }
+  } else surround();
+  renderer.shadowMap.needsUpdate = true;
+  frame();
+}
 
 /** The plan point in the middle of these elements, to turn around. Undefined when 3D holds none of them. */
 export function centreOf(ids: readonly Id[]): Pt | undefined {
@@ -395,12 +521,12 @@ export async function snapshot(v: ViewState, width: number, height: number, sour
   update(source);
   // What the source doesn't give is left out, such as layers that this saved view hides.
   const leaveOut = (ids: readonly Id[]) => {
-    for (const id of [...off, ...ids]) { const it = items.get(id); if (it) dirty.add(it.group); }
     off.clear();
     for (const id of ids) off.add(id);
     lines = true;
     if (renderer) renderer.shadowMap.needsUpdate = true;
     update(null);
+    sift();
   };
   leaveOut([...items.keys()].filter((id) => !source(id)));
   surround();
