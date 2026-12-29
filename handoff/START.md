@@ -2,7 +2,7 @@
 
 You build BIM Studio, Claude Code reviews. The user doesn't relay messages, so everything goes through files. **You do all the building now**, also what Claude used to do.
 
-1. Work only in `C:\Users\Zidane Asyad\.gemini\antigravity\scratch\bim-studio-antigravity`. Never change the folder `personal-bim-pitch`.
+1. Work only in `scratch\bim-studio-antigravity`. Never change the folder `personal-bim-pitch`.
 2. Commit your open work on your branch, then `git merge main`. That brings the newest task files.
 3. Read `AGENTS.md`, `handoff/STANDARD.md` and `handoff/BOARD.md`. The board has the order. Take the first task that is yours and not finished, and read its file.
 4. Small commits on `agy/<task>`. When `npm run check <task>` passes, follow "Before you hand in" in `STANDARD.md`, write and commit the report.

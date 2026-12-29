@@ -83,6 +83,6 @@ Open this folder and say what to change, or: **"M1 to M5 approved, continue with
 4. Memory on this PC is low: two or three workers, one test command at a time.
 5. Next, after my approval: the test of saving into the Drive folder (needs my click), M3, then M6.
 
-**Personal project, not Enzyme**
-- The code, the packages and the running app stay on this PC, on drive `C:`. Never in the Enzyme Dropbox, and never under an Enzyme account or repository.
-- Only my drawings go to Google Drive. `G:` is my personal Google account (confirmed 29 December 2026).
+**Personal project**
+- The code, the packages and the running app stay on this PC, on drive `C:`. Never in storage or an account of an employer.
+- Only my drawings go to Google Drive. That is my personal account.

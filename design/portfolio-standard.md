@@ -78,7 +78,7 @@ Keep a copy of the site before the first automatic change.
 - Changing a wall and publishing again gives the same cameras and the same framing.
 
 ## Questions for the user
-1. Is this the look for all your work, also Biak and older renders, or may a project keep its own colours?
+1. Is this the look for all your work, also older renders, or may a project keep its own colours?
 2. Are the texts in English only, or Indonesian too?
 3. Which work first? That is the test of the standard, before anything is built.
 

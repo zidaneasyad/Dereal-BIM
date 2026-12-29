@@ -1,6 +1,6 @@
 # BIM Studio: rules for every agent
 
-A private BIM drawing app for one architect. Claude Code and Antigravity both build it. **Claude reviews and merges. Nothing reaches `main` without that review.**
+A BIM drawing app made for one architect, open to everyone who wants to use it. Claude Code and Antigravity both build it. **Claude reviews and merges. Nothing reaches `main` without that review.**
 
 The user isn't a programmer. Talk to them in architect terms, short and plain. Their own words about this app: "super light but beautiful", "very snappy and intuitive", "clean like Apple, G2 curves", "not like a cockpit", "the point is the tools, not the test object", "it fell short when I asked to modify or improve something".
 
@@ -24,7 +24,7 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 - Claude's time is scarce: hand in work that needs one review. Try every point of the task yourself in the real app first, and look for what could break it.
 - One task at a time. Read the task file, then only the code you need.
 - Change only the files the task allows. If you need another file, stop and write why in your report.
-- Commit small steps on your branch with one plain sentence each. Never commit to `main` or merge into it. Merging `main` into your own branch is right. The only online copy is the user's private repository `github.com/zidaneasyad/Dereal-BIM`, since 29 December 2026: push your own branch there, never `main`, never with force.
+- Commit small steps on your branch with one plain sentence each. Never commit to `main` or merge into it. Merging `main` into your own branch is right. The online copy is `github.com/zidaneasyad/Dereal-BIM`. **Everyone can read it,** old versions too: nothing personal in code, tasks, reports or commit messages (names, clients, employer, addresses, folders of a PC). Push your own branch there, never `main`, never with force.
 - When you're done: `npm run check <task>` in `app/` passes, then write `handoff/<task>-report.md` and commit it. That file is the signal that you're finished.
 - Don't stand still while a review is missing: `handoff/START.md` says how to go on with the next task, with at most two reports waiting.
 
@@ -76,7 +76,7 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 
 ## Never
 
-- Save anything of this project in the Enzyme Dropbox, an Enzyme account or anywhere online except the private repository above. The built app, without any project in it, may stand on the user's own Cloudflare, behind a login for the user alone. Only when the user asks for it, and only as `handoff/PUBLISH.md` says. Never commit a key, a password or a project file of the user.
+- Save anything of this project in storage or an account of an employer, or anywhere online except the repository above. The built app, without any project in it, may stand on the user's own Cloudflare, behind a login for the user alone. Only when the user asks for it, and only as `handoff/PUBLISH.md` says. Never commit a key, a password or a project file of the user.
 - Delete or overwrite a user's project file. Test with new files and folders only.
 - Edit settings of Claude, Antigravity or the browser. Write down what the user has to do instead.
 - Say something works when you haven't seen it work.

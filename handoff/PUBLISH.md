@@ -2,7 +2,7 @@
 
 For Antigravity, which is signed in to the user's Cloudflare. The user asked for this on 29 December. **You publish a folder that is ready. You change no code.**
 
-**The folder:** `C:\Users\Zidane Asyad\.gemini\antigravity\scratch\bim-studio-publish\app`, version `publish-1`. `dist` is built and was tested with the same headers. `wrangler.jsonc` says where it goes. Don't build again.
+**The folder:** `scratch\bim-studio-publish\app`, version `publish-1`. `dist` is built and was tested with the same headers. `wrangler.jsonc` says where it goes. Don't build again.
 
 **The order matters: first the lock, then the app.** Otherwise it's open to everyone for a while.
 

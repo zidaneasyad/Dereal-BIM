@@ -116,7 +116,7 @@ Claude's judgement on 28 December 2026, assuming M1 to M6 are finished. Nothing 
 
 ## Parts from others
 
-Looked at on 29 December 2026: [BimCraft](https://github.com/getcadcraft/bimcraft), Apache 2.0, a copy is in `C:\Users\Zidane Asyad\.gemini\antigravity\scratch\bimcraft-engine-library\app\`. Our own code stays the core. A part is taken when it stands alone, does one job, and loads only when used. Licence and notice stay with it; the name BimCraft isn't used.
+Looked at on 29 December 2026: [BimCraft](https://github.com/getcadcraft/bimcraft), Apache 2.0, a copy is in `scratch\bimcraft-engine-library\app\`. Our own code stays the core. A part is taken when it stands alone, does one job, and loads only when used. Licence and notice stay with it; the name BimCraft isn't used.
 
 **Take, together with the tool that needs it**
 
