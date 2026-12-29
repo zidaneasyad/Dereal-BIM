@@ -85,4 +85,4 @@ Open this folder and say what to change, or: **"M1 to M5 approved, continue with
 
 **Personal project, not Enzyme**
 - The code, the packages and the running app stay on this PC, on drive `C:`. Never in the Enzyme Dropbox, and never under an Enzyme account or repository.
-- Only my drawings go to Google Drive. Before the first save test, ask me whether `G:` is my personal Google account.
+- Only my drawings go to Google Drive. `G:` is my personal Google account (confirmed 29 December 2026).
