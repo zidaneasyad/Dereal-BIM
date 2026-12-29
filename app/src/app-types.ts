@@ -13,9 +13,13 @@ export interface App {
   readonly files: SyncApi;
   readonly hit: HitApi;
   readonly style: Watchable<DrawStyle>;
+  /** Name of the connected Google Drive root folder, or null when none is remembered. */
+  readonly driveName: Watchable<string | null>;
+  /** Connects the remembered Drive folder (one click) or picks a new one. */
+  connectDrive(pickNew?: boolean): Promise<boolean>;
   /** Element settings with the project defaults filled in. */
   resolve(el: ElementRecord): ResolvedElement;
-  /** Every project on this computer, newest first, without the automatic copies. */
+  /** Every project on this computer and Drive folder, newest first, without the automatic copies. */
   projects(): Promise<readonly StoredFile[]>;
   /** An automatic copy opens as a new project; the project itself stays as it is. */
   openProject(path: string): Promise<void>;
