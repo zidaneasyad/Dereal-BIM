@@ -20,6 +20,7 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 ## Working together
 
 - **Antigravity works in its own copy** of the project, on its own branch, and runs the app on port **5181**: `npm run dev:agy` in `app/`. Claude uses the main folder and port 5180. Port 5173 belongs to another app: never open it.
+- Claude's time is scarce: hand in work that needs one review. Try every point of the task yourself in the real app first, and look for what could break it.
 - One task at a time. Read the task file, then only the code you need.
 - Change only the files the task allows. If you need another file, stop and write why in your report.
 - Commit small steps on your branch with one plain sentence each. Never commit to `main`, never merge, never push. There is no online copy and there must not be one.

@@ -130,9 +130,9 @@ Claude reviews every step before it reaches the app.
 
 **Not now:** curtain wall, spiral stairs, DXF and IFC, "Ask AI" inside the app.
 
-## 8. For me to decide, no hurry
+## 8. Decided on 29 December
 
-1. Is `J` fine for Dimension?
-2. Should the navigator be open or folded when I start?
-3. Weekly limit for Claude: 60%, or more this week?
-4. The roof is hidden behind the Slab button. Own button?
+1. Dimension moves to `J`, `M` is the measuring tape.
+2. The navigator is open when I start. The app starts with a **home page**: my projects with a small picture, name and date, "New project" and "Open file". One click opens.
+3. Claude may go over 60% this week, but as little as possible: Antigravity builds, Claude reviews and sends back.
+4. Column, beam, slab, roof, stair and railing each have their own button. Gate stays with railing.
