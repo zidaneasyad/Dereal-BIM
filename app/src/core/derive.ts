@@ -236,6 +236,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     named = new Map();
     let count = 0, others = 0;
     sameLibrary = true;
+    const dirtyStories = new Set<Id>();
     const kinds = new Map<string, unknown>(), hiddenLayers = new Map<string, boolean>(), records = store.project.records;
     for (const [id, rec] of records) {
       if (!isElement(rec)) {
@@ -248,36 +249,44 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       const defaults = kinds.get(rec.k), old = entries.get(id), layer = rec.layer ?? `/${rec.k}`;
       let hidden = hiddenLayers.get(layer);
       if (hidden === undefined) hiddenLayers.set(layer, hidden = !!layerOf(store, host, rec)?.hidden);
-      if (!old || old.rec !== rec || old.defaults !== defaults || old.hidden !== hidden)
+      if (!old || old.rec !== rec || old.defaults !== defaults || old.hidden !== hidden) {
+        dirtyStories.add(rec.story);
+        if (old && old.rec.story !== rec.story) dirtyStories.add(old.rec.story);
         entries.set(id, { ...old, rec, defaults, hidden, el: old && old.rec === rec && old.defaults === defaults ? old.el : resolve(store, host, rec) });
+      }
       if (rec.shape.base === 'hole') { const l = hosted.get(rec.shape.host); if (l) l.push(id); else hosted.set(rec.shape.host, [id]); }
       for (const link in rec.links) { const to = rec.links[link]!.el, l = named.get(to); if (l) l.push({ id, link }); else named.set(to, [{ id, link }]); }
     }
     if (others < library.size) { sameLibrary = false; for (const id of library.keys()) if (!records.has(id)) library.delete(id); }
     if (!sameLibrary) extraPlans.clear();
-    if (count < entries.size) for (const [id, e] of entries) if (!records.has(id)) { drop(id, e); entries.delete(id); }
+    if (count < entries.size) for (const [id, e] of entries) if (!records.has(id)) { dirtyStories.add(e.rec.story); drop(id, e); entries.delete(id); }
     for (const l of hosted.values()) l.sort(byId);
     // A hole goes out of sight together with its host.
-    for (const [host, holes] of hosted) if (entries.get(host)?.hidden) for (const h of holes) { const e = entries.get(h)!; if (!e.hidden) entries.set(h, { ...e, hidden: true }); }
+    for (const [host, holes] of hosted) if (entries.get(host)?.hidden) for (const h of holes) { const e = entries.get(h)!; if (!e.hidden) { dirtyStories.add(e.rec.story); entries.set(h, { ...e, hidden: true }); } }
 
-    // 2. Position of everything that joins, then the joints.
-    const strips = new Map<Id, Strip[]>();
-    for (const [id, e] of [...entries]) {
-      if (e.hidden || !host.modules.get(e.rec.k)?.joins) continue;
-      const strip = placed(id)?.strip;
-      if (!strip?.layers.length || !(dist(strip.axis.a, strip.axis.b) > 0)) continue;
-      const l = strips.get(e.rec.story);
-      if (l) l.push(strip); else strips.set(e.rec.story, [strip]);
-    }
-    for (const story of new Set([...strips.keys(), ...joints.keys()])) {
-      const now = strips.get(story) ?? [], old = joints.get(story) ?? noJoints, ids = new Set(now.map(s => s.id));
-      const put = now.filter(s => old.bars.get(s.id)?.strip !== s), gone = [...old.bars.keys()].filter(id => !ids.has(id));
-      if (put.length || gone.length) joints.set(story, updateJoints(old, put, gone).state);
+    const calmOnOther = (id: Id, e: Entry) => sameLibrary && !dirtyStories.has(e.rec.story) && !!e.out && !!e.place?.calm && !!e.build?.calm && !!e.plan?.calm && !hosted.has(id);
+
+    // 2. Position of everything that joins, then the joints (only on stories that changed, or when library changed).
+    if (!sameLibrary || dirtyStories.size) {
+      const strips = new Map<Id, Strip[]>();
+      for (const [id, e] of [...entries]) {
+        if (e.hidden || !host.modules.get(e.rec.k)?.joins || (sameLibrary && !dirtyStories.has(e.rec.story))) continue;
+        const strip = placed(id)?.strip;
+        if (!strip?.layers.length || !(dist(strip.axis.a, strip.axis.b) > 0)) continue;
+        const l = strips.get(e.rec.story);
+        if (l) l.push(strip); else strips.set(e.rec.story, [strip]);
+      }
+      const checkStories = sameLibrary ? dirtyStories : new Set([...strips.keys(), ...joints.keys()]);
+      for (const story of checkStories) {
+        const now = strips.get(story) ?? [], old = joints.get(story) ?? noJoints, ids = new Set(now.map(s => s.id));
+        const put = now.filter(s => old.bars.get(s.id)?.strip !== s), gone = [...old.bars.keys()].filter(id => !ids.has(id));
+        if (put.length || gone.length) joints.set(story, updateJoints(old, put, gone).state);
+      }
     }
     joined = true;
 
     // 3. Everything else that is visible.
-    for (const [id, e] of [...entries]) if (e.hidden) drop(id, e); else drawn(id);
+    for (const [id, e] of [...entries]) if (e.hidden) drop(id, e); else if (!calmOnOther(id, e)) drawn(id);
   }
 
   return {

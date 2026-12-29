@@ -68,6 +68,7 @@ To remove a tool, delete its folder. Drawings that use it still open; those elem
 One project is one gzipped text file. Line 1 is the header; every other line is one record in JSON.
 
 - **Order:** story, layer, material, hatch, composite, defaults, combo, scene, guide, favorite, data, then elements, each sorted by id. The same project always gives the same text.
+- **Storeys (T3):** optional `StoryRecord` fields (`type`, `cut`, `trace`, `combo`) keep older single-storey files valid. `core/stories.ts` sorts storeys by level, computes per-storey `Cut` (`cut`, `down`, `top`), and resolves trace targets. `core/derive.ts` exposes `storyAbove`, allows cross-storey `around` lookups for `pierces`, `underside`, and `section`, and caches cross-storey plan projections via `planOn(id, story)`.
 - **Element keys, in this order:** `k`, `id`, `story`, `layer`, `type`, `label`, `note`, then the shape, then `links`, `edges`, `set`.
 - **Shape keys:**
 

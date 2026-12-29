@@ -232,8 +232,10 @@ One marker at a time, always blue, with its name in small text ("End", "In line 
 - After a manual change the name reads "Denah arsitektur, changed" and offers Update or Save as new.
 
 ### Story, view and scale
-- The first control in the bottom dock opens one list: stories, sections and elevations, sheets, schedules. The view fills the canvas.
-- The same list has the switch for showing the story below.
+- The first control in the bottom dock opens one list: storeys (top to bottom, with type, level, and inline settings that can move to the right navigator in T8), views, sections and elevations, sheets, schedules.
+- The same list has the switches for Trace (`Alt+F2`) and Edges above.
+- `Ctrl+PageUp` and `Ctrl+PageDown` switch storey in the same frame, keeping centre and zoom.
+- In 3D and Isometric, a one-click switch in the bottom dock toggles between `All storeys` and `Up to <current storey>`.
 - Scale lists 1:20, 1:50, 1:100, 1:200. It changes line detail and text size, not the zoom.
 
 ### Snap and guide lines

@@ -276,8 +276,10 @@ Stories
 ├── Top: fixed height [1]
 ├── Top: linked to story above, with offset [4]
 ├── Change a floor height: everything linked follows [4]
-├── Switch story: list or shortcut [4]
-└── Show the story below as a faint trace [4]
+├── Switch story: list or shortcut (`Ctrl+PageUp`, `Ctrl+PageDown`) [4]
+├── Move to storey (`edit.moveToStory`) and copy to storeys (`edit.copyToStories`) [4]
+├── Storey types: `foundation` (Pondasi), `floor` (Lantai), `mezzanine`, `roof` (Atap), each with own cut, trace, and usual layer combination [4]
+└── Show the story below or above as a faint trace (`Alt+F2`) [4]
 ```
 
 ### S:Composites
