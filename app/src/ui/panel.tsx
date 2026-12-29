@@ -7,7 +7,7 @@ import { CompositeField } from './composite';
 import { Field, Num, Pick, Row, Seg, Switch, type Choice } from './fields';
 import { Icon } from './icons';
 import { SheetPanel } from './sheet';
-import { app, call, has, human, labelOf, layers, live, onSheet, parseDeg, rev, run, selected, session, show, showDeg, storyId, toolId } from './state';
+import { app, call, group, has, human, labelOf, layers, live, onSheet, parseDeg, rev, run, selected, session, show, showDeg, storyId, toolId } from './state';
 import { iconOfKind, itemOf, nameOfKind, pickSettings, use } from './tools';
 
 type Group = SettingDef['group'];
@@ -236,10 +236,11 @@ function Body({ t }: { t: Target }) {
 export function ElementPanel() {
   if (onSheet.value) return <SheetPanel />;
   const t = target.value, item = itemOf(toolId.value), many = selected.value.length;
-  if (!t) return many ? <header><h1>{many} selected</h1></header> : null;
+  const title = group.value ? `Group, ${many} ${kinds.value.length > 1 ? 'elements' : `${nameOfKind(kinds.value[0]!).toLowerCase()}s`}` : `${many} selected`;
+  if (!t) return many ? <header><h1>{title}</h1></header> : null;
   const one = t.els.length === 1 && many === 1 ? t.els[0]! : null;
   return <>
-    <header><Icon name={iconOfKind(t.kind)} /><h1>{many > 1 ? `${many} selected` : nameOfKind(t.kind)}</h1>{one && <span class="id">{labelOf(one)}</span>}</header>
+    <header><Icon name={iconOfKind(t.kind)} /><h1>{many > 1 ? title : nameOfKind(t.kind)}</h1>{one && <span class="id">{labelOf(one)}</span>}</header>
     {kinds.value.length > 1 && !item?.draws && <div class="tabs"><Seg label="Kind" value={t.kind} set={(k) => { kindTab.value = k; }}
       list={kinds.value.map((k) => { const n = selected.value.filter((e) => e.k === k).length; return { v: k, name: `${n} ${nameOfKind(k).toLowerCase()}${n > 1 ? 's' : ''}` }; })} /></div>}
     <Methods />

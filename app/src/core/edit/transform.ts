@@ -1,5 +1,6 @@
 import type { Deg, EdgeChange, EditApi, ElementRecord, HoleShape, Id, Json, LayerRecord, Mm, ModuleSet, PartRef, PathShape, Piece, Pt, Refusal, Ring, SettingDef, Settings, Shape, Store, Tx, Vec } from '../../contracts';
 import { band } from '../geo/band';
+import { copier } from '../group';
 import { isElement } from '../store';
 
 // ───────────── small tools every file in edit/ uses
@@ -111,7 +112,7 @@ export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi,
     for (const el of els) if ('on' in el.shape && el.shape.on) return no('not-for-this-element', `${nameOf(el)} lies on a face of ${el.shape.on.el}, which can't be changed in the plan yet.`);
     for (const m of motions) {
       const ids2 = new Map<Id, Id>(keep ? els.map(el => [el.id, newIdFor(tx, el, modules)]) : []);
-      const to = (id: Id) => ids2.get(id) ?? id;
+      const to = (id: Id) => ids2.get(id) ?? id, groupOf = copier(tx);
       for (const el of els) {
         const alone = el.shape.base === 'hole' && !all.includes(el.shape.host);
         const shape = alone ? slide(tx, el, el.shape as HoleShape, m) : moveShape(el.shape, m);
@@ -126,9 +127,9 @@ export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi,
           const L = lengthOf(el.shape);
           edges = edges && Object.fromEntries(Object.entries(edges).map(([part, c]) => [part, turnRound(c, L)]));
         }
-        const { label, ...rest } = el;
+        const { label, group: old, ...rest } = el, group = keep ? groupOf(old) : old;
         // The label of an opening is its type mark, so a copy has the same one.
-        const next: ElementRecord = { ...rest, ...((!keep || el.shape.base === 'hole') && label !== undefined && { label }), id: to(el.id), shape: shape.base === 'hole' ? { ...shape, host: to(shape.host) } : shape, set, ...(edges && { edges }),
+        const next: ElementRecord = { ...rest, ...((!keep || el.shape.base === 'hole') && label !== undefined && { label }), ...(group && { group }), id: to(el.id), shape: shape.base === 'hole' ? { ...shape, host: to(shape.host) } : shape, set, ...(edges && { edges }),
           ...(el.links && { links: Object.fromEntries(Object.entries(el.links).map(([n, r]): [string, PartRef] => [n, { ...r, el: to(r.el) }])) }) };
         if (keep) tx.add(next);
         else {

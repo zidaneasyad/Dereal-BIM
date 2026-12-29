@@ -1,12 +1,13 @@
 import { openLibrary } from './library';
 import type { TargetedMouseEvent } from 'preact';
 import { computed, signal } from '@preact/signals';
-import type { ViewName, StoredFile } from '../contracts';
+import type { Orbit, ViewName, StoredFile } from '../contracts';
+import { outer, units } from '../core/group';
 import { Field, Option } from './fields';
 import { Icon } from './icons';
 import { LayerList, ScaleList, StyleList, ViewMap, placeName, resetMap, styleName } from './lists';
 import { app, call, combo, fold, has, isOpen, inPlan, leave, live, menu, modelView, onSheet, openView, redoable, rev, run, say, scale, selected, session, setting, size, step, toggleMenu, toolId, undoable, viewName } from './state';
-import { dockSlots, itemOf, lastShown, remove, stop, toggle, usable, use, type Item } from './tools';
+import { dockSlots, itemOf, lastShown, remove, stop, toggle, regroup, usable, use, type Item } from './tools';
 
 // ───────────── sizes, so that nothing has to be measured
 
@@ -16,7 +17,7 @@ export const bands = computed(() => ({ top: sizes.value.top + 16, bottom: sizes.
 /** Width of the project corner. */
 const corner = signal(220);
 
-interface Knob { readonly id: string; readonly items: readonly Item[]; readonly face: { readonly name: string; readonly key: string; readonly icon: string }; readonly tool?: Item; act?(): void }
+interface Knob { readonly id: string; readonly items: readonly Item[]; readonly face: { readonly name: string; readonly key: string; readonly icon: string }; readonly tool?: Item; readonly off?: boolean; act?(): void }
 const width = (list: readonly (Knob | null)[]) => list.reduce((n, k) => n + (k ? sizes.value.btn + 2 : 11), 32);
 
 const faces = computed(() => {
@@ -25,11 +26,14 @@ const faces = computed(() => {
     const tool = items.find((i) => i.id === shown[items[0]!.id]) ?? items[0]!;
     return { id: items[0]!.id, items, tool, face: tool };
   };
-  const fixed = (id: string, name: string, key: string, icon: string, act: () => void): Knob => ({ id, items: [], face: { name, key, icon }, act });
+  const fixed = (id: string, name: string, key: string, icon: string, act: () => void, off = false): Knob => ({ id, items: [], face: { name, key, icon }, act, off });
+  const ids = selected.value.map((e) => e.id);
   const lay = (list: typeof s.draw) => list.map((i) => i && knob(i));
   return {
     draw: [fixed('select', 'Select', 'Esc', 'select', stop), ...(s.draw.length ? [null] : []), ...lay(s.draw)],
     modify: [fixed('done', 'Done', 'Esc', 'select', () => { stop(); session.select([], 'replace'); }), ...(s.modify.length ? [null] : []), ...lay(s.modify), null,
+      fixed('group', 'Group', 'Ctrl+G', 'group', () => regroup('group.make'), units(app.store, ids).length < 2),
+      fixed('ungroup', 'Ungroup', 'Ctrl+Shift+G', 'ungroup', () => regroup('group.release'), !ids.some((id) => outer(app.store, id))),
       ...(has('edit.delete') ? [fixed('delete', 'Delete', 'Delete', 'trash', remove)] : [])],
   };
 });
@@ -47,7 +51,7 @@ const toolRow = (i: Item) => <Option key={i.id} off={!usable(i)} k={i.key} name=
 export function TopDock() {
   const list = faces.value[modifying.value ? 'modify' : 'draw'], running = itemOf(toolId.value);
   const slot = (k: Knob) => {
-    const on = !!running && k.items.includes(running), off = k.tool ? !usable(k.tool) && !k.items.some(usable) : false;
+    const on = !!running && k.items.includes(running), off = k.tool ? !usable(k.tool) && !k.items.some(usable) : !!k.off;
     return <button key={k.id} class={`slot g2 ${k.items.length > 1 ? 'more' : ''} ${on ? 'run' : k.id === 'select' && !running ? 'idle' : ''}`} disabled={off} aria-label={k.face.name} aria-pressed={k.tool ? on : undefined}
       data-tip={k.face.name} data-key={k.face.key} onClick={(e) => {
         const by = e.currentTarget, open = menu.value?.id === k.id;
@@ -73,7 +77,7 @@ export function TopDock() {
     {list.slice(0, fit).map((k, i) => (k ? slot(k) : <span key={`gap${i}`} class="gap" />))}
     {rest.length > 0 && <button class="slot g2" aria-label="More" data-tip="More" onClick={(e) => toggleMenu({
       id: 'topmore', by: e.currentTarget, place: 'down', width: 236,
-      body: () => rest.flatMap((k) => (k.act ? [<Option key={k.id} k={k.face.key} name={<><Icon name={k.face.icon} />{k.face.name}</>} run={() => { menu.value = null; k.act!(); }} />] : k.items.map(toolRow))),
+      body: () => rest.flatMap((k) => (k.act ? [<Option key={k.id} off={k.off} k={k.face.key} name={<><Icon name={k.face.icon} />{k.face.name}</>} run={() => { menu.value = null; k.act!(); }} />] : k.items.map(toolRow))),
     })}><Icon name="dots3" /></button>}
     <span class="fill" /><Grab dock="top" name="tools" k="Ctrl+↑" />
   </nav>;
@@ -81,25 +85,28 @@ export function TopDock() {
 
 // ───────────── view dock
 
+const ISO = 35.264;
+/** The nearest true isometric corner, or the one after it. */
+const corner4 = (o: Orbit, next = false): Orbit => ({ around: (Math.round((o.around - 45) / 90) * 90 + (next ? 495 : 405)) % 360, up: ISO });
 /** 2D, 3D, Iso. Keeps the place, the size and the selection. Iso again turns to the next corner. */
 export function look(name: ViewName) {
   const v = session.view.value, onPaper = !!onSheet.value;
   if (v.name === name && !onPaper) {
-    if (name === 'iso') session.setView({ turnIso: { ...v.turnIso, around: (v.turnIso.around + 90) % 360 } });
+    if (name === 'iso') session.setView({ turnIso: corner4(v.turnIso, v.turnIso.up === ISO && v.turnIso.around % 90 === 45) });
     return;
   }
   leave();
   menu.value = null; openView.value = null;
   stop();
   if (onPaper) session.setStage({ at: 'model' });
-  session.setView({ ...(onPaper && modelView), name });
+  session.setView({ ...(onPaper && modelView), name, ...(name === 'iso' && { turnIso: corner4(v.turnIso) }) });
 }
 const VIEWS: readonly (readonly [ViewName, string, string, string])[] = [['plan', '2D', '2D plan', 'F2'], ['3d', '3D', '3D', 'F3'], ['iso', 'Iso', 'Isometric', 'F4']];
 
 type Click = TargetedMouseEvent<HTMLButtonElement>;
 export const openLayers = (by: Element) => toggleMenu({ id: 'layers', by, place: 'up', body: () => <LayerList /> });
 export function ViewDock() {
-  const open = isOpen('bottom'), flat = inPlan.value, now = menu.value?.id, c = combo.value, snap = live(session.snapOn).value;
+  const open = isOpen('bottom'), flat = inPlan.value, now = menu.value?.id, c = combo.value, snap = live(session.snapOn).value, off = live(session.suspended).value;
   const opt = (id: string, words: string, tip: string, more: { icon?: string; k?: string; off?: boolean }, act: (e: Click) => void) =>
     <button class={`opt g2 ${now === id ? 'open' : ''}`} id={`opt-${id}`} disabled={more.off} aria-haspopup="menu" aria-expanded={now === id} aria-label={`${tip}: ${words}`} data-tip={tip} data-key={more.k} onClick={act}>
       {more.icon && <Icon name={more.icon} small />}<span class="nm">{words}</span></button>;
@@ -117,6 +124,7 @@ export function ViewDock() {
       <span class="gap" />
       <button class={`opt ic g2 ${snap ? 'on' : ''}`} disabled={!flat} aria-pressed={snap} aria-label="Snap" data-tip={`Snap ${snap ? 'on' : 'off'}`} data-key="Q" onClick={() => session.setSnap(!snap)}><Icon name="magnet" small /></button>
     </>}
+    {(open || off) && <button class={`opt ic g2 ${off ? 'lit' : ''}`} aria-pressed={off} aria-label="Suspend groups" data-tip={off ? 'Groups are suspended' : 'Suspend groups'} data-key="Alt+G" onClick={() => session.suspendGroups(!off)}><Icon name="suspend" small /></button>}
     <Grab dock="bottom" name="view bar" k="Ctrl+↓" />
   </nav>;
 }

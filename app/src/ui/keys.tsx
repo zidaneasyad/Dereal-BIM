@@ -1,7 +1,7 @@
 import { look, newProject, openFile, openLayers, saveFile } from './docks';
 import { app, fold, gear, goBack, has, leave, live, menu, palette, selected, session, step, toolId, viewName, walk } from './state';
 import { dropBox, fit, nextUnder, pan } from './stage';
-import { allItems, flip, remove, use } from './tools';
+import { allItems, flip, regroup, remove, use } from './tools';
 
 interface Key { readonly key: string; readonly does: string; readonly run: () => void }
 
@@ -17,6 +17,9 @@ function table(): Key[] {
     ...k('Ctrl+Y', 'Redo', () => step(false)),
     ...k('Ctrl+Shift+Z', 'Redo', () => step(false)),
     ...k('Delete', 'Delete', remove),
+    ...k('Ctrl+G', 'Group', () => regroup('group.make')),
+    ...k('Ctrl+Shift+G', 'Ungroup', () => regroup('group.release')),
+    ...k('Alt+G', 'Suspend groups', () => session.suspendGroups(!live(session.suspended).value)),
     ...k('Ctrl+T', 'Settings of the selection', focusPanel),
     ...k('F2', '2D plan', () => look('plan')),
     ...k('F3', '3D', () => look('3d')),

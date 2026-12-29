@@ -62,6 +62,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   const last = new Map<string, number>();
 
   const now = (): ToolStep | undefined => spec?.steps[step];
+  /** The module this tool belongs to. Shared tools, which change what is there, have none. */
+  const owner = () => [...host.modules.values()].find(m => m.tools.includes(spec!));
   const radius = () => CATCH * (session()?.view.value.mmPerPixel ?? 10);
   const settings = (): ToolInput['settings'] => session()?.picked.value ?? { set: {} };
   const fieldsOf = (s: ToolStep | undefined): readonly TrackerField[] => {
@@ -287,7 +289,9 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     const calls = spec!.calls(input, null);
     if (!calls?.length) { refusal = no('bad-argument', 'Something is still missing. Click or type it first.'); return show(); }
     own = true;
-    const r = commands.run(calls, { by: 'user' });
+    // One operation, one group. A chain keeps the same group while it grows.
+    const together = owner() && session()?.settings.get('workspace.autoGroup');
+    const r = commands.run(calls, { by: 'user', ...(together && { group: made.flatMap(m => m.ids) }) });
     own = false;
     if (!r.ok) {
       // The click didn't work out: stay at the same question and say why.
@@ -435,7 +439,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       }
       if (k === ' ') {
         // Turns the preview round, for tools whose element has a flip setting.
-        const own = [...host.modules.values()].find(m => m.tools.includes(spec!)), set = settings();
+        const own = owner(), set = settings();
         const put = (more: ToolInput['settings']['set']) => { session()?.setPicked({ ...set, set: { ...set.set, ...more } }); show(); };
         if (own?.settings.some(d => d.key === 'flip')) return put({ flip: !set.set.flip });
         const next = own && nextWay(own.settings, d => valueOf(store, { k: own.kind, set: set.set } as ElementRecord, d));

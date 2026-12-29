@@ -1,4 +1,6 @@
 /** Drawn in ui-mock.html. Classes: h = cut, l = seen, x = solid. */
+/** Dashed frame of the group icons. */
+const FRAME = '<path class="l" d="M6 3H3v3M10.5 3h3M18 3h3v3M21 10.5v3M21 18v3h-3M13.5 21h-3M6 21H3v-3M3 13.5v-3"/>';
 const PATHS: Record<string, string> = {
   select: '<path d="M7.9 17.6a1.2 1.2 0 0 0 2.2.3l2.1-3.1 4.9 4.9a1.07 1.07 0 0 0 1.5 0l1.1-1a1.07 1.07 0 0 0 0-1.6l-4.9-4.9 3.1-2a1.2 1.2 0 0 0-.3-2.3L4 4z"/>',
   wall: '<path class="l" d="M4 10l6-6M4 16.5L16.5 4M5 20l5-5M14 10l6-5.5"/><path class="h" d="M3.5 3.5h17v7h-10v10h-7z"/>',
@@ -33,6 +35,9 @@ const PATHS: Record<string, string> = {
   offset: '<path class="h" d="M4 20.5V8a4 4 0 0 1 4-4h12.5"/><path class="l" d="M10.5 20.5v-7a3 3 0 0 1 3-3h7"/>',
   corner: '<path class="l" d="M6 6h4M6 6v4"/><path class="h" d="M6 21v-5M21 6h-5M6 16A10 10 0 0 1 16 6"/><rect class="x" x="3.5" y="3.5" width="5" height="5" rx="1"/>',
   edge: '<path class="l" d="M5.5 18h13"/><path class="h" d="M3.5 17C6 6.5 18 6.5 20.5 17"/><circle class="x" cx="12" cy="9.1" r="2.6"/><circle class="x" cx="3.5" cy="18" r="1.7"/><circle class="x" cx="20.5" cy="18" r="1.7"/>',
+  group: `${FRAME}<rect class="x" x="6" y="6" width="5.5" height="5.5" rx=".6"/><rect x="12.5" y="12.5" width="5.5" height="5.5" rx=".6"/>`,
+  ungroup: '<rect class="x" x="3" y="3" width="7" height="7" rx=".8"/><rect x="14" y="14" width="7" height="7" rx=".8"/><path class="l" d="M19 5L5 19"/>',
+  suspend: `${FRAME}<path class="h" d="M9.5 8.5v7M14.5 8.5v7"/>`,
   slope: '<path class="h" d="M3.5 20V13L20.5 5v15z"/><path class="l" d="M3.5 5h9"/>',
   pick: '<path d="M11 7l6 6M4 16L15.7 4.3a1 1 0 0 1 1.4 0l2.6 2.6a1 1 0 0 1 0 1.4L8 20H4z"/>',
   brush: '<path d="M3 21v-4a4 4 0 1 1 4 4H3M21 3A16 16 0 0 0 8.2 13.2M21 3a16 16 0 0 1-10.2 12.8M10.6 9a9 9 0 0 1 4.4 4.4"/>',

@@ -2,6 +2,7 @@ import { batch, computed, effect, signal, Signal, type ReadonlySignal } from '@p
 import type { ComponentChildren } from 'preact';
 import type { App } from '../app-types';
 import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Id, LayerComboRecord, LayerRecord, Mm, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, ViewRecord, ViewState, Watchable } from '../contracts';
+import { outer } from '../core/group';
 import { sum } from '../core/num';
 import { units } from '../core/units';
 import type { Session } from '../session';
@@ -71,6 +72,11 @@ export const inPlan = computed(() => viewName.value === 'plan' && !onSheet.value
 export const selected = computed(() => {
   rev.value;
   return live(session.selection).value.flatMap((id) => app.store.element(id) ?? []);
+});
+/** The one whole group that is selected. Openings in it may be selected too. */
+export const group = computed(() => {
+  const els = selected.value.filter((e) => e.shape.base !== 'hole'), g = !live(session.suspended).value && els[0] && outer(app.store, els[0].id);
+  return g && els.every((e) => outer(app.store, e.id) === g) ? g : null;
 });
 
 function records<T extends AnyRecord>(k: string) {
@@ -182,9 +188,9 @@ export function start(a: App) {
   session = a.session as Session;
   a.store.onCommit((c) => batch(() => {
     if (!stepping) { undoable.value++; redoable.value = 0; }
-    if ([...c.changes.values()].some((x) => !x.after)) {
-      const left = session.selection.value.filter((id) => a.store.get(id));
-      if (left.length !== session.selection.value.length) session.select(left, 'replace');
+    const groupIn = (r?: AnyRecord) => (r as ElementRecord | undefined)?.group;
+    if ([...c.changes.values()].some((x) => !x.after || groupIn(x.before) !== groupIn(x.after))) {
+      session.refresh();
       if (openView.value && !a.store.get(openView.value)) openView.value = null;
     }
     rev.value++;

@@ -101,6 +101,7 @@
   --d-select-soft: #dfe7fc;
   --d-select-hatch: #7d99e8;
   --d-handle: #ffffff;
+  --d-ref: #d9730d;                /* the line a selected or new wall was drawn by */
   --d-warn: var(--warn);
 
   --switch-off: #c9c9c6;
@@ -148,6 +149,7 @@
   --d-select-soft: #2f3b5e;
   --d-select-hatch: #6b86d2;
   --d-handle: #1f1f21;
+  --d-ref: #ffb35c;
 
   --switch-off: #5c5c62;
 
@@ -193,6 +195,7 @@
     --d-select-soft: #2f3b5e;
     --d-select-hatch: #6b86d2;
     --d-handle: #1f1f21;
+    --d-ref: #ffb35c;
 
     --switch-off: #5c5c62;
 

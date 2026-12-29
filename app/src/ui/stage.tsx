@@ -1,8 +1,10 @@
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Box, Derived, ElementRecord, HitResult, Id, LayerRecord, MaterialRecord, ModelView, Pt, SceneApi, SceneLook, ToolInput, ToolSpec, TrackerField, ViewState } from '../contracts';
+import { modelBox } from '../core/command/list';
 import { band } from '../core/geo/band';
 import { region } from '../core/geo/region';
+import { outer } from '../core/group';
 import { num } from '../core/num';
 import { createCanvas, type Canvas } from '../draw/canvas';
 import { createSheetCanvas } from '../sheet/canvas';
@@ -10,7 +12,7 @@ import { paperSize } from '../sheet/paper';
 import { bands, sizes } from './docks';
 import { Icon } from './icons';
 import { panelShown } from './panel';
-import { app, boxFrom, call, gear, has, human, inPlan, layers, leave, live, onSheet, palette, rev, run, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
+import { app, boxFrom, call, gear, group, has, human, inPlan, layers, leave, live, onSheet, palette, rev, run, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
 import { allItems, applyTo, itemOf, pickUp, focusWords, quickCommands, runQuick, stop, usable, use } from './tools';
 
 const rad = (d: number) => d * Math.PI / 180;
@@ -154,7 +156,8 @@ const hits = (p: Pt, among: 'all' | readonly Id[] = 'all') => {
 export function nextUnder(): boolean {
   const p = mouse.over && inPlan.value && ground(mouse.x, mouse.y);
   if (!p) return false;
-  const ids = [...new Set(hits(p).map((h) => h.id))];
+  // Members of one group count as one.
+  const ids = [...new Map(hits(p).map((h) => [(!session.suspended.value && outer(app.store, h.id)) || h.id, h.id])).values()];
   if (ids.length < 2) return false;
   session.select([ids[++mouse.tab % ids.length]!], 'replace');
   return true;
@@ -170,7 +173,8 @@ function choose(hit: HitResult | undefined, shift: boolean, at: Pt | null) {
   if (!now.length) { if (hit) session.select([hit.id], 'replace'); return; }
   // While something is selected everything else is locked: a click beside it only lets go.
   if (!hit || !now.includes(hit.id)) return session.select([], 'replace');
-  if (!at || now.length > 1) return;
+  session.point(hit.id);
+  if (!at || (now.length > 1 && !group.value)) return;
   if (hit.what === 'handle') {
     const t = tools(() => true).find((x) => x.item.id === 'edit.stretch');
     if (t) {
@@ -184,10 +188,24 @@ function choose(hit: HitResult | undefined, shift: boolean, at: Pt | null) {
 
 // ───────────── mouse
 
+/** While the middle button is down, Shift decides at every moment: with it turn, without it pan. */
+const turns = (e: MouseEvent | KeyboardEvent) => e.shiftKey && viewName.value !== 'plan' && !onSheet.value;
+/** Turns the camera around a point, which keeps its place on screen and its distance. */
+function orbit(dx: number, dy: number, p: Pt): void {
+  const v = session.view.value, iso = v.name === 'iso', key = iso ? 'turnIso' : 'turn3d', o = v[key];
+  const to = { around: (o.around - dx * 0.35 + 360) % 360, up: clamp(o.up + dy * 0.3, 4, 88) }, a = camera(v), b = camera({ ...v, [key]: to });
+  const u = p[0] - v.centre[0], w = p[1] - v.centre[1], x = u * a.r[0] + w * a.r[1], y = u * a.f[0] + w * a.f[1], y2 = y * a.s / b.s;
+  // The middle of the screen lies nearer or further on the ground now, so in perspective its scale changes along.
+  const mmPerPixel = v.mmPerPixel + (iso ? 0 : (y * a.c - y2 * b.c) * 2 * TAN / size.value[1]);
+  // The camera would go under the ground: turn only.
+  if (dy && (mmPerPixel < 0.67 || mmPerPixel > 1500)) return orbit(dx, 0, p);
+  session.setView({ [key]: to, mmPerPixel, centre: [p[0] - b.r[0] * x - b.f[0] * y2, p[1] - b.r[1] * x - b.f[1] * y2] });
+}
+
 let swallow = false;
 /** A click on the drawing that only closed a list does nothing else. */
 export const swallowNext = () => { swallow = true; };
-let middle = 0, held: { x: number; y: number; turn: boolean; sum: number } | null = null, last = { t: 0, x: 0, y: 0 };
+let middle = 0, held: { x: number; y: number; pivot: Pt | null } | null = null, last = { t: 0, x: 0, y: 0 };
 
 function press(e: PointerEvent) {
   mouse.x = e.clientX; mouse.y = e.clientY; mouse.over = true;
@@ -195,10 +213,12 @@ function press(e: PointerEvent) {
     e.preventDefault();
     if (e.timeStamp - middle < 380) { middle = 0; leave(); fit(); return; }
     middle = e.timeStamp;
-    held = { x: e.clientX, y: e.clientY, turn: e.shiftKey && viewName.value !== 'plan' && !onSheet.value, sum: 0 };
+    const b = session.selection.value.length ? modelBox(model(), undefined, session.selection.value) : null;
+    held = { x: e.clientX, y: e.clientY, pivot: b && [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] };
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
     el.classList.add('drag');
+    el.classList.toggle('turn', turns(e));
     return;
   }
   if (e.button || swallow) { swallow = false; return; }
@@ -232,12 +252,7 @@ function move(e: PointerEvent) {
     const dx = e.clientX - held.x, dy = e.clientY - held.y;
     held.x = e.clientX; held.y = e.clientY;
     if (Math.abs(dx) + Math.abs(dy) > 2) middle = 0;
-    const v = session.view.value;
-    if (!held.turn) pan(dx, dy);
-    else if (v.name === 'iso') {
-      held.sum += dx;
-      if (Math.abs(held.sum) > 90) { session.setView({ turnIso: { ...v.turnIso, around: (v.turnIso.around - Math.sign(held.sum) * 90 + 360) % 360 } }); held.sum = 0; }
-    } else session.setView({ turn3d: { around: (v.turn3d.around - dx * 0.35 + 360) % 360, up: clamp(v.turn3d.up + dy * 0.3, 4, 88) } });
+    if (turns(e)) orbit(dx, dy, held.pivot ?? session.view.value.centre); else pan(dx, dy);
     return;
   }
   if (onSheet.value) {
@@ -260,7 +275,7 @@ function hover(shift: boolean) {
 }
 function release(e: PointerEvent) {
   held = null;
-  (e.currentTarget as HTMLElement).classList.remove('drag');
+  (e.currentTarget as HTMLElement).classList.remove('drag', 'turn');
 }
 /** Even steps, always toward the pointer. Shift moves sideways. */
 function wheel(e: WheelEvent) {
@@ -283,6 +298,8 @@ export function Stage() {
     const soon = () => { load3d(solid.current!); };
     requestAnimationFrame(() => setTimeout(() => ('requestIdleCallback' in window ? requestIdleCallback(soon, { timeout: 4000 }) : soon()), 200));
     effect(() => { if (viewName.value !== 'plan') load3d(solid.current!); });
+    // Shift alone, with the mouse at rest, already shows what the next movement does.
+    for (const k of ['keydown', 'keyup'] as const) addEventListener(k, (e) => { if (held && e.key === 'Shift') box.current!.classList.toggle('turn', turns(e)); });
     // A tool that starts, or a view that moves under a resting mouse, aims at where the mouse is now.
     effect(() => { live(session.view).value; if (toolId.value && inPlan.value && mouse.over && !held) { const p = ground(mouse.x, mouse.y); if (p) untracked(() => app.tools.move(p, { shift: false })); } });
     // A layout opens fitted.

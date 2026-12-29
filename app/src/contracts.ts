@@ -140,6 +140,8 @@ export interface ElementRecord {
   /** The visible Element ID, "W-001". Can be edited; never used as a reference. */
   readonly label?: string;
   readonly note?: string;
+  /** The group it is directly in. */
+  readonly group?: Id;
   /** Named references to other elements, such as { host: "b3" }. */
   readonly links?: { readonly [name: string]: PartRef };
   /** Changes on single edges, by part name, such as { "top": { slope: [3500, 2800] } }. */
@@ -160,7 +162,7 @@ export type EdgeChange =
 export type OtherRecord =
   | MaterialRecord | CompositeRecord | LayerRecord | LayerComboRecord
   | StoryRecord | FavoriteRecord | DefaultsRecord | GuideRecord | SceneRecord
-  | HatchRecord | DataRecord | ViewRecord | SheetRecord | PublisherRecord;
+  | HatchRecord | DataRecord | ViewRecord | SheetRecord | PublisherRecord | GroupRecord;
 
 export type AnyRecord = ElementRecord | OtherRecord;
 
@@ -330,6 +332,13 @@ export interface GuideRecord {
   readonly id: Id;
   readonly at: Pt;
   readonly angle: Deg;
+}
+
+/** Elements that act as one thing. The members name the group; a group in another group does the same. Always two members or more. */
+export interface GroupRecord {
+  readonly k: 'group';
+  readonly id: Id;
+  readonly group?: Id;
 }
 
 /** Project settings for 3D. One record, id "scene"; only values that differ from the defaults. */
@@ -1018,6 +1027,8 @@ export interface RunOptions {
   readonly dry?: boolean;
   /** The rev the caller last read. If a touched element changed since, the call is refused. */
   readonly basedOn?: number;
+  /** Everything made here becomes one group, together with these elements that were made just before. */
+  readonly group?: readonly Id[];
 }
 
 /** The answer to every run. Several calls together are one undo step: all or nothing. */
@@ -1248,6 +1259,10 @@ export interface SessionApi {
   setStage(s: Stage): void;
   readonly snapOn: Watchable<boolean>;
   readonly picked: Watchable<ToolInput['settings'] | null>;
+  /** While true, a click takes one member instead of its whole group. */
+  readonly suspended: Watchable<boolean>;
+  suspendGroups(on: boolean): void;
+  /** While groups are active, their other members come along. */
   select(ids: readonly Id[], how: 'replace' | 'add' | 'toggle'): void;
   setView(v: Partial<ViewState>): void;
   readonly settings: SettingsApi;
@@ -1383,6 +1398,8 @@ export interface SettingKeys {
   'workspace.docks': { readonly [dock: string]: 'open' | 'closed' };
   'workspace.panelSide': Side;
   'workspace.size': 'compact' | 'normal';
+  /** What a tool draws in one go becomes a group. */
+  'workspace.autoGroup': boolean;
   'units.length': 'mm' | 'cm' | 'm';
   'units.decimals': 0 | 1 | 2 | 3;
   'backdrop.look': 'off' | 'dots' | 'lines';

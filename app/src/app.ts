@@ -107,7 +107,7 @@ export async function createApp(): Promise<App> {
 
   let session: SessionApi | null = null;
   const commands = createCommands(store, derive, host, () => session, [...fileCommands], (id) => { style.value = styles.find((s) => s.id === id) ?? style.value; });
-  const live = createSession(settings, files, async (p) => { await openProject(p); return { ok: false, reason: 'reloading' }; });
+  const live = createSession(settings, files, async (p) => { await openProject(p); return { ok: false, reason: 'reloading' }; }, store);
   session = live;
   const story = [...store.project.records.values()].find((r): r is StoryRecord => r.k === 'story');
   if (story) live.setView({ story: story.id });

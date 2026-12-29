@@ -1,5 +1,6 @@
 import type { Id, ModelView, PartRef, Piece, Pt, Resolved, Side, Where, WhereApi } from '../contracts';
 import { band } from './geo/band';
+import { inGroups } from './group';
 
 const lost = (say: string): { ok: false; why: 'not-found'; say: string; candidates: [] } => ({ ok: false, why: 'not-found', say, candidates: [] });
 const FORMS = 'Use an id like "w12", an id with a part like "w12:end.start", or a point [x, y].';
@@ -19,7 +20,7 @@ function lineOf(id: Id, look: ModelView, last: boolean): Piece | null {
   return { a: s.pts[i]!, b: s.pts[i + 1]!, turn: s.turns?.[i] ?? 0 };
 }
 
-/** Tonight: ids, "id:part", points, and lists of them. Pointing by meaning comes with the AI tools. */
+/** Tonight: ids, "id:part", points, and lists of them. The id of a group means all its members. Pointing by meaning comes with the AI tools. */
 export const where: WhereApi = {
   element(w, look) {
     if (typeof w !== 'string') return lost(`${JSON.stringify(w)} doesn't name one element. ${FORMS}`);
@@ -29,6 +30,7 @@ export const where: WhereApi = {
   elements(w, look) {
     const out: PartRef[] = [];
     for (const one of Array.isArray(w) && !isPt(w) ? w as readonly Where[] : [w as Where]) {
+      if (typeof one === 'string' && look.store.get(one)?.k === 'group') { out.push(...inGroups(look.store, g => g.includes(one)).map(e => ({ el: e.id }))); continue; }
       const r = where.element(one, look);
       if (!r.ok) return r;
       out.push(r.value);

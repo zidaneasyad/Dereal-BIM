@@ -1,5 +1,6 @@
 import type { AnyRecord, ArgDef, Box, CommandApi, CommandSpec, CompositeRecord, DataRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, Id, Json, LayerComboRecord, LayerRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingKey, Settings, SheetRecord, StoryRecord, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
 import { band } from '../geo/band';
+import { make, release } from '../group';
 import { hit } from '../tool/hit';
 import { isPt, where } from '../where';
 import { elementsOf, gap, layerOf, minus, nameOf, no, piecesOf, pointsAway, show } from '../edit/transform';
@@ -216,6 +217,8 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       }
     }),
     model('edit.delete', 'els:elements', (tx, a) => { for (const id of idsOf(a.els)) tx.remove(id); }),
+    model('group.make', 'els:elements', (tx, a, look) => make(tx, look.store, idsOf(a.els))),
+    model('group.release', 'els:elements', (tx, a, look) => release(tx, look.store, idsOf(a.els))),
 
     // ── layers
     model('layer.set', 'layer:text hidden?:yes-no locked?:yes-no name?:text add?:yes-no', (tx, a, look) => {
@@ -409,6 +412,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       app.setView({ centre: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], mmPerPixel: Math.max(0.7, (b[2] - b[0]) / w, (b[3] - b[1]) / h) });
     }),
     inWindow('session', 'view.snap', 'on:yes-no', (a, app) => app.setSnap(a.on)),
+    inWindow('session', 'group.suspend', 'on:yes-no', (a, app) => app.suspendGroups(a.on)),
     inWindow('session', 'sheet.open', 'sheet:text', (a, app) => { const s = find<SheetRecord>(base, 'sheet', a.sheet); return failed(s) ? s : app.setStage({ at: 'sheet', sheet: s.id }); }),
     inWindow('session', 'edit.undo', '', () => base.store.undo() ? undefined : no('nothing-to-undo', 'There is nothing to undo.')),
     inWindow('session', 'edit.redo', '', () => base.store.redo() ? undefined : no('nothing-to-undo', 'There is nothing to redo.')),

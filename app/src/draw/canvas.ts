@@ -1,8 +1,9 @@
 /** Two stacked canvases. base: background, backdrop, drawing. live: guides, preview, selection, hover, snap marker. */
 import type { App } from '../app-types';
 import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, ElementRecord, GuideRecord, HatchRecord, Id, MaterialRecord, LayerRecord, SnapHit, ViewState } from '../contracts';
+import { outer, whole } from '../core/group';
 import { createBackdrop } from './backdrop';
-import { commands, prepare, toPath2D, type Look, type Sheet } from './paths';
+import { commands, prepare, toPath2D, type Cmd, type Look, type Sheet } from './paths';
 import { fillColour, fillOrder, fillPass, palettes, penColour, penOrder, penPx, type Theme } from './style';
 
 export interface Canvas extends CanvasApi {
@@ -268,8 +269,17 @@ export function createCanvas(app: App): Canvas {
       dashed(path);
     }
 
-    const selection = session.selection.value;
-    draw(ctx, selection.flatMap(id => (!away.has(id) && entries.get(id)) || []), v, true);
+    /** The line a layered element was drawn by, in its own colour over the blue. */
+    const refLines = (d: DeriveApi, list: readonly Entry[]) => {
+      const out: Cmd[] = [];
+      for (const { id } of list) { const axis = d.of(id)?.placed.strip?.axis; if (axis) commands([axis], false, out); }
+      ctx.strokeStyle = p.refLine;
+      ctx.lineWidth = 1.75 * mpp;
+      ctx.stroke(toPath2D(out));
+    };
+    const selection = session.selection.value, groups = !session.suspended.value, chosen = selection.flatMap(id => (!away.has(id) && entries.get(id)) || []);
+    draw(ctx, chosen, v, true);
+    refLines(app.derive, chosen);
 
     if (state.preview) {
       const l = look(), ink: Entry[] = [], blue: Entry[] = [];
@@ -282,11 +292,13 @@ export function createCanvas(app: App): Canvas {
       ctx.globalAlpha = 0.85;
       draw(ctx, ink, v, false);
       draw(ctx, blue, v, true);
+      refLines(state.preview, blue);
       ctx.globalAlpha = 1;
     }
 
-    const over = hovered && !selection.includes(hovered) ? entries.get(hovered) : undefined;
-    if (over) {
+    for (const id of hovered && !selection.includes(hovered) ? groups ? whole(app.store, [hovered]) : [hovered] : []) {
+      const over = entries.get(id);
+      if (!over) continue;
       ctx.strokeStyle = p.accent;
       ctx.lineWidth = 1.5 * mpp;
       ctx.globalAlpha = 0.7;
@@ -306,6 +318,18 @@ export function createCanvas(app: App): Canvas {
     const cx = live.width / dpr / 2, cy = live.height / dpr / 2;
     const X = (x: number) => cx + (x - v.centre[0]) / mpp, Y = (y: number) => cy - (y - v.centre[1]) / mpp;
 
+    if (!state.tool && groups) {
+      // One quiet frame around each selected group says why several elements are blue.
+      const frames = new Map<Id, Box>();
+      for (const { id, box: b } of chosen) {
+        const g = outer(app.store, id), u = g && (frames.get(g) ?? b);
+        if (g && u) frames.set(g, [Math.min(u[0], b[0]), Math.min(u[1], b[1]), Math.max(u[2], b[2]), Math.max(u[3], b[3])]);
+      }
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      for (const b of frames.values()) ctx.strokeRect(X(b[0]) - 10, Y(b[3]) - 10, (b[2] - b[0]) / mpp + 20, (b[3] - b[1]) / mpp + 20);
+      ctx.setLineDash([]);
+    }
     if (!state.tool && selection.length <= 50) {
       ctx.fillStyle = p.handle;
       ctx.lineWidth = 1.5;
@@ -424,6 +448,7 @@ export function createCanvas(app: App): Canvas {
     });
     const repaintLive = () => { liveDue = true; ask(); };
     session.selection.subscribe(repaintLive);
+    session.suspended.subscribe(repaintLive);
     app.tools.state.subscribe(repaintLive);
     for (const key of ['theme', 'backdrop.look', 'backdrop.spacing', 'backdrop.strength'] as const) session.settings.watch(key).subscribe(all);
     dark.addEventListener('change', all);

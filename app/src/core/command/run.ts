@@ -1,6 +1,7 @@
 import type { AnyRecord, ArgDef, ArgValue, ChangeBrief, CommandApi, CommandCall, CommandSpec, DeriveApi, EditApi, ElementBrief, ElementRecord, Id, Issue, Json, ModelView, ModuleHost, PartRef, Pt, Refusal, ResolvedArgs, RunOptions, RunResult, SessionApi, Store, Where, WhichEnd, WhichSide } from '../../contracts';
 import { band } from '../geo/band';
 import { region } from '../geo/region';
+import { around, make, tidy } from '../group';
 import { num } from '../num';
 import { isElement, same, type StoreCommit } from '../store';
 import { isPt, where } from '../where';
@@ -124,7 +125,7 @@ export function createCommands(store: Store, derive: DeriveApi, host: ModuleHost
   store.onCommit(c => { for (const id of c.changes.keys()) changedAt.set(id, c.rev); });
 
   /** The one way a command is worked out: always on a draft. Preview shows it, run copies it over. */
-  function exec(calls: readonly CommandCall[]): Done {
+  function exec(calls: readonly CommandCall[], earlier?: readonly Id[]): Done {
     const draft = store.draft(), own = derive.onDraft(draft), look = createLook(draft, own, host), changes: Changes = new Map();
     const done = (fail: Failed | null): Done => ({ draft, derive: own, changes, fail });
     const take = (c: StoreCommit) => {
@@ -151,6 +152,19 @@ export function createCommands(store: Store, derive: DeriveApi, host: ModuleHost
     if ([...changes.values()].some(c => [c.before, c.after].some(r => r && (isElement(r) || r.k === 'composite' || r.k === 'defaults')))) for (const m of host.modules.values()) if (m.follow) {
       const tx = draft.begin('follow', 'user');
       try { m.follow(tx, look, changes); } catch (e) { console.error(e); continue; }
+      take(draft.commit(tx) as StoreCommit);
+    }
+    if (earlier) {
+      const made = [...changes].flatMap(([id, c]) => !c.before && !c.followed && isElement(c.after) && c.after.shape.base !== 'hole' ? [id] : []), old = earlier.filter(id => draft.get(id));
+      const tx = draft.begin('group', 'user'), group = old.map(id => around(draft, id)[0]).find(Boolean);
+      if (group) for (const id of made) tx.patch(id, { group });
+      else if (made.length) make(tx, draft, [...old, ...made]);
+      take(draft.commit(tx) as StoreCommit);
+    }
+    const groupIn = (r?: AnyRecord) => (r as ElementRecord | undefined)?.group;
+    if ([...changes.values()].some(c => groupIn(c.before) !== groupIn(c.after))) {
+      const tx = draft.begin('group', 'user');
+      tx.following(() => tidy(tx, draft));
       take(draft.commit(tx) as StoreCommit);
     }
     // New elements get the next free number of their kind.
@@ -195,7 +209,7 @@ export function createCommands(store: Store, derive: DeriveApi, host: ModuleHost
 
   const run = (calls: readonly CommandCall[], options: RunOptions): RunResult => {
     if (!calls.length) return { ok: false, rev: store.rev, call: 0, ...no('bad-argument', 'There is no command to run.') };
-    const d = exec(calls);
+    const d = exec(calls, options.group);
     if (!d.fail && options.basedOn !== undefined) {
       const late = [...d.changes.keys()].filter(id => (changedAt.get(id) ?? 0) > options.basedOn!);
       if (late.length) return { ok: false, rev: store.rev, call: 0, ...no('changed-meanwhile', `${late.join(', ')} changed since you last read the drawing. Read it again, then retry.`) };

@@ -189,7 +189,7 @@ export function offset(tx: Tx, of: PartRef, distance: Mm, side: Side, look: Mode
   const next = pushEdges(ring, closed, piecesOf(ring, closed).map((_, i) => !edge || edge.i === i ? t : 0));
   if (!next) return no('zero-size', `${show(distance)} is too far: a side of ${nameOf(el)} would have no length left. Use less, or the other side.`);
   if (closed) return writeRing(tx, el, edge?.ring ?? -1, next);
-  const { label: _, ...rest } = el, set = { ...el.set };
+  const { label: _, group: __, ...rest } = el, set = { ...el.set };
   // Which neighbour runs through is a matter of the original's own corners.
   for (const d of look.modules.get(el.k)?.settings ?? []) if (pointsAway(d)) delete set[d.key];
   tx.add({ ...rest, id: newIdFor(tx, el, look.modules), set, shape: { ...el.shape, ...next } });

@@ -17,7 +17,7 @@ button{cursor:default;text-align:left}
 /* the drawing */
 #stage{position:fixed;inset:0;overflow:hidden;touch-action:none;contain:strict}
 #stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-#stage.drawing{cursor:crosshair}#stage.drag{cursor:grabbing}
+#stage.drawing{cursor:crosshair}#stage.drag{cursor:grabbing}#stage.turn{cursor:move}
 #c3{visibility:hidden}.v3 #c3{visibility:visible}.v3 #stage canvas:not(#c3){visibility:hidden}
 
 /* surfaces */
@@ -52,6 +52,7 @@ button{cursor:default;text-align:left}
 .opt[disabled],.opt[disabled] .i,.opt.on[disabled] .i{color:var(--ink-off)}.opt[disabled],.opt.ic.on[disabled]{background:none}
 .opt.ic{width:30px;flex:none;padding:0;justify-content:center;color:var(--ink-2)}
 .opt.ic.on{background:var(--pressed)}.opt.ic.on .i{color:var(--ink)}
+.opt.ic.lit{background:var(--accent)}.opt.ic.lit .i{color:var(--on-accent)}
 .views{display:flex;gap:2px;padding:2px;margin:0 4px 0 1px;flex:none;height:calc(var(--dock-bottom-h) - 8px);background:var(--field);border-radius:var(--r-control)}
 .views button{min-width:34px;padding:0 7px;text-align:center;border-radius:calc(var(--r-control) - 2px);color:var(--ink-2);font-weight:600}
 .views button:hover{color:var(--ink)}

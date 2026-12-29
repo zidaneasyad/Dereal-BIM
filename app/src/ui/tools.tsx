@@ -10,7 +10,7 @@ const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]
   railing: ['Railing', 'H'], zone: ['Zone', 'Z'], object: ['Object', 'I'], dimension: ['Dimension', 'M', 'dim'], level: ['Level mark', 'E'],
   text: ['Text', 'X'], label: ['Label', 'A'], line: ['Line', 'L'], fill: ['Fill', 'F'], section: ['Section', 'K'], elevation: ['Elevation', 'Y'],
   'edit.move': ['Move', 'Ctrl+D'], 'edit.rotate': ['Rotate', 'Ctrl+E'], 'edit.mirror': ['Mirror', 'Ctrl+M'], 'edit.multiply': ['Multiply', 'Ctrl+U'],
-  'edit.stretch': ['Stretch', 'Ctrl+H'], 'edit.split': ['Split', 'Ctrl+K'], 'edit.trim': ['Trim / extend', 'Ctrl+J'], 'edit.offset': ['Offset', 'Ctrl+G'],
+  'edit.stretch': ['Stretch', 'Ctrl+H'], 'edit.split': ['Split', 'Ctrl+K'], 'edit.trim': ['Trim / extend', 'Ctrl+J'], 'edit.offset': ['Offset', 'Ctrl+I'],
   'edit.addCorner': ['Add a corner', '', 'corner'], 'edit.roundCorner': ['Round a corner', '', 'corner'], 'edit.chamferCorner': ['Chamfer a corner', '', 'corner'],
   'edit.removeCorner': ['Remove a corner', '', 'corner'], 'edit.curveEdge': ['Curve an edge', '', 'edge'], 'edit.heightChange': ['Slope or step an edge', '', 'slope'],
 };
@@ -108,6 +108,10 @@ export function toggle(item: Item) {
 export function remove() {
   const ids = session.selection.value;
   if (ids.length && has('edit.delete')) { stop(); run(call('edit.delete', { els: ids })); }
+}
+export function regroup(cmd: 'group.make' | 'group.release') {
+  const els = session.selection.value;
+  if (els.length) { stop(); run(call(cmd, { els })); }
 }
 export function pickUp(id: Id) {
   const el = app.store.element(id);

@@ -14,6 +14,7 @@ const ORDER: Record<string, readonly string[]> = {
   combo: ['name', 'hidden', 'locked'],
   scene: ['set'],
   guide: ['at', 'angle'],
+  group: ['group'],
   favorite: ['name', 'for', 'type', 'layer', 'set'],
   view: ['name', 'order', 'folder', 'view', 'story', 'combo', 'style', 'scale', 'centre', 'mmPerPixel', 'orbit', 'crop'],
   sheet: ['number', 'name', 'order', 'paper', 'portrait', 'placed', 'title'],
@@ -61,7 +62,7 @@ function line(r: AnyRecord): string {
   const o = r as Obj;
   const out: Obj = { k: o.k, id: o.id };
   if ('shape' in o) {
-    for (const k of ['story', 'layer', 'label', 'type', 'note']) out[k] = o[k];
+    for (const k of ['story', 'layer', 'label', 'type', 'note', 'group']) out[k] = o[k];
     Object.assign(out, shapeKeys(o.shape));
     if (o.links) out.links = sorted(Object.fromEntries(Object.entries(o.links as Obj).map(([n, l]) => [n, refText(l)])));
     out.edges = sorted(o.edges);

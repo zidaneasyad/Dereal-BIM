@@ -13,7 +13,7 @@ const words = <const T,>(...list: readonly (readonly [T, string])[]): Choice<T>[
 function Choose<K extends SettingKey>({ k, label, list }: { k: K; label: string; list: readonly Choice<SettingKeys[K]>[] }) {
   return <Seg label={label} value={setting(k)} list={list} set={(v) => put(k, v)} />;
 }
-const OnOff = ({ k, label }: { k: 'backdrop.snap' | 'scene.ground' | 'scene.shadows'; label: string }) =>
+const OnOff = ({ k, label }: { k: 'workspace.autoGroup' | 'backdrop.snap' | 'scene.ground' | 'scene.shadows'; label: string }) =>
   <Row label={label}><Switch label={label} on={setting(k)} set={(v) => put(k, v)} /></Row>;
 
 const SKY = [['#d3e0ec', 'Pale blue'], ['#eee3d2', 'Warm'], ['#dcdcd8', 'Grey'], ['#c9d6cb', 'Green'], ['#34445a', 'Dusk'], ['#121316', 'Night']] as const;
@@ -33,6 +33,7 @@ export function SettingsPanel() {
       <Row label="Bottom dock"><Switch label="Bottom dock" on={isOpen('bottom')} set={() => fold('bottom')} /></Row>
       <Row label="Panel side"><Choose k="workspace.panelSide" label="Panel side" list={words(['left', 'Left'], ['right', 'Right'])} /></Row>
       <Row label="Size"><Choose k="workspace.size" label="Size" list={words(['compact', 'Compact'], ['normal', 'Normal'])} /></Row>
+      <OnOff k="workspace.autoGroup" label="Auto-group" />
     </Section>
     <Section id="s.theme" title="Theme" open>
       <div class="row"><Choose k="theme" label="Theme" list={words(['light', 'Light'], ['dark', 'Dark'], ['system', 'Computer'])} /></div>

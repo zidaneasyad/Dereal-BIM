@@ -68,7 +68,7 @@ Three joined buttons at the left end of the bottom dock. One click each, and the
 |---|---|---|
 | **2D** | The plan | `F2` |
 | **3D** | Perspective, turned freely | `F3` |
-| **Iso** | Parallel projection from one of four corners | `F4`; again for the next corner |
+| **Iso** | Parallel projection, turned freely | `F4` gives a true isometric corner; again for the next corner |
 
 - **The buttons say how I look. The story control beside them says what I look at.** So 3D is no longer in the story list. When a section, sheet or schedule is open, none of the three is marked, and clicking one goes back to the building.
 - Switching keeps the selection, the zoom and the middle of the screen. If the whole building was fitted, it's fitted again.
@@ -80,7 +80,7 @@ The gear, or `Ctrl+,`. Settings use the same panel place as everything else, so 
 
 | Group | Settings | Starts as |
 |---|---|---|
-| **Workspace** | Top dock, bottom dock, panel side, size (compact, normal) | Both open, right, normal |
+| **Workspace** | Top dock, bottom dock, panel side, size (compact, normal), auto-group | Both open, right, normal, on |
 | **Theme** | Light, dark, computer | Light |
 | **Units** | Length in mm, cm or m; decimals; angles are in degrees | mm, 0 |
 | **Background grid** | Off, dots or lines; spacing; strength; snap to it | Dots, 1000, mid, off |
@@ -120,7 +120,7 @@ Drawing text smaller than about 7 px on screen isn't drawn. It returns when I zo
 The top dock has two faces and shows the one that can be used:
 
 - **Nothing selected: drawing tools.** 13 buttons hold all 22 tools. A small corner mark means the button holds a group. Clicking it starts the tool shown and opens the group as a list with icon, name and key. The button remembers the last tool used.
-- **Something selected: modify tools.** 12 buttons plus "Done". Settings is the panel itself, and Find sits in the Select group.
+- **Something selected: modify tools.** 14 buttons plus "Done". Settings is the panel itself, and Find sits in the Select group.
 
 | Button | Group | Room for later |
 |---|---|---|
@@ -137,6 +137,8 @@ The top dock has two faces and shows the one that can be used:
 | Dimension | Dimension, Level mark | |
 | Text | Text, Label, Line, Fill | |
 | Section | Section, Elevation | |
+
+**Groups.** What a tool draws in one go becomes a group: a rectangle, a chain, a set of axes. A click takes the whole group, and a second click works on the member under the pointer. "Suspend groups" (`Alt+G`) lets a click take one member. Its button is blue while on, also in the collapsed bottom dock. A selected group has one thin dashed blue frame.
 
 Later tools join a group, so the dock doesn't grow. Step 5 adds one button for Ask AI and one group, "Mine", for elements added by AI. The dock is then 15 buttons, about 620 px wide.
 
@@ -200,6 +202,7 @@ One marker at a time, always blue, with its name in small text ("End", "In line 
 
 ### Handles
 - Ends and corners: 9 px rounded squares. Edge middles: short bars. Hinge and outside face: a small flip arrow.
+- The reference line of a selected or new wall is orange (`--d-ref`) over the blue. Only on screen, never on a sheet or in a PDF.
 - White fill, blue outline. They keep their size at any zoom and react within 8 px.
 - Click to pick up, click to place.
 
@@ -261,6 +264,7 @@ One word beside the project name. No icon, no spinner.
 | Quiet text | `#5d5d62` | `#b0b0b5` |
 | **Accent, blueprint blue** | `#2354d8` | `#86a6ff` |
 | Warning | `#bf2f1c` | `#ff9482` |
+| Reference line | `#d9730d` | `#ffb35c` |
 
 - Blue means one thing: "this is what you are working on". Red means one thing: "this no longer fits".
 - All text pairs pass WCAG AA (4.5 to 1). The lowest is 4.8, quiet text on a hovered field in dark. Greyed icons are lighter on purpose.
@@ -341,7 +345,7 @@ In the mock this is a small painter written in the page. It draws one picture wh
 ## 6. Keyboard and mouse
 
 **Rules**
-1. One letter starts a drawing tool. `Ctrl` with a letter changes something. The modify keys sit on one row: `D F G H J K L`.
+1. One letter starts a drawing tool. `Ctrl` with a letter changes something. The modify keys sit on one row, `D F H J K L`, with `G` for groups and `I` for Offset.
 2. Archicad habits stay where the plan names them: `Ctrl+T, D, E, M, U`, and `Alt+click`.
 3. `Shift` with Move, Rotate or Mirror keeps the original.
 4. Letters go to a field while it has focus. Digits go to the tracker while a tool runs.
@@ -366,10 +370,11 @@ In the mock this is a small painter written in the page. It draws one picture wh
 | Wheel | Zoom at the pointer | Same | Same |
 | Middle button | Pan | Pan along the ground | Pan along the ground |
 | Middle button twice | Fit | Fit | Fit |
-| `Shift` + middle button | Pan | Turn and tilt | Next corner, every 90 px of movement |
+| `Shift` + middle button | Pan | Turn and tilt | Turn and tilt |
 | `Shift` + wheel | Move sideways | Same | Same |
 | Arrow keys | Pan | Same | Same |
 
+- `Shift` can be pressed or let go while the middle button stays down: it switches between pan and turn at once. Turning goes around the selection, or else the middle of the view.
 - The middle button is the one hold-and-drag. It never touches an element.
 - Zoom stops at 1.5 px per mm close up, and when the house is about 100 px wide far away.
 - Handles, palette and tracker keep their size and follow the drawing.
@@ -397,7 +402,7 @@ In the mock this is a small painter written in the page. It draws one picture wh
 | `edit.stretch` | Handle; top dock | `Ctrl+H` |
 | `edit.split` | Top dock; palette | `Ctrl+K` |
 | `edit.trim` | Top dock | `Ctrl+J` |
-| `edit.offset` | Top dock; palette | `Ctrl+G` |
+| `edit.offset` | Top dock; palette | `Ctrl+I` |
 | `edit.addCorner` | Top dock, Corners; palette | |
 | `edit.removeCorner` | Palette on a corner | |
 | `edit.roundCorner` | Top dock, Corners; palette | |
@@ -408,6 +413,9 @@ In the mock this is a small painter written in the page. It draws one picture wh
 | `edit.pickUp` | Top dock, Pick up | `Alt+click` |
 | `edit.apply` | Top dock, Pick up group | `Ctrl+Alt+click` |
 | `edit.delete` | Top dock | `Delete` |
+| `group.make` | Top dock, Group | `Ctrl+G` |
+| `group.release` | Top dock, Ungroup | `Ctrl+Shift+G` |
+| `group.suspend` | Bottom dock, beside the magnet | `Alt+G` |
 | `edit.undo` | Top left | `Ctrl+Z` |
 | `edit.redo` | Top left | `Ctrl+Y` |
 | `wall.draw` | Top dock, Wall | `W` |
@@ -570,6 +578,8 @@ Sheets is `F6`. It was `F4`, which now belongs to Isometric. `F5` stays free bec
 | Corners | by hand, `corner` | Rounded corner with its old point |
 | Edge change | by hand, `edge` | Edge pulled into a curve by its middle |
 | Slope top | by hand, `slope` | Wall face with sloped top |
+| Group | by hand, `group` | Two shapes in one dashed frame |
+| Ungroup | by hand, `ungroup` | Two shapes with a light line between |
 | Pick up | Tabler `color-picker` | |
 | Apply | Tabler `brush` | |
 | Delete | Tabler `trash` | |
@@ -590,6 +600,7 @@ Sheets is `F6`. It was `F4`, which now belongs to Isometric. `F5` stays free bec
 | Attach edge, add hole, pattern start, separator, chamfer | by hand, not drawn yet |
 | Layers | Tabler `stack-2` |
 | Snap | Tabler `magnet` |
+| Suspend groups | by hand, `suspend`: dashed frame with a pause sign |
 | Drawing style | by hand, `style`: square, half solid and half hatched |
 | Guide lines | by hand, `guide`: ruler with a dashed line below |
 | More | Tabler `dots` |
