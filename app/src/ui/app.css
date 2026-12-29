@@ -70,7 +70,7 @@ kbd{font:inherit}
 .q:hover,.q.open{background:var(--hover);color:var(--ink)}
 .q b{font-weight:600;color:var(--ink);font-size:var(--text-l)}
 .q b{max-width:170px;overflow:hidden;text-overflow:ellipsis}
-.q.st{min-width:98px}
+.q.st{min-width:112px}
 .q.ic{padding:0;width:28px;justify-content:center}
 .q.note{color:var(--ink);font-weight:600}
 .q.ic[disabled]{color:var(--ink-off)}

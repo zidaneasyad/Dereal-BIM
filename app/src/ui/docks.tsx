@@ -1,7 +1,7 @@
 import { openLibrary } from './library';
 import type { TargetedMouseEvent } from 'preact';
 import { computed, signal } from '@preact/signals';
-import type { Orbit, ViewName, StoredFile } from '../contracts';
+import type { Orbit, SaveState, ViewName, StoredFile } from '../contracts';
 import { outer, units } from '../core/group';
 import { Field, Option } from './fields';
 import { Icon } from './icons';
@@ -131,11 +131,38 @@ export function ViewDock() {
 
 // ───────────── project corner
 
-const SAVE = { saved: 'Saved', waiting: 'Saving', saving: 'Saving', 'browser-only': 'Saved here', 'two-versions': 'Two versions' };
+const saveLabel = (s: SaveState) => {
+  if (s.at === 'saved') return 'Saved in Drive';
+  if (s.at === 'waiting' || s.at === 'saving') return 'Saving';
+  if (s.at === 'two-versions') return 'Two versions';
+  return s.needsPermission ? 'Reconnect Drive' : 'Saved here only';
+};
 export const twoOpen = signal(true);
+let lastStateAt: SaveState['at'] | null = null;
 export const newProject = () => { menu.value = null; run(call('file.new', { name: 'Untitled' })); };
 export const openFile = () => { menu.value = null; run(call('file.open')); };
 export const saveFile = () => { menu.value = null; run(call('file.save')); };
+const downloadCopy = () => { menu.value = null; run(call('file.save', { download: true })); };
+const connectDrive = (pickNew: boolean) => {
+  menu.value = null;
+  app.connectDrive(pickNew).catch((e) => { say.value = String(e?.message ?? e); });
+};
+const test50Changes = async () => {
+  menu.value = null;
+  const pickWall = () => [...app.store.project.records.values()].find((r) => 'shape' in r && r.shape.base === 'path')?.id;
+  let id = pickWall();
+  if (!id) {
+    const r = app.commands.run([call('wall.draw', { path: [[0, 0], [3000, 0]] })], { by: 'user' });
+    if (r.ok) id = r.created[0]?.id;
+    else { say.value = r.say; return; }
+  }
+  if (!id) return;
+  for (let i = 0; i < 50; i++) {
+    app.commands.run([call('edit.move', { els: id, by: [i % 2 === 0 ? 10 : -10, 0] })], { by: 'user' });
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  say.value = '50 quick changes done. Saving to Drive shortly.';
+};
 const files = signal<{ readonly others: readonly StoredFile[]; readonly copies: readonly StoredFile[] }>({ others: [], copies: [] });
 const nameOf = (f: StoredFile) => f.path.replace(/\.denah$/, ''), timeOf = (f: StoredFile) => new Date(f.stamp.modified).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const Files = ({ title, list, words }: { title: string; list: readonly StoredFile[]; words: (f: StoredFile) => string }) => (list.length ? <>
@@ -146,26 +173,45 @@ export function openProject(by: Element) {
   Promise.all([app.projects(), app.files.backups()]).then(([all, copies]) => { files.value = { others: all.filter((f) => nameOf(f) !== app.store.project.header.name).slice(0, 10), copies: copies.slice(0, 5) }; });
   toggleMenu({
     id: 'file', by, place: 'down', width: 280,
-    body: () => <>
-      {has('file.rename') && <><div class="cap">Name</div><div class="pad"><Field label="Project name" text={(rev.value, app.store.project.header.name)} take={(name) => { run(call('file.rename', { name })); return name; }} /></div><div class="hr" /></>}
-      {has('file.new') && <Option name="New project" k="Ctrl+N" run={newProject} />}
-      {has('file.open') && <Option name="Open file" k="Ctrl+O" run={openFile} />}
-      {has('file.save') && <Option name="Save file" k="Ctrl+S" run={saveFile} />}
-      {has('library.composite') && <Option name="Composites and materials" run={() => openLibrary('composites')} />}
-      <Files title="Projects" list={files.value.others} words={nameOf} />
-      <Files title="Earlier versions, open as a copy" list={files.value.copies} words={timeOf} />
-    </>,
+    body: () => {
+      const s = live(app.files.state).value;
+      const drive = live(app.driveName).value;
+      return <>
+        {has('file.rename') && <><div class="cap">Name</div><div class="pad"><Field label="Project name" text={(rev.value, app.store.project.header.name)} take={(name) => { run(call('file.rename', { name })); return name; }} /></div><div class="hr" /></>}
+        {!drive ? <Option name="Connect Google Drive folder" run={() => connectDrive(true)} />
+          : s.at === 'browser-only' && s.needsPermission ? <>
+              <Option name="Reconnect Drive" run={() => connectDrive(false)} />
+              <Option name="Change Google Drive folder" k={drive} run={() => connectDrive(true)} />
+            </>
+          : <Option name="Change Google Drive folder" k={drive} run={() => connectDrive(true)} />}
+        <div class="hr" />
+        {has('file.new') && <Option name="New project" k="Ctrl+N" run={newProject} />}
+        {has('file.open') && <Option name="Open file" k="Ctrl+O" run={openFile} />}
+        {has('file.save') && <Option name="Save now" k="Ctrl+S" run={saveFile} />}
+        {has('file.save') && <Option name="Download copy" run={downloadCopy} />}
+        {has('library.composite') && <Option name="Composites and materials" run={() => openLibrary('composites')} />}
+        {import.meta.env.DEV && <><div class="hr" /><Option name="Test: 50 quick changes" run={test50Changes} /></>}
+        <Files title="Projects" list={files.value.others} words={nameOf} />
+        <Files title="Earlier versions, open as a copy" list={files.value.copies} words={timeOf} />
+      </>;
+    },
   });
 }
 
 export function ProjectCorner() {
-  const state = live(app.files.state).value.at, two = state === 'two-versions';
+  const s = live(app.files.state).value, two = s.at === 'two-versions', needPerm = s.at === 'browser-only' && !!s.needsPermission;
+  if (s.at === 'two-versions' && lastStateAt !== 'two-versions') twoOpen.value = true;
+  lastStateAt = s.at;
   rev.value;
   return <div class="quiet g2" id="tl" ref={(e) => { if (e) { const w = e.offsetWidth + 8; if (w !== corner.peek()) corner.value = w; } }}>
     <button class={`q g2 ${menu.value?.id === 'file' ? 'open' : ''}`} aria-haspopup="menu" aria-label={`Project: ${app.store.project.header.name}`} onClick={(e) => openProject(e.currentTarget)}><b>{app.store.project.header.name}</b></button>
     <button class="q ic g2" disabled={!undoable.value} aria-label="Undo" data-tip="Undo" data-key="Ctrl+Z" onClick={() => step(true)}><Icon name="undo" small /></button>
     <button class="q ic g2" disabled={!redoable.value} aria-label="Redo" data-tip="Redo" data-key="Ctrl+Y" onClick={() => step(false)}><Icon name="redo" small /></button>
-    <button class={`q g2 st ${two ? 'note' : ''}`} aria-live="polite" onClick={() => { if (two) twoOpen.value = !twoOpen.value; else app.files.saveNow(); }}>{SAVE[state]}</button>
+    <button class={`q g2 st ${two || needPerm ? 'note' : ''}`} data-tip={s.at === 'browser-only' ? s.why : undefined} aria-live="polite" onClick={() => {
+      if (two) twoOpen.value = !twoOpen.value;
+      else if (needPerm) connectDrive(false);
+      else app.files.saveNow();
+    }}>{saveLabel(s)}</button>
   </div>;
 }
 
