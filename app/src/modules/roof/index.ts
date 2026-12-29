@@ -1,0 +1,243 @@
+/** Roof: an outline above the walls with a slope or a gable on every side. planes.ts finds the faces; this file turns them into drawing, solids and numbers. */
+import '../../abilities/eaves';
+import { heightAt } from '../../abilities/underside';
+import type { AreaShape, CompositeRecord, ElementRecord, Id, Json, LayerRecord, ModuleSpec, PartRef, Piece, Placed, PlanItem, Prism, Pt, ResolvedElement, Ring, SettingDef, Settings, SlopePlane, StoryRecord, ToolInput, ToolSpec, Tx } from '../../contracts';
+import { checkSet, idsOf, model } from '../../core/command/list';
+import { areaSpots } from '../../core/edit/stretch';
+import { elementsOf, gap, nameOf, no, piecesOf, plus, valueOf } from '../../core/edit/transform';
+import { combine } from '../../core/geo/combine';
+import { boxOf, centroid, loopArea, region } from '../../core/geo/region';
+import { cross, dot, left, sub, unit } from '../../core/geo/vec';
+import { ensureDefaults } from '../../library/start';
+import { type Roof, type RoofSide, solve } from './planes';
+
+const KIND = 'roof', TILES = 'c-atap-genteng';
+type Form = 'hip' | 'gable' | 'shed' | 'flat';
+interface Own { readonly gable?: boolean; readonly pitch?: number; readonly overhang?: number }
+interface Values { readonly form: Form; readonly turn: number; readonly pitch: number; readonly overhang: number; readonly eaves: number; readonly thickness: number; readonly sides: { readonly [part: string]: Own }; readonly showAs: 'above' | 'roof plan'; readonly arrows: boolean }
+type Solved = Placed & { readonly roof: Roof | null };
+const values = (el: ResolvedElement) => el.set as unknown as Values;
+const outlineOf = (el: { readonly shape: unknown }) => (el.shape as AreaShape).outline;
+
+type Bare = Pick<RoofSide, 'part' | 'a' | 'b'>;
+function sidesIn(ring: Ring): Bare[] {
+  const all = piecesOf(ring, true).map((p, i) => ({ part: `edge.${i}`, a: p.a, b: p.b }));
+  return loopArea(piecesOf({ pts: ring.pts }, true)) < 0 ? all.reverse().map(s => ({ part: s.part, a: s.b, b: s.a })) : all;
+}
+/** Sides in one line count as one, so an extra corner doesn't change the form. */
+function runsOf(all: readonly Bare[]) {
+  const out: { way: Pt; long: number; of: number[] }[] = [];
+  all.forEach((s, i) => {
+    const way = unit(sub(s.b, s.a)), r = out.at(-1);
+    if (r && dot(r.way, way) > 0.9999) { r.long += gap(s.a, s.b); r.of.push(i); } else out.push({ way, long: gap(s.a, s.b), of: [i] });
+  });
+  const last = out.at(-1)!, r = out[0]!;
+  if (out.length > 1 && dot(last.way, r.way) > 0.9999) { r.long += last.long; r.of.push(...last.of); out.pop(); }
+  return out;
+}
+/** The sides counterclockwise, each with its own values or those of the whole roof. */
+function sidesOf(ring: Ring, v: Values): RoofSide[] {
+  const all = sidesIn(ring), runs = runsOf(all), n = runs.length, at = (i: number) => (i + n) % n;
+  const longest = runs.reduce((k, r, i) => r.long > runs[k]!.long + 1 ? i : k, 0), first = n === 4 && runs[0]!.long + runs[2]!.long + 1 < runs[1]!.long + runs[3]!.long ? 1 : 0;
+  const bend = (i: number) => cross(runs[at(i - 1)]!.way, runs[at(i)]!.way);
+  // The end of a wing: outer corners on both sides, and an inner one just past it. Of two beside each other it is the shorter.
+  const wing = (i: number) => bend(i) > 0 && bend(i + 1) > 0 && (bend(i - 1) < 0 || bend(i + 2) < 0);
+  const ends = (i: number) => wing(i) && [at(i - 1), at(i + 1)].every(j => !wing(j) || runs[i]!.long <= runs[j]!.long);
+  const slopes = (i: number) => v.form === 'shed' ? i === at(longest + v.turn) : v.form !== 'gable' || (n === 4 ? i % 2 === (first + v.turn) % 2 : !ends(i));
+  return all.map((s, i) => {
+    const own = v.sides[s.part] ?? {}, flat = v.form === 'flat' || !v.pitch;
+    return { ...s, slope: flat || !(own.gable ?? !slopes(runs.findIndex(r => r.of.includes(i)))), pitch: flat ? 0 : own.pitch ?? v.pitch, overhang: own.overhang ?? v.overhang };
+  });
+}
+const loopsOf = (r: Ring) => { const l = piecesOf(r, true); return loopArea(l) < 0 ? piecesOf({ pts: [...r.pts].reverse() }, true) : l; };
+/** Measured upright: every face gets the same, so tops and undersides meet on the same lines. */
+const upright = (v: Values) => 1 / Math.cos((v.form === 'flat' ? 0 : v.pitch) * Math.PI / 180);
+const total = (v: Values, c: CompositeRecord | null) => v.thickness || (c?.skins.reduce((n, s) => n + s.t, 0) ?? 200);
+
+const draw = (k: ToolInput, path: readonly Pt[]) => {
+  const { type, layer, set } = k.settings;
+  return [{ cmd: 'roof.draw', args: { path, story: k.story, set, ...(type && { type }), ...(layer && { layer }) } }];
+};
+const tools: readonly ToolSpec[] = [
+  {
+    id: 'roof.rectangle', command: 'roof.draw', mode: 'rectangle', then: 'again',
+    steps: [{ key: 'start', ask: 'point', prompt: 'First corner, on the outside of the walls' }, { key: 'end', ask: 'point', from: 'start', fields: ['width', 'height'], prompt: 'Opposite corner' }],
+    calls(k, cursor) {
+      const a = k.points.start, b = k.points.end ?? cursor;
+      return a && b ? draw(k, [a, [b[0], a[1]], b, [a[0], b[1]]]) : null;
+    },
+  },
+  {
+    id: 'roof.polygon', command: 'roof.draw', mode: 'polygon', then: 'chain',
+    steps: [
+      { key: 'start', ask: 'point', prompt: 'First corner, on the outside of the walls' }, { key: 'second', ask: 'point', from: 'start', fields: ['length', 'angle'], prompt: 'Second corner' },
+      { key: 'end', ask: 'point', from: 'second', fields: ['length', 'angle'], prompt: 'Next corner. Enter or the first point finishes' },
+    ],
+    calls(k, cursor) {
+      const a = k.points.start, b = k.points.second, c = k.points.end ?? cursor;
+      return b && c ? draw(k, a ? [a, b, c] : [b, c]) : null;
+    },
+  },
+];
+
+const SIDES: SettingDef = { key: 'sides', type: 'object', initial: {}, group: 'shape', quiet: true };
+const FORM: SettingDef = { key: 'form', type: 'choice', choices: ['hip', 'gable', 'shed', 'flat'], initial: 'hip', group: 'shape' };
+const TURN: SettingDef = { key: 'turn', type: 'count', initial: 0, group: 'shape', quiet: true };
+const roofOf = (tx: Tx, id: Id): ElementRecord | null => { const el = tx.element(id)!; return el.k === KIND ? el : null; };
+const notRoof = (tx: Tx, id: Id) => no('not-for-this-element', `${nameOf(tx.element(id)!)} isn't a roof.`);
+
+const spec: ModuleSpec = {
+  kind: KIND, version: 1, api: 1, base: 'area', shapeRule: { curved: false }, idPrefix: 'r', labelPrefix: 'R', defaultLayer: 'l-atap',
+  typeFrom: { library: 'composite', first: TILES }, offers: ['volume', 'underside', 'eaves'],
+  settings: [
+    { key: 'eaves', type: 'mm', initial: 3500, min: -30000, max: 60000, group: 'position', rises: true },
+    FORM, TURN, SIDES,
+    { key: 'pitch', type: 'deg', initial: 30, min: 0, max: 80, group: 'shape' },
+    { key: 'overhang', type: 'mm', initial: 800, min: 0, max: 5000, group: 'shape' },
+    { key: 'thickness', type: 'mm', initial: 200, min: 0, max: 2000, zero: 'as composite', group: 'build-up' },
+    { key: 'showAs', type: 'choice', choices: ['above', 'roof plan'], initial: 'above', group: 'look' },
+    { key: 'arrows', type: 'yes-no', initial: true, group: 'look' },
+  ],
+
+  place(el, ask): Solved {
+    const v = values(el), ring = outlineOf(el), low = ask.story.level + v.eaves, t = total(v, el.type ? ask.composite(el.type) : null) * upright(v);
+    const roof = ring.turns?.some(x => x) ? null : solve(sidesOf(ring, v));
+    if (!roof) return { roof, box: boxOf(piecesOf(ring, true)), z: [low, low + t], offers: {} };
+    const under = roof.faces.map(f => ({ region: [f.loop], plane: { at: f.at, z: low, rise: f.rise } }));
+    const zs = under.flatMap(u => u.region[0]!.map(p => heightAt(u.plane, p.a))), flat = !roof.faces.some(f => f.rise[0] || f.rise[1]);
+    const lines = roof.lines.filter(l => l.kind === 'eaves'), length = (p: Piece) => gap(p.a, p.b);
+    return {
+      roof, box: boxOf(roof.outline), z: [Math.min(...zs), Math.max(...zs) + t],
+      offers: {
+        underside: under,
+        eaves: flat ? [] : lines.map(l => {
+          const f = roof.faces[l.face]!, z = heightAt(under[l.face]!.plane, l.piece.a), all = lines.filter(o => o.face === l.face).reduce((n, o) => n + length(o.piece), 0);
+          return { part: l.part, line: l.piece, z: [z, z + t] as const, drains: loopArea(f.loop) * length(l.piece) / all, pitch: f.side.pitch };
+        }),
+      },
+    };
+  },
+
+  build(el, placed, _joined, ask) {
+    const v = values(el), { roof } = placed as Solved, spots = areaSpots(el.shape as AreaShape), c = el.type ? ask.composite(el.type) : null, name = el.label ?? el.id;
+    if (!roof) {
+      const say = outlineOf(el).turns?.some(x => x) ? `${name} has a curved side, so only its outline is shown. Make that side straight.`
+        : !sidesOf(outlineOf(el), v).some(s => s.slope) ? `${name} has only gables, so only its outline is shown. Let at least one side slope.`
+        : `The sides of ${name} don't close to one roof, so only its outline is shown. Use the same pitch and overhang on all sides, a smaller overhang, or fewer gables.`;
+      return { offers: { volume: [] }, ...spots, quantities: [], issues: [{ code: 'roof:open', level: 'warning', els: [el.id], say }] };
+    }
+    const k = upright(v), t = total(v, c), low = ask.story.level + v.eaves, holes = (el.shape as AreaShape).holes ?? [], volume: ({ solid: 'prism' } & Prism)[] = [];
+    const skins = !v.thickness && c ? c.skins : [{ mat: c?.skins.find(s => s.role === 'core')?.mat ?? 'm-kayu', t }];
+    let plan = 0, sloped = 0;
+    for (const f of roof.faces) for (const r of holes.reduce((all, h) => all.flatMap(x => combine(x, [loopsOf(h)], 'cut')), [[f.loop]] as (readonly Piece[])[][] as ReturnType<typeof combine>)) {
+      const zs = r[0]!.map(p => heightAt({ at: f.at, z: low, rise: f.rise }, p.a)), lo = Math.min(...zs), hi = Math.max(...zs), a = region.area(r);
+      const plane = (up: number): SlopePlane => ({ at: f.at, z: low + up, rise: f.rise });
+      plan += a;
+      sloped += a * Math.hypot(1, f.rise[0], f.rise[1]);
+      let up = t * k;
+      for (const s of skins) { const down = up - s.t * k; volume.push({ solid: 'prism', region: r, z: [lo + down, hi + up], top: plane(up), bottom: plane(down), mat: s.mat }); up = down; }
+    }
+    const seen = { ridge: 0, hip: 0, valley: 0 }, lines = roof.lines.flatMap(l => l.kind in seen ? [{ name: `${l.kind}.${seen[l.kind as 'ridge']++}`, at: l.piece }] : []);
+    const sum = (kind: string) => roof.lines.reduce((n, l) => n + (l.kind === kind ? gap(l.piece.a, l.piece.b) * Math.hypot(1, dot(roof.faces[l.face]!.rise, unit(sub(l.piece.b, l.piece.a)))) : 0), 0);
+    return {
+      offers: { volume }, parts: [...spots.parts, ...lines], handles: spots.handles, issues: [],
+      quantities: [
+        { key: 'area', unit: 'm2', value: sloped / 1e6 }, { key: 'area.plan', unit: 'm2', value: plan / 1e6 }, { key: 'volume', unit: 'm3', value: plan * t * k / 1e9 },
+        ...(['ridge', 'hip', 'valley', 'eaves'] as const).map(key => ({ key, unit: 'mm' as const, value: sum(key) })),
+      ],
+    };
+  },
+
+  plan(el, placed) {
+    const v = values(el), { roof } = placed as Solved, above = v.showAs === 'above', holes = ((el.shape as AreaShape).holes ?? []).map(loopsOf), pen = above ? 'above' : 'edge', over = above ? {} : { over: true as const };
+    if (!roof) return [{ t: 'line', pieces: piecesOf(outlineOf(el), true), pen: 'problem' }];
+    const line = (pieces: readonly Piece[]): PlanItem => ({ t: 'line', pieces, pen, ...over });
+    const out: PlanItem[] = [line(roof.outline), ...holes.map(line), ...roof.lines.filter(l => l.kind !== 'eaves' && l.kind !== 'gable').map(l => line([l.piece]))];
+    if (above) return out;
+    // Seen from above, the roof hides what is under it.
+    for (const r of holes.reduce((all, h) => all.flatMap(x => combine(x, [h], 'cut')), [[roof.outline]] as ReturnType<typeof combine>)) out.unshift({ t: 'fill', fill: 'white', mat: 'm-kayu', region: r, over: true });
+    if (v.arrows) for (const f of roof.faces) {
+      if (!f.rise[0] && !f.rise[1]) continue;
+      // In paper millimetres, pointing down the slope.
+      const paper = centroid([f.loop]), d = unit([-f.rise[0], -f.rise[1]]), n = left(d), tip: Pt = [d[0] * 5, d[1] * 5], text = d[0] < -1e-6 || (Math.abs(d[0]) < 1e-6 && d[1] < 0) ? -1 : 1;
+      const to = (b: Pt): Piece => ({ a: tip, b, turn: 0 }), wing = (s: number) => to(plus(plus(tip, d, -1.8), n, s));
+      out.push({ t: 'line', pieces: [to([-tip[0], -tip[1]]), wing(0.7), wing(-0.7)], pen, paper, over: true });
+      out.push({ t: 'text', at: [n[0] * text * 0.8, n[1] * text * 0.8], text: `${Math.round(f.side.pitch * 10) / 10}°`, size: 2.5, angle: Math.atan2(d[1] * text, d[0] * text) * 180 / Math.PI, align: 'centre', paper, over: true });
+    }
+    return out;
+  },
+
+  /** What was set for one side stays with that side when corners come or go, and a new form starts without old gables. */
+  follow(tx, look, changed) {
+    for (const [id, { before, after }] of changed) {
+      if (before?.k !== KIND || after?.k !== KIND) continue;
+      const was = before as ElementRecord, now = after as ElementRecord, sides = valueOf(look.store, now, SIDES) as Values['sides'];
+      let next = sides;
+      if (!Object.keys(sides).length) continue;
+      const old = piecesOf(outlineOf(was), true), all = piecesOf(outlineOf(now), true);
+      if (old.length !== all.length) next = Object.fromEntries(all.flatMap((p, i) => {
+        const u = unit(sub(p.b, p.a)), k = old.findIndex(q => {
+          const w = unit(sub(q.b, q.a)), s = [dot(sub(p.a, q.a), w), dot(sub(p.b, q.a), w)];
+          return dot(u, w) > 0.999 && Math.abs(cross(w, sub(p.a, q.a))) < 1 && Math.max(...s) > 1 && Math.min(...s) < gap(q.a, q.b) - 1;
+        });
+        return sides[`edge.${k}`] ? [[`edge.${i}`, sides[`edge.${k}`]!]] : [];
+      }));
+      if (valueOf(look.store, was, FORM) !== valueOf(look.store, now, FORM)) next = Object.fromEntries(Object.entries(next).flatMap(([part, { gable: _, ...rest }]) => Object.keys(rest).length ? [[part, rest]] : []));
+      if (JSON.stringify(next) !== JSON.stringify(sides)) tx.patchSettings(id, { sides: next as Json });
+    }
+  },
+
+  commands: [
+    model('roof.draw', 'path:points type?:text layer?:layer story?:story set?:settings', (tx, a, look) => {
+      const path = a.path as Pt[], pts = path.filter((p, i) => !path.slice(0, i).some(q => gap(p, q) < 1)), set = (a.set ?? {}) as Settings, bad = checkSet(spec, set);
+      if (bad) return bad;
+      const layer = look.store.get(a.layer ?? spec.defaultLayer) as LayerRecord | undefined;
+      if (layer?.hidden || layer?.locked) return no('locked', `The layer ${layer.name} is hidden or locked.`);
+      // Two points add one corner to the roof that ends at the first of them: the polygon tool, click by click.
+      if (path.length === 2) {
+        const el = elementsOf(look.store).reverse().find(r => r.k === KIND && gap(outlineOf(r).pts.at(-1)!, path[0]!) < 1);
+        if (!el) return no('not-found', 'No roof ends at that point. Give three points or more to start one.');
+        const old = outlineOf(el);
+        if (!old.pts.some(q => gap(q, path[1]!) < 1)) tx.patchShape(el.id, { outline: { pts: [...old.pts, path[1]!] } });
+        return;
+      }
+      if (pts.length < 3 || Math.abs(loopArea(piecesOf({ pts }, true))) < 1e4) return no('zero-size', 'A roof needs three corners that are not in one line.');
+      if (!tx.get('m-genteng')) tx.put({ k: 'material', id: 'm-genteng', name: 'Genteng', priority: 120, hatch: 'diagonal', colour: '#b5694c' });
+      if (!tx.get(TILES)) tx.put({ k: 'composite', id: TILES, name: 'Atap genteng', for: [KIND], skins: [{ mat: 'm-genteng', t: 40, role: 'finish' }, { mat: 'm-kayu', t: 30, role: 'other' }, { mat: 'm-kayu', t: 70, role: 'core' }] });
+      ensureDefaults(tx, spec);
+      const story = (a.story ? look.store.get(a.story) : [...look.store.project.records.values()].find(r => r.k === 'story')) as StoryRecord;
+      const eaves = set.eaves ?? (story.height || undefined);
+      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story: story.id, ...(a.layer && { layer: a.layer }), ...(a.type && { type: a.type }), shape: { base: 'area', outline: { pts } }, set: { ...set, ...(eaves !== undefined && { eaves }) } });
+    }),
+    model('roof.edge', 'part:part slope?:yes-no gable?:yes-no pitch?:deg overhang?:mm', (tx, a, look) => {
+      const { el: id, part } = a.part as PartRef, el = roofOf(tx, id);
+      if (!el) return notRoof(tx, id);
+      if (!part || !/^edge\.\d+$/.test(part) || Number(part.slice(5)) >= outlineOf(el).pts.length) return no('not-found', `Name a side of the roof, such as "${id}:edge.0".`);
+      if (a.slope === undefined && a.gable === undefined && a.pitch === undefined && a.overhang === undefined) return no('bad-argument', 'Give slope or gable, a pitch or an overhang.');
+      if (a.slope !== undefined && a.slope === a.gable) return no('bad-argument', 'A side either slopes or is a gable.');
+      if (a.pitch !== undefined && !(a.pitch >= 1 && a.pitch <= 80)) return no('out-of-range', 'The pitch of one side is from 1 to 80 degrees. For no slope, make it a gable.');
+      if (a.overhang !== undefined && !(a.overhang >= 0 && a.overhang <= 5000)) return no('out-of-range', 'The overhang is from 0 to 5000.');
+      if (valueOf(tx, el, FORM) === 'flat' && a.overhang === undefined) return no('not-for-this-element', `${nameOf(el)} is flat. Choose hip, gable or shed first.`);
+      const sides = valueOf(tx, el, SIDES) as Values['sides'], gable = a.gable ?? (a.slope !== undefined ? !a.slope : a.pitch !== undefined ? false : undefined);
+      tx.patchSettings(id, { sides: { ...sides, [part]: { ...sides[part], ...(gable !== undefined && { gable }), ...(a.pitch !== undefined && { pitch: a.pitch }), ...(a.overhang !== undefined && { overhang: a.overhang }) } } as Json });
+    }),
+    model('roof.turn', 'els:elements', (tx, a) => {
+      for (const id of idsOf(a.els)) {
+        const el = roofOf(tx, id), form = el && valueOf(tx, el, FORM);
+        if (!el) return notRoof(tx, id);
+        const n = runsOf(sidesIn(outlineOf(el))).length;
+        if (form !== 'shed' && !(form === 'gable' && n === 4)) return no('not-for-this-element', `${nameOf(el)} has no direction to turn. Choose per side which one slopes.`);
+        tx.patchSettings(id, { turn: ((valueOf(tx, el, TURN) as number) + 1) % (form === 'shed' ? n : 2) });
+      }
+    }),
+    model('roof.trimWall', 'els:elements on:yes-no', (tx, a, look) => {
+      for (const id of idsOf(a.els)) {
+        const el = tx.element(id)!;
+        if (!look.modules.get(el.k)?.settings.some(d => d.key === 'underRoof')) return no('not-for-this-element', `${nameOf(el)} can't end under a roof. Walls can.`);
+        tx.patchSettings(id, { underRoof: a.on });
+      }
+    }),
+  ],
+  tools,
+};
+export default spec;
