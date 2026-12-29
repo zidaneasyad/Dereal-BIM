@@ -8,7 +8,7 @@ import { band } from '../core/geo/band';
 import { whole as wholeGroup } from '../core/group';
 import { footOn, sidesOf } from '../core/tool/grip';
 import { distTo } from '../core/tool/hit';
-import { marker, node } from '../draw/canvas';
+import { marker, node, plusBadge } from '../draw/canvas';
 import { palettes } from '../draw/style';
 import { onPlane, onUpright, pickAt, preview, scene, toScreen, type Hit3, type P3 } from '../view3d/index';
 import { angles, axes } from '../view3d/orbit';
@@ -442,6 +442,7 @@ function paintOver() {
   for (const m of state.marks ?? []) { const s = toScreen(at3(m, plane)); if (s) marker(ctx, p, s[0], s[1], null, false); }
   const s = state.snap && toScreen(at3(state.snap.at, plane));
   if (s) marker(ctx, p, s[0], s[1], state.snap!.label ?? state.snap!.kind, false);
+  if (state.copying) { const pt = state.snap?.at ?? state.cursor ?? last, cs = pt && toScreen(at3(pt, plane)); if (cs) plusBadge(ctx, p, cs[0] + 14, cs[1] + 14); }
 }
 
 /** Shows what a click takes, over the picture. */

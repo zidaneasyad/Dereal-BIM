@@ -79,8 +79,25 @@ export function listen() {
   const keys = table(), byKey = new Map(keys.map((k) => [k.key, k]));
   if (import.meta.env.DEV && byKey.size < keys.length) console.warn('Shortcuts used twice:', keys.filter((k) => byKey.get(k.key) !== k).map((k) => `${k.key} (${k.does}, ${byKey.get(k.key)!.does})`));
 
+  let ctrlDown: { t: number; x: number; y: number; used: boolean } | null = null;
+  const markCtrlUsed = () => { if (ctrlDown) ctrlDown.used = true; };
+  addEventListener('pointerdown', markCtrlUsed, true);
+  addEventListener('wheel', markCtrlUsed, true);
+  addEventListener('keyup', (e) => {
+    if (e.key !== 'Control') return;
+    const tap = !!ctrlDown && !ctrlDown.used && Date.now() - ctrlDown.t <= 300 && Math.hypot(mouse.x - ctrlDown.x, mouse.y - ctrlDown.y) <= 12;
+    ctrlDown = null;
+    app.tools.setCtrl?.(false, tap);
+  });
+  addEventListener('blur', () => { if (ctrlDown) { ctrlDown = null; app.tools.setCtrl?.(false, false); } });
+
   addEventListener('keydown', (e) => {
     if (e.isComposing || atHome.value) return;
+    if (e.key === 'Control') {
+      if (!e.repeat) { ctrlDown = { t: Date.now(), x: mouse.x, y: mouse.y, used: false }; app.tools.setCtrl?.(true); }
+      return;
+    }
+    markCtrlUsed();
     const k = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
     const name = `${e.ctrlKey || e.metaKey ? 'Ctrl+' : ''}${e.altKey ? 'Alt+' : ''}${e.shiftKey && (k.length > 1 || e.ctrlKey) ? 'Shift+' : ''}${k}`;
     const no = () => e.preventDefault();

@@ -62,7 +62,7 @@ export const modifyTools: readonly ToolSpec[] = [
 
   finish('edit.stretch', [{ key: 'part', ask: 'part', only: { base: ['path', 'area', 'hole'] }, prompt: 'Which end, corner or edge?' }, point('to', 'New place: click, or type the distance', 'part', 'distance', 'angle')], (k, c) => {
     const to = k.points.to ?? c, p = ref(k.parts.part);
-    return p && to ? call('edit.stretch', { part: p, to, ...att(k) }) : null;
+    return p && to ? call('edit.stretch', { part: p, to, ...att(k), ...(k.settings.set.keep === true && { keep: true }) }) : null;
   }),
   finish('edit.split', [{ key: 'el', ask: 'element', optional: true, only: { base: ['path'] }, prompt: 'What do you want to split?' }, point('at', 'Click where to cut')], (k, c) => {
     const at = k.points.at ?? c, el = k.parts.el;

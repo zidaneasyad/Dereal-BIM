@@ -1244,7 +1244,9 @@ export interface ToolRunner {
   start(tool: string | ToolSpec, preset?: Partial<ToolInput>, grip?: Grip): void;
   /** value: what the pointer means for a step that asks for a number, such as a height in 3D. */
   move(p: Pt, keys: { readonly shift: boolean; readonly value?: number }): void;
-  click(): void;
+  click(keys?: { readonly ctrl?: boolean }): void;
+  /** Ctrl held or tapped while moving, rotating or mirroring. */
+  setCtrl?(down: boolean, tap?: boolean): void;
   /** Digits, Tab, Enter, Backspace, Escape. */
   key(k: string): void;
 }
@@ -1274,6 +1276,9 @@ export interface ToolState {
   readonly marks?: readonly Pt[];
   /** Hover-alignment marks kept while drawing or moving. */
   readonly hoverMarks?: readonly SnapMark[];
+  readonly copying?: boolean;
+  readonly copyCount?: number;
+  readonly cursor?: Pt;
   readonly preview: DeriveApi | null;
   readonly refusal: Refusal | null;
 }
@@ -1377,7 +1382,7 @@ export interface EditApi {
   /** A mirrored path also swaps its start and end, so its left side stays its left side. */
   mirror(tx: Tx, ids: readonly Id[], a: Pt, b: Pt, keep: boolean): Refusal | void;
   multiply(tx: Tx, ids: readonly Id[], how: MultiplySpec): Refusal | void;
-  stretch(tx: Tx, handle: PartRef, to: Pt, attached: Attached, look: ModelView): Refusal | void;
+  stretch(tx: Tx, handle: PartRef, to: Pt, attached: Attached, look: ModelView, keep?: boolean): Refusal | void;
   split(tx: Tx, ids: readonly Id[], at: Pt | readonly [Pt, Pt] | 'crossings', look: ModelView): Refusal | void;
   trim(tx: Tx, end: PartRef, to: PartRef, both: boolean, look: ModelView): Refusal | void;
   offset(tx: Tx, of: PartRef, distance: Mm, side: Side, look: ModelView): Refusal | void;

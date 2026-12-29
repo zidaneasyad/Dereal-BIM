@@ -46,6 +46,15 @@ export function node(ctx: CanvasRenderingContext2D, p: Colours, x: number, y: nu
   ctx.fill();
   ctx.stroke();
 }
+/** Crisp small plus beside the pointer while copying. */
+export function plusBadge(ctx: CanvasRenderingContext2D, p: Colours, x: number, y: number): void {
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - 4, y); ctx.lineTo(x + 4, y);
+  ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4);
+  ctx.lineWidth = 3.5; ctx.strokeStyle = p.floor; ctx.stroke();
+  ctx.lineWidth = 1.6; ctx.strokeStyle = p.accent; ctx.stroke();
+}
 /** What the pointer caught, with its name. Without a name: a dot, for a place that was clicked. */
 export function marker(ctx: CanvasRenderingContext2D, p: Colours, x: number, y: number, name: string | null, square: boolean): void {
   ctx.strokeStyle = ctx.fillStyle = p.accent;
@@ -485,6 +494,7 @@ export function createCanvas(app: App): Canvas {
     }
     for (const m of state.marks ?? []) marker(ctx, p, X(m[0]), Y(m[1]), null, false);
     if (state.tool && state.snap) marker(ctx, p, X(state.snap.at[0]), Y(state.snap.at[1]), state.snap.label ?? state.snap.kind, false);
+    if (state.tool && state.copying) { const pt = state.snap?.at ?? state.cursor; if (pt) plusBadge(ctx, p, X(pt[0]) + 14, Y(pt[1]) + 14); }
   }
 
   function sharpen(): void { sharpTimer = 0; still = null; dirty = 'all'; drawn = null; liveDue = true; ask(); }

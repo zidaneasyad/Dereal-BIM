@@ -11,9 +11,9 @@ import { gripAt } from '../core/tool/grip';
 import { createCanvas, type Canvas } from '../draw/canvas';
 import { bands, sizes } from './docks';
 import { context, library, settings, sheet, toLayout } from './later';
-import { begin, clearWay, extras, under } from './palette';
+import { begin, clearWay, extras } from './palette';
 import { panelShown } from './panel';
-import { app, boxFrom, gear, human, inPlan, inSection, isOpen, layers, leave, live, onSheet, openSection, registerFit, rev, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
+import { app, boxFrom, gear, human, inPlan, inSection, isOpen, layers, leave, live, onSheet, openSection, palette, registerFit, rev, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
 import { applyTo, itemOf, pickUp, focusWords, stop } from './tools';
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -192,7 +192,7 @@ function press(e: PointerEvent) {
   last = { t: e.timeStamp, x: e.clientX, y: e.clientY };
   if (onSheet.value) { if (p) sheetCanvas?.press(p, twice); return; }
   if (twice && viewName.value === 'plan' && openLine()) return;
-  if (toolId.value) { if (follow(e.shiftKey)) { app.tools.click(); space?.settle(); focusWords(); } return; }
+  if (toolId.value) { if (follow(e.shiftKey)) { app.tools.click({ ctrl: e.ctrlKey }); space?.settle(); focusWords(); } return; }
   if (!inPlan.value) {
     const at = space?.over(e.clientX, e.clientY, e.shiftKey || e.altKey);
     if (e.altKey) { if (at?.other) (e.ctrlKey ? applyTo : pickUp)(at.other); }
@@ -330,10 +330,23 @@ export function seat(el: HTMLElement, w: number, h: number, x: number, y: number
   el.style.transform = `translate(${Math.round(clamp(l, l0, Math.max(l0, r0 - w)))}px,${Math.round(clamp(t, t0, Math.max(t0, b0 - h)))}px)`;
 }
 const track: { el: HTMLElement | null; w: number; h: number } = { el: null, w: 0, h: 0 };
-function seatTracker() {
+export function seatTracker() {
   if (!track.el) return;
-  const low = under(mouse.x + 18, mouse.y + 16, track.w, track.h);
-  seat(track.el, track.w, track.h, mouse.x, mouse.y, 18, low === null ? 16 : low + 8 - mouse.y);
+  const [W, H] = size.value, strip = sizes.value.panel + 24, pSide = setting('workspace.panelSide');
+  const pOn = isOpen('props') && (panelShown.value || gear.value), nOn = isOpen('nav');
+  const l0 = (pSide === 'left' ? pOn : nOn) ? strip : 8, r0 = ((pSide === 'right' ? pOn : nOn) ? W - strip : W) - 8, t0 = bands.value.top, b0 = H - bands.value.bottom;
+  const { w, h } = track;
+  const clampPos = (x: number, y: number): [number, number] => [Math.round(clamp(x, l0, Math.max(l0, r0 - w))), Math.round(clamp(y, t0, Math.max(t0, b0 - h)))];
+  let [l, t] = clampPos(mouse.x + 18 + w > r0 ? mouse.x - 18 - w : mouse.x + 18, mouse.y + 16 + h > b0 ? mouse.y - 16 - h : mouse.y + 16);
+  const pal = document.getElementById('pal'), r = pal?.isConnected ? pal.getBoundingClientRect() : null;
+  const hits = (x: number, y: number) => !!r && r.width > 0 && x < r.right + 8 && x + w > r.left - 8 && y < r.bottom + 8 && y + h > r.top - 8;
+  if (r && hits(l, t)) {
+    for (const [tx, ty] of [[l, r.bottom + 8], [l, r.top - 8 - h], [r.right + 8, t], [r.left - 8 - w, t]] as const) {
+      const [cx, cy] = clampPos(tx, ty);
+      if (!hits(cx, cy)) { l = cx; t = cy; break; }
+    }
+  }
+  track.el.style.transform = `translate(${l}px,${t}px)`;
 }
 
 const number = (f: TrackerField, v: number) => (f === 'angle' ? `${showDeg(Math.round(v * 10) / 10)}°` : f === 'count' ? String(Math.round(v)) : show(v));
@@ -342,16 +355,19 @@ export function Tracker() {
   const ref = useRef<HTMLDivElement>(null), s = live(app.tools.state).value, fields = s.tracker;
   // Drawing explains itself; collecting points, or working on something that is there, needs a word.
   const plain = itemOf(s.tool)?.draws && !s.marks?.length && app.toolSpecs.find((t) => t.id === s.tool)?.steps[0]?.ask === 'point';
-  const words = s.refusal?.say ?? (fields.length || plain ? '' : s.prompt), on = !onSheet.value && !!s.tool && (fields.length > 0 || !!words);
+  const words = s.refusal?.say ?? (fields.length || plain ? '' : s.prompt), on = !onSheet.value && !!s.tool && (fields.length > 0 || !!words || !!s.copying);
   useLayoutEffect(() => {
     track.el = on ? ref.current : null;
     if (track.el) { track.w = track.el.offsetWidth; track.h = track.el.offsetHeight; seatTracker(); }
-  }, [on, words, fields.map((f) => f.field).join()]);
+  }, [on, words, s.copying, s.copyCount, palette.value, fields.map((f) => f.field).join()]);
   if (!on) return null;
   const typing = fields.findIndex((f) => f.typing !== null), active = typing < 0 ? fields.findIndex((f) => !f.fixed) : typing;
   return <div ref={ref} id="track" class="surface g2">
-    {fields.length > 0 && <div>{fields.map((f, i) => <span key={f.field} class={`tf g2 ${i === active ? 'on' : ''} ${f.fixed ? 'fixed' : ''}`}>{human(f.field)}
-      <b class={f.field === 'angle' || f.field === 'count' ? 'short' : ''}>{f.typing ?? number(f.field, f.value)}{f.typing !== null && <i />}</b></span>)}</div>}
+    {(fields.length > 0 || s.copying) && <div>
+      {s.copying && <span class="tf g2 fixed">Copy{s.copyCount ? ` (${s.copyCount})` : ''}</span>}
+      {fields.map((f, i) => <span key={f.field} class={`tf g2 ${i === active ? 'on' : ''} ${f.fixed ? 'fixed' : ''}`}>{human(f.field)}
+        <b class={f.field === 'angle' || f.field === 'count' ? 'short' : ''}>{f.typing ?? number(f.field, f.value)}{f.typing !== null && <i />}</b></span>)}
+    </div>}
     {words && <p class={s.refusal ? 'warn' : ''}>{words}</p>}
   </div>;
 }

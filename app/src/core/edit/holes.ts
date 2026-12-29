@@ -3,7 +3,7 @@ import type { Derived, DeriveApi, ElementRecord, HoleShape, Id, Mm, ModelView, P
 import { at, band, dirAt, track } from '../geo/band';
 import { freeRun } from '../derive';
 import { shown } from '../tool/hit';
-import { nameOf, no, show } from './transform';
+import { nameOf, newIdFor, no, show } from './transform';
 
 type Run = readonly [from: Mm, to: Mm];
 /** The same question as Ask.clearRun, so a module and a command get the same answer. */
@@ -100,7 +100,7 @@ export function heldAt(look: Pick<ModelView, 'store' | 'derive'>, id: Id): { rea
 }
 
 /** Pulling "middle" moves an opening along its host or to another one; pulling a jamb makes it wider or narrower. */
-export function pullHole(tx: Tx, el: ElementRecord, part: string | undefined, to: Pt, look: ModelView): Refusal | void {
+export function pullHole(tx: Tx, el: ElementRecord, part: string | undefined, to: Pt, look: ModelView, keep = false): Refusal | void {
   const now = seatOf(look, el.id), jamb = part === 'jamb.start' || part === 'jamb.end';
   if (!now) return no('not-for-this-element', `${nameOf(el)} has no host it can move along.`);
   const [a, b] = now.span;
@@ -113,7 +113,9 @@ export function pullHole(tx: Tx, el: ElementRecord, part: string | undefined, to
     return tx.patchShape(el.id, holdFor(span, now.shape.hold ?? 'start', now.host.ends));
   }
   const goal = hostAt(look, to, 1, el.story), host = goal?.host ?? now.host, f = fitAt(host, goal?.s ?? band.st(host.line, to)[0], b - a);
-  tx.patchShape(el.id, { host: host.id, ...holdFor(f.span, holdOfFit(host, f, false), host.ends) });
+  const shape = { host: host.id, ...holdFor(f.span, holdOfFit(host, f, false), host.ends) };
+  if (keep) tx.add({ ...el, id: newIdFor(tx, el, look.modules), shape: { ...now.shape, ...shape } });
+  else tx.patchShape(el.id, shape);
 }
 
 // ───────────── drawing in a host

@@ -5,7 +5,7 @@ import { linksOf, spotOf } from '../core/edit/stretch';
 import { outer, whole } from '../core/group';
 import { sidesAt } from '../core/tool/grip';
 import { Icon } from './icons';
-import { model, mouse, screenOf, seat } from './stage';
+import { model, mouse, screenOf, seat, seatTracker } from './stage';
 import { app, call, has, human, live, onSheet, palette, run, session, size } from './state';
 import { allItems, quickCommands, runQuick, stop, takeUp, wayOf } from './tools';
 
@@ -116,11 +116,6 @@ function place() {
   const [x, y] = screenOf(p.grip), { at } = p.grip, by = pullOf(p.grip), m = 40 * session.view.value.mmPerPixel / (Math.hypot(...by) || 1), [u, v] = screenOf({ ...p.grip, at: [at[0] + by[0] * m, at[1] + by[1] * m] });
   seat(el, w, 40, x, y, 18, (u - x) * (v - y) < -1 ? 22 : -62);
 }
-/** The bottom of the palette when it lies over this place, so the tracker can go under it. */
-export function under(x: number, y: number, w: number, h: number): number | null {
-  const r = palette.value && el?.isConnected ? el.getBoundingClientRect() : null;
-  return r && x < r.right + 6 && x + w > r.left - 6 && y < r.bottom + 6 && y + h > r.top - 6 ? r.bottom : null;
-}
 /** Crossed on the way to somewhere else, without a click: it was in the way. */
 const from = { far: 0 };
 function crossing(e: PointerEvent, leaves: boolean) {
@@ -139,10 +134,12 @@ export function clearWay() {
 }
 export function Palette() {
   const ref = useRef<HTMLDivElement>(null), p = palette.value;
+  const copying = !!live(app.tools.state).value.copying;
   if (p) live(session.view).value;
-  useLayoutEffect(() => { el = ref.current; place(); });
+  useLayoutEffect(() => { el = ref.current; place(); seatTracker(); });
   if (!p || onSheet.value) return null;
+  const lit = copying && (p.now === 'Move' || p.now === 'Move along') ? 'Copy' : !copying && p.now === 'Copy' ? (list.value.some((a) => a.name === 'Move along') ? 'Move along' : 'Move') : p.now;
   return <div ref={ref} id="pal" class="surface g2" role="toolbar" aria-label="Change here" onPointerEnter={(e) => crossing(e, false)} onPointerLeave={(e) => crossing(e, true)}>
-    {list.value.map((a) => <button key={a.name} class={a.name === p.now ? 'btn g2 lit' : 'btn g2'} aria-label={a.name} aria-pressed={a.name === p.now} data-tip={a.name} data-key={a.icon === 'updown' ? 'V' : a.name === p.now ? 'F: next' : undefined} onClick={() => runAction(a, p.grip)}><Icon name={a.icon} /></button>)}
+    {list.value.map((a) => <button key={a.name} class={a.name === lit ? 'btn g2 lit' : 'btn g2'} aria-label={a.name} aria-pressed={a.name === lit} data-tip={a.name} data-key={a.icon === 'updown' ? 'V' : a.name === lit ? 'F: next' : undefined} onClick={() => runAction(a, p.grip)}><Icon name={a.icon} /></button>)}
   </div>;
 }

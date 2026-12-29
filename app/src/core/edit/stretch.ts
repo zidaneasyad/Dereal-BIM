@@ -333,10 +333,10 @@ export function followersOf(look: ModelView, grip: Grip, attached: Attached): re
   return [...out];
 }
 
-export function stretch(tx: Tx, handle: PartRef, to: Pt, attached: Attached, look: ModelView): Refusal | void {
+export function stretch(tx: Tx, handle: PartRef, to: Pt, attached: Attached, look: ModelView, keep = false): Refusal | void {
   const el = tx.element(handle.el), bad = flat(el, handle.el);
   if (bad || !el) return bad;
-  if (el.shape.base === 'hole' && !el.shape.outline) return pullHole(tx, el, handle.part, to, look);
+  if (el.shape.base === 'hole' && !el.shape.outline) return pullHole(tx, el, handle.part, to, look, keep);
   if (el.shape.base === 'point' || el.shape.base === 'hole') return no('not-for-this-element', `${nameOf(el)} has no edge to pull here. Change its size in the settings.`);
   const spot = spotOf(el, handle.part);
   if (!spot || spot.at === 'whole') return no('not-found', `Name an end, a corner or an edge of ${nameOf(el)}, such as "${el.id}:${el.shape.base === 'path' ? 'end.end' : 'corner.0'}".`);

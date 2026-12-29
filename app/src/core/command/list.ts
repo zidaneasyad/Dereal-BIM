@@ -314,9 +314,9 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       const ok = h && (h.way === 'row' ? isPt(h.by) && each(h.spacing) : h.way === 'grid' ? h.by?.length === 2 && h.by.every(isPt) && h.count?.length === 2 : h.way === 'around' && isPt(h.centre) && Number.isFinite(h.angle) && each(h.spacing));
       return ok ? look.edit.multiply(tx, idsOf(a.els), h) : no('bad-argument', 'how is {way: "row", by, count, spacing}, {way: "grid", by: [u, v], count: [n, m]} or {way: "around", centre, angle, count, spacing}.');
     }),
-    model('edit.stretch', 'part:part to:point attached?:object', (tx, a, look) => {
+    model('edit.stretch', 'part:part to:point attached?:object keep?:yes-no', (tx, a, look) => {
       const att = parseAttached(a.attached, look);
-      return typeof att === 'object' && 'refused' in att ? att : look.edit.stretch(tx, a.part, a.to, att, look);
+      return typeof att === 'object' && 'refused' in att ? att : look.edit.stretch(tx, a.part, a.to, att, look, a.keep);
     }),
     model('edit.split', 'els:elements at?:point line?:points crossings?:yes-no', (tx, a, look) => {
       if (a.line && a.line.length !== 2) return no('bad-argument', 'line needs two points.');

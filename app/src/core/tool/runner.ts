@@ -70,6 +70,10 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   let grip: Grip | null = null, pointed: number | null = null; // where the tool was taken up, and what the pointer says to a question for a number
   let aside: Vec | null = null; // taken well beside the place that moves, such as a door beside its middle: it keeps that distance
   let moving = new Set<Id>(); // goes with the pointer, so it can't be snapped to
+  let ctrlHeld = false, copyLatched = false, placed: CommandCall[] = [];
+  const COPY_CMDS: readonly string[] = ['edit.move', 'edit.rotate', 'edit.mirror'];
+  const canCopy = () => !!spec && (COPY_CMDS.includes(spec.command) || (spec.command === 'edit.stretch' && pulled(now())?.jamb === null));
+  const isCopy = () => canCopy() && (ctrlHeld || copyLatched || placed.length > 0);
   let hoverMarks: SnapMark[] = [], dwellTimer: ReturnType<typeof setTimeout> | undefined, dwellAt: Pt | null = null, lastAlign: SnapHit | null = null;
   let own = false, refusal: Refusal | null = null, stopWatching: (() => void) | null = null, stopSnapWatch: (() => void) | null = null;
   const clearDwell = () => { if (dwellTimer !== undefined) { clearTimeout(dwellTimer); dwellTimer = undefined; } dwellAt = null; };
@@ -165,7 +169,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     // After a place in a host only the side of the pointer counts.
     if (inHost(spec!.steps[0]) && !s.fields) return { at: pointer, snap: null };
     const from = origin(s), r = radius(), on = !still() && (session()?.snapOn.value ?? true), ways = grip?.what === 'node' && CARRIES.includes(spec!.command) ? sidesAt(store.element(grip.id)!, grip.part) : [], many = !!spec!.steps[0]!.many, prev = !many && chain.length > 1 ? minus(chain.at(-1)!, chain.at(-2)!) : null, L = prev && Math.hypot(...prev);
-    let found = snap.find(pointer, r, from, look, { on, lockDirection: lock, skip: [...moving], lastDirection: prev && L ? [prev[0] / L, prev[1] / L] : null, ...(ways.length && { along: ways }), ...(hoverMarks.length && { marks: hoverMarks }), prefer: lastAlign });
+    let found = snap.find(pointer, r, from, look, { on, lockDirection: lock, skip: isCopy() ? [] : [...moving], lastDirection: prev && L ? [prev[0] / L, prev[1] / L] : null, ...(ways.length && { along: ways }), ...(hoverMarks.length && { marks: hoverMarks }), prefer: lastAlign });
     if (on && !lock && !many) {
       // The first point of a chain can be clicked to close it, also before anything is there.
       if (chain.length > 1 && gap(pointer, chain[0]!) <= r && !(found && POINTS.includes(found.kind) && gap(pointer, found.at) < gap(pointer, chain[0]!))) found = { at: chain[0]!, kind: 'end' };
@@ -280,7 +284,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (s?.only && inHost(s) && at && carrier) p[s.key] = { el: carrier.id };
     const elId = p.part?.el ?? p.el?.el ?? grip?.id ?? selection[0];
     const attached: Attached = attachedOver !== undefined ? attachedOver : elId ? attachedFor(store, elId, !!session()?.suspended.value) : false;
-    return { points, parts: p, numbers: n, chain, sides: [...sides], settings: settings(), story: storyNow(), selection, attached };
+    const baseSet = settings(), set = canCopy() ? { ...baseSet, set: { ...baseSet.set, keep: isCopy() } } : baseSet;
+    return { points, parts: p, numbers: n, chain, sides: [...sides], settings: set, story: storyNow(), selection, attached };
   }
   function storyNow(): Id { const v = session()?.view.value; return (v?.name === 'section' && v.section) || v?.story || [...store.project.records.values()].find(r => r.k === 'story')?.id || ''; }
 
@@ -288,8 +293,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     const s = now();
     if (!spec || !s) return;
     const { at, snap: marker } = aim(), typedNow = typed();
-    let calls: readonly CommandCall[] | null = null;
-    if (!s.many && (pointer || s.ask === 'number')) calls = spec.calls(known(at), s.ask === 'point' && !(s.corners && at && closes(at)) ? at : null);
+    const liveCalls = !s.many && (pointer || s.ask === 'number') ? spec.calls(known(at), s.ask === 'point' && !(s.corners && at && closes(at)) ? at : null) : null;
+    const calls: readonly CommandCall[] | null = placed.length ? (liveCalls ? [...placed, ...liveCalls] : placed) : liveCalls;
     const key = calls ? JSON.stringify(calls) : '';
     // The same question at the same state of the drawing has the same answer.
     if (shown?.key !== key || shown.rev !== store.rev) {
@@ -298,7 +303,9 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       shown = { key, rev: store.rev, preview: r?.result.ok ? r.derive : null, made: r?.result.ok ? r.result.created[0]?.id : undefined, same: !!r?.result.ok && !!r.result.note, refusal: r && !r.result.ok && !quiet ? r.result : null };
     }
     state.value = {
-      tool: spec.id, step, prompt: s.prompt, snap: marker, ...((spec.steps[0]!.many || s.corners) && { marks: [...chain] }), ...(hoverMarks.length && { hoverMarks: [...hoverMarks] }), preview: shown.preview, refusal: refusal ?? shown.refusal,
+      tool: spec.id, step, prompt: s.prompt, snap: marker, ...((spec.steps[0]!.many || s.corners) && { marks: [...chain] }), ...(hoverMarks.length && { hoverMarks: [...hoverMarks] }),
+      ...(isCopy() && { copying: true }), ...(placed.length && { copyCount: placed.length }), ...(pointer && { cursor: pointer }),
+      preview: shown.preview, refusal: refusal ?? shown.refusal,
       tracker: fieldsOf(s).map((field, i) => ({ field, value: measure(field, s, at), fixed: fixed[field] !== undefined || (i === active && !!typing && typedNow[field] !== undefined), typing: i === active ? typing : null })),
     };
   }
@@ -314,9 +321,21 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   }
 
   const clearTyping = () => { fixed = {}; typing = null; active = 0; };
+  function commitPlaced(extra?: readonly CommandCall[]): boolean {
+    const batch = extra?.length ? [...placed, ...extra] : placed;
+    if (!batch.length) return true;
+    placed = [];
+    own = true;
+    const r = commands.run(batch, { by: 'user' });
+    own = false;
+    if (!r.ok) { refusal = r; return false; }
+    return true;
+  }
   function stop(): void {
+    if (placed.length) commitPlaced();
     stopWatching?.(); stopSnapWatch?.();
     stopWatching = stopSnapWatch = null; spec = null; shown = null; refusal = null; held = null; lock = null; rest = null; grip = null; aside = null; pointed = null; moving = new Set(); attachedOver = undefined;
+    ctrlHeld = false; copyLatched = false; placed = [];
     chain = []; sides = new Set(); made = [];
     clearMarks();
     clearTyping();
@@ -377,14 +396,15 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     restart();
   }
 
-  function click(): void {
+  function click(keys?: { readonly ctrl?: boolean }): void {
     const s = now();
     if (!spec) return;
     if (!s) return stop();
     refusal = null;
     // Clicked again where it was taken: nothing was meant.
     show();
-    if (grip && (shown?.same || (still() && spec.command === 'edit.move')) && !Object.keys(typed()).length) return stop();
+    const ctrl = keys?.ctrl ?? ctrlHeld;
+    if (!placed.length && grip && (shown?.same || (still() && spec.command === 'edit.move')) && !Object.keys(typed()).length) return stop();
     if (s.many) {
       const m = mark(), last = chain.at(-1);
       if (enough() && (!m || (last && gap(last, m.at) <= radius() / 2))) return toNext();
@@ -397,6 +417,18 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       if (!at) return;
       if (!closes(at)) { chain.push(at); held = null; lock = null; rest = null; clearTyping(); return show(); }
       return chain.length > 2 ? finish(known(null)) : show();
+    }
+    if (canCopy() && step === spec.steps.length - 1 && s.ask === 'point' && at && (ctrl || placed.length > 0)) {
+      const v = typed(), n = { ...numbers, ...along(s.key, at) };
+      for (const f of fieldsOf(s)) if (v[f] !== undefined) n[f] = v[f];
+      const one = spec.calls({ ...known(at), points: { ...points, [s.key]: at }, numbers: n, settings: { ...settings(), set: { ...settings().set, keep: true } } }, null);
+      const okOne = !!one?.length && (() => { const pr = commands.preview([...placed, ...one]); return pr.result.ok && !pr.result.note; })();
+      if (ctrl) {
+        if (okOne) { placed.push(...one!); held = null; lock = null; rest = null; clearMarks(); clearTyping(); }
+        return show();
+      }
+      commitPlaced(okOne ? one! : undefined);
+      return stop();
     }
     if (s.ask === 'point') {
       if (!at) { if (inHost(s)) { refusal = no('not-found', `There is nothing here it can sit in. ${s.prompt}`); show(); } return; }
@@ -422,6 +454,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
 
   function back(): void {
     if (hoverMarks.length) { clearMarks(); return show(); }
+    if (placed.length) { commitPlaced(); return stop(); }
     if (typing !== null || Object.keys(fixed).length) { clearTyping(); return show(); }
     if ((spec!.then === 'chain' || now()?.many) && chain.length) return restart();
     if (now()?.corners && chain.length > (grip ? 1 : 0)) { chain.pop(); return show(); }
@@ -452,18 +485,20 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       if (!spec) return;
       const asked = at && answers(spec, at);
       points = { ...asked?.points, ...preset.points }; parts = { ...asked?.parts, ...preset.parts }; chain = [...asked?.chain ?? []]; numbers = { ...preset.numbers }; attachedOver = preset.attached;
+      copyLatched = settings().set.keep === true; ctrlHeld = false; placed = [];
       // A change made for one sort of shape is meant for the one that was clicked, not for everything that is selected with it.
       selection = preset.selection ?? (at && commands.specs.get(spec.command)?.on ? [at.id] : session()?.selection.value ?? []);
       const given = (s: ToolStep) => points[s.key] || parts[s.key] || numbers[s.key] !== undefined || (s.optional && selection.length > 0);
       for (step = 0; step < spec.steps.length && given(spec.steps[step]!); step++);
       first = step;
+      if (COPY_CMDS.includes(spec.command) && selection.length) moving = new Set(selection);
       if (at) {
         grip = at;
         pointer = at.at;
         aside = gap(at.at, at.by) > radius() ? minus(at.at, at.by) : null;
         rest = { at: aside ? at.at : at.by, as: at.at, r: radius() * 0.4 };
         // A copy leaves the original where it is, so that can be snapped to.
-        if (CARRIES.includes(spec.command) && !settings().set.keep) moving = new Set(spec.command === 'edit.move' ? selection : [at.id]);
+        if (CARRIES.includes(spec.command) && !copyLatched) moving = new Set(COPY_CMDS.includes(spec.command) ? selection : [at.id]);
       }
       if (step === spec.steps.length) return finish(known(null));
       let ready = false;
@@ -503,6 +538,11 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       soon();
     },
     click,
+    setCtrl(down, tap) {
+      ctrlHeld = down;
+      if (!down && tap && canCopy()) copyLatched = !copyLatched;
+      if (spec) show();
+    },
     key(k) {
       const s = now();
       if (!spec) return;

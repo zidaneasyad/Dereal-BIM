@@ -71,6 +71,16 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
   /** Where the drawing was taken hold of, and the sheet as it would be after letting go here. */
   let grip: Pt | null = null, preview: SheetRecord | null = null;
   let drag: Drag | null = null, ghost: Rect | null = null, lines: { x?: Mm; y?: Mm } = {}, pointer: Pt | null = null, shiftHeld = false;
+  let ctrlHeld = false, copyLatched = false, ctrlDown: { t: number; used: boolean } | null = null;
+  let placedCopies: { at: Pt; size: readonly [Mm, Mm]; scale?: number; centre?: Pt; centreZ?: Mm; view: Id }[] = [];
+  const isCopy = () => !!drag && !drag.hx && !drag.hy && (ctrlHeld || copyLatched || placedCopies.length > 0);
+  const commitCopies = (s: SheetRecord, extra?: { at: Pt; size: readonly [Mm, Mm] }) => {
+    const src = drag && s.placed.find(p => p.key === drag!.key);
+    const list = [...placedCopies, ...(extra && src ? [{ view: src.view, at: extra.at, size: extra.size, ...(src.scale !== undefined && { scale: src.scale }), ...(src.centre && { centre: src.centre }), ...(src.centreZ !== undefined && { centreZ: src.centreZ }) }] : [])];
+    placedCopies = [];
+    if (!list.length) return;
+    run(...list.map(c => call('sheet.place', { sheet: s.id, view: c.view, at: [...c.at], size: [...c.size], ...(c.scale !== undefined && { scale: c.scale }), ...(c.centre && { centre: [...c.centre] }), ...(c.centreZ !== undefined && { centreZ: c.centreZ }) })));
+  };
   let marks: Pt[] = [], dwellTimer: ReturnType<typeof setTimeout> | undefined, dwellAt: Pt | null = null;
   const clearDwell = () => { if (dwellTimer !== undefined) { clearTimeout(dwellTimer); dwellTimer = undefined; } dwellAt = null; };
   const clearMarks = () => { clearDwell(); marks = []; };
@@ -170,6 +180,11 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
       ctx.lineTo(...pointer);
       ctx.stroke();
     }
+    if (isCopy() && pointer) {
+      const px = pointer[0] + 12 * mmpp, py = pointer[1] - 12 * mmpp, r = 4 * mmpp;
+      ctx.beginPath(); ctx.moveTo(px - r, py); ctx.lineTo(px + r, py); ctx.moveTo(px, py - r); ctx.lineTo(px, py + r);
+      ctx.lineWidth = 1.6 * mmpp; ctx.stroke();
+    }
     const sel = s.placed.find(x => x.key === chosen.value), box = ghost ?? (sel ? rectOf(sel) : null);
     if (!box) return;
     const [x, y, w, h] = box;
@@ -206,7 +221,8 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     return [by, line];
   }
   function moved(s: SheetRecord, key: string | null, x: Mm, y: Mm, w: Mm, h: Mm): Rect {
-    const [dx, lx] = snap(s, 0, key, [x, x + w / 2, x + w]), [dy, ly] = snap(s, 1, key, [y, y + h / 2, y + h]);
+    const skip = isCopy() ? null : key;
+    const [dx, lx] = snap(s, 0, skip, [x, x + w / 2, x + w]), [dy, ly] = snap(s, 1, skip, [y, y + h / 2, y + h]);
     lines = { x: lx, y: ly };
     return [Math.round((x + dx) * 10) / 10, Math.round((y + dy) * 10) / 10, w, h];
   }
@@ -236,7 +252,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
   }
 
   function drop(): void { const was = !!preview; grip = null; preview = null; panning.value = false; clearMarks(); ask(was); }
-  function stop(): void { drag = null; ghost = null; lines = {}; placing.value = null; drop(); }
+  function stop(): void { drag = null; ghost = null; lines = {}; placing.value = null; ctrlHeld = false; copyLatched = false; placedCopies = []; drop(); }
 
   /** The chosen frame's drawing slid from where it was taken hold of to here. */
   function slid(s: SheetRecord, at: Pt): { p: PlacedView; centre: Pt; centreZ?: Mm } | null {
@@ -272,7 +288,15 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     }
     if (drag) {
       follow(s, at);
-      const [x, y, w, h] = ghost!, key = drag.key, resized = drag.hx || drag.hy, same = drag.start.join() === ghost!.join();
+      const [x, y, w, h] = ghost!, key = drag.key, resized = drag.hx || drag.hy, same = drag.start.join() === ghost!.join(), src = s.placed.find(p => p.key === key);
+      if (!resized && src && (ctrlHeld || copyLatched || placedCopies.length > 0)) {
+        if (ctrlHeld) {
+          if (!same) placedCopies.push({ view: src.view, at: [x, y], size: [w, h], ...(src.scale !== undefined && { scale: src.scale }), ...(src.centre && { centre: src.centre }), ...(src.centreZ !== undefined && { centreZ: src.centreZ }) });
+          clearMarks(); ask(false); return;
+        }
+        commitCopies(s, same ? undefined : { at: [x, y], size: [w, h] });
+        stop(); return;
+      }
       stop();
       if (!same) run(call('sheet.setPlaced', { sheet: s.id, key, at: [x, y], ...(resized && { size: [w, h] }) }));
       return;
@@ -298,6 +322,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     if (!s || menu.value || gear.value || context.value?.isOpenContext() || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const remove = e.key === 'Delete' || (e.key === 'Backspace' && !!chosen.value);
     if (e.key === 'Escape' && marks.length) clearMarks(), ask(false);
+    else if (e.key === 'Escape' && placedCopies.length) { commitCopies(s); stop(); }
     else if (e.key === 'Escape' && (drag || placing.value || panning.value)) stop();
     else if (e.key === 'Escape' && chosen.value) chosen.value = null;
     else if (remove) {
@@ -345,8 +370,22 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     if (open && !app.store.get(open)) { session.setStage({ at: 'model' }); if (modelView) session.setView(modelView); }
     ask();
   });
-  addEventListener('keydown', e => { if (e.key === 'Shift') { shiftHeld = true; const s = sheet(); if (s && pointer && drag) follow(s, pointer); } });
-  addEventListener('keyup', e => { if (e.key === 'Shift') { shiftHeld = false; const s = sheet(); if (s && pointer && drag) follow(s, pointer); } });
+  addEventListener('keydown', e => {
+    if (e.key === 'Shift') { shiftHeld = true; const s = sheet(); if (s && pointer && drag) follow(s, pointer); }
+    else if (e.key === 'Control') { if (!e.repeat) { ctrlDown = { t: Date.now(), used: false }; ctrlHeld = true; ask(false); } }
+    else if (ctrlDown) ctrlDown.used = true;
+  });
+  addEventListener('keyup', e => {
+    if (e.key === 'Shift') { shiftHeld = false; const s = sheet(); if (s && pointer && drag) follow(s, pointer); }
+    else if (e.key === 'Control') {
+      const tap = !!ctrlDown && !ctrlDown.used && Date.now() - ctrlDown.t <= 300;
+      ctrlDown = null; ctrlHeld = false;
+      if (tap && drag && !drag.hx && !drag.hy) copyLatched = !copyLatched;
+      ask(false);
+    }
+  });
+  addEventListener('pointerdown', () => { if (ctrlDown) ctrlDown.used = true; }, true);
+  addEventListener('wheel', () => { if (ctrlDown) ctrlDown.used = true; }, true);
   session.snapOn.subscribe(on => { if (!on) { clearMarks(); lines = {}; ask(false); } });
   dark.addEventListener('change', () => ask());
   // After the drawing's own observer has resized the canvases.
