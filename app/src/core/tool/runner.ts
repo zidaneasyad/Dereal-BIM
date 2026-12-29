@@ -6,6 +6,7 @@ import { besideLine, centreOf, ringOf, spotOf } from '../edit/stretch';
 import { gap, minus, no, piecesOf, plus, valueOf } from '../edit/transform';
 import { band } from '../geo/band';
 import { sum } from '../num';
+import { resolveTrace } from '../stories';
 import { units } from '../units';
 import { answers, CARRIES, sidesAt } from './grip';
 import { hit } from './hit';
@@ -47,7 +48,11 @@ export function nextWay(settings: readonly SettingDef[], is: (d: SettingDef) => 
 
 export function createRunner({ store, derive, host, commands, session, specs, backdrop, within }: RunnerDeps): ToolRunner {
   const state = signal<ToolState>(IDLE);
-  const look: ModelView = Object.defineProperty(createLook(store, derive, host), 'within', { get: () => within?.() ?? null });
+  const look: ModelView = Object.defineProperties(createLook(store, derive, host), {
+    within: { get: () => within?.() ?? null },
+    story: { get: () => { const v = session()?.view.value; return v?.name === 'section' ? undefined : v?.story; } },
+    traceStory: { get: () => { const v = session()?.view.value; return v?.name === 'plan' && v.traceOn ? resolveTrace(store, v.story, v.traceStory) : null; } },
+  });
   let spec: ToolSpec | null = null;
   let step = 0, first = 0; // steps before "first" came with the start and can't be undone
   let points: Record<string, Pt | undefined> = {}, parts: Record<string, PartRef | undefined> = {}, numbers: Record<string, number | undefined> = {};

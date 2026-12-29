@@ -1,6 +1,6 @@
 /** A saved view placed on a sheet, as paint operations in paper mm. Views are live: worked out again after every change. */
 import type { App } from '../app-types';
-import type { Box, Derived, DeriveApi, ElementRecord, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, DrawStyle, Mm, PlacedView, Pt, SheetRecord, SolidInput, Store, ViewRecord, ViewState } from '../contracts';
+import type { Box, Derived, DeriveApi, ElementRecord, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, DrawStyle, Mm, PlacedView, Pt, SheetRecord, SolidInput, Store, StoryRecord, ViewRecord, ViewState } from '../contracts';
 import { prepare, type Cmd, type Look, type Sheet } from '../draw/paths';
 import { fillColour, penColour, penOrder, fillOrder, fillPass } from '../draw/style';
 import { pictureOf } from '../core/section';
@@ -72,6 +72,12 @@ function seen(app: App, v: ViewRecord): Seen {
 
 const hidden = (app: App, store: Store, e: ElementRecord) => !!(store.get(e.layer ?? app.host.modules.get(e.k)?.defaultLayer ?? '') as LayerRecord | undefined)?.hidden;
 const shapes = (store: Store) => [...store.project.records.values()].filter((r): r is ElementRecord => 'shape' in r);
+const in3dView = (s: Seen, v: ViewRecord, e: ElementRecord) => {
+  if (s.store.element(e.story)) return false;
+  if (v.stories3d !== 'up-to') return true;
+  const lvl = (id: Id) => (s.store.get(id) as StoryRecord | undefined)?.level ?? 0;
+  return lvl(e.story) <= lvl(v.story);
+};
 function visible(app: App, s: Seen, id: Id): Derived | null {
   const e = s.store.element(id);
   return e && !hidden(app, s.store, e) ? s.derive.of(id) : null;
@@ -93,8 +99,16 @@ function plan(app: App, v: ViewRecord, scale: number): readonly Sheet[] {
     },
   };
   entries = shapes(s.store).flatMap(e => {
-    const d = e.story === (v.view === 'section' ? v.section : v.story) ? visible(app, s, e.id) : null;
-    return d ? [prepare(d.plans.flatMap(p => p.items), look)] : [];
+    if (hidden(app, s.store, e)) return [];
+    if (e.story === (v.view === 'section' ? v.section : v.story)) {
+      const d = s.derive.of(e.id);
+      return d ? [prepare(d.plans.flatMap(p => p.items), look)] : [];
+    }
+    if (v.view === 'plan' && s.derive.planOn) {
+      const raw = s.derive.planOn(e.id, v.story), items = v.showAbove === false ? raw.filter(i => i.t !== 'line' || i.pen !== 'above') : raw;
+      return items.length ? [prepare(items, look)] : [];
+    }
+    return [];
   });
   if (v.view === 'section') { const p = pictureOf(s.store, s.derive, app.host, v.section ?? ''); entries = p ? [prepare(p.items, look), ...entries] : []; }
   s.plans.set(scale, entries);
@@ -109,7 +123,7 @@ export function extent(app: App, v: ViewRecord, scale = v.scale): { readonly cen
   if (isFlat(v)) boxes = v.crop ? [[v.crop, 0, 0]] : plan(app, v, scale).map(e => [e.box, 0, 0]);
   else {
     const s = seen(app, v);
-    boxes = shapes(s.store).flatMap(e => { const p = visible(app, s, e.id)?.placed; return p && !s.store.element(e.story) ? [[p.box, p.z[0], p.z[1]] as const] : []; });
+    boxes = shapes(s.store).flatMap(e => { const p = in3dView(s, v, e) ? visible(app, s, e.id)?.placed : null; return p ? [[p.box, p.z[0], p.z[1]] as const] : []; });
   }
   const flat = isFlat(v), o = flat ? { around: 270, up: 90 } : orbit(v), a = o.around * Math.PI / 180, u = o.up * Math.PI / 180;
   const r = [-Math.sin(a), Math.cos(a)] as const, f = [-Math.cos(a), -Math.sin(a)] as const, sin = Math.sin(u), cos = flat ? 0 : Math.cos(u);
@@ -129,7 +143,7 @@ export async function shot(app: App, v: ViewRecord, centre: Pt, scale: number, s
   const three = await import('../view3d/index');
   const s = seen(app, v), ids = shapes(app.store).map(e => e.id), g = app.session.settings.get.bind(app.session.settings);
   const state: ViewState = { name: v.view, centre, mmPerPixel: size[0] * scale / px[0], story: v.story, scale, turn3d: orbit(v), turnIso: orbit(v) };
-  const source = (id: Id): SolidInput | null => { const d = visible(app, s, id); return d ? { id, solids: d.built.offers.volume ?? [] } : null; };
+  const source = (id: Id): SolidInput | null => { const e = s.store.element(id), d = e && in3dView(s, v, e) ? visible(app, s, id) : null; return d ? { id, solids: d.built.offers.volume ?? [] } : null; };
   const stale = () => { three.scene.stale(null); three.scene.stale(ids); };
   stale();
   const picture = three.snapshot(state, px[0], px[1], source, {
@@ -200,7 +214,7 @@ export function problemsOn(app: App, sheets: readonly SheetRecord[]): ElementRec
     const s = seen(app, v), scale = scaleOf(app, p), [cx, cy] = centreOf(app, p, v), w = p.size[0] * scale / 2, h = p.size[1] * scale / 2;
     for (const i of s.derive.issues()) {
       const e = i.level === 'note' ? undefined : s.store.element(i.els[0] ?? ''), b = e && visible(app, s, e.id)?.placed.box;
-      if (e && b && (v.view !== 'plan' || (b[0] < cx + w && b[2] > cx - w && b[1] < cy + h && b[3] > cy - h))) out.set(e.id, e);
+      if (e && b && (v.view !== 'plan' || (e.story === v.story && b[0] < cx + w && b[2] > cx - w && b[1] < cy + h && b[3] > cy - h))) out.set(e.id, e);
     }
   }
   return [...out.values()];

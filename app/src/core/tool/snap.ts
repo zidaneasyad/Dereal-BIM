@@ -3,6 +3,7 @@ import { band } from '../geo/band';
 import { gap, piecesOf, plus } from '../edit/transform';
 import { centreOf } from '../edit/stretch';
 import { distTo, shown } from './hit';
+import { elementsOf, layerOf } from '../edit/transform';
 
 interface Spots { readonly points: readonly { readonly at: Pt; readonly kind: SnapHit['kind']; readonly part?: PartName }[]; readonly lines: readonly { readonly line: Piece; readonly part?: PartName }[] }
 const cache = new WeakMap<Derived, Spots>();
@@ -61,6 +62,23 @@ export const snap: SnapApi = {
       const b = d.placed.box;
       if (p[0] < b[0] - radius || p[0] > b[2] + radius || p[1] < b[1] - radius || p[1] > b[3] + radius) continue;
       for (const x of s.lines) { const far = distTo(x.line, p); if (far <= radius) lines.push({ line: x.line, id: el.id, d: far, ...(x.part && { part: x.part }) }); }
+    }
+    if (!look.within && look.traceStory && look.traceStory !== look.story) {
+      for (const el of elementsOf(look.store)) {
+        if (el.story !== look.traceStory || skip.includes(el.id) || layerOf(el, look.store, look.modules)?.hidden) continue;
+        const d = look.derive.of(el.id);
+        if (!d) continue;
+        const s = spotsOf(el, d);
+        for (const x of s.points) {
+          const far = gap(p, x.at);
+          if (far > radius) continue;
+          const rank = far - (x.kind === 'end' ? radius : 0);
+          if (!point || rank < point.d) point = { at: x.at, kind: x.kind, d: rank };
+        }
+        const b = d.placed.box;
+        if (p[0] < b[0] - radius || p[0] > b[2] + radius || p[1] < b[1] - radius || p[1] > b[3] + radius) continue;
+        for (const x of s.lines) { const far = distTo(x.line, p); if (far <= radius) lines.push({ line: x.line, id: '', d: far }); }
+      }
     }
     if (look.within) {
       for (const at of look.within.points) { const far = gap(p, at); if (far <= radius && (!point || far < point.d)) point = { at, kind: 'corner', d: far }; }

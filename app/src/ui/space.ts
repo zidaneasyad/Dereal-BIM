@@ -19,10 +19,17 @@ const NEAR = 8, HEIGHT = 'edit.height';
 const at3 = (p: Pt, z: Mm): P3 => [p[0], p[1], z];
 /** Pixels between two places. */
 const px = (a: P3, b: P3) => { const p = toScreen(a), q = toScreen(b); return p && q ? Math.hypot(p[0] - q[0], p[1] - q[1]) : Infinity; };
-const story = () => (app.store.get(session.view.value.story) as StoryRecord | undefined)?.level ?? 0;
+const storyLevel = (id?: Id) => (app.store.get(id ?? session.view.value.story) as StoryRecord | undefined)?.level ?? 0;
+const story = () => storyLevel();
+const inRange3d = (e: ElementRecord): boolean => {
+  const v = session.view.value;
+  if (v.stories3d !== 'up-to' || app.store.element(e.story)) return false;
+  return storyLevel(e.story) <= storyLevel(v.story);
+};
 const visible = (id: Id): Derived | null => {
   const e = app.store.element(id), l = e && app.store.get(e.layer ?? app.host.modules.get(e.k)?.defaultLayer ?? '') as LayerRecord | undefined;
-  return e && !l?.hidden ? app.derive.of(id) : null;
+  const okStory = e && (session.view.value.stories3d === 'up-to' ? inRange3d(e) : !app.store.element(e.story));
+  return e && okStory && !l?.hidden ? app.derive.of(id) : null;
 };
 const elements = () => [...app.store.project.records.values()].filter((r): r is ElementRecord => 'shape' in r);
 const risers = (el: Pick<ElementRecord, 'k'>) => app.host.modules.get(el.k)?.settings.filter((d) => d.rises) ?? [];
@@ -199,7 +206,7 @@ function pullNode(el: ElementRecord, g: Grip): Pull | null {
   const z = nodesOf(el.id).map((n) => n.z), up = Math.abs(g.z! - z[spot.i]![1]!) < Math.abs(g.z! - z[spot.i]![0]!) ? 1 : 0, side = up ? 'top' : 'bottom', now = el.edges?.[side];
   // Steps along the edge have their own tool.
   if (now && !('slope' in now)) return null;
-  const level = story(), ends = z.map((e) => e[up]! - level);
+  const level = storyLevel(el.story), ends = z.map((e) => e[up]! - level);
   return { field: 'level', v0: ends[spot.i]!, z0: z[spot.i]![up]!, way: 1, calls: (v) => {
     const slope = ends.map((h, k) => (k === spot.i ? v : h));
     // Level again at its own height: no slope is left behind.
@@ -377,8 +384,11 @@ export async function open(el: HTMLCanvasElement, top: HTMLCanvasElement) {
   app.store.onCommit((c) => { if ([...c.changes.values()].some((x) => (x.after ?? x.before)?.k === 'material')) seen = new Map(); });
   effect(() => { rev.value; LOOK.forEach(setting); dirty = true; });
   effect(() => { if (!toolId.value) free = rising = null; fixed = false; });
+  let last3dMode = '', last3dStory = '';
   effect(() => {
-    live(session.view).value; live(session.selection).value; rev.value; size.value; live(app.tools.state).value; LOOK.forEach(setting);
+    const v = live(session.view).value;
+    if (v.stories3d !== last3dMode || (v.stories3d === 'up-to' && v.story !== last3dStory)) { dirty = true; last3dMode = v.stories3d ?? 'all'; last3dStory = v.story; }
+    live(session.selection).value; rev.value; size.value; live(app.tools.state).value; LOOK.forEach(setting);
     if (!inPlan.value && !onSheet.value) untracked(() => ask());
     else if (shown) { scene.hide(); shown = false; from.draft = null; }
   });

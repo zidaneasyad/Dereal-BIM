@@ -1,7 +1,8 @@
 /** Two stacked canvases. base: background, backdrop, drawing. live: guides, preview, selection, hover, snap marker. */
 import type { App } from '../app-types';
-import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, ElementRecord, Grip, GuideRecord, HatchRecord, Id, MaterialRecord, LayerRecord, SnapHit, ViewState } from '../contracts';
+import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, HatchRecord, Id, MaterialRecord, LayerRecord, SnapHit, ViewState } from '../contracts';
 import { outer, whole } from '../core/group';
+import { resolveTrace } from '../core/stories';
 import { createBackdrop } from './backdrop';
 import type { Picture } from '../core/section';
 import { commands, prepare, toPath2D, type Cmd, type Look, type Sheet } from './paths';
@@ -92,7 +93,7 @@ export function createCanvas(app: App): Canvas {
 
   let base: HTMLCanvasElement, live: HTMLCanvasElement, bc: CanvasRenderingContext2D, lc: CanvasRenderingContext2D;
   let dpr = 1, frame = 0, hovered: Id | null = null, held: Grip | null = null;
-  let entries = new Map<Id, Entry>();
+  let entries = new Map<Id, Entry>(), traceEntries: Entry[] = [], extraEntries: Entry[] = [];
   /** The picture of the section on screen, and what it shows of the elements that were pointed at. */
   let picture: { readonly of: Picture; readonly entry: Entry; readonly parts: Map<Id, Entry> } | null = null;
   /** What the next frame has to do. */
@@ -119,28 +120,42 @@ export function createCanvas(app: App): Canvas {
     },
   });
 
-  function visible(el: ElementRecord, story: Id): boolean {
-    const layer = el.layer ?? app.host.modules.get(el.k)?.defaultLayer;
-    return el.story === story && !(layer && (app.store.get(layer) as LayerRecord | undefined)?.hidden);
-  }
-
   /** Brings the entries up to date and returns the areas that changed. */
   function refresh(): Box[] {
-    const l = look(), v = session.view.value, story = v.name === 'section' ? v.section ?? '' : v.story, next = new Map<Id, Entry>(), areas: Box[] = [];
+    const l = look(), v = session.view.value, inPlan = v.name === 'plan', story = inPlan ? v.story : v.section ?? '', next = new Map<Id, Entry>(), areas: Box[] = [];
+    const traceId = inPlan && v.traceOn ? resolveTrace(app.store, v.story, v.traceStory) : null;
+    const nextTrace: Entry[] = [], nextExtra: Entry[] = [];
     for (const c of app.derive.takeChanged()) for (const b of [c.before, c.after]) if (b) areas.push(b);
     for (const r of app.store.project.records.values()) {
-      if (!('shape' in r) || !visible(r, story)) continue;
-      const d = app.derive.of(r.id);
-      if (!d) continue;
-      const old = entries.get(r.id);
-      if (old && old.plans === d.plans && !restyle) { next.set(r.id, old); continue; }
-      const e = entry(r.id, d.plans, l);
-      next.set(r.id, e);
-      if (old) areas.push(old.box);
-      areas.push(e.box);
+      if (!('shape' in r)) continue;
+      const layer = r.layer ?? app.host.modules.get(r.k)?.defaultLayer;
+      if (layer && (app.store.get(layer) as LayerRecord | undefined)?.hidden) continue;
+      if (r.story === story) {
+        const d = app.derive.of(r.id);
+        if (!d) continue;
+        const old = entries.get(r.id);
+        if (old && old.plans === d.plans && !restyle) { next.set(r.id, old); continue; }
+        const e = entry(r.id, d.plans, l);
+        next.set(r.id, e);
+        if (old) areas.push(old.box);
+        areas.push(e.box);
+      } else if (inPlan) {
+        if (traceId && r.story === traceId) {
+          const d = app.derive.of(r.id);
+          if (d) nextTrace.push(entry(r.id, d.plans, l));
+        }
+        if (app.derive.planOn) {
+          const items = app.derive.planOn(r.id, story);
+          const kept = v.showAbove === false ? items.filter(i => i.t !== 'line' || i.pen !== 'above') : items;
+          if (kept.length) nextExtra.push(entry(r.id, [{ cut: { z: 0 }, items: kept }], l));
+        }
+      }
     }
     for (const [id, old] of entries) if (!next.has(id)) areas.push(old.box);
+    if (nextTrace.length !== traceEntries.length || nextExtra.length !== extraEntries.length || restyle) dirty = 'all';
     entries = next;
+    traceEntries = nextTrace;
+    extraEntries = nextExtra;
     const now = app.sections.now();
     if (now !== (picture?.of ?? null) || restyle) { dirty = 'all'; picture = now && { of: now, entry: entry('', flat(now.items), l), parts: new Map() }; }
     return areas;
@@ -271,10 +286,13 @@ export function createCanvas(app: App): Canvas {
     backdrop.paint(ctx, v);
     planView(ctx, v);
     segments = 0;
+    const trace = traceEntries.filter(e => overlaps(e.box, box));
+    if (trace.length) { ctx.globalAlpha = 0.26; draw(ctx, trace, v, false); ctx.globalAlpha = 1; }
     const list = [...entries.values()].filter(e => !away.has(e.id) && overlaps(e.box, box));
+    const extra = extraEntries.filter(e => overlaps(e.box, box));
     // What is drawn on top of a section never goes under its faces.
     if (picture) { draw(ctx, [picture.entry], v, false); segments += picture.of.lines.length; }
-    draw(ctx, list, v, false);
+    draw(ctx, extra.length ? [...extra, ...list] : list, v, false);
     ctx.restore();
     if (areas === 'all') { cost = performance.now() - start; count = list.length; }
   }
@@ -460,12 +478,12 @@ export function createCanvas(app: App): Canvas {
   }
 
   // Callbacks only note what changed; all reading happens in the frame.
-  let scale = 0, story = '', section: Id | undefined, name = '', style: DrawStyle | null = null;
+  let scale = 0, story = '', section: Id | undefined, name = '', style: DrawStyle | null = null, traceOn: boolean | undefined, traceStory: ViewState['traceStory'], showAbove: boolean | undefined;
   function listen(): void {
     session.view.subscribe(v => {
-      if (v.scale !== scale || v.story !== story || v.section !== section || v.name !== name) restyle = true;
-      if (v.name !== name || v.section !== section) { dirty = 'all'; liveDue = true; }
-      scale = v.scale; story = v.story; section = v.section; name = v.name;
+      if (v.scale !== scale || v.story !== story || v.section !== section || v.name !== name || v.traceOn !== traceOn || v.traceStory !== traceStory || v.showAbove !== showAbove) { restyle = true; dirty = 'all'; }
+      if (v.name !== name || v.section !== section || v.story !== story) liveDue = true;
+      scale = v.scale; story = v.story; section = v.section; name = v.name; traceOn = v.traceOn; traceStory = v.traceStory; showAbove = v.showAbove;
       ask();
     });
     session.stage.subscribe(() => { drawn = null; all(); });
@@ -473,10 +491,10 @@ export function createCanvas(app: App): Canvas {
     app.style.subscribe(s => { if (s !== style) { style = s; restyle = true; all(); } });
     app.store.onCommit(c => {
       model = true;
-      // A material, hatch or layer can change paths of elements that did not change themselves.
+      // A material, hatch, layer or story can change paths of elements that did not change themselves.
       for (const { before, after } of c.changes.values()) {
         const k = (after ?? before)!.k;
-        if (k === 'material' || k === 'hatch' || k === 'layer') restyle = true;
+        if (k === 'material' || k === 'hatch' || k === 'layer' || k === 'story') restyle = true;
       }
       liveDue = true;
       ask();

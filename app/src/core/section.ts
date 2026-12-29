@@ -334,6 +334,7 @@ export function pictureOf(store: Store, derive: DeriveApi, host: ModuleHost, id:
   }
   if (old && old.input.length === input.length && old.input.every((x, i) => x === input[i])) { old.rev = store.rev; return old.picture; }
   const scene = [...records.values()].find(r => r.k === 'scene') as { set?: Record<string, unknown> } | undefined;
+  stories.sort((a, b) => a.level - b.level);
   const picture = draw(parts, looks, { priority: mat => (store.get(mat) as MaterialRecord | undefined)?.priority ?? 0, stories, ground: Number(scene?.set?.['scene.groundLevel'] ?? -300) });
   all.set(id, { rev: store.rev, input, picture });
   return picture;
