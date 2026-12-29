@@ -10,11 +10,12 @@ import { dist } from './geo/vec';
 import { type JointState, noJoints, updateJoints } from './joint/solve';
 import { defaultsOf, layerOf, resolve } from './resolve';
 import { isElement, same } from './store';
+import { cutOfStory, storyAbove } from './stories';
 
 /** A question and the answer that was used. */
 interface Asked { readonly q: Question; readonly a: unknown }
 type Question =
-  | readonly ['story', Id] | readonly ['material', Id] | readonly ['composite', Id] | readonly ['data', Id]
+  | readonly ['story', Id] | readonly ['storyAbove', Id] | readonly ['material', Id] | readonly ['composite', Id] | readonly ['data', Id]
   | readonly ['of', Id, AbilityName] | readonly ['around', Box, AbilityName] | readonly ['linkedBy', Id, string | undefined]
   | readonly ['part', PartRef] | readonly ['clearRun', Id, Side, number] | readonly ['holes'] | readonly ['settled'];
 /** calm: it only asked about the library, so it needs no second look while the library stays the same. */
@@ -26,29 +27,30 @@ interface Entry {
   readonly hidden: boolean;
   readonly place?: Cell<Placed> & { readonly el: ResolvedElement };
   readonly build?: Cell<Built> & { readonly el: ResolvedElement; readonly placed: Placed; readonly joined: Joined | null };
-  readonly plan?: Cell<Derived['plans']> & { readonly build: Built; readonly el: ResolvedElement; readonly z: number };
+  readonly plan?: Cell<Derived['plans']> & { readonly build: Built; readonly el: ResolvedElement; readonly cut: Cut };
   readonly out?: Derived;
   readonly box?: Box;
 }
+interface ExtraPlan { readonly el: ResolvedElement; readonly built: Built; readonly z: number; readonly mode?: Cut['mode']; readonly items: readonly PlanItem[] }
 interface State {
   readonly entries: Map<Id, Entry>;
   /** One set of joints per story: strips on other stories don't join. */
   readonly joints: Map<Id, JointState>;
   /** Everything that isn't an element, as it was last seen. */
   readonly library: Map<Id, AnyRecord>;
+  readonly extraPlans: Map<string, ExtraPlan>;
 }
 
 const neutral = (id: Id): MaterialRecord => ({ k: 'material', id, name: id, priority: 0, hatch: 'none', colour: '#c8c8c8' });
 const noStory = (id: Id): StoryRecord => ({ k: 'story', id, name: id, level: 0, height: 3500 });
 const number = (id: Id) => Number(/\d+$/.exec(id)?.[0] ?? 0);
 const byId = (a: Id, b: Id) => number(a) - number(b) || (a < b ? -1 : a > b ? 1 : 0);
-/** Height of the plan cut above the story. */
-const CUT = 1100;
+const CROSS = new Set<AbilityName>(['pierces', 'underside', 'section']);
 
-export const createDerive = (store: Store, host: ModuleHost): DeriveApi => make(store, host, { entries: new Map(), joints: new Map(), library: new Map() });
+export const createDerive = (store: Store, host: ModuleHost): DeriveApi => make(store, host, { entries: new Map(), joints: new Map(), library: new Map(), extraPlans: new Map() });
 
 function make(store: Store, host: ModuleHost, state: State): DeriveApi {
-  const { entries, joints, library } = state;
+  const { entries, joints, library, extraPlans } = state;
   let rev = -1, found: readonly Issue[] | null = null;
   const touched = new Map<Id, Box | null>();
   // Valid during one update.
@@ -62,14 +64,15 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
   function answer(q: Question, me: Id, issues?: Issue[]): unknown {
     switch (q[0]) {
       case 'story': { const r = store.get(q[1]); return r?.k === 'story' ? r : noStory(q[1]); }
+      case 'storyAbove': return storyAbove(store, q[1]);
       case 'material': { const r = store.get(q[1]); return r?.k === 'material' ? r : neutral(q[1]); }
       case 'composite': { const r = store.get(q[1]); return r?.k === 'composite' ? r as CompositeRecord : null; }
       case 'data': { const r = store.get(q[1]); return r?.k === 'data' && (r as DataRecord).for === entries.get(me)?.rec.k ? r : null; }
       case 'of': return offer(q[1], q[2], me, issues);
       case 'around': {
-        const story = entries.get(me)!.rec.story, out: unknown[] = [];
+        const story = entries.get(me)!.rec.story, cross = CROSS.has(q[2]), out: unknown[] = [];
         for (const [id, e] of entries) {
-          if (id === me || e.hidden || e.rec.story !== story || !host.modules.get(e.rec.k)?.offers.includes(q[2])) continue;
+          if (id === me || e.hidden || (!cross && e.rec.story !== story) || !host.modules.get(e.rec.k)?.offers.includes(q[2])) continue;
           const p = placed(id);
           if (!p || !boxesTouch(p.box, q[1])) continue;
           const value = offer(id, q[2], me, issues);
@@ -132,6 +135,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     };
     return {
       get story() { return ask<StoryRecord>(['story', entries.get(me)!.rec.story]); },
+      get storyAbove() { return ask<StoryRecord | null>(['storyAbove', entries.get(me)!.rec.story]); },
       material: (id: Id) => ask<MaterialRecord>(['material', id]),
       composite: (id: Id) => ask<CompositeRecord | null>(['composite', id]),
       of: <A extends AbilityName>(id: Id, ability: A) => ask<any>(['of', id, ability]),
@@ -143,7 +147,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       holes: () => stage === 'build' ? ask<readonly HoleCut[]>(['holes']) : empty,
     };
   }
-  const LIBRARY = new Set(['story', 'material', 'composite', 'data']);
+  const LIBRARY = new Set(['story', 'storyAbove', 'material', 'composite', 'data']);
   const isCalm = (asked: readonly Asked[]) => asked.every(({ q, a }) => LIBRARY.has(q[0]) || (q[0] === 'holes' && !(a as readonly HoleCut[]).length));
   const fresh = (c: Cell<unknown>, me: Id) => (c.calm && sameLibrary && !hosted.has(me)) || c.asked.every(({ q, a }) => same(answer(q, me), a));
 
@@ -194,14 +198,14 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     step('plan', id, undefined, undefined, () => {
       const v = built(id);
       if (!v) return null;
-      const e = entries.get(id)!, b = e.build!, old = e.plan, story = answer(['story', e.rec.story], id) as StoryRecord, z = story.level + CUT;
+      const e = entries.get(id)!, b = e.build!, old = e.plan, story = answer(['story', e.rec.story], id) as StoryRecord, cut = cutOfStory(story);
       let plan = old;
-      if (!old || old.el !== e.el || old.build !== v || old.z !== z || e.out?.placed !== b.placed || e.out.joined !== b.joined || !fresh(old, id)) {
-        const asked: Asked[] = [], own: Issue[] = [], cut: Cut = { z }, failed = v.issues.find(i => i.code === 'module-failed' || i.code === 'module-missing');
+      if (!old || old.el !== e.el || old.build !== v || old.cut.z !== cut.z || old.cut.mode !== cut.mode || e.out?.placed !== b.placed || e.out.joined !== b.joined || !fresh(old, id)) {
+        const asked: Asked[] = [], own: Issue[] = [], failed = v.issues.find(i => i.code === 'module-failed' || i.code === 'module-missing');
         const items: readonly PlanItem[] = failed ? host.placeholder(e.rec, failed.say).plan : host.plan(e.el, b.placed, b.joined, cut, askFor(id, asked, own, 'build'));
         if (!failed && items.some(i => i.t === 'line' && i.pen === 'placeholder')) own.push({ code: 'module-failed', level: 'error', els: [id], say: `The drawing of ${id} failed, so only its base shape is shown.` });
         const plans = [{ cut, items }];
-        plan = { v: old && same(old.v, plans) ? old.v : plans, asked, calm: isCalm(asked), issues: own, build: v, el: e.el, z };
+        plan = { v: old && same(old.v, plans) ? old.v : plans, asked, calm: isCalm(asked), issues: own, build: v, el: e.el, cut };
       }
       if (plan === old && e.out && e.out.placed === b.placed && e.out.joined === b.joined && e.out.built === v) return plan!.v;
       const out: Derived = { id, placed: b.placed, joined: b.joined, built: v, plans: plan!.v };
@@ -250,6 +254,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       for (const link in rec.links) { const to = rec.links[link]!.el, l = named.get(to); if (l) l.push({ id, link }); else named.set(to, [{ id, link }]); }
     }
     if (others < library.size) { sameLibrary = false; for (const id of library.keys()) if (!records.has(id)) library.delete(id); }
+    if (!sameLibrary) extraPlans.clear();
     if (count < entries.size) for (const [id, e] of entries) if (!records.has(id)) { drop(id, e); entries.delete(id); }
     for (const l of hosted.values()) l.sort(byId);
     // A hole goes out of sight together with its host.
@@ -283,7 +288,28 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       touched.clear();
       return list;
     },
-    onDraft(draft) { sync(); return make(draft, host, { entries: new Map(entries), joints: new Map(joints), library: new Map(library) }); },
+    onDraft(draft) { sync(); return make(draft, host, { entries: new Map(entries), joints: new Map(joints), library: new Map(library), extraPlans: new Map() }); },
+    planOn(id, targetStoryId) {
+      sync();
+      const e = entries.get(id), target = store.get(targetStoryId);
+      if (!e || e.hidden || !e.out || e.rec.story === targetStoryId || target?.k !== 'story') return empty;
+      if (!e.out.built.offers.volume?.length) return empty;
+      const ownStory = answer(['story', e.rec.story], id) as StoryRecord, tc = cutOfStory(target as StoryRecord);
+      const next = storyAbove(store, targetStoryId), ceil = next ? next.level : target.level + target.height, p = e.out.placed;
+      const risesThrough = p.z[0] < tc.z && p.z[1] > tc.z;
+      const isAbove = ownStory.level > target.level && p.z[0] >= tc.z && p.z[0] <= ceil + 1200;
+      const isBelow = tc.mode === 'top' && ownStory.level < target.level && p.z[1] >= target.level - 500;
+      const isFoundAbove = tc.mode === 'down' && ownStory.level > target.level && p.z[0] <= target.level + target.height + 100;
+      if (!risesThrough && !isAbove && !isBelow && !isFoundAbove) return empty;
+      const key = `${id}@${targetStoryId}`, old = extraPlans.get(key);
+      if (old && old.el === e.el && old.built === e.out.built && old.z === tc.z && old.mode === tc.mode) return old.items;
+      const asked: Asked[] = [], own: Issue[] = [], raw = host.plan(e.el, e.out.placed, e.out.joined, { ...tc, otherStory: true }, askFor(id, asked, own, 'build'));
+      let items: readonly PlanItem[] = raw;
+      if (isBelow) items = raw.flatMap((i): PlanItem[] => (i.t === 'line' ? [{ ...i, pen: 'below', over: undefined }] : []));
+      else if (isAbove && !risesThrough) items = raw.filter(i => i.t === 'line' && i.pen === 'above');
+      extraPlans.set(key, { el: e.el, built: e.out.built, z: tc.z, mode: tc.mode, items });
+      return items;
+    },
     issues() {
       sync();
       if (found) return found;
