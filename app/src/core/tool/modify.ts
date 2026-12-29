@@ -14,6 +14,7 @@ function turn(k: ToolInput, cursor: Pt | null): number | null {
 }
 const keep = (k: ToolInput) => ({ keep: k.settings.set.keep === true });
 const att = (k: ToolInput): { readonly [k: string]: ArgValue } => (k.attached !== undefined ? { attached: k.attached } : {});
+// Round, chamfer and remove always mean both sides of the corner, so they never leave the neighbour out.
 const ref = (p: PartRef | undefined) => p && textOf(p);
 
 /** A shape over the selected areas. */
@@ -91,15 +92,15 @@ export const modifyTools: readonly ToolSpec[] = [
   }),
   finish('edit.roundCorner', [part('end', 'Which corner?'), number('radius', 'radius', 'Type the radius')], k => {
     const p = ref(k.parts.part);
-    return p ? call('edit.roundCorner', { part: p, radius: k.numbers.radius ?? 500, ...att(k) }) : null;
+    return p ? call('edit.roundCorner', { part: p, radius: k.numbers.radius ?? 500 }) : null;
   }),
   finish('edit.chamferCorner', [part('end', 'Which corner?'), number('distance', 'distance', 'Type the distance from the corner')], k => {
     const p = ref(k.parts.part);
-    return p ? call('edit.chamferCorner', { part: p, distance: k.numbers.distance ?? 500, ...att(k) }) : null;
+    return p ? call('edit.chamferCorner', { part: p, distance: k.numbers.distance ?? 500 }) : null;
   }),
   finish('edit.removeCorner', [part('end', 'Which corner?')], k => {
     const p = ref(k.parts.part);
-    return p ? call('edit.removeCorner', { part: p, ...att(k) }) : null;
+    return p ? call('edit.removeCorner', { part: p }) : null;
   }),
   finish('edit.curveEdge', [part('edge', 'Which side becomes curved?'), point('through', 'Click a point on the curve, or type the radius', 'part', 'radius')], (k, c) => {
     const p = ref(k.parts.part), through = k.points.through ?? c, radius = k.numbers.radius;

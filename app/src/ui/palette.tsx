@@ -44,7 +44,7 @@ function inPlace(g: Grip): readonly Action[] {
       : hasLink(allLinks)
         ? [{ name: 'Move with its neighbours', icon: 'group', tool: 'edit.stretch', attached: true }]
         : [];
-    const canCorner = i === null || (!!grpLinks && grpLinks.same[i]!.filter((e) => !('t' in e)).length === 1);
+    const canCorner = i === null || allLinks?.same[i]!.length === 1;
     return [{ name: 'Move this node', icon: 'node', tool: 'edit.stretch' },
       ...alt,
       ...(canCorner ? [{ name: 'Round', icon: 'round', tool: 'edit.roundCorner' }, { name: 'Chamfer', icon: 'chamfer', tool: 'edit.chamferCorner' }, { name: 'Remove this node', icon: 'nodeout', tool: 'edit.removeCorner', once: true as const }] : []),

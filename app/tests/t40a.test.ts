@@ -144,3 +144,12 @@ test('works for beams, railings and lines as well as walls', () => {
     expect([shape(a).pts[1], shape(b).pts[0]]).toEqual([[4000, b0[1]!], b0]);
   }
 });
+
+test('rounding and removing a corner means both walls, also when they are loose', () => {
+  const { run, shape, use, store } = open();
+  const [w1, w2] = run('wall.draw', { path: [[0, 0], [0, 3000], [4000, 3000]] }).created.map(c => c.id) as [Id, Id];
+  use('edit.roundCorner', { parts: { part: { el: w1, part: 'end.end' } }, numbers: { radius: 500 } }, () => {});
+  expect([shape(w1).pts[1], shape(w2).pts[0]]).toEqual([[0, 2500], [500, 3000]]);
+  store.undo();
+  expect(shape(w2).pts[0]).toEqual([0, 3000]);
+});

@@ -1,6 +1,6 @@
 # Handoff for Gemini, working in the cloud
 
-You build BIM Studio, a private BIM drawing app for one architect. **T8, T33, T34, T34b and T39 are accepted: good work. Next is T40, then T35.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
+You build BIM Studio, a private BIM drawing app for one architect. **T8, T33, T34, T34b and T39 are accepted: good work. T40 part A too. Next is T40 part B, then C, then T35.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
 
 ## The user pays for every step you take
 This part goes before every other rule about testing, here, in `AGENTS.md`, in `STANDARD.md` and in the task files.
