@@ -4,7 +4,7 @@ import type { Orbit, SaveState, ViewName, StoredFile } from '../contracts';
 import { outer, units } from '../core/group';
 import { Field, Option } from './fields';
 import { Icon } from './icons';
-import { toLayout } from './later';
+import { sheet as sheetPart, toLayout } from './later';
 import { LayerList, ScaleList, StyleList, styleName } from './lists';
 import { activePublisher, app, call, combo, fold, fromSheet, goHome, has, isOpen, inPlan, leave, live, menu, modelView, onSheet, openLibrary, openSaved, openView, redoable, rev, run, say, scale, selected, session, setting, sheets, size, step, stories, storyId, toggleMenu, toolId, undoable, viewName } from './state';
 import { dockSlots, itemOf, lastShown, remove, stop, toggle, regroup, usable, use, type Item } from './tools';
@@ -49,12 +49,30 @@ const Grab = ({ dock, name, k }: { dock: string; name: string; k: string }) => {
 const toolRow = (i: Item) => <Option key={i.id} off={!usable(i)} k={i.key} name={<><Icon name={i.icon} />{i.name}</>} run={() => { menu.value = null; use(i); }} />;
 
 export function TopDock() {
-  const list = faces.value[modifying.value ? 'modify' : 'draw'], running = itemOf(toolId.value);
+  const onPaper = onSheet.value, activeSheet = onPaper ? sheets.value.find((s) => s.id === onPaper) ?? null : null;
+  const sm = onPaper ? sheetPart.value : null;
+  const sheetChosen = sm?.chosen.value ?? null;
+  const sheetList: readonly (Knob | null)[] = activeSheet ? [
+    { id: 'select', items: [], face: { name: 'Select', key: 'Esc', icon: 'select' }, act: () => { if (sm) { sm.placing.value = null; sm.panning.value = false; sm.chosen.value = null; } } },
+    null,
+    { id: 'addview', items: [], face: { name: 'Add view', key: '', icon: 'tolayout' } },
+    ...(sheetChosen ? [{ id: 'unplace', items: [], face: { name: 'Remove from sheet', key: 'Delete', icon: 'trash' }, act: () => { if (sm) { sm.panning.value = false; sm.chosen.value = null; } run(call('sheet.unplace', { sheet: activeSheet.id, key: sheetChosen })); } }] : []),
+  ] : [];
+  const list = activeSheet ? sheetList : faces.value[modifying.value ? 'modify' : 'draw'];
+  const running = activeSheet ? undefined : itemOf(toolId.value);
+  const barWidth = activeSheet ? Math.min(width(sheetList), size.value[0] - corner.value - 18) : topWidth.value;
   const slot = (k: Knob) => {
-    const on = !!running && k.items.includes(running), off = k.tool ? !usable(k.tool) && !k.items.some(usable) : !!k.off;
-    return <button key={k.id} class={`slot g2 ${k.items.length > 1 ? 'more' : ''} ${on ? 'run' : k.id === 'select' && !running ? 'idle' : ''}`} disabled={off} aria-label={k.face.name} aria-pressed={k.tool ? on : undefined}
+    const on = activeSheet
+      ? (k.id === 'addview' && (menu.value?.id === 'addview' || !!sm?.placing.value))
+      : (!!running && k.items.includes(running));
+    const off = k.tool ? !usable(k.tool) && !k.items.some(usable) : !!k.off;
+    return <button key={k.id} class={`slot g2 ${k.items.length > 1 ? 'more' : ''} ${on ? 'run' : k.id === 'select' && !running && !sm?.placing.value ? 'idle' : ''}`} disabled={off} aria-label={k.face.name} aria-pressed={k.tool || k.id === 'addview' ? on : undefined}
       data-tip={k.face.name} data-key={k.face.key} onClick={(e) => {
         const by = e.currentTarget, open = menu.value?.id === k.id;
+        if (k.id === 'addview' && activeSheet) {
+          sheetPart.call((m) => m.openAddViewMenu(by, activeSheet));
+          return;
+        }
         menu.value = null;
         if (k.act) return k.act();
         if (open) return;
@@ -62,7 +80,7 @@ export function TopDock() {
         if (k.items.length > 1) toggleMenu({ id: k.id, by, place: 'down', width: 236, keys: false, body: () => k.items.map(toolRow) });
       }}><Icon name={k.face.icon} /></button>;
   };
-  const left = `max(${corner.value + 10}px, calc(50% - ${topWidth.value / 2}px))`;
+  const left = `max(${corner.value + 10}px, calc(50% - ${barWidth / 2}px))`;
   if (!isOpen('top')) {
     const k = list.find((x) => x && running && x.items.includes(running)) ?? list[0]!;
     return <nav class="dock surface g2 shut" id="top" aria-label="Tools" style={{ left: '50%', transform: 'translateX(-50%)' }}>
@@ -71,9 +89,9 @@ export function TopDock() {
   }
   // What doesn't fit goes into one "more" button at the end.
   let fit = list.length;
-  if (width(list) > topWidth.value) while (fit > 1 && width(list.slice(0, fit)) + sizes.value.btn > topWidth.value) fit--;
+  if (width(list) > barWidth) while (fit > 1 && width(list.slice(0, fit)) + sizes.value.btn > barWidth) fit--;
   const rest = list.slice(fit).filter((k) => k !== null);
-  return <nav class="dock surface g2" id="top" aria-label="Tools" style={{ left, width: `${topWidth.value}px` }}>
+  return <nav class="dock surface g2" id="top" aria-label="Tools" style={{ left, width: `${barWidth}px` }}>
     {list.slice(0, fit).map((k, i) => (k ? slot(k) : <span key={`gap${i}`} class="gap" />))}
     {rest.length > 0 && <button class="slot g2" aria-label="More" data-tip="More" onClick={(e) => toggleMenu({
       id: 'topmore', by: e.currentTarget, place: 'down', width: 236,
@@ -180,7 +198,7 @@ const files = signal<{ readonly others: readonly StoredFile[]; readonly copies: 
 const nameOf = (f: StoredFile) => f.path.replace(/\.dbim$/, ''), timeOf = (f: StoredFile) => new Date(f.stamp.modified).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const Files = ({ title, list, words }: { title: string; list: readonly StoredFile[]; words: (f: StoredFile) => string }) => (list.length ? <>
   <div class="hr" /><div class="cap">{title}</div>
-  {list.map((f) => <Option key={f.path} name={words(f)} k={words === nameOf ? timeOf(f) : undefined} run={() => { menu.value = null; app.openProject(f.path); }} />)}
+  {list.map((f) => <Option key={f.path} name={words(f)} k={words === nameOf ? timeOf(f) : undefined} run={() => { menu.value = null; void app.openProject(f.path).then((r) => { if (!r.ok) say.value = r.say; }); }} />)}
 </> : null);
 export function openProject(by: Element) {
   Promise.all([app.projects(), app.files.backups()]).then(([all, copies]) => { files.value = { others: all.filter((f) => nameOf(f) !== app.store.project.header.name).slice(0, 10), copies: copies.slice(0, 5) }; });

@@ -84,10 +84,10 @@ export function ViewSettings({ view, close }: { view: ViewRecord; close(): void 
     {has('view.rename') && <Row label="Name"><Field label="View name" text={view.name} take={(name) => (name.trim() && run(call('view.rename', { ...ref, name: name.trim() }))?.ok ? name.trim() : null)} /></Row>}
     {has('view.rename') && <TextRow label="Folder" value={view.folder ?? ''} placeholder="None" set={(folder) => run(call('view.rename', { ...ref, folder }))} />}
     {has('view.update') && <>
-      <InlinePick id={`${view.id}.sc`} label="Scale" value={String(view.scale)} list={SCALES.map((s) => ({ v: String(s), name: `1:${s}` }))} set={(v) => {
+      {view.view !== '3d' && <InlinePick id={`${view.id}.sc`} label="Scale" value={String(view.scale)} list={SCALES.map((s) => ({ v: String(s), name: `1:${s}` }))} set={(v) => {
         const scale = Number(v);
         if (patch({ scale }) && openView.value === view.id) session.setView({ scale });
-      }} />
+      }} />}
       <InlinePick id={`${view.id}.cb`} label="Layers" value={view.combo} list={combos.value.map((c) => ({ v: c.id, name: c.name }))} set={(combo) => {
         run(call('layer.combination', { do: 'apply', name: combo }), call('view.update', { ...ref, state: { combo } as unknown as Json }));
       }} />

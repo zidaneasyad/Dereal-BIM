@@ -7,6 +7,7 @@ import type { App } from '../app-types';
 import type { Id, Mm, PlacedView, Pt, SheetRecord, ViewRecord } from '../contracts';
 import { toPath2D } from '../draw/paths';
 import { palettes, type Theme } from '../draw/style';
+import { context } from '../ui/later';
 import { call, gear, menu, modelView, openSaved, pendingFrame, run, setting } from '../ui/state';
 import { placedAt } from './layout';
 import { drawingArea, frameRect, paperSize, type Op, type Rect } from './paper';
@@ -283,8 +284,8 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
   // Before the app's own keys: Esc goes one step back here, Delete removes the frame and never touches the model.
   addEventListener('keydown', e => {
     const s = sheet();
-    // An open list or the settings take Esc first.
-    if (!s || menu.value || gear.value || e.target instanceof HTMLInputElement) return;
+    // An open menu, list or the settings take Esc first.
+    if (!s || menu.value || gear.value || context.value?.isOpenContext() || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const remove = e.key === 'Delete' || (e.key === 'Backspace' && !!chosen.value);
     if (e.key === 'Escape' && (drag || placing.value || panning.value)) stop();
     else if (e.key === 'Escape' && chosen.value) chosen.value = null;

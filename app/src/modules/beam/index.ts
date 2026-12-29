@@ -84,7 +84,7 @@ function strip(g: ReturnType<typeof shapeOf>, right: number, left: number, z: (a
 }
 
 const spec: ModuleSpec = {
-  kind: KIND, version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true, heights: true }, idPrefix: 'bm', labelPrefix: 'B', defaultLayer: 'l-balok',
+  kind: KIND, name: 'Beam', version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true, heights: true }, idPrefix: 'bm', labelPrefix: 'B', defaultLayer: 'l-balok',
   offers: ['axis', 'section', 'volume'],
   settings: [
     { key: 'ref', type: 'choice', choices: ['left', 'centre', 'right'], initial: 'centre', group: 'position' },

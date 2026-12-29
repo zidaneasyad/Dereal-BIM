@@ -69,7 +69,7 @@ function against(look: ModelView, p: Pt, depth: number, story: string | undefine
 }
 
 const spec: ModuleSpec = {
-  kind: KIND, version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'ob', labelPrefix: 'OB', defaultLayer: 'l-furnitur',
+  kind: KIND, name: 'Object', version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'ob', labelPrefix: 'OB', defaultLayer: 'l-furnitur',
   offers: ['footprint', 'volume'],
   settings: [
     { key: 'block', type: 'choice', choices: Object.keys(BLOCKS), initial: 'single-bed', group: 'shape' },

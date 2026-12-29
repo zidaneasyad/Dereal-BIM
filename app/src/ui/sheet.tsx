@@ -11,7 +11,7 @@ import { toLayout } from './later';
 import { app, call, fold, labelOf, menu, onSheet, parseDeg, rev, run, say, sections, setting, sheets, stories, toggleMenu, views } from './state';
 import './sheet.css';
 
-export { createSheetCanvas } from '../sheet/canvas';
+export { chosen, createSheetCanvas, panning, placing } from '../sheet/canvas';
 
 /** Like a field, but it can be emptied. */
 function Words({ label, value, set }: { label: string; value: string; set(v: string): void }) {
@@ -47,8 +47,10 @@ function Frame({ sheet, frameKey }: { sheet: SheetRecord; frameKey: string }) {
   const set = (args: { readonly [arg: string]: ArgValue }) => !!run(call('sheet.setPlaced', { sheet: sheet.id, key: p.key, ...args }))?.ok;
   const scale = scaleOf(app, p);
   return <Part title={v.name}>
-    <Row label="Scale"><Seg label="Scale" value={scale} set={(s) => set({ scale: s })} list={SCALES.map((s) => ({ v: s, name: `1:${s}` }))} /></Row>
-    <Row label="Other scale 1:"><Field label="Scale, 1 to" text={String(scale)} take={(t) => { const n = parseDeg(t.replace(/^1\s*:/, '')); return n !== null && n >= 1 && set({ scale: n }) ? String(n) : null; }} /></Row>
+    {v.view !== '3d' && <>
+      <Row label="Scale"><Seg label="Scale" value={scale} set={(s) => set({ scale: s })} list={SCALES.map((s) => ({ v: s, name: `1:${s}` }))} /></Row>
+      <Row label="Other scale 1:"><Field label="Scale, 1 to" text={String(scale)} take={(t) => { const n = parseDeg(t.replace(/^1\s*:/, '')); return n !== null && n >= 1 && set({ scale: n }) ? String(n) : null; }} /></Row>
+    </>}
     <Row label="Caption"><Switch label="Caption" on={p.caption !== ''} set={(on) => set({ caption: on ? null : '' })} /></Row>
     {p.caption !== '' && <Words key={p.key} label="Words" value={p.caption ?? v.name} set={(caption) => set({ caption: caption || null })} />}
     <Row label="Width"><Num label="Width" value={p.size[0]} min={10} set={(w) => set({ size: [w, p.size[1]] })} show={(n) => String(Math.round(n * 10) / 10)} parse={parseDeg} step={1} unit="mm" /></Row>

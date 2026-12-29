@@ -41,7 +41,7 @@ test('Send to layout places a room clear of title block at a usual scale, and on
 
   const snap = { view: 'plan' as const, story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [3000, 2000] as const, mmPerPixel: 10 };
   const viewName = autoViewName(store, app.host, snap);
-  expect(viewName).toBe('Lantai 1, 1:100');
+  expect(viewName).toBe('Denah Lantai 1');
 
   const num = nextSheetNumber([]);
   expect(num).toBe('A-101');

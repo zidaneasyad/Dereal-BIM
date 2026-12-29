@@ -1,5 +1,7 @@
 import { signal } from '@preact/signals';
-import type { ProjectStore, SaveState, Stamp, Store, StoredFile, SyncApi } from '../contracts';
+import type { Project, ProjectStore, SaveState, Stamp, Store, StoredFile, SyncApi } from '../contracts';
+import { same } from '../core/store';
+import { emptyProject } from '../library/start';
 import { sha256 } from './browser';
 import { EXT, OLD_EXT, format } from './format';
 
@@ -428,4 +430,121 @@ export async function renameOldFiles(to: ProjectStore, moved: (from: string, to:
       break;
     }
   }
+}
+
+export type OpenProjectResult = { readonly ok: true } | { readonly ok: false; readonly say: string };
+
+/** Ensures a project is readable in browser storage before opening; never lets a failed Drive read open an empty project. */
+export async function prepareOpenProject(
+  path: string,
+  browser: ProjectStore,
+  folder: ProjectStore | null,
+  base: BaseHashStore,
+): Promise<OpenProjectResult> {
+  const name = path.endsWith(EXT) ? path.slice(0, -EXT.length) : path;
+  const local = await browser.read(path).catch(() => null);
+  if (local) return { ok: true };
+  if (!folder || folder.state !== 'ready') {
+    return { ok: false, say: `"${name}" isn't on this device yet. Connect Google Drive and try opening it again.` };
+  }
+  const remote = await folder.read(path).catch(() => null);
+  if (!remote) {
+    return { ok: false, say: `"${name}" couldn't be read from Google Drive. Check your connection or Drive permission and try again.` };
+  }
+  const written = await browser.write(path, remote.bytes, null).catch(() => null);
+  if (!written || !written.ok) {
+    return { ok: false, say: `"${name}" couldn't be saved to this browser before opening. Free up browser storage and try again.` };
+  }
+  if (remote.stamp.hash) base.set(baseKey(folder, path), remote.stamp.hash);
+  return { ok: true };
+}
+
+export interface ThumbScheduler {
+  markDirty(): void;
+  flush(): Promise<void>;
+  dispose(): void;
+}
+
+/** Runs thumbnail generation only when flushed (leave/hide) or at most once per minute in idle time. */
+export function createThumbScheduler(opts: {
+  readonly save: () => Promise<void> | void;
+  readonly now?: () => number;
+  readonly minGapMs?: number;
+  readonly scheduleIdle?: (fn: () => void) => () => void;
+}): ThumbScheduler {
+  const now = opts.now ?? Date.now;
+  const minGap = opts.minGapMs ?? 60_000;
+  const idle = opts.scheduleIdle ?? ((fn) => {
+    const g = globalThis as {
+      requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof g.requestIdleCallback === 'function') {
+      const id = g.requestIdleCallback(fn, { timeout: 2000 });
+      return () => { g.cancelIdleCallback?.(id); };
+    }
+    const id = setTimeout(fn, 0);
+    return () => clearTimeout(id);
+  });
+
+  let dirty = false;
+  let lastSaved = now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancelIdle: (() => void) | null = null;
+  let running: Promise<void> | null = null;
+
+  const clearPending = () => {
+    if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
+    if (cancelIdle) { cancelIdle(); cancelIdle = null; }
+  };
+
+  const runSave = (): Promise<void> => {
+    if (!dirty) return running ?? Promise.resolve();
+    clearPending();
+    dirty = false;
+    lastSaved = now();
+    const p = Promise.resolve(opts.save()).catch(() => {}).finally(() => {
+      if (running === p) running = null;
+    });
+    running = p;
+    return p;
+  };
+
+  return {
+    markDirty() {
+      dirty = true;
+      if (timer !== undefined || cancelIdle) return;
+      const wait = Math.max(0, minGap - (now() - lastSaved));
+      const kick = () => {
+        timer = undefined;
+        if (!dirty) return;
+        cancelIdle = idle(() => {
+          cancelIdle = null;
+          void runSave();
+        });
+      };
+      if (wait === 0) kick();
+      else timer = setTimeout(kick, wait);
+    },
+    flush() {
+      return runSave();
+    },
+    dispose() {
+      clearPending();
+      dirty = false;
+    },
+  };
+}
+
+const BASE_EMPTY_RECORDS = emptyProject('Untitled').records;
+
+/** True only when nothing has changed since the project was made (layouts, views, composites, layers, etc. all count). */
+export function isProjectEmpty(project: Project): boolean {
+  if (project.keptLines.length > 0) return false;
+  if (project.records.size !== BASE_EMPTY_RECORDS.size) return false;
+  for (const [id, baseRec] of BASE_EMPTY_RECORDS) {
+    const rec = project.records.get(id);
+    if (!rec || !same(rec, baseRec)) return false;
+  }
+  return true;
 }

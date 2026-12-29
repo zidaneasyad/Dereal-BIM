@@ -138,14 +138,17 @@ interface CtxState {
 }
 
 const ctx = signal<CtxState | null>(null);
-const subIndex = signal<number | null>(null);
+const subPath = signal<readonly number[]>([]);
 
 export const isOpenContext = () => ctx.value !== null;
 export function closeContext() {
   if (!ctx.value) return;
   highlight(null);
-  batch(() => { ctx.value = null; subIndex.value = null; });
+  batch(() => { ctx.value = null; subPath.value = []; });
 }
+
+export const countCtxRows = (items: readonly CtxItem[]): number =>
+  items.reduce((n, it) => n + ('label' in it ? 1 : 0), 0);
 
 function tidy(groups: readonly (readonly CtxItem[])[]): CtxItem[] {
   const out: CtxItem[] = [];
@@ -323,7 +326,11 @@ function sheetMenu(sheet: SheetRecord, placed: PlacedView | null): CtxItem[] {
   if (!placed) {
     const addSub: CtxItem[] = [];
     for (const v of views.value) {
-      addSub.push({ label: v.name, key: `1:${v.scale}`, run: () => { addViewToOpenSheet({ kind: 'view', id: v.id }, sheet); } });
+      addSub.push({
+        label: v.name,
+        key: v.view === '3d' ? '3D' : `1:${v.scale}`,
+        run: () => { addViewToOpenSheet({ kind: 'view', id: v.id }, sheet); },
+      });
     }
     if (!addSub.length) {
       for (const st of stories.value) {
@@ -345,19 +352,28 @@ function sheetMenu(sheet: SheetRecord, placed: PlacedView | null): CtxItem[] {
   const main: CtxItem[] = [];
   if (viewRec) {
     main.push({ label: 'Open', run: () => { openSaved(viewRec, sheet.id); } });
-    main.push({
-      label: 'Scale',
-      sub: USUAL_SCALES.map((sc) => ({
-        label: `1:${sc}`,
-        on: curScale === sc,
-        run: () => { run(call('sheet.setPlaced', { sheet: sheet.id, key: placed.key, scale: sc })); },
-      })),
-    });
+    if (viewRec.view !== '3d') {
+      main.push({
+        label: 'Scale',
+        sub: USUAL_SCALES.map((sc) => ({
+          label: `1:${sc}`,
+          on: curScale === sc,
+          run: () => { run(call('sheet.setPlaced', { sheet: sheet.id, key: placed.key, scale: sc })); },
+        })),
+      });
+    }
     main.push({
       label: 'Fit to drawing',
       run: () => {
         const fitted = fitPlaced(app, sheet, placed, viewRec);
-        run(call('sheet.setPlaced', { sheet: sheet.id, key: placed.key, at: [...fitted.at], size: [...fitted.size], centre: [...fitted.centre] }));
+        run(call('sheet.setPlaced', {
+          sheet: sheet.id,
+          key: placed.key,
+          at: [...fitted.at],
+          size: [...fitted.size],
+          centre: [...fitted.centre],
+          ...(fitted.scale !== undefined && { scale: fitted.scale }),
+        }));
       },
     });
   }
@@ -387,10 +403,13 @@ function sheetMenu(sheet: SheetRecord, placed: PlacedView | null): CtxItem[] {
   return tidy([main, end]);
 }
 
+const MAX_ROWS = 12;
+
 function elementMenu(el: ElementRecord, clickedId: Id, worldPt: Pt | null, grip: Grip | null, underIds: readonly Id[]): CtxItem[] {
   const sel = selected.value, ids = sel.map((e) => e.id);
   const sameKindIds = sel.filter((e) => e.k === el.k).map((e) => e.id);
   const spec = app.host.modules.get(el.k);
+  const elName = spec?.name ?? nameOfKind(el.k);
 
   // 1. Spot-specific actions straight from actionsAt(grip) — single source of truth with the palette.
   const spotItems: CtxItem[] = [];
@@ -403,7 +422,7 @@ function elementMenu(el: ElementRecord, clickedId: Id, worldPt: Pt | null, grip:
     }
   }
 
-  // 2. Module-declared context lines + generic capability lines (looks, composite, hosting — zero kind names).
+  // 2. Module-declared context lines + generic capability lines (zero kind names).
   const modItems: CtxItem[] = [];
   if (spec?.offers.includes('looks')) {
     modItems.push({ label: 'Open', run: () => { openSection(el.id, fit); } });
@@ -419,10 +438,11 @@ function elementMenu(el: ElementRecord, clickedId: Id, worldPt: Pt | null, grip:
   const derived = app.derive.of(el.id);
   if (worldPt && derived?.placed.offers.hosting) {
     const hasStrip = !!derived.placed.strip;
+    const hostItems: CtxItem[] = [];
     for (const m of app.host.modules.values()) {
       const h = m.onHostMenu;
       if (!h || (h.requiresStrip && !hasStrip) || !has(h.cmd)) continue;
-      modItems.push({
+      hostItems.push({
         label: h.label,
         run: () => {
           const r = run(call(h.cmd, { host: el.id, at: [...worldPt] }));
@@ -430,11 +450,19 @@ function elementMenu(el: ElementRecord, clickedId: Id, worldPt: Pt | null, grip:
         },
       });
     }
+    if (hostItems.length >= 2) modItems.push({ label: 'Add here', sub: hostItems });
+    else if (hostItems.length === 1) modItems.push(hostItems[0]!);
   }
   if (spec?.typeFrom?.library === 'composite' && !declared.some((c) => 'picker' in c && c.picker === 'type')) {
     const compItem = moduleActionItem({ label: 'Composite', picker: 'type' }, el, sameKindIds, worldPt, grip);
     if (compItem) modItems.push(compItem);
   }
+
+  // At a spot (side, node, top, base), the spot's lines come first and the element's own lines fold into "<Name> ▸".
+  const atSpot = !!grip && grip.what !== 'body' && spotItems.length > 0;
+  let headMod: CtxItem[] = atSpot && modItems.length
+    ? [{ label: elName, sub: modItems }]
+    : modItems;
 
   // 3. Overlapping elements under the pointer.
   const belowItems: CtxItem[] = [];
@@ -451,34 +479,36 @@ function elementMenu(el: ElementRecord, clickedId: Id, worldPt: Pt | null, grip:
     });
   }
 
-  // 4. Transform & storeys.
+  // 4. Transform & storeys folded into one "Move & copy ▸" group.
   const findMod = (id: string) => allItems().find((i) => i.id === id);
   const moveItem = findMod('edit.move'), rotItem = findMod('edit.rotate'), mirItem = findMod('edit.mirror');
-  const transformItems: CtxItem[] = [];
+  const moveSub: CtxItem[] = [];
   if (moveItem && usable(moveItem)) {
-    transformItems.push({ label: 'Move', key: 'Ctrl+D', run: () => { use(moveItem); } });
-    transformItems.push({ label: 'Copy', key: 'Ctrl+Shift+D', run: () => { use(moveItem, undefined, undefined, true); } });
+    moveSub.push({ label: 'Move', key: 'Ctrl+D', run: () => { use(moveItem); } });
+    moveSub.push({ label: 'Copy', key: 'Ctrl+Shift+D', run: () => { use(moveItem, undefined, undefined, true); } });
   }
-  if (rotItem && usable(rotItem)) transformItems.push({ label: 'Rotate', key: 'Ctrl+E', run: () => { use(rotItem); } });
-  if (mirItem && usable(mirItem)) transformItems.push({ label: 'Mirror', key: 'Ctrl+M', run: () => { use(mirItem); } });
+  if (rotItem && usable(rotItem)) moveSub.push({ label: 'Rotate', key: 'Ctrl+E', run: () => { use(rotItem); } });
+  if (mirItem && usable(mirItem)) moveSub.push({ label: 'Mirror', key: 'Ctrl+M', run: () => { use(mirItem); } });
 
   const otherStories = !inSection.value ? stories.value.filter((st) => st.id !== el.story) : [];
-  if (otherStories.length) {
-    transformItems.push({
+  const storySub: CtxItem[] = otherStories.length ? [
+    {
       label: 'Copy to storey',
       sub: otherStories.map((st) => ({
         label: st.name,
         run: () => { run(call('edit.copyToStories', { els: ids, stories: [st.id] })); },
       })),
-    });
-    transformItems.push({
+    },
+    {
       label: 'Move to storey',
       sub: otherStories.map((st) => ({
         label: st.name,
         run: () => { run(call('edit.moveToStory', { els: ids, story: st.id })); },
       })),
-    });
-  }
+    },
+  ] : [];
+  const moveGroupSub = tidy([moveSub, storySub]);
+  const transformItems: CtxItem[] = moveGroupSub.length ? [{ label: 'Move & copy', sub: moveGroupSub }] : [];
 
   // 5. Select the same + Copy/Paste settings.
   const multiStory = stories.value.length > 1 && !inSection.value;
@@ -495,43 +525,45 @@ function elementMenu(el: ElementRecord, clickedId: Id, worldPt: Pt | null, grip:
       { label: 'Same layer (all storeys)', run: () => { selectSame(el, 'layer', true); } },
     ] : [],
   ]);
-  const copyItems: CtxItem[] = [
-    { label: 'Select the same', sub: sameSub },
+  let selectItems: CtxItem[] = [{ label: 'Select the same', sub: sameSub }];
+  const copySub: CtxItem[] = [
     { label: 'Copy settings', key: 'Alt+click', run: () => { pickUp(el.id); } },
     ...(lastSettings(el.k) ? [{ label: 'Paste settings', run: () => { pasteSettings(el.k, sameKindIds); } }] : []),
   ];
+  let copyItems: CtxItem[] = [...copySub];
 
-  // 6. Layer, group, view jump, settings, delete.
+  // 6. Layer ▸ (with Hide & Lock inside) and Group ▸ (with Ungroup & Edit in group inside).
   const curLayerId = el.layer ?? spec?.defaultLayer ?? '';
   const curLayer = layers.value.find((l) => l.id === curLayerId);
-  const layerItems: CtxItem[] = [];
-  if (layers.value.length) {
-    layerItems.push({
-      label: 'Layer',
-      sub: layers.value.map((l) => ({
-        label: l.name,
-        on: l.id === curLayerId,
-        run: () => { run(call('edit.settings', { els: ids, layer: l.id })); },
-      })),
-    });
-  }
-  if (curLayer) {
-    layerItems.push({ label: 'Hide this layer', run: () => { run(call('layer.set', { layer: curLayer.id, hidden: true })); } });
-    layerItems.push({ label: 'Lock', run: () => { run(call('layer.set', { layer: curLayer.id, locked: true })); } });
-  }
+  const layerSub = tidy([
+    curLayer ? [
+      { label: 'Hide this layer', run: () => { run(call('layer.set', { layer: curLayer.id, hidden: true })); } },
+      { label: 'Lock', run: () => { run(call('layer.set', { layer: curLayer.id, locked: true })); } },
+    ] : [],
+    layers.value.map((l): CtxItem => ({
+      label: l.name,
+      on: l.id === curLayerId,
+      run: () => { run(call('edit.settings', { els: ids, layer: l.id })); },
+    })),
+  ]);
+  const orgItems: CtxItem[] = [];
+  if (layerSub.length) orgItems.push({ label: 'Layer', sub: layerSub });
 
   const units = new Set(sel.filter((e) => e.shape.base !== 'hole').map((e) => outer(app.store, e.id) ?? e.id));
   const inGroup = !!outer(app.store, clickedId);
-  const groupItems: CtxItem[] = [];
-  if (units.size >= 2 && !group.value) groupItems.push({ label: 'Group', key: 'Ctrl+G', run: () => { regroup('group.make'); } });
-  if (group.value) groupItems.push({ label: 'Ungroup', key: 'Ctrl+Shift+G', run: () => { regroup('group.release'); } });
+  const grpSub: CtxItem[] = [];
+  if (units.size >= 2 && !group.value) grpSub.push({ label: 'Group', key: 'Ctrl+G', run: () => { regroup('group.make'); } });
+  if (group.value) grpSub.push({ label: 'Ungroup', key: 'Ctrl+Shift+G', run: () => { regroup('group.release'); } });
   if (inGroup && !live(session.suspended).value) {
-    groupItems.push({
+    grpSub.push({
       label: 'Edit in group',
       run: () => { batch(() => { session.suspendGroups(true); session.select([clickedId], 'replace'); }); },
     });
   }
+  if (grpSub.length === 1 && 'label' in grpSub[0]! && grpSub[0]!.label === 'Group') orgItems.push(grpSub[0]!);
+  else if (grpSub.length) orgItems.push({ label: 'Group', sub: grpSub });
 
+  // 7. View jump, Settings, Delete.
   const endItems: CtxItem[] = [];
   if (!inSection.value) {
     if (inPlan.value) {
@@ -548,10 +580,32 @@ function elementMenu(el: ElementRecord, clickedId: Id, worldPt: Pt | null, grip:
       });
     }
   }
-  endItems.push({ label: 'Settings', key: 'Ctrl+T', run: focusPropertiesPanel });
-  if (has('edit.delete')) endItems.push({ label: 'Delete', key: 'Delete', run: remove });
+  let settingsRow: CtxItem = { label: 'Settings', key: 'Ctrl+T', run: focusPropertiesPanel };
+  const deleteRow: CtxItem[] = has('edit.delete') ? [{ label: 'Delete', key: 'Delete', run: remove }] : [];
 
-  return tidy([spotItems, modItems, belowItems, transformItems, copyItems, layerItems, groupItems, endItems]);
+  const total = () =>
+    spotItems.length + headMod.length + belowItems.length + transformItems.length
+    + selectItems.length + copyItems.length + orgItems.length + endItems.length + 1 + deleteRow.length;
+
+  // Keep every menu at or under 12 rows without hiding any action.
+  if (total() > MAX_ROWS && copyItems.length) {
+    settingsRow = { label: 'Settings', sub: tidy([[{ label: 'Properties', key: 'Ctrl+T', run: focusPropertiesPanel }], copySub]) };
+    copyItems = [];
+  }
+  if (total() > MAX_ROWS && !atSpot && headMod.length > 1) {
+    headMod = [{ label: elName, sub: modItems }];
+  }
+  let leadSpot = spotItems;
+  if (total() > MAX_ROWS && selectItems.length && transformItems.length === 1 && 'sub' in transformItems[0]!) {
+    transformItems[0] = { ...transformItems[0], sub: tidy([transformItems[0].sub ?? [], selectItems]) };
+    selectItems = [];
+  }
+  if (total() > MAX_ROWS && leadSpot.length > 4) {
+    const keep = Math.max(1, leadSpot.length - (total() - MAX_ROWS) - 1);
+    leadSpot = [...leadSpot.slice(0, keep), { label: 'More', sub: leadSpot.slice(keep) }];
+  }
+
+  return tidy([leadSpot, headMod, belowItems, transformItems, [...selectItems, ...copyItems], orgItems, [...endItems, settingsRow, ...deleteRow]]);
 }
 
 /** Opens the right-click menu on the main canvas (plan, 3D/iso, open layout, or while drawing). */
@@ -565,13 +619,13 @@ export function openStageContext(x: number, y: number) {
     const p = pointAt(x, y);
     const hit = p ? placedAt(sheet, p) : null;
     const items = sheetMenu(sheet, hit);
-    if (items.length) batch(() => { ctx.value = { x, y, items }; subIndex.value = null; });
+    if (items.length) batch(() => { ctx.value = { x, y, items }; subPath.value = []; });
     return;
   }
 
   if (toolId.value) {
     const items = drawingMenu();
-    if (items.length) batch(() => { ctx.value = { x, y, items }; subIndex.value = null; });
+    if (items.length) batch(() => { ctx.value = { x, y, items }; subPath.value = []; });
     return;
   }
 
@@ -582,7 +636,7 @@ export function openStageContext(x: number, y: number) {
     const topId = underIds[0];
     if (!topId) {
       const items = emptyDrawingMenu(p);
-      if (items.length) batch(() => { ctx.value = { x, y, items }; subIndex.value = null; });
+      if (items.length) batch(() => { ctx.value = { x, y, items }; subPath.value = []; });
       return;
     }
     if (!session.selection.value.includes(topId)) session.select([topId], 'replace');
@@ -590,7 +644,7 @@ export function openStageContext(x: number, y: number) {
     if (!el) return;
     const grip = p ? gripAt(p, 8 * session.view.value.mmPerPixel, model(), session.selection.value) : null;
     const items = elementMenu(el, topId, p, grip, underIds);
-    if (items.length) batch(() => { ctx.value = { x, y, items }; subIndex.value = null; });
+    if (items.length) batch(() => { ctx.value = { x, y, items }; subPath.value = []; });
     return;
   }
 
@@ -599,7 +653,7 @@ export function openStageContext(x: number, y: number) {
   const topId = hit3?.grip?.id ?? hit3?.other ?? null;
   if (!topId) {
     const items = emptyDrawingMenu(pointAt(x, y));
-    if (items.length) batch(() => { ctx.value = { x, y, items }; subIndex.value = null; });
+    if (items.length) batch(() => { ctx.value = { x, y, items }; subPath.value = []; });
     return;
   }
   if (!session.selection.value.includes(topId)) session.select([topId], 'replace');
@@ -607,7 +661,7 @@ export function openStageContext(x: number, y: number) {
   if (!el) return;
   const grip = hit3?.grip ?? over3d(x, y)?.grip ?? null;
   const items = elementMenu(el, topId, grip?.at ?? pointAt(x, y), grip, [topId]);
-  if (items.length) batch(() => { ctx.value = { x, y, items }; subIndex.value = null; });
+  if (items.length) batch(() => { ctx.value = { x, y, items }; subPath.value = []; });
 }
 
 // ───────────── navigator context menu
@@ -642,31 +696,43 @@ export function openNavContext(req: NavContextRequest) {
   if (req.onSettings) mid.push({ label: 'Settings', run: req.onSettings });
   const end: CtxItem[] = req.onDelete ? [{ label: 'Delete', run: req.onDelete }] : [];
   const items = tidy([first, mid, end]);
-  if (items.length) batch(() => { ctx.value = { x: req.x, y: req.y, items }; subIndex.value = null; });
+  if (items.length) batch(() => { ctx.value = { x: req.x, y: req.y, items }; subPath.value = []; });
 }
 
 // ───────────── keyboard handling
 
+function itemsAtDepth(root: readonly CtxItem[], path: readonly number[], depth: number): readonly CtxItem[] {
+  let list = root;
+  for (let d = 0; d < depth; d++) {
+    const it = list[path[d]!];
+    if (!it || !('sub' in it) || !it.sub) return [];
+    list = it.sub;
+  }
+  return list;
+}
+
 function activeMenuEl(): HTMLElement | null {
-  return document.querySelector<HTMLElement>('.ctx-sub') ?? document.querySelector<HTMLElement>('.ctx-menu');
+  return document.querySelector<HTMLElement>(`.ctx-menu[data-depth="${subPath.value.length}"]`)
+    ?? document.querySelector<HTMLElement>('.ctx-menu');
 }
 
 /** Handles arrows, letters, Enter, Space and Esc while a context menu is open. */
 export function handleContextKey(e: KeyboardEvent): boolean {
   if (!ctx.value) return false;
-  const k = e.key;
+  const k = e.key, path = subPath.value;
   if (k === 'Escape') {
-    if (subIndex.value !== null) {
-      const idx = subIndex.value;
-      subIndex.value = null;
+    if (path.length) {
+      const idx = path.at(-1)!, next = path.slice(0, -1);
+      subPath.value = next;
       requestAnimationFrame(() => {
-        document.querySelector<HTMLElement>(`.ctx-menu [data-idx="${idx}"]`)?.focus();
+        document.querySelector<HTMLElement>(`.ctx-menu[data-depth="${next.length}"] [data-idx="${idx}"]`)?.focus();
       });
     } else closeContext();
     return true;
   }
   const box = activeMenuEl();
   if (!box) return false;
+  const depth = Number(box.dataset.depth ?? 0);
   const rows = [...box.querySelectorAll<HTMLElement>('[role=menuitem]:not([disabled])')];
   const at = rows.indexOf(document.activeElement as HTMLElement);
   if (k === 'ArrowDown' || k === 'ArrowUp') {
@@ -676,21 +742,22 @@ export function handleContextKey(e: KeyboardEvent): boolean {
   if (k === 'ArrowRight') {
     const cur = rows[at];
     const idx = cur?.dataset.idx ? Number(cur.dataset.idx) : -1;
-    const item = idx >= 0 ? ctx.value.items[idx] : null;
+    const item = idx >= 0 ? itemsAtDepth(ctx.value.items, path, depth)[idx] : null;
     if (item && 'sub' in item && item.sub?.length) {
-      subIndex.value = idx;
+      const next = [...path.slice(0, depth), idx];
+      subPath.value = next;
       requestAnimationFrame(() => {
-        document.querySelector<HTMLElement>('.ctx-sub [role=menuitem]')?.focus();
+        document.querySelector<HTMLElement>(`.ctx-menu[data-depth="${next.length}"] [role=menuitem]`)?.focus();
       });
     }
     return true;
   }
   if (k === 'ArrowLeft') {
-    if (subIndex.value !== null) {
-      const idx = subIndex.value;
-      subIndex.value = null;
+    if (path.length) {
+      const idx = path.at(-1)!, next = path.slice(0, -1);
+      subPath.value = next;
       requestAnimationFrame(() => {
-        document.querySelector<HTMLElement>(`.ctx-menu [data-idx="${idx}"]`)?.focus();
+        document.querySelector<HTMLElement>(`.ctx-menu[data-depth="${next.length}"] [data-idx="${idx}"]`)?.focus();
       });
     }
     return true;
@@ -718,77 +785,58 @@ function clampPos(x: number, y: number, w: number, h: number): [number, number] 
   return [Math.max(pad, Math.min(left, W - w - pad)), Math.max(pad, Math.min(top, H - h - pad))];
 }
 
-function SubMenu({ items, anchor }: { items: readonly CtxItem[]; anchor: HTMLElement | null }) {
+function MenuPane({ items, depth, path, x, y, parentIdx }: {
+  items: readonly CtxItem[];
+  depth: number;
+  path: readonly number[];
+  x?: number;
+  y?: number;
+  parentIdx?: number;
+}) {
   const ref = useRef<HTMLDivElement>(null);
+  const openIdx = path[depth] ?? null;
+
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || !anchor) return;
+    if (!el) return;
+    if (depth === 0 && x !== undefined && y !== undefined) {
+      const [l, t] = clampPos(x, y, el.offsetWidth, el.offsetHeight);
+      el.style.left = `${Math.round(l)}px`;
+      el.style.top = `${Math.round(t)}px`;
+      return;
+    }
+    if (parentIdx === undefined) return;
+    const anchor = document.querySelector<HTMLElement>(`.ctx-menu[data-depth="${depth - 1}"] [data-idx="${parentIdx}"]`);
+    if (!anchor) return;
     const r = anchor.getBoundingClientRect(), W = innerWidth, H = innerHeight, pad = 8;
     const w = el.offsetWidth, h = el.offsetHeight;
     const left = r.right + w <= W - pad ? r.right - 2 : Math.max(pad, r.left - w + 2);
     const top = Math.max(pad, Math.min(r.top - 5, H - h - pad));
     el.style.left = `${Math.round(left)}px`;
     el.style.top = `${Math.round(top)}px`;
-  }, [items, anchor]);
-  return <div ref={ref} class="menu ctx-menu ctx-sub surface g2 pop" role="menu">
-    {items.map((it, i) => {
-      if ('sep' in it) return <div key={`s${i}`} class="hr" role="separator" />;
-      if ('cap' in it) return <div key={`c${i}`} class="cap">{it.cap}</div>;
-      return <button key={`${it.label}${i}`} class={`mi g2 ${it.on ? 'on' : ''}`} role="menuitem"
-        onPointerEnter={() => it.onHover?.(true)} onPointerLeave={() => it.onHover?.(false)}
-        onClick={() => { closeContext(); it.run?.(); }}>
-        <span class="nm">{it.label}</span>
-        {it.key && <span class="k">{it.key}</span>}
-      </button>;
-    })}
-  </div>;
-}
+  }, [items, depth, x, y, parentIdx]);
 
-export function ContextMenu() {
-  rev.value;
-  const state = ctx.value, openSub = subIndex.value;
-  const ref = useRef<HTMLDivElement>(null);
-  const anchorRef = useRef<HTMLElement | null>(null);
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || !state) return;
-    const [l, t] = clampPos(state.x, state.y, el.offsetWidth, el.offsetHeight);
-    el.style.left = `${Math.round(l)}px`;
-    el.style.top = `${Math.round(t)}px`;
-  }, [state]);
-
-  useEffect(() => {
-    if (!state) return;
-    const onScroll = () => closeContext();
-    addEventListener('resize', onScroll);
-    return () => removeEventListener('resize', onScroll);
-  }, [state]);
-
-  if (!state) return null;
-  const subItem = openSub !== null ? state.items[openSub] : null;
-  const subAnchor = (openSub !== null ? ref.current?.querySelector<HTMLElement>(`[data-idx="${openSub}"]`) : null) ?? anchorRef.current;
-
+  const subItem = openIdx !== null ? items[openIdx] : null;
   return <>
-    <div ref={ref} class="menu ctx-menu surface g2 pop" role="menu">
-      {state.items.map((it, i) => {
+    <div ref={ref} data-depth={depth} class={`menu ctx-menu ${depth > 0 ? 'ctx-sub' : ''} surface g2 pop`} role="menu">
+      {items.map((it, i) => {
         if ('sep' in it) return <div key={`s${i}`} class="hr" role="separator" />;
         if ('cap' in it) return <div key={`c${i}`} class="cap">{it.cap}</div>;
         const hasSub = !!it.sub?.length;
         return <button key={`${it.label}${i}`} data-idx={i}
-          class={`mi g2 ${it.on ? 'on' : ''} ${hasSub ? 'has-sub' : ''} ${openSub === i ? 'open' : ''}`}
-          role="menuitem" aria-haspopup={hasSub ? 'menu' : undefined} aria-expanded={hasSub ? openSub === i : undefined}
-          onPointerEnter={(e) => {
+          class={`mi g2 ${it.on ? 'on' : ''} ${hasSub ? 'has-sub' : ''} ${openIdx === i ? 'open' : ''}`}
+          role="menuitem" aria-haspopup={hasSub ? 'menu' : undefined} aria-expanded={hasSub ? openIdx === i : undefined}
+          onPointerEnter={() => {
             it.onHover?.(true);
-            if (hasSub) { anchorRef.current = e.currentTarget; subIndex.value = i; }
-            else if (subIndex.value !== null) subIndex.value = null;
+            if (hasSub) subPath.value = [...path.slice(0, depth), i];
+            else if (path.length > depth) subPath.value = path.slice(0, depth);
           }}
           onPointerLeave={() => it.onHover?.(false)}
-          onClick={(e) => {
+          onClick={() => {
             if (hasSub) {
-              anchorRef.current = e.currentTarget;
-              subIndex.value = openSub === i ? null : i;
-              if (subIndex.value === i) requestAnimationFrame(() => document.querySelector<HTMLElement>('.ctx-sub [role=menuitem]')?.focus());
+              const closing = openIdx === i;
+              subPath.value = closing ? path.slice(0, depth) : [...path.slice(0, depth), i];
+              if (!closing) requestAnimationFrame(() => document.querySelector<HTMLElement>(`.ctx-menu[data-depth="${depth + 1}"] [role=menuitem]`)?.focus());
               return;
             }
             closeContext();
@@ -800,6 +848,23 @@ export function ContextMenu() {
         </button>;
       })}
     </div>
-    {subItem && 'sub' in subItem && subItem.sub && <SubMenu items={subItem.sub} anchor={subAnchor} />}
+    {subItem && 'sub' in subItem && subItem.sub && (
+      <MenuPane items={subItem.sub} depth={depth + 1} path={path} parentIdx={openIdx!} />
+    )}
   </>;
+}
+
+export function ContextMenu() {
+  rev.value;
+  const state = ctx.value, path = subPath.value;
+
+  useEffect(() => {
+    if (!state) return;
+    const onScroll = () => closeContext();
+    addEventListener('resize', onScroll);
+    return () => removeEventListener('resize', onScroll);
+  }, [state]);
+
+  if (!state) return null;
+  return <MenuPane items={state.items} depth={0} path={path} x={state.x} y={state.y} />;
 }

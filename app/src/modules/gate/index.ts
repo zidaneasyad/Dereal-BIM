@@ -30,7 +30,7 @@ function leaves(el: ResolvedElement, s: Spot) {
   }
   return { panels, track, l, pad, front, to, t };
 }
-const base = { kind: K, idPrefix: 'gt', labelPrefix: 'G', defaultLayer: 'l-railing', settings }, opts = { host: 'open' as const, hostPrompt: 'Choose a railing or fence.', atPrompt: 'Point at a railing or fence. Type the distance to the end' };
+const base = { kind: K, name: 'Gate', idPrefix: 'gt', labelPrefix: 'G', defaultLayer: 'l-railing', settings }, opts = { host: 'open' as const, hostPrompt: 'Choose a railing or fence.', atPrompt: 'Point at a railing or fence. Type the distance to the end' };
 const spec: ModuleSpec = {
   ...base, version: 1, api: 1, base: 'hole', shapeRule: {}, offers: ['volume'], typeMark: typeMark(K, settings, base.labelPrefix),
   place(el, ask) { const s = spotIn(el, ask, undefined, true), { panels, track } = leaves(el, s); return placeIn(el, s, [...panels.flatMap(p => [...p.outline, ...(p.arc ? [p.arc] : [])]), ...track].flatMap(p => [p.a, p.b])); },

@@ -2,7 +2,7 @@
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { StoredFile } from '../contracts';
-import { app, call, enterDrawing, has, live, run } from './state';
+import { app, call, enterDrawing, has, live, run, say } from './state';
 
 const items = signal<readonly StoredFile[]>([]);
 const thumbs = signal<ReadonlyMap<string, string>>(new Map());
@@ -23,9 +23,12 @@ export function Home() {
 
   const onNew = async () => { if (await app.startEmpty()) enterDrawing(); };
   const onOpen = () => { if (has('file.open')) run(call('file.open')); };
-  const openCard = (f: StoredFile) => {
+  const openCard = async (f: StoredFile) => {
     if (f.path === app.path) enterDrawing();
-    else void app.openProject(f.path);
+    else {
+      const r = await app.openProject(f.path);
+      if (!r.ok) say.value = r.say;
+    }
   };
 
   return <main id="home" aria-label="Projects">

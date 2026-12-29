@@ -96,7 +96,7 @@ function chain(marks: readonly { q: Pt }[], u: Vec, n: Vec, el: ResolvedElement)
 }
 
 const spec: ModuleSpec = {
-  kind: KIND, version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: false }, idPrefix: 'dm', labelPrefix: 'DM', defaultLayer: 'l-dimensi',
+  kind: KIND, name: 'Dimension', version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: false }, idPrefix: 'dm', labelPrefix: 'DM', defaultLayer: 'l-dimensi',
   links: [{ name: 'to', many: true, whenGone: 'let-go' }], offers: [],
   settings: [
     { key: 'offset', type: 'mm', initial: 1000, group: 'position', placed: true },

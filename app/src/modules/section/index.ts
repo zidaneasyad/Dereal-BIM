@@ -43,7 +43,7 @@ const command = (name: string, marker: string) => model(name, 'path:points towar
 });
 
 const spec: ModuleSpec = {
-  kind: KIND, version: 1, api: 1, base: 'path', shapeRule: { segments: 'one', curved: false }, idPrefix: 'sc', labelPrefix: '', defaultLayer: LAYER,
+  kind: KIND, name: 'Section', version: 1, api: 1, base: 'path', shapeRule: { segments: 'one', curved: false }, idPrefix: 'sc', labelPrefix: '', defaultLayer: LAYER,
   offers: ['looks'],
   settings: [
     { key: 'name', type: 'text', initial: '', group: 'info', placed: true },

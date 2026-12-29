@@ -20,7 +20,7 @@ const draw = (k: ToolInput, path: readonly Pt[], more: Record<string, ArgValue> 
 const segment = (k: ToolInput, cursor: Pt | null) => { const a = k.points.start, b = k.points.end ?? cursor; return a && b ? draw(k, [a, b]) : null; };
 
 const spec: ModuleSpec = {
-  kind: KIND, version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true }, idPrefix: 'ln', labelPrefix: 'LN', defaultLayer: 'l-arsiran',
+  kind: KIND, name: 'Line', version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true }, idPrefix: 'ln', labelPrefix: 'LN', defaultLayer: 'l-arsiran',
   offers: ['divides'],
   settings: [
     { key: 'pen', type: 'choice', choices: Object.keys(PENS), initial: 'thin', group: 'look' },

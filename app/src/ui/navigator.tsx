@@ -134,7 +134,7 @@ type Saved = ViewRecord | SheetRecord;
 
 function SavedRow({ r, list }: { r: Saved; list: readonly Saved[] }) {
   const now = !activePublisher.value && r.id === (onSheet.value ?? openView.value), at = list.indexOf(r), k = r.k, ref = { [k]: r.id };
-  const says = r.k === 'view' ? `${VIEW[r.view]} · 1:${r.scale}` : `${r.paper}${r.portrait ? ' P' : ''}`;
+  const says = r.k === 'view' ? (r.view === '3d' ? VIEW[r.view] : `${VIEW[r.view]} · 1:${r.scale}`) : `${r.paper}${r.portrait ? ' P' : ''}`;
   const open = unfolded.value === r.id, ns = open ? navSettings.value : null;
   const move = (by: number) => run(call(`${k}.order`, { ...ref, order: at + by }));
   if (naming.value === r.id) return <NameLine start={r.name} label="Name" done={(name) => { naming.value = null; if (name && name !== r.name) run(call(`${k}.rename`, { ...ref, name })); }} />;
@@ -300,7 +300,7 @@ export function Navigator() {
         viewFolder = f;
         return <div key={vw.id} class={f ? 'in' : undefined}>{head}<SavedRow r={vw} list={viewList} /></div>;
       })}
-      {naming.value === '+view' && createSaved('view', secTitle ?? `${stories.value.find((s) => s.id === nowStory)?.name ?? ''} ${VIEW[viewName.value]}`.trim(), () => ({ state: lookNow() as unknown as Json }), 'View name')}
+      {naming.value === '+view' && createSaved('view', secTitle ?? (viewName.value === 'plan' ? `Denah ${stories.value.find((s) => s.id === nowStory)?.name ?? 'Lantai 1'}` : viewName.value === '3d' ? 'Perspektif 1' : 'Isometrik 1'), () => ({ state: lookNow() as unknown as Json }), 'View name')}
     </Group>
 
     <Group id="sheets" title="Layouts" count={sheetList.length}

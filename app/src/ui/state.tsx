@@ -61,8 +61,8 @@ export function enterDrawing() {
   atHome.value = false;
 }
 export async function goHome() {
-  batch(() => { menu.value = null; palette.value = null; gear.value = false; fromSheet.value = null; nextAct.value = null; });
-  if ([...app.store.project.records.values()].some((r) => 'shape' in r)) {
+  batch(() => { menu.value = null; palette.value = null; gear.value = false; fromSheet.value = null; nextAct.value = null; say.value = ''; });
+  if (!app.isEmpty()) {
     await Promise.all([app.files.saveNow(), app.saveThumb()]);
   }
   try { sessionStorage.removeItem(OPEN_KEY); } catch {}
@@ -208,6 +208,7 @@ export async function openSection(id: Id, fit: () => void) {
 export function openSaved(r: ViewRecord | SheetRecord, backToSheet?: Id | null) {
   leave();
   keepPlan();
+  for (let i = 0; i < 99 && app.tools.state.value.tool; i++) app.tools.key('Escape');
   batch(() => {
     menu.value = null; palette.value = null; activePublisher.value = null; nextAct.value = null;
     if (r.k === 'view') {
@@ -217,6 +218,16 @@ export function openSaved(r: ViewRecord | SheetRecord, backToSheet?: Id | null) 
       fromSheet.value = null;
       openView.value = null; run(call('sheet.open', { sheet: r.id }));
     }
+  });
+}
+/** Switches from a layout back to the last floor plan, stopping any active tool. */
+export function returnToPlan() {
+  leave();
+  for (let i = 0; i < 99 && app.tools.state.value.tool; i++) app.tools.key('Escape');
+  batch(() => {
+    menu.value = null; palette.value = null; activePublisher.value = null; openView.value = null; nextAct.value = null; say.value = '';
+    if (onSheet.value) session.setStage({ at: 'model' });
+    session.setView({ ...(modelView && modelView), name: 'plan', section: undefined });
   });
 }
 
@@ -278,5 +289,12 @@ export function start(a: App) {
   });
   // The palette lives as long as an action that was started from its spot.
   effect(() => { if (palette.value && palette.value.tool !== toolId.value) palette.value = null; });
+  // Any quiet notice goes away once I move to another view, storey, layout or Home.
+  let lastPlace = '';
+  effect(() => {
+    const place = `${atHome.value ? 'H' : ''}|${onSheet.value ?? ''}|${viewName.value}|${inSection.value ?? ''}|${storyId.value}`;
+    if (lastPlace && place !== lastPlace) { say.value = ''; nextAct.value = null; }
+    lastPlace = place;
+  });
   if (!a.store.get(session.view.value.story) && stories.value[0]) session.setView({ story: stories.value[0].id });
 }

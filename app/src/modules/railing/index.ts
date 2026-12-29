@@ -88,7 +88,7 @@ function postsAt(g: ReturnType<typeof shapeOf>, sp: number, sz: number, ed: Ed |
 }
 
 const spec: ModuleSpec = {
-  kind: K, version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true, heights: true },
+  kind: K, name: 'Railing', version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true, heights: true },
   idPrefix: 'rl', labelPrefix: 'RL', defaultLayer: 'l-railing', offers: ['axis', 'hosting', 'volume'], settings,
   place(el, ask) {
     const g = shapeOf(el, ask.story.level), c = cfgOf(el), hw = Math.max(c.pz, c.rw) / 2, [x0, y0, x1, y1] = boxOf(g.pieces), z: R = [Math.min(...g.zPts), Math.max(...g.zPts) + c.h];

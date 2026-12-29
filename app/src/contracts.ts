@@ -256,6 +256,8 @@ export interface PlacedView {
   /** Plan point in the middle of the frame. Left out = the middle of the drawing. */
   readonly centre?: Pt;
   readonly caption?: string;
+  /** True while placed automatically and not yet moved or resized by hand. */
+  readonly auto?: true;
 }
 /** Which sheets are published together, and how. */
 export interface PublisherRecord {
@@ -628,6 +630,8 @@ export interface HoleCut {
  */
 export interface ModuleSpec {
   readonly kind: Kind;
+  /** Display name shown in menus and labels, e.g. "Wall". */
+  readonly name?: string;
   /** Version of the settings. Goes up when their meaning changes. */
   readonly version: number;
   /** Interface version this module was written for. */

@@ -93,7 +93,7 @@ const roofOf = (tx: Tx, id: Id): ElementRecord | null => { const el = tx.element
 const notRoof = (tx: Tx, id: Id) => no('not-for-this-element', `${nameOf(tx.element(id)!)} isn't a roof.`);
 
 const spec: ModuleSpec = {
-  kind: KIND, version: 1, api: 1, base: 'area', shapeRule: { curved: false }, idPrefix: 'r', labelPrefix: 'R', defaultLayer: 'l-atap',
+  kind: KIND, name: 'Roof', version: 1, api: 1, base: 'area', shapeRule: { curved: false }, idPrefix: 'r', labelPrefix: 'R', defaultLayer: 'l-atap',
   typeFrom: { library: 'composite', first: TILES }, offers: ['volume', 'underside', 'eaves'],
   settings: [
     { key: 'eaves', type: 'mm', initial: 3500, min: -30000, max: 60000, group: 'position', rises: true },

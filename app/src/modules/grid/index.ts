@@ -56,7 +56,7 @@ function circle(c: Pt, r: number) {
 }
 
 const spec: ModuleSpec = {
-  kind: KIND, version: 1, api: 1, base: 'path', shapeRule: { segments: 'one', curved: false }, idPrefix: 'g', labelPrefix: '', defaultLayer: 'l-grid',
+  kind: KIND, name: 'Grid', version: 1, api: 1, base: 'path', shapeRule: { segments: 'one', curved: false }, idPrefix: 'g', labelPrefix: '', defaultLayer: 'l-grid',
   offers: ['axis'],
   settings: [
     { key: 'name', type: 'text', initial: '', group: 'info' },

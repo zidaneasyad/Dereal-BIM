@@ -15,7 +15,7 @@ import { createBackdrop } from './draw/backdrop';
 import { browserStore } from './file/browser';
 import type { FolderStore } from './file/folder';
 import { EXT, OLD_EXT, format } from './file/format';
-import { baseKey, createSync, localBaseStore, renameOldFiles, renameProject } from './file/sync';
+import { baseKey, createSync, createThumbScheduler, isProjectEmpty, localBaseStore, prepareOpenProject, renameOldFiles, renameProject } from './file/sync';
 import { emptyProject, styles } from './library/start';
 import { createSections } from './sections';
 import { createSession } from './session';
@@ -73,8 +73,14 @@ export async function createApp(): Promise<App> {
     const t = await thumbs();
     await t.saveThumb(path, t.makeThumbSvg(store, derive, host));
   };
-  const files = createSync(store, browser, path, { base, onReload: () => location.reload(), onSaved: () => { void saveThumbNow(); } });
+  const thumb = createThumbScheduler({ save: saveThumbNow });
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    addEventListener('pagehide', () => { void thumb.flush(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) void thumb.flush(); });
+  }
+  const files = createSync(store, browser, path, { base, onReload: () => location.reload(), onSaved: () => { thumb.markDirty(); } });
   const style = signal<DrawStyle>(styles[0]!);
+  const isEmpty = () => isProjectEmpty(store.project);
 
   let folder: FolderStore | null = null;
   let folderLoading: Promise<FolderStore> | null = null;
@@ -107,7 +113,7 @@ export async function createApp(): Promise<App> {
 
   /** Puts a project into the browser (and Drive if ready) under a free name and opens it. */
   async function start(p: Project): Promise<void> {
-    await files.saveNow();
+    if (!isEmpty()) { await files.saveNow(); await thumb.flush(); }
     const free = await freePath([browser, folder], p.header.name);
     const named = { ...p, header: { ...p.header, name: free.slice(0, -END.length) } };
     const bytes = await format.zip(format.write(named));
@@ -133,7 +139,7 @@ export async function createApp(): Promise<App> {
 
   const say = (text: string) => ({ refused: 'failed' as const, say: text });
   const fileCommands: readonly CommandSpec[] = [
-    { name: 'file.new', scope: 'file', ai: 'no', args: [{ name: 'name', type: 'text', optional: true }], runSession: async (a) => { if ([...store.project.records.values()].some((r) => 'shape' in r)) await start(emptyProject(String(a['name'] ?? 'Untitled'))); else return say('This project is still empty, so it already is a new one.'); } },
+    { name: 'file.new', scope: 'file', ai: 'no', args: [{ name: 'name', type: 'text', optional: true }], runSession: async (a) => { if (!isEmpty()) await start(emptyProject(String(a['name'] ?? 'Untitled'))); else return say('This project is still empty, so it already is a new one.'); } },
     { name: 'file.rename', scope: 'file', ai: 'no', args: [{ name: 'name', type: 'text' }],
       async runSession(a) {
         const name = clean(String(a['name'])), old = path.slice(0, -END.length);
@@ -179,26 +185,26 @@ export async function createApp(): Promise<App> {
     return [...byPath.values()].sort((a, b) => b.stamp.modified - a.stamp.modified);
   };
 
-  async function openProject(p: string): Promise<void> {
-    if ([...store.project.records.values()].some((r) => 'shape' in r)) { await files.saveNow(); await saveThumbNow(); }
+  async function openProject(p: string): Promise<{ readonly ok: true } | { readonly ok: false; readonly say: string }> {
     if (!p.startsWith('backups/')) {
-      const local = await browser.read(p).catch(() => null);
-      if (!local && folder?.state === 'ready') {
-        const remote = await folder.read(p).catch(() => null);
-        if (remote) {
-          await browser.write(p, remote.bytes, null).catch(() => {});
-          if (remote.stamp.hash) base.set(baseKey(folder, p), remote.stamp.hash);
-        }
-      }
-      return goTo(p);
+      const prep = await prepareOpenProject(p, browser, folder, base);
+      if (!prep.ok) return prep;
+      if (!isEmpty()) { await files.saveNow(); await thumb.flush(); }
+      goTo(p);
+      return { ok: true };
     }
-    const data = (folder?.state === 'ready' ? await folder.read(p).catch(() => null) : null) ?? await browser.read(p);
-    const r = format.read(await format.unzip(data.bytes), host.modules);
-    if (r.ok) await start({ ...r.project, header: { ...r.project.header, name: `${r.project.header.name} (earlier)` } });
+    const data = (folder?.state === 'ready' ? await folder.read(p).catch(() => null) : null)
+      ?? await browser.read(p).catch(() => null);
+    if (!data) return { ok: false, say: "That earlier version couldn't be read. Check Google Drive and try again." };
+    const text = await format.unzip(data.bytes).catch(() => null);
+    const r = text === null ? null : format.read(text, host.modules);
+    if (!r?.ok) return { ok: false, say: "That earlier version couldn't be read because the file is damaged." };
+    await start({ ...r.project, header: { ...r.project.header, name: `${r.project.header.name} (earlier)` } });
+    return { ok: true };
   }
 
   async function startEmpty(): Promise<boolean> {
-    if ([...store.project.records.values()].some((r) => 'shape' in r)) {
+    if (!isEmpty()) {
       await start(emptyProject('Untitled'));
       return false;
     }
@@ -208,7 +214,7 @@ export async function createApp(): Promise<App> {
 
   let session: SessionApi | null = null;
   const commands = createCommands(store, derive, host, () => session, [...fileCommands], (id) => { style.value = styles.find((s) => s.id === id) ?? style.value; });
-  const live = createSession(settings, files, async (p) => { await openProject(p); return { ok: false, reason: 'reloading' }; }, store);
+  const live = createSession(settings, files, async (p) => { const r = await openProject(p); return r.ok ? { ok: false, reason: 'reloading' } : { ok: false, reason: r.say }; }, store);
   session = live;
   const story = [...store.project.records.values()].find((r): r is StoryRecord => r.k === 'story');
   if (story) live.setView({ story: story.id });
@@ -217,5 +223,5 @@ export async function createApp(): Promise<App> {
   const backdrop = createBackdrop(settings, () => 'light');
   const sections = createSections(store, derive, host, live);
   const tools = createRunner({ store, derive, host, commands, session: () => session, specs: toolSpecs, backdrop: (p, r) => backdrop.snap(p, r), within: () => sections.within() });
-  return { store, host, derive, commands, tools, toolSpecs, session: live, files, hit, sections, style, driveName, connectDrive, resolve: (el) => resolve(store, host, el), projects, path, openProject, saveThumb: saveThumbNow, loadThumbs: () => thumbs().then((t) => t.loadThumbs()), startEmpty, notice };
+  return { store, host, derive, commands, tools, toolSpecs, session: live, files, hit, sections, style, driveName, connectDrive, resolve: (el) => resolve(store, host, el), projects, path, openProject, saveThumb: () => thumb.flush(), loadThumbs: () => thumbs().then((t) => t.loadThumbs()), startEmpty, isEmpty, notice };
 }

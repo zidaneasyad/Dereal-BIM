@@ -26,12 +26,14 @@ export interface App {
   /** Current project file path (e.g. "Untitled.dbim"). */
   readonly path: string;
   /** An automatic copy opens as a new project; the project itself stays as it is. */
-  openProject(path: string): Promise<void>;
+  openProject(path: string): Promise<{ readonly ok: true } | { readonly ok: false; readonly say: string }>;
   /** Saves a fresh plan thumbnail of this project in the browser. */
   saveThumb(): Promise<void>;
   /** All cached SVG plan thumbnails kept in the browser, keyed by project path. */
   loadThumbs(): Promise<ReadonlyMap<string, string>>;
-  /** Starts a fresh empty project (reloads only if the current project already has elements). Returns true when already empty. */
+  /** True only when nothing has changed since this project was made. */
+  isEmpty(): boolean;
+  /** Starts a fresh empty project (reloads only if the current project has changes). Returns true when already empty. */
   startEmpty(): Promise<boolean>;
   /** Something I have to know at the start. */
   readonly notice: string;

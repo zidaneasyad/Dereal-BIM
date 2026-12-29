@@ -1,7 +1,7 @@
 import { batch, computed, signal } from '@preact/signals';
 import type { Grip, Id, Kind, Shape, ToolInput, ToolSpec } from '../contracts';
 import { nextWay } from '../core/tool/runner';
-import { app, call, gear, has, human, inSection, menu, palette, run, selected, session, toolId, viewName } from './state';
+import { app, call, gear, has, human, inSection, menu, modelView, nextAct, onSheet, palette, returnToPlan, run, say, selected, session, stories, toolId, viewName } from './state';
 
 /** Name, key and icon. The arrays below are the fixed order of the dock: one array is one button, null is a divider. */
 const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]> = {
@@ -56,7 +56,7 @@ export function dockSlots() {
 }
 export const allItems = () => [...dockSlots().draw, ...dockSlots().modify].flatMap((s) => s ?? []);
 export const itemOf = (tool: string | null) => (tool ? allItems().find((i) => i.specs.some((s) => s.id === tool)) : undefined);
-export const nameOfKind = (kind: Kind) => KNOWN[kind]?.[0] ?? human(kind);
+export const nameOfKind = (kind: Kind) => app.host.modules.get(kind)?.name ?? KNOWN[kind]?.[0] ?? human(kind);
 export const iconOfKind = (kind: Kind) => KNOWN[kind]?.[2] ?? kind;
 
 /** The way of drawing used last per tool, the settings used last per element, and the tool shown last per group. */
@@ -81,6 +81,7 @@ const fits = (item: Item) => { const on = bases(item); return !on || selectedBas
 /** What can be drawn on top of a section or an elevation. */
 const NOTES = ['dimension', 'text', 'line', 'fill'];
 export function usable(item: Item): boolean {
+  if (onSheet.value) return false;
   // What 3D doesn't show can't be drawn there either.
   const section = inSection.value;
   if (section) return item.draws ? NOTES.includes(item.id) : selected.value.every((e) => e.story === section) && fits(item);
@@ -88,7 +89,16 @@ export function usable(item: Item): boolean {
   return fits(item);
 }
 
+/** Shows a quiet one-click way back to the last floor plan when a drawing shortcut is pressed on a layout. */
+export function promptOpenPlan() {
+  const sid = modelView?.story ?? session.view.value.story;
+  const plan = stories.value.find((s) => s.id === sid)?.name;
+  say.value = 'Open a plan to draw.';
+  nextAct.value = { label: plan ? `Open ${plan}` : 'Open plan', run: returnToPlan };
+}
+
 export function use(item: Item, spec: ToolSpec = lastSpec.get(item.id) ?? item.specs[0]!, preset?: Partial<ToolInput>, keep = false) {
+  if (onSheet.value) { if (item.draws) promptOpenPlan(); return; }
   if (!usable(item)) return;
   // Another way to do what runs from a clicked spot, chosen in the panel, goes on from that spot.
   const from = palette.value;

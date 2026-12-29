@@ -197,6 +197,15 @@ export function marks(scale: number, [x, y, w]: Rect, north: boolean, bar: boole
 export function defaultFrame(app: App, sheet: SheetRecord, v: ViewRecord): { readonly scale: number; readonly size: readonly [Mm, Mm] } {
   const [, , aw, ah] = drawingArea(sheet), share = isFlat(v) ? 1 : 0.5;
   let scale = v.scale, e = extent(app, v, scale);
+  if (v.view === '3d') {
+    const ar = e.w > 0 && e.h > 0 ? Math.max(0.55, Math.min(2.2, e.w / e.h)) : 4 / 3;
+    const capW = Math.round(aw * share), capH = Math.round(ah * share);
+    let w = capW, h = w / ar;
+    if (h > capH) { h = capH; w = h * ar; }
+    w = Math.max(30, Math.round(w)); h = Math.max(30, Math.round(h));
+    const frameScale = e.w > 0 && e.h > 0 ? Math.max(1, Math.round(Math.max(e.w / Math.max(10, w - 6), e.h / Math.max(10, h - 6)))) : v.scale;
+    return { scale: frameScale, size: [w, h] };
+  }
   for (const s of [20, 50, 100, 200, 500, 1000]) {
     if (e.w / scale <= aw * share && e.h / scale <= ah * share) break;
     if (s > scale) e = extent(app, v, scale = s);

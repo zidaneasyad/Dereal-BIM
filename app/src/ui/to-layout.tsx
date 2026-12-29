@@ -1,7 +1,7 @@
 /** "To layout" picker with tiny paper previews, and one-step sending of current/saved/section views to a layout. */
 import type { CommandCall, Id, Json, SheetRecord, StoryRecord, ViewRecord } from '../contracts';
 import { allLooks } from '../core/looks';
-import { autoViewName, findMatchingView, nextSheetNumber, placeManySmart, placeSmart, type ViewSnapshot } from '../sheet/layout';
+import { autoViewName, findMatchingView, nextSheetNumber, planSheetLayout, type ViewSnapshot } from '../sheet/layout';
 import { frameRect, PAPER, paperSize } from '../sheet/paper';
 import { lookNow } from './lists';
 import { app, call, combo, layers, menu, openSaved, pendingFrame, rev, run, say, session, sheets, views } from './state';
@@ -19,9 +19,18 @@ function rememberSheet(id: Id) {
 }
 
 const freeName = (base: string, used: readonly string[]) => {
-  let n = 1, t = base;
-  while (used.includes(t)) t = `${base} ${++n}`;
-  return t;
+  if (!used.includes(base)) return base;
+  const numbered = /^(.*?) (\d+)$/.exec(base);
+  if (numbered && numbered[2] === '1') {
+    for (let n = 2; ; n++) {
+      const t = `${numbered[1]} ${n}`;
+      if (!used.includes(t)) return t;
+    }
+  }
+  for (let n = 2; ; n++) {
+    const t = `${base} (${n})`;
+    if (!used.includes(t)) return t;
+  }
 };
 
 /** Small crisp SVG thumbnail of one layout paper: frame, title strip and placed views. */
@@ -68,7 +77,7 @@ function snapshotFor(item: LayoutItem): { readonly snap: ViewSnapshot; readonly 
       view: 'section', story: v.story, section: item.id, combo: comboId, style: styleId,
       scale: v.scale, centre: [0, 0], mmPerPixel: v.mmPerPixel,
     };
-    return { snap, existing: findMatchingView(app.store, snap), sheetTitle: looks?.title ?? 'Section' };
+    return { snap, existing: findMatchingView(app.store, snap), sheetTitle: looks?.title ?? 'Potongan' };
   }
   if (item.kind === 'story') {
     const st = app.store.get(item.id) as StoryRecord | undefined;
@@ -77,7 +86,7 @@ function snapshotFor(item: LayoutItem): { readonly snap: ViewSnapshot; readonly 
       scale: v.scale, centre: v.centre, mmPerPixel: v.mmPerPixel,
       ...(v.showAbove !== undefined && { showAbove: v.showAbove }),
     };
-    return { snap, existing: findMatchingView(app.store, snap), sheetTitle: st?.name ?? 'Denah' };
+    return { snap, existing: findMatchingView(app.store, snap), sheetTitle: st?.name ? `Denah ${st.name}` : 'Denah' };
   }
   const now = lookNow();
   const snap: ViewSnapshot = {
@@ -93,12 +102,7 @@ function snapshotFor(item: LayoutItem): { readonly snap: ViewSnapshot; readonly 
     ...(now.stories3d && { stories3d: now.stories3d as ViewSnapshot['stories3d'] }),
     ...(now.showAbove !== undefined && { showAbove: now.showAbove as boolean }),
   };
-  const sheetTitle = snap.view === 'section' && snap.section
-    ? (allLooks(app.store, app.host).find((l) => l.id === snap.section)?.looks.title ?? 'Section')
-    : snap.view === 'plan'
-      ? ((app.store.get(snap.story) as StoryRecord | undefined)?.name ?? 'Denah')
-      : snap.view === '3d' ? '3D' : 'Isometric';
-  return { snap, existing: findMatchingView(app.store, snap), sheetTitle };
+  return { snap, existing: findMatchingView(app.store, snap), sheetTitle: autoViewName(app.store, app.host, snap) };
 }
 
 /** Sends one or more items to an existing sheet or a brand new paper sheet in ONE undo step, opens the sheet, and selects what was placed. */
@@ -114,7 +118,7 @@ export function sendToLayout(items: readonly LayoutItem[], target: SheetRecord |
     ? { k: 'sheet', id: '__new__', number: sheetNumber, name: sheetName, order: sheets.value.length, paper: target, placed: [] }
     : target;
 
-  // Build virtual ViewRecords for smart placement calculation.
+  // Build virtual ViewRecords for smart placement & auto-reflow calculation.
   const usedViewNames = views.value.map((v) => v.name);
   const prepared = resolved.map((entry, idx) => {
     const name = entry.existing ? entry.existing.name : freeName(autoViewName(app.store, app.host, entry.snap), usedViewNames);
@@ -131,9 +135,7 @@ export function sendToLayout(items: readonly LayoutItem[], target: SheetRecord |
     return { ...entry, name, vRec };
   });
 
-  const placements = prepared.length === 1
-    ? [placeSmart(app, virtualSheet, prepared[0]!.vRec)]
-    : placeManySmart(app, virtualSheet, prepared.map((p) => p.vRec));
+  const plan = planSheetLayout(app, virtualSheet, prepared.map((p) => p.vRec));
 
   const calls: CommandCall[] = [];
   const savedKeys = new Set<string>();
@@ -145,8 +147,19 @@ export function sendToLayout(items: readonly LayoutItem[], target: SheetRecord |
   }
   if (isNew) calls.push(call('sheet.new', { paper: target, number: sheetNumber, name: sheetName }));
   const sheetRef = isNew ? sheetNumber : target.id;
+  for (const m of plan.moves) {
+    calls.push(call('sheet.setPlaced', {
+      sheet: sheetRef,
+      key: m.key,
+      at: [...m.at],
+      size: [...m.size],
+      scale: m.scale,
+      centre: [...m.centre],
+      auto: true,
+    }));
+  }
   prepared.forEach((p, i) => {
-    const pl = placements[i]!;
+    const pl = plan.placed[i]!;
     calls.push(call('sheet.place', {
       sheet: sheetRef,
       view: p.existing ? p.existing.id : p.name,
@@ -154,6 +167,7 @@ export function sendToLayout(items: readonly LayoutItem[], target: SheetRecord |
       size: [...pl.size],
       ...(pl.scale !== p.vRec.scale && { scale: pl.scale }),
       centre: [...pl.centre],
+      auto: true,
     }));
   });
 
@@ -167,7 +181,7 @@ export function sendToLayout(items: readonly LayoutItem[], target: SheetRecord |
   const newKey = actual.placed.find((p) => !beforeKeys.has(p.key))?.key ?? actual.placed.at(-1)?.key ?? null;
   pendingFrame.value = newKey;
   openSaved(actual);
-  const note = placements.find((p) => p.note)?.note;
+  const note = plan.placed.find((p) => p.note)?.note;
   if (note) say.value = note;
   return true;
 }

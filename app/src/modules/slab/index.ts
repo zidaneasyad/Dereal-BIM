@@ -120,7 +120,7 @@ const tools: readonly ToolSpec[] = [
   },
 ];
 const spec: ModuleSpec = {
-  kind: KIND, version: 1, api: 1, base: 'area', shapeRule: { curved: true }, idPrefix: 'sl', labelPrefix: 'SL', defaultLayer: 'l-pelat',
+  kind: KIND, name: 'Slab', version: 1, api: 1, base: 'area', shapeRule: { curved: true }, idPrefix: 'sl', labelPrefix: 'SL', defaultLayer: 'l-pelat',
   typeFrom: { library: 'composite', first: 'c-lantai-120' }, offers: ['volume', 'faces', 'section'],
   settings: [
     { key: 'level', type: 'mm', initial: 0, min: -30000, max: 30000, group: 'position', rises: true },

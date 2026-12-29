@@ -23,7 +23,7 @@ const draw = (k: ToolInput, path: readonly Pt[]) => {
 };
 
 const spec: ModuleSpec = {
-  kind: KIND, version: 1, api: 1, base: 'area', shapeRule: { curved: true }, idPrefix: 'f', labelPrefix: 'F', defaultLayer: 'l-arsiran', offers: [],
+  kind: KIND, name: 'Fill', version: 1, api: 1, base: 'area', shapeRule: { curved: true }, idPrefix: 'f', labelPrefix: 'F', defaultLayer: 'l-arsiran', offers: [],
   settings: [
     { key: 'pattern', type: 'choice', choices: ['solid', 'diagonal', 'cross', 'concrete', 'brick', 'dots'], initial: 'diagonal', group: 'look' },
     { key: 'material', type: 'material', initial: 'm-beton', group: 'look' },

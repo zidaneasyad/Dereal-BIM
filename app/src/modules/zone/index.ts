@@ -25,7 +25,7 @@ const rows = (set: Record<string, unknown>, r: Region | null) =>
   [String(set.name), String(set.number), r ? `${areaOf(r).toFixed(2)} m²` : '– m²', String(set.finish)].filter(Boolean);
 
 const spec: ModuleSpec = {
-  kind: KIND, version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'z', labelPrefix: 'Z', defaultLayer: 'l-ruang',
+  kind: KIND, name: 'Zone', version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'z', labelPrefix: 'Z', defaultLayer: 'l-ruang',
   offers: ['room'],
   settings: [
     { key: 'name', type: 'text', initial: 'Ruang', group: 'info' },

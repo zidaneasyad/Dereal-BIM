@@ -16,7 +16,7 @@ function corners(el: ResolvedElement): Pt[] {
 }
 
 const spec: ModuleSpec = {
-  kind: KIND, version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 't', labelPrefix: 'T', defaultLayer: 'l-teks', offers: [],
+  kind: KIND, name: 'Text', version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 't', labelPrefix: 'T', defaultLayer: 'l-teks', offers: [],
   settings: [
     { key: 'text', type: 'text', initial: 'Text', group: 'shape' },
     { key: 'size', type: 'mm', initial: 2.5, min: 1, max: 50, group: 'look' },

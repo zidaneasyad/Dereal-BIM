@@ -134,7 +134,7 @@ function facesOf(strip: Strip, flip: boolean): readonly { readonly part: string;
 const sliceAt = (j: Joined, z: number): JoinedSlice | undefined => j.slices.find(s => s.z[0] <= z && s.z[1] > z);
 
 const wall: ModuleSpec = {
-  kind: 'wall', version: 1, api: 1, base: 'path', shapeRule: { segments: 'one', curved: true },
+  kind: 'wall', name: 'Wall', version: 1, api: 1, base: 'path', shapeRule: { segments: 'one', curved: true },
   idPrefix: 'w', labelPrefix: 'W', defaultLayer: 'l-dinding', joins: true,
   typeFrom: { library: 'composite', first: 'c-ringan-100' },
   offers: ['axis', 'hosting', 'footprint', 'faces', 'volume'],

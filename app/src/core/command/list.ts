@@ -507,7 +507,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       for (const p of all<PublisherRecord>(look, 'publisher')) if (p.sheets !== 'all' && p.sheets.includes(s.id)) put(tx, { ...p, sheets: p.sheets.filter(x => x !== s.id) });
     })),
     // at: lower left corner of the frame, mm on paper. Left out = in the middle of the sheet.
-    model('sheet.place', 'sheet:text view:text at?:point size?:object scale?:number centre?:point', onSheet((tx, s, a, look) => {
+    model('sheet.place', 'sheet:text view:text at?:point size?:object scale?:number centre?:point auto?:yes-no', onSheet((tx, s, a, look) => {
       const v = find<ViewRecord>(look, 'view', a.view);
       if (failed(v)) return v;
       if (a.scale != null && !(a.scale > 0)) return no('out-of-range', 'The scale must be above 0: 50 means 1:50.');
@@ -517,17 +517,20 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       if (failed(size)) return size;
       const placed: PlacedView = { key: tx.newId('k'), view: v.id, at: a.at ?? [(W - size[0]) / 2, (H - size[1]) / 2], size, ...(a.scale && a.scale !== v.scale && { scale: a.scale }),
         // Kept from the start, so the picture in the frame doesn't slide when something is drawn elsewhere.
-        centre: a.centre ?? (b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : v.centre) };
+        centre: a.centre ?? (b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : v.centre), ...(a.auto && { auto: true as const }) };
       put(tx, { ...s, placed: [...s.placed, placed] });
     })),
     model('sheet.unplace', 'sheet:text key:text', onSheet((tx, s, a) => { const p = placedIn(s, a.key); return failed(p) ? p : put(tx, { ...s, placed: s.placed.filter(x => x !== p) }); })),
-    model('sheet.setPlaced', 'sheet:text key:text view?:text at?:point size?:object scale?:number centre?:point caption?:text', onSheet((tx, s, a, look) => {
+    model('sheet.setPlaced', 'sheet:text key:text view?:text at?:point size?:object scale?:number centre?:point caption?:text auto?:yes-no', onSheet((tx, s, a, look) => {
       const p = placedIn(s, a.key), v = a.view ? find<ViewRecord>(look, 'view', a.view) : null, size = a.size ? pair(a.size) : null;
       if (failed(p)) return p;
       if (v && failed(v)) return v;
       if (size && failed(size)) return size;
       if (a.scale != null && !(a.scale > 0)) return no('out-of-range', 'The scale must be above 0: 50 means 1:50.');
-      const { sheet: _, key: __, ...to } = a, next: Args = { ...p, ...to, ...(v && { view: v.id }) };
+      const { sheet: _, key: __, auto, ...to } = a, next: Args = { ...p, ...to, ...(v && { view: v.id }) };
+      // Moving or resizing a frame by hand pins it so later auto-layout leaves it where I put it.
+      if (auto === true) next.auto = true;
+      else if (auto === false || a.at !== undefined || a.size !== undefined) delete next.auto;
       // null goes back to the view's own. An empty caption stays: it means none.
       for (const k of ['scale', 'centre', 'caption']) if (next[k] === null) delete next[k];
       put(tx, { ...s, placed: s.placed.map(x => x === p ? next as PlacedView : x) });
