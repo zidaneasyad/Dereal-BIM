@@ -4,8 +4,8 @@ Antigravity builds, Claude reviews. One task at a time. A task is **accepted** o
 
 | Task | What | State |
 |---|---|---|
-| T1 | Saving into the Google Drive folder | Round 1 rejected on 29 December: work could be lost in five cases. Antigravity is fixing it |
-| T2 | My own AI draws in the open app | Waiting for T1 |
+| T1 | Saving into the Google Drive folder | **Accepted** in round 2 on 29 December. The user's 5-minute test with the real Drive is still open |
+| T2 | My own AI draws in the open app | Antigravity is working on it |
 | T3 | Storeys | Waiting for T2 |
 | T4 | Sections and elevations | Task file is written when T3 is accepted |
 | T5 | Stairs, and railings that also make fences and gates | After T4 |
