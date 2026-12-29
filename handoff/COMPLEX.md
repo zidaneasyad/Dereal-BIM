@@ -18,6 +18,8 @@ For T4, T7, T11, T12, T14 and T17 to T32. Read this once, then the task. The tas
 
 **T4 Sections.** A dimension in a section holds on to the element and which edge of it, not to a place on the paper. Same `PartRef` as in plan, with height. An edge that is gone: the dimension stays, dashed, and says so. *Check:* storeys 0 and +3.50 with a 120 slab: 3380 clear. Raise the storey by 200: 3580, and the text follows. A section line that is moved never loses a dimension whose element is still in view.
 
+**T38 3D as a drawing.** The method is in its own file. The calculation first, with the cube, before anything on screen.
+
 **T7 Schedules.** Every row knows its elements; every total is the sum of what is shown, rounded only at the end. *Check:* wall 4000 x 3000 with a window 1200 x 1500: 10.20 m² net, one side. Two storeys, hidden layers and a changed composite give the same total as adding by hand.
 
 **T11 Connections.** An order decides who gives way: structure before core before finish, as with walls. Cut the body, not the drawing, so section, 3D and quantity agree. *Check:* no volume is counted twice: beam 250 x 400 through a column 300 x 300 is 300 shorter.

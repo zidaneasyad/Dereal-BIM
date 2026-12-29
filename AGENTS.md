@@ -62,6 +62,7 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 ## Look
 
 - Use what is in `src/ui/` and `tokens.css`. No new colours, shadows, radii or fonts.
+- A drawing is lines, fills and text, never a picture of the model. Also 3D on a layout (T38).
 - Quiet by default: one accent colour, thin lines, no boxes inside boxes, no bold where size is enough. A panel appears only when it's needed.
 - Icons: hand-drawn in plan language, following `design/ui.md` section 8.
 - A drawing has a clear line hierarchy: heavy for cut, thin for edges, finest for surfaces. Solid at 1:100, layers at 1:50.
@@ -75,7 +76,7 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 
 ## Never
 
-- Save anything of this project in the Enzyme Dropbox, an Enzyme account or anywhere online except the private repository above. Never commit a key, a password or a project file of the user.
+- Save anything of this project in the Enzyme Dropbox, an Enzyme account or anywhere online except the private repository above. The built app, without any project in it, may stand on the user's own Cloudflare; only the user puts it there. Never commit a key, a password or a project file of the user.
 - Delete or overwrite a user's project file. Test with new files and folders only.
 - Edit settings of Claude, Antigravity or the browser. Write down what the user has to do instead.
 - Say something works when you haven't seen it work.

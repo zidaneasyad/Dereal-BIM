@@ -9,7 +9,7 @@ You build BIM Studio, a private BIM drawing app for one architect. **T8 and T33 
 - Each task file says which files may change. The "at most KB" in it counts too. `app/package.json`, `vite.config.ts` and the root `package.json` stay as they are now.
 - "What Claude will do" in a task file is the test. Do those steps in the running app before you call it done.
 - Where a task says "wait until accepted" or "Taste": the user has lifted that. Go on.
-- **Don't add Firebase**, a login, a database or a deploy file, also when AI Studio offers it. The user is still thinking about it; it will be a task of its own.
+- **No Firebase**, no login, no database, also when AI Studio offers it. The user hosts on their own Cloudflare: `T37.md`. You prepare, you never deploy.
 - Paths on `C:\` and `G:\` are the user's PC. You can't reach them.
 
 ## The rhythm, for every task
@@ -25,8 +25,10 @@ You build BIM Studio, a private BIM drawing app for one architect. **T8 and T33 
 | done | T8 new screen, T33 send to layout and right click | |
 | 1 | **T34 Fixes from the review.** First | `T34.md` |
 | 1b | **T35 Master layouts:** own frame, title block and fields | `T35.md` |
+| 1c | **T37 Ready to go online** on Cloudflare. Small | `T37.md` |
 | 2 | T9 Measuring tape on `M`, Dimension on `J` | `T9.md` |
 | 3 | T4 Sections: dimensions that follow, four elevations | `T4.md` |
+| 3b | **T38 3D on a layout as lines and fills, no image at all** | `T38.md` |
 | 4 | T7 Schedules, mezzanine cut-out | `T7.md` |
 | 5 | T10 Properties you can see: wall, door, window | `T10.md` |
 | 6 | T11 Missing connections | `T11.md` |
