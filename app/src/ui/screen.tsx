@@ -7,7 +7,8 @@ import { listen } from './keys';
 import { LibraryPanel, closeLibrary, inLibrary, openLibrary } from './library';
 import { ElementPanel, panelShown } from './panel';
 import { SettingsPanel } from './settings';
-import { Palette, SelectBox, Stage, Tracker, swallowNext } from './stage';
+import { Palette } from './palette';
+import { SelectBox, Stage, Tracker, swallowNext } from './stage';
 import { gear, has, menu, say, setting, size, start, type Menu } from './state';
 
 /** The one panel: settings of the app, the library, or of what I draw or selected. */

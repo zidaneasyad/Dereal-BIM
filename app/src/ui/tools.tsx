@@ -1,5 +1,5 @@
 import { batch, computed, signal } from '@preact/signals';
-import type { Id, Kind, Shape, ToolInput, ToolSpec } from '../contracts';
+import type { Grip, Id, Kind, Shape, ToolInput, ToolSpec } from '../contracts';
 import { nextWay } from '../core/tool/runner';
 import { app, call, gear, has, human, menu, palette, run, selected, session, toolId, viewName } from './state';
 
@@ -79,6 +79,9 @@ export function usable(item: Item): boolean {
 
 export function use(item: Item, spec: ToolSpec = lastSpec.get(item.id) ?? item.specs[0]!, preset?: Partial<ToolInput>, keep = false) {
   if (!usable(item)) return;
+  // Another way to do what runs from a clicked spot, chosen in the panel, goes on from that spot.
+  const from = palette.value;
+  if (from && item.specs.some((s) => s.id === from.tool) && item.specs.includes(spec)) { lastSpec.set(item.id, spec); return takeUp(from.grip, spec, from.now, false); }
   if (!item.draws && !preset && !selected.value.length) return;
   if (!preset) lastSpec.set(item.id, spec);
   batch(() => {
@@ -92,6 +95,17 @@ export function use(item: Item, spec: ToolSpec = lastSpec.get(item.id) ?? item.s
   });
   focusWords();
 }
+/** Starts an action at a clicked spot of a selected element, or goes on from the same spot with another one. */
+export function takeUp(grip: Grip, spec: ToolSpec, now: string, keep: boolean) {
+  batch(() => {
+    stop();
+    session.setPicked(keep ? { set: { keep: true } } : null);
+    app.tools.start(spec, undefined, grip);
+    palette.value = { grip, now, tool: spec.id };
+  });
+}
+/** The way that was used last. */
+export const wayOf = (item: Item) => lastSpec.get(item.id) ?? item.specs[0]!;
 /** A tool that places words takes them straight from the keyboard. */
 export function focusWords() {
   if (itemOf(toolId.value)?.id === 'text') requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#panel input[aria-label=Text]')?.focus());

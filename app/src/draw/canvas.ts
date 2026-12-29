@@ -1,6 +1,6 @@
 /** Two stacked canvases. base: background, backdrop, drawing. live: guides, preview, selection, hover, snap marker. */
 import type { App } from '../app-types';
-import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, ElementRecord, GuideRecord, HatchRecord, Id, MaterialRecord, LayerRecord, SnapHit, ViewState } from '../contracts';
+import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, ElementRecord, Grip, GuideRecord, HatchRecord, Id, MaterialRecord, LayerRecord, SnapHit, ViewState } from '../contracts';
 import { outer, whole } from '../core/group';
 import { createBackdrop } from './backdrop';
 import { commands, prepare, toPath2D, type Cmd, type Look, type Sheet } from './paths';
@@ -9,6 +9,8 @@ import { fillColour, fillOrder, fillPass, palettes, penColour, penOrder, penPx, 
 export interface Canvas extends CanvasApi {
   /** The element under the pointer, from hit(). */
   hover(id: Id | null): void;
+  /** What a click would take hold of on something that is selected. */
+  grip(g: Grip | null): void;
 }
 
 /** A sheet with its paths made once. */
@@ -52,7 +54,7 @@ export function createCanvas(app: App): Canvas {
   const backdrop = createBackdrop(session.settings, theme);
 
   let base: HTMLCanvasElement, live: HTMLCanvasElement, bc: CanvasRenderingContext2D, lc: CanvasRenderingContext2D;
-  let dpr = 1, frame = 0, hovered: Id | null = null;
+  let dpr = 1, frame = 0, hovered: Id | null = null, held: Grip | null = null;
   let entries = new Map<Id, Entry>();
   /** What the next frame has to do. */
   let model = true, restyle = true, liveDue = true;
@@ -308,6 +310,12 @@ export function createCanvas(app: App): Canvas {
     }
 
     ctx.strokeStyle = p.accent;
+    const line = !state.tool && held?.line;
+    if (line) {
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 3.5 * mpp;
+      ctx.stroke(toPath2D(commands([line])));
+    }
     if (state.snap?.guide) {
       ctx.lineWidth = mpp;
       dashed(toPath2D(commands([state.snap.guide])));
@@ -331,12 +339,12 @@ export function createCanvas(app: App): Canvas {
       ctx.setLineDash([]);
     }
     if (!state.tool && selection.length <= 50) {
-      ctx.fillStyle = p.handle;
       ctx.lineWidth = 1.5;
       for (const id of selection) {
         if (!entries.has(id)) continue;
         for (const h of app.derive.of(id)?.built.handles ?? []) {
-          const x = X(h.at[0]), y = Y(h.at[1]), r = h.kind === 'edge' ? 3.5 : 4.5;
+          const x = X(h.at[0]), y = Y(h.at[1]), on = held?.what === 'node' && held.at[0] === h.at[0] && held.at[1] === h.at[1], r = on ? 6.5 : h.kind === 'edge' ? 3.5 : 4.5;
+          ctx.fillStyle = on ? p.accent : p.handle;
           ctx.beginPath();
           if (h.kind === 'middle') ctx.arc(x, y, r, 0, Math.PI * 2);
           else ctx.rect(x - r, y - r, r * 2, r * 2);
@@ -480,6 +488,7 @@ export function createCanvas(app: App): Canvas {
       ask();
     },
     repaintLive() { liveDue = true; ask(); },
+    grip(g) { if (g?.id !== held?.id || g?.part !== held?.part || g?.what !== held?.what) { held = g; liveDue = true; ask(); } },
     hover(id) { if (id !== hovered) { hovered = id; liveDue = true; ask(); } },
   };
 }

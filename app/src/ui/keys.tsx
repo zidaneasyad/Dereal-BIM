@@ -1,5 +1,6 @@
 import { look, newProject, openFile, openLayers, saveFile } from './docks';
-import { app, fold, gear, goBack, has, leave, live, menu, palette, selected, session, step, toolId, viewName, walk } from './state';
+import { app, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId, viewName, walk } from './state';
+import { nextAction } from './palette';
 import { dropBox, fit, nextUnder, pan } from './stage';
 import { allItems, flip, regroup, remove, use } from './tools';
 
@@ -52,7 +53,6 @@ function back() {
   else if (dropBox()) return;
   else if (gear.value) gear.value = false;
   else if (toolId.value) app.tools.key('Escape');
-  else if (palette.value) palette.value = null;
   else session.select([], 'replace');
 }
 
@@ -76,6 +76,7 @@ export function listen() {
     const control = document.activeElement?.tagName === 'BUTTON';
     if (toolId.value && !e.ctrlKey && !e.altKey) {
       const typing = app.tools.state.value.tracker.some((f) => f.typing);
+      if (name === 'F' && nextAction()) return no();
       // While a number is being typed, m and c are units, not tools.
       if (/^[\d.,+\-*/]$/.test(e.key) || (typing && /^[cm]$/i.test(e.key)) || k === 'Tab' || k === 'Backspace' || (!control && (k === 'Enter' || k === 'Space'))) {
         no();

@@ -1,0 +1,111 @@
+import { computed } from '@preact/signals';
+import { useLayoutEffect, useRef } from 'preact/hooks';
+import type { ElementRecord, Grip } from '../contracts';
+import { spotOf } from '../core/edit/stretch';
+import { Icon } from './icons';
+import { mouse, screenOf, seat } from './stage';
+import { app, call, has, human, live, onSheet, palette, run, session, size } from './state';
+import { allItems, quickCommands, runQuick, stop, takeUp, wayOf } from './tools';
+
+/** One icon. tool: goes on from the clicked spot. once: done at once, so stepping through with F passes it by. */
+interface Action { readonly name: string; readonly icon: string; readonly tool?: string; readonly keep?: true; readonly once?: true; run?(): void }
+
+const MOVE: Action = { name: 'Move', icon: 'move', tool: 'edit.move' }, COPY: Action = { name: 'Copy', icon: 'copy', tool: 'edit.move', keep: true };
+const CURVE: Action = { name: 'Curve this side', icon: 'arcm', tool: 'edit.curveEdge.curve' };
+const AREA: readonly Action[] = [{ name: 'Add an area', icon: 'plusarea', tool: 'edit.addArea' }, { name: 'Take away an area', icon: 'minusarea', tool: 'edit.cutArea' }];
+const QUICK: Record<string, readonly [string, string]> = { 'wall.reverse': ['Swap outside and inside', 'flip'], 'door.centre': ['Centre between the walls', 'onlines'], 'window.centre': ['Centre between the walls', 'onlines'], 'opening.centre': ['Centre between the walls', 'onlines'],
+  'door.flip': ['Flip side', 'flip'], 'door.hinge': ['Swap hinge', 'mirror'], 'window.flip': ['Flip side', 'flip'], 'window.hinge': ['Swap hinge', 'mirror'],
+  'slab.attach': ['Follow the walls of this room', 'lock'], 'slab.detach': ['Let go of the walls', 'unlock'] };
+
+const specOf = (a: Action) => app.toolSpecs.find((t) => t.id === a.tool) ?? allItems().filter((i) => i.id === a.tool).map(wayOf)[0];
+
+/** Join or leave apart, at an end that meets something. */
+function jointHere(el: ElementRecord, i: 0 | 1, met: boolean): Action[] {
+  const cmd = `${el.k}.jointOverride`, apart = has(cmd) && (app.resolve(el).set.joint as readonly string[])[i] === 'apart';
+  return apart || (met && has(cmd)) ? [{ name: apart ? 'Join' : 'Leave apart', icon: apart ? 'corner' : 'split', run: () => { run(call(cmd, { el: el.id, end: i ? 'end' : 'start', do: apart ? 'auto' : 'apart' })); } }] : [];
+}
+/** What this spot allows. The first one runs at once. */
+export function actionsAt(g: Grip): readonly Action[] {
+  const el = app.store.element(g.id);
+  if (!el) return [];
+  const { base } = el.shape, area = base === 'area', rule = app.host.modules.get(el.k)?.shapeRule;
+  if (g.what === 'node') {
+    const spot = spotOf(el, g.part), i = spot?.at === 'end' ? spot.i : null;
+    const met = i !== null && !!app.derive.of(el.id)?.joined?.slices.some((s) => s.ends[i].joint !== 'free');
+    return [{ name: 'Move this node', icon: 'node', tool: 'edit.stretch' },
+      ...(i === null || met ? [{ name: 'Round', icon: 'round', tool: 'edit.roundCorner' }, { name: 'Chamfer', icon: 'chamfer', tool: 'edit.chamferCorner' }, { name: 'Remove this node', icon: 'nodeout', tool: 'edit.removeCorner', once: true as const }] : []),
+      ...(i === null ? [] : jointHere(el, i, met))];
+  }
+  if (g.what === 'side') {
+    const push: Action = { name: 'Push this side', icon: 'push', tool: 'edit.stretch' };
+    if (base === 'hole') return [push];
+    return [push, { name: 'Add a node here', icon: 'nodein', tool: 'edit.addCorner' }, ...(rule?.curved === false ? [] : [CURVE]), ...(g.line?.turn ? [{ name: 'Straighten this side', icon: 'line', tool: 'edit.curveEdge.straighten', once: true as const }] : []),
+      ...(area ? [{ name: 'Offset all sides', icon: 'offset', tool: 'edit.offset' }, ...AREA] : [MOVE, COPY])].filter(specOf);
+  }
+  return [
+    ...(base === 'hole' ? [{ name: 'Move along', icon: 'move', tool: 'edit.stretch' }, COPY] : [MOVE, COPY, { name: 'Rotate', icon: 'rotate', tool: 'edit.rotate' }, { name: 'Mirror', icon: 'mirror', tool: 'edit.mirror' }]),
+    ...(area ? AREA.filter(specOf) : []),
+    // What its own tool can do to an element that is there, such as cutting a hole in this floor.
+    ...allItems().flatMap((i) => (i.draws && i.id === el.k ? i.specs.filter((s) => s.steps[0]?.ask === 'element' && s.steps[0].only).map((s): Action => ({ name: human(s.mode ?? i.name), icon: 'opening', tool: s.id })) : [])),
+    ...quickCommands(el.k).filter((c) => c.name !== (app.resolve(el).set.followWalls === 'off' ? 'slab.detach' : 'slab.attach')).slice(0, 3).map((c): Action => ({ name: QUICK[c.name]?.[0] ?? human(c.name.replace(/^.*\./, '')), icon: QUICK[c.name]?.[1] ?? 'flip', run: () => runQuick(c.name, [el.id]) })),
+  ];
+}
+function act(a: Action, g: Grip) {
+  const spec = specOf(a);
+  if (a.run) { stop(); a.run(); }
+  else if (spec) takeUp(g, spec, a.name, !!a.keep);
+}
+/** A click on something selected acts at once. */
+export function begin(g: Grip) { const [first] = actionsAt(g); if (first) act(first, g); }
+
+const list = computed(() => (palette.value ? actionsAt(palette.value.grip) : []));
+/** F: the next action from the same spot. */
+export function nextAction(): boolean {
+  const p = palette.value, all = list.value.filter((a) => a.tool && !a.once);
+  if (!p) return false;
+  act(all[(all.findIndex((a) => a.name === p.now) + 1) % all.length]!, p.grip);
+  return true;
+}
+
+let el: HTMLElement | null = null, aside: Grip | null = null;
+/** Beside the spot, never straight left, right, above or below it, nor on the way a pushed side goes. */
+function place() {
+  const p = palette.value;
+  if (!el || !p) return;
+  const w = list.value.length * 31 + 9;
+  el.classList.toggle('aside', aside === p.grip);
+  // Once the pointer has gone further, it waits under the tools, out of the way.
+  if (aside === p.grip) return seat(el, w, 40, (size.value[0] - w) / 2, 0, 0, 0);
+  const [x, y] = screenOf(p.grip), l = p.grip.line, falls = !!l && (l.b[0] - l.a[0]) * (l.b[1] - l.a[1]) < 0;
+  seat(el, w, 40, x, y, 18, falls ? 22 : -62);
+}
+/** The bottom of the palette when it lies over this place, so the tracker can go under it. */
+export function under(x: number, y: number, w: number, h: number): number | null {
+  const r = palette.value && el?.isConnected ? el.getBoundingClientRect() : null;
+  return r && x < r.right + 6 && x + w > r.left - 6 && y < r.bottom + 6 && y + h > r.top - 6 ? r.bottom : null;
+}
+/** Crossed on the way to somewhere else, without a click: it was in the way. */
+const from = { far: 0 };
+function crossing(e: PointerEvent, leaves: boolean) {
+  const p = palette.value;
+  if (!p) return;
+  const [x, y] = screenOf(p.grip), far = Math.hypot(e.clientX - x, e.clientY - y);
+  if (!leaves) from.far = far;
+  else if (far > from.far + 20) { aside = p.grip; place(); }
+}
+/** The pointer moved while an action runs. */
+export function clearWay() {
+  const p = palette.value;
+  if (!p || !el || aside === p.grip) return;
+  const r = el.getBoundingClientRect(), [x, y] = screenOf(p.grip), far = 90;
+  if (mouse.x < Math.min(r.left, x) - far || mouse.x > Math.max(r.right, x) + far || mouse.y < Math.min(r.top, y) - far || mouse.y > Math.max(r.bottom, y) + far) { aside = p.grip; place(); }
+}
+export function Palette() {
+  const ref = useRef<HTMLDivElement>(null), p = palette.value;
+  if (p) live(session.view).value;
+  useLayoutEffect(() => { el = ref.current; place(); });
+  if (!p || onSheet.value) return null;
+  return <div ref={ref} id="pal" class="surface g2" role="toolbar" aria-label="Change here" onPointerEnter={(e) => crossing(e, false)} onPointerLeave={(e) => crossing(e, true)}>
+    {list.value.map((a) => <button key={a.name} class={a.name === p.now ? 'btn g2 lit' : 'btn g2'} aria-label={a.name} aria-pressed={a.name === p.now} data-tip={a.name} data-key={a.name === p.now ? 'F: next' : undefined} onClick={() => act(a, p.grip)}><Icon name={a.icon} /></button>)}
+  </div>;
+}

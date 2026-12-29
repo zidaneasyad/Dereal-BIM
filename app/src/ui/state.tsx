@@ -1,7 +1,7 @@
 import { batch, computed, effect, signal, Signal, type ReadonlySignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import type { App } from '../app-types';
-import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Id, LayerComboRecord, LayerRecord, Mm, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, ViewRecord, ViewState, Watchable } from '../contracts';
+import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Grip, Id, LayerComboRecord, LayerRecord, Mm, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, ViewRecord, ViewState, Watchable } from '../contracts';
 import { outer } from '../core/group';
 import { sum } from '../core/num';
 import { units } from '../core/units';
@@ -28,8 +28,8 @@ export const gear = signal(false);
 /** The one line that says why something didn't happen. */
 export const say = signal('');
 export const size = signal<readonly [w: number, h: number]>([innerWidth, innerHeight]);
-/** Where a selected element was clicked a second time, in plan mm. */
-export const palette = signal<{ readonly id: Id; readonly part?: string; readonly at: readonly [number, number] } | null>(null);
+/** Where a selected element was clicked a second time, and the action that runs from there. tool: its id. */
+export const palette = signal<{ readonly grip: Grip; readonly now: string; readonly tool: string } | null>(null);
 /** First corner of a box selection. */
 export const boxFrom = signal<readonly [number, number] | null>(null);
 /** The saved view that was opened last and is still on screen. */
@@ -187,6 +187,8 @@ export function start(a: App) {
   app = a;
   session = a.session as Session;
   a.store.onCommit((c) => batch(() => {
+    // A corner that was added, rounded or chamfered makes new pieces of what is selected; they belong to the selection too.
+    if (/Corner$/.test(palette.value?.tool ?? '')) session.select([...c.changes].flatMap(([id, x]) => (!x.before && a.store.element(id) ? [id] : [])), 'add');
     if (!stepping) { undoable.value++; redoable.value = 0; }
     const groupIn = (r?: AnyRecord) => (r as ElementRecord | undefined)?.group;
     if ([...c.changes.values()].some((x) => !x.after || groupIn(x.before) !== groupIn(x.after))) {
@@ -201,8 +203,7 @@ export function start(a: App) {
     root.dataset.size = setting('workspace.size');
     document.body.classList.toggle('v3', viewName.value !== 'plan' && !onSheet.value);
   });
-  // Stretching from a handle keeps the palette of that spot; any other start or end of a tool closes it.
-  let tool: string | null = null;
-  effect(() => { const now = toolId.value; if (!live(session.selection).value.length || (now !== tool && now !== 'edit.stretch')) palette.value = null; tool = now; });
+  // The palette lives as long as an action that was started from its spot.
+  effect(() => { if (palette.value && palette.value.tool !== toolId.value) palette.value = null; });
   if (!a.store.get(session.view.value.story) && stories.value[0]) session.setView({ story: stories.value[0].id });
 }

@@ -1,19 +1,20 @@
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { Box, Derived, ElementRecord, HitResult, Id, LayerRecord, MaterialRecord, ModelView, Pt, SceneApi, SceneLook, ToolInput, ToolSpec, TrackerField, ViewState } from '../contracts';
+import type { Box, Derived, Grip, Id, LayerRecord, MaterialRecord, ModelView, Pt, SceneApi, SceneLook, TrackerField, ViewState } from '../contracts';
 import { modelBox } from '../core/command/list';
 import { band } from '../core/geo/band';
 import { region } from '../core/geo/region';
 import { outer } from '../core/group';
 import { num } from '../core/num';
+import { gripAt } from '../core/tool/grip';
 import { createCanvas, type Canvas } from '../draw/canvas';
 import { createSheetCanvas } from '../sheet/canvas';
 import { paperSize } from '../sheet/paper';
 import { bands, sizes } from './docks';
-import { Icon } from './icons';
+import { begin, clearWay, under } from './palette';
 import { panelShown } from './panel';
-import { app, boxFrom, call, gear, group, has, human, inPlan, layers, leave, live, onSheet, palette, rev, run, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
-import { allItems, applyTo, itemOf, pickUp, focusWords, quickCommands, runQuick, stop, usable, use } from './tools';
+import { app, boxFrom, gear, human, inPlan, layers, leave, live, onSheet, rev, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
+import { applyTo, itemOf, pickUp, focusWords } from './tools';
 
 const rad = (d: number) => d * Math.PI / 180;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -40,7 +41,7 @@ function ground(px: number, py: number, v = session.view.value): Pt | null {
   }
   return [v.centre[0] + r[0] * x + f[0] * y, v.centre[1] + r[1] * x + f[1] * y];
 }
-const pixel = (p: Pt): readonly [number, number] => {
+export const pixel = (p: Pt): readonly [number, number] => {
   const v = session.view.value, [w, h] = size.value;
   return [w / 2 + (p[0] - v.centre[0]) / v.mmPerPixel, h / 2 - (p[1] - v.centre[1]) / v.mmPerPixel];
 };
@@ -145,7 +146,7 @@ function watch3d() {
 
 const geo = { ...band, ...region };
 const model = (): ModelView => ({ store: app.store, derive: app.derive, modules: app.host.modules, geo, num } as unknown as ModelView);
-const mouse = { x: 0, y: 0, over: false, tab: 0 };
+export const mouse = { x: 0, y: 0, over: false, tab: 0 };
 /** Handles show only on what is selected, so for anything else they come last: a click takes what is seen under it. */
 const hits = (p: Pt, among: 'all' | readonly Id[] = 'all') => {
   const list = app.hit.at(p, 8 * session.view.value.mmPerPixel, model(), among);
@@ -162,28 +163,12 @@ export function nextUnder(): boolean {
   session.select([ids[++mouse.tab % ids.length]!], 'replace');
   return true;
 }
-const tools = (first: (s: ToolSpec['steps'][number]) => boolean) => allItems().flatMap((i) => (i.draws || !usable(i) ? [] : i.specs.filter((s) => s.steps[0] && first(s.steps[0])).slice(0, 1).map((spec) => ({ item: i, spec }))));
-/** Starts a change that already knows the place that was clicked. */
-const withPart = (spec: ToolSpec, el: Id, part?: string): Partial<ToolInput> => ({ parts: { [spec.steps[0]!.key]: { el, ...(part && { part }) } } });
-
-function choose(hit: HitResult | undefined, shift: boolean, at: Pt | null) {
-  const now = session.selection.value;
-  if (hit && gear.value) gear.value = false;
-  if (shift) { if (hit) session.select([hit.id], 'toggle'); palette.value = null; return; }
-  if (!now.length) { if (hit) session.select([hit.id], 'replace'); return; }
-  // While something is selected everything else is locked: a click beside it only lets go.
-  if (!hit || !now.includes(hit.id)) return session.select([], 'replace');
-  session.point(hit.id);
-  if (!at || (now.length > 1 && !group.value)) return;
-  if (hit.what === 'handle') {
-    const t = tools(() => true).find((x) => x.item.id === 'edit.stretch');
-    if (t) {
-      use(t.item, t.spec, withPart(t.spec, hit.id, hit.part));
-      palette.value = { id: hit.id, at, part: hit.part! };
-      return;
-    }
-  }
-  palette.value = { id: hit.id, at, ...(hit.part && { part: hit.part }) };
+/** What a click here does: something with what is selected, or another element that it takes. */
+function aimAt(p: Pt, shift: boolean): { readonly grip?: Grip; readonly other?: Id } {
+  const now = session.selection.value, free = shift || !now.length, grip = free ? null : gripAt(p, 8 * session.view.value.mmPerPixel, model(), now);
+  // While something is selected everything else is locked. Suspending groups is for one member after another, so there the next one is one click away.
+  const top = free || (session.suspended.value && (!grip || grip.what === 'body')) ? hits(p)[0]?.id : undefined;
+  return top && (free || !now.includes(top)) ? { other: top } : grip ? { grip } : {};
 }
 
 // ───────────── mouse
@@ -202,7 +187,7 @@ function orbit(dx: number, dy: number, p: Pt): void {
   session.setView({ [key]: to, mmPerPixel, centre: [p[0] - b.r[0] * x - b.f[0] * y2, p[1] - b.r[1] * x - b.f[1] * y2] });
 }
 
-let swallow = false;
+let stage: HTMLElement | null = null, swallow = false;
 /** A click on the drawing that only closed a list does nothing else. */
 export const swallowNext = () => { swallow = true; };
 let middle = 0, held: { x: number; y: number; pivot: Pt | null } | null = null, last = { t: 0, x: 0, y: 0 };
@@ -229,8 +214,9 @@ function press(e: PointerEvent) {
   if (onSheet.value) { if (p) sheetCanvas?.press(p, twice); return; }
   if (toolId.value && p) { app.tools.move(p, { shift: e.shiftKey }); app.tools.click(); focusWords(); return; }
   if (viewName.value !== 'plan') {
-    const id = scene?.pick(e.clientX, e.clientY);
-    return choose(id ? { id, what: 'body', dist: 0 } : undefined, e.shiftKey, null);
+    const id = scene?.pick(e.clientX, e.clientY), now = session.selection.value;
+    if (gear.value) gear.value = false;
+    return session.select(id && (!now.length || e.shiftKey || session.suspended.value) ? [id] : [], e.shiftKey ? id ? 'toggle' : 'add' : 'replace');
   }
   if (!p) return;
   const from = boxFrom.value;
@@ -240,11 +226,13 @@ function press(e: PointerEvent) {
     batch(() => { boxFrom.value = null; session.select(ids, e.shiftKey ? 'add' : 'replace'); });
     return;
   }
-  const now = session.selection.value;
   if (e.altKey) { const h = hits(p)[0]; if (h) (e.ctrlKey ? applyTo : pickUp)(h.id); return; }
-  const h = hits(p, now.length && !e.shiftKey ? now : 'all')[0];
-  if (!h && (!now.length || e.shiftKey)) { boxFrom.value = p; return; }
-  choose(h, e.shiftKey, p);
+  const { grip, other } = aimAt(p, e.shiftKey);
+  if (gear.value && (grip || other)) gear.value = false;
+  if (grip) { session.point(grip.id); begin(grip); }
+  else if (other) session.select([other], e.shiftKey ? 'toggle' : 'replace');
+  else if (session.selection.value.length && !e.shiftKey) session.select([], 'replace');
+  else boxFrom.value = p;
 }
 function move(e: PointerEvent) {
   mouse.x = e.clientX; mouse.y = e.clientY; mouse.over = true;
@@ -264,14 +252,21 @@ function move(e: PointerEvent) {
     const p = ground(e.clientX, e.clientY);
     if (p) app.tools.move(p, { shift: e.shiftKey });
     seatTracker();
-    if (palette.value && farFromPalette()) palette.value = null;
+    clearWay();
   } else if (boxFrom.value) drawBox();
   hover(e.shiftKey);
 }
-/** Shows what a click would take. Nothing while something is selected, because then the rest is locked. */
+/** Shows what a click would do: which element it takes, or which node, side or body of the selection it acts on. */
 function hover(shift: boolean) {
-  const free = inPlan.value && mouse.over && !toolId.value && !boxFrom.value && (shift || !session.selection.value.length), p = free && ground(mouse.x, mouse.y);
-  canvas?.hover(p ? hits(p)[0]?.id ?? null : null);
+  const p = inPlan.value && mouse.over && !toolId.value && !boxFrom.value && ground(mouse.x, mouse.y), { grip = null, other = null } = p ? aimAt(p, shift) : {};
+  canvas?.hover(other);
+  canvas?.grip(grip);
+  if (stage) stage.dataset.grip = grip ? grip.line ? across(grip) : grip.what : '';
+}
+/** The arrow that points the way a side can go. */
+function across({ line }: Grip): string {
+  const { a, b } = line!, d = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI + 360) % 180;
+  return ['ns', 'nwse', 'ew', 'nesw'][Math.round(d / 45) % 4]!;
 }
 function release(e: PointerEvent) {
   held = null;
@@ -288,6 +283,7 @@ function wheel(e: WheelEvent) {
 export function Stage() {
   const base = useRef<HTMLCanvasElement>(null), top = useRef<HTMLCanvasElement>(null), solid = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    stage = box.current!;
     canvas = createCanvas(app);
     canvas.attach(base.current!, top.current!);
     sheetCanvas = createSheetCanvas(app, base.current!, top.current!);
@@ -302,6 +298,8 @@ export function Stage() {
     for (const k of ['keydown', 'keyup'] as const) addEventListener(k, (e) => { if (held && e.key === 'Shift') box.current!.classList.toggle('turn', turns(e)); });
     // A tool that starts, or a view that moves under a resting mouse, aims at where the mouse is now.
     effect(() => { live(session.view).value; if (toolId.value && inPlan.value && mouse.over && !held) { const p = ground(mouse.x, mouse.y); if (p) untracked(() => app.tools.move(p, { shift: false })); } });
+    // When an action ends, or the selection changes, the resting mouse shows what the next click does.
+    effect(() => { toolId.value; live(session.selection).value; live(session.suspended).value; rev.value; untracked(() => hover(false)); });
     // A layout opens fitted.
     effect(() => { if (onSheet.value) queueMicrotask(fit); });
   }, []);
@@ -314,17 +312,23 @@ export function Stage() {
 
 // ───────────── what floats by the pointer
 
+export const screenOf = (g: Grip) => pixel(g.at);
 /** Beside a point, on the other side when a dock, the panel or an edge is in the way. */
-function seat(el: HTMLElement, w: number, h: number, x: number, y: number, dx: number, dy: number) {
+export function seat(el: HTMLElement, w: number, h: number, x: number, y: number, dx: number, dy: number) {
   const [W, H] = size.value, side = panelShown.value || gear.value ? setting('workspace.panelSide') : null, strip = sizes.value.panel + 24;
   const l0 = side === 'left' ? strip : 8, r0 = (side === 'right' ? W - strip : W) - 8, t0 = bands.value.top, b0 = H - bands.value.bottom;
   let l = x + dx, t = y + dy;
   if (l + w > r0) l = x - Math.abs(dx) - w;
   if (t + h > b0) t = y - Math.abs(dy) - h;
+  else if (t < t0 && dy < 0) t = y - dy - h;
   el.style.transform = `translate(${Math.round(clamp(l, l0, Math.max(l0, r0 - w)))}px,${Math.round(clamp(t, t0, Math.max(t0, b0 - h)))}px)`;
 }
 const track: { el: HTMLElement | null; w: number; h: number } = { el: null, w: 0, h: 0 };
-const seatTracker = () => { if (track.el) seat(track.el, track.w, track.h, mouse.x, mouse.y, 18, 16); };
+function seatTracker() {
+  if (!track.el) return;
+  const low = under(mouse.x + 18, mouse.y + 16, track.w, track.h);
+  seat(track.el, track.w, track.h, mouse.x, mouse.y, 18, low === null ? 16 : low + 8 - mouse.y);
+}
 
 const number = (f: TrackerField, v: number) => (f === 'angle' ? `${showDeg(Math.round(v * 10) / 10)}°` : f === 'count' ? String(Math.round(v)) : show(v));
 /** Shows what the runner knows. Digits reach the runner from anywhere, so nothing has to be clicked here, and it never catches a click. */
@@ -361,46 +365,5 @@ export function SelectBox() {
   return from && inPlan.value ? <div id="box" ref={(e) => { boxEl = e; }} /> : null;
 }
 
-const QUICK: Record<string, readonly [string, string]> = { 'wall.reverse': ['Swap outside and inside', 'flip'], 'door.centre': ['Centre between the walls', 'onlines'], 'window.centre': ['Centre between the walls', 'onlines'], 'opening.centre': ['Centre between the walls', 'onlines'],
-  'door.flip': ['Flip side', 'flip'], 'door.hinge': ['Swap hinge', 'mirror'], 'window.flip': ['Flip side', 'flip'], 'window.hinge': ['Swap hinge', 'mirror'],
-  'slab.attach': ['Follow the walls of this room', 'lock'], 'slab.detach': ['Let go of the walls', 'unlock'] };
-/** Join or leave apart, at an end that meets something. */
-function jointHere(el: ElementRecord, part: string) {
-  const i = part === 'end.start' ? 0 : 1, cmd = `${el.k}.jointOverride`;
-  if (!has(cmd)) return [];
-  const apart = (app.resolve(el).set.joint as readonly string[])[i] === 'apart', met = app.derive.of(el.id)?.joined?.slices.some((s) => s.ends[i].joint !== 'free');
-  return apart || met ? [{ name: apart ? 'Join' : 'Leave apart', icon: apart ? 'corner' : 'split', run: () => { run(call(cmd, { el: el.id, end: i ? 'end' : 'start', do: apart ? 'auto' : 'apart' })); } }] : [];
-}
-/** Only what this spot allows, six at most. */
-const spot = computed(() => {
-  const p = palette.value, el = p && app.store.element(p.id);
-  if (!p || !el) return [];
-  const kind = p.part && app.derive.of(p.id)?.built.handles.find((h) => h.name === p.part)?.kind;
-  const what = kind === 'end' || kind === 'corner' ? kind : p.part ? 'edge' : null;
-  const changes = tools((s) => (!s.only?.base || s.only.base.includes(el.shape.base)) && (s.ask === 'part' || s.ask === 'element') && (s.only?.part ? s.only.part === what || (s.only.part === 'end' && what === 'corner') : s.ask === 'element' && what !== 'end' && what !== 'corner'));
-  return [
-    ...(kind === 'end' ? jointHere(el, p.part!) : []),
-    ...quickCommands(el.k).filter((c) => c.name !== (app.resolve(el).set.followWalls === 'off' ? 'slab.detach' : 'slab.attach')).slice(0, 3).map((c) => ({ name: QUICK[c.name]?.[0] ?? human(c.name.replace(/^.*\./, '')), icon: QUICK[c.name]?.[1] ?? 'flip', run: () => runQuick(c.name, [el.id]) })),
-    // What its own tool can do to an element that is there, such as cutting a hole in this floor.
-    ...allItems().flatMap((i) => (i.draws && i.id === el.k ? i.specs.filter((s) => s.steps[0]?.ask === 'element' && s.steps[0].only).map((spec) => ({ name: human(spec.mode ?? i.name), icon: 'opening', run: () => use(i, spec, withPart(spec, el.id)) })) : [])),
-    ...changes.map(({ item, spec }) => ({ name: item.name, icon: item.icon, run: () => use(item, spec, withPart(spec, el.id, p.part)) })),
-  ].slice(0, 6);
-});
-let palEl: { readonly current: HTMLElement | null } | null = null;
-/** While stretching: the pointer has clearly left both the handle and the palette beside it. */
-function farFromPalette(): boolean {
-  const r = palEl?.current?.getBoundingClientRect(), [x, y] = pixel(palette.value!.at);
-  return !!r && (mouse.x < Math.min(r.left, x) - 24 || mouse.x > Math.max(r.right, x) + 24 || mouse.y < Math.min(r.top, y) - 24 || mouse.y > Math.max(r.bottom, y) + 24);
-}
-export function Palette() {
-  const ref = useRef<HTMLDivElement>(null), p = palette.value, list = spot.value;
-  if (p) live(session.view).value;
-  useLayoutEffect(() => { if (ref.current && p) { const [x, y] = pixel(p.at); seat(ref.current, list.length * 31 + 9, 40, x, y, 16, toolId.value ? -60 : -19); } });
-  palEl = ref;
-  if (!p || !list.length || !inPlan.value || (toolId.value && toolId.value !== 'edit.stretch')) return null;
-  return <div ref={ref} id="pal" class="surface g2" role="toolbar" aria-label="Change here">
-    {list.map((b) => <button key={b.name} class="btn g2" aria-label={b.name} data-tip={b.name} onClick={() => { palette.value = null; stop(); b.run(); }}><Icon name={b.icon} /></button>)}
-  </div>;
-}
 /** Esc: a box that was started is dropped. */
 export const dropBox = () => { const on = !!boxFrom.value; boxFrom.value = null; return on; };
