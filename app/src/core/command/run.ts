@@ -88,6 +88,26 @@ function resolveArgs(spec: CommandSpec, given: { readonly [k: string]: ArgValue 
     args[d.name] = r.value;
   }
   if (spec.scope !== 'model') return { args };
+  // Resolve WhichSide / WhichEnd values inside set (e.g. side: { toward: "KM" }, hinge: { near: "axis 3" }).
+  const target: PartRef | undefined = args.host ?? args.el ?? args.els?.[0] ?? args.part;
+  if (args.set && typeof args.set === 'object' && target) {
+    const kind = look.store.element(target.el)?.k ?? spec.name.split('.')[0]!;
+    const mod = look.modules.get(spec.name.endsWith('.place') ? spec.name.split('.')[0]! : kind);
+    if (mod) {
+      const next: Record<string, any> = { ...args.set };
+      for (const d of mod.settings) {
+        const sv = next[d.key];
+        if (sv === undefined || sv === null) continue;
+        if (d.type === 'side') { const r = where.side(sv, target, look); if (!r.ok) return { refused: r.why, say: r.say, candidates: r.candidates }; next[d.key] = r.value; }
+        if (d.type === 'end') { const r = where.end(sv, target, look); if (!r.ok) return { refused: r.why, say: r.say, candidates: r.candidates }; next[d.key] = r.value; }
+      }
+      args.set = next;
+    }
+  }
+  if (args.outside && typeof args.outside === 'object') {
+    const k = 'toward' in args.outside ? 'toward' : 'away' in args.outside ? 'away' : null;
+    if (k && !isPt(args.outside[k])) { const r = where.point(args.outside[k], look); if (!r.ok) return { refused: r.why, say: r.say, candidates: r.candidates }; args.outside = { [k]: r.value }; }
+  }
   // The elements that would change: right shape, open layer, module present.
   const refs: PartRef[] = [args.els, args.el, args.part].flat().filter(Boolean);
   for (const id of new Set(refs.map(r => r.el))) {

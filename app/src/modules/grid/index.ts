@@ -158,5 +158,18 @@ const spec: ModuleSpec = {
       },
     },
   ],
+  words: [{
+    example: 'axis 3',
+    match(text, own) {
+      const q = text.trim().toLowerCase().replace(/^(?:axis|as|grid)\s+/, '');
+      if (!q) return [];
+      return own.flatMap(({ el }) => {
+        const name = String(el.set.name ?? el.label ?? '');
+        if (name.toLowerCase() !== q) return [];
+        const pts = (el.shape as { pts: readonly Pt[] }).pts;
+        return [{ ref: el.id, short: `Axis ${name}`, at: [(pts[0]![0] + pts[1]![0]) / 2, (pts[0]![1] + pts[1]![1]) / 2] }];
+      });
+    },
+  }],
 };
 export default spec;
