@@ -8,6 +8,7 @@ import { elementsOf, gap, layerOf, nameOf, no, piecesOf, show, valueOf } from '.
 import { band } from '../../core/geo/band';
 import { boxOf, centroid, region } from '../../core/geo/region';
 import { ensureDefaults } from '../../library/start';
+import { storyAbove } from '../../core/stories';
 import { layout, type Layout, loopFrom } from './layout';
 import { planOf } from './plan';
 import { landing, solidsOf, volumeOf } from './solids';
@@ -41,8 +42,10 @@ const settings: readonly SettingDef[] = [
   { key: 'text', type: 'choice', choices: ['steps, size, 2R+T', 'steps, size', 'steps', 'none'], initial: 'steps, size, 2R+T', group: 'look' },
   { key: 'numbers', type: 'yes-no', initial: false, group: 'look' },
 ];
+/** Height from this story to the next one above it, or the story's own height. */
+const storyHeight = (ask: Ask) => (ask.storyAbove ? ask.storyAbove.level - ask.story.level : ask.story.height);
 /** Where the steps are. */
-const layoutOf = (el: ResolvedElement, story: StoryRecord) => layout(el.shape as PathShape, el.set, story.height);
+const layoutOf = (el: ResolvedElement, ask: Ask) => layout(el.shape as PathShape, el.set, storyHeight(ask));
 const outline = (l: Layout) => [...l.flights.flatMap(f => [-l.half, l.half].map(t => ({ a: l.at(f.leg, f.s0, t), b: l.at(f.leg, f.s1, t), turn: 0 }))), ...l.turns.flatMap(landing)];
 
 /** Above every step and landing: the room a head needs. Between two flights side by side the floor opens too. */
@@ -94,14 +97,14 @@ const spec: ModuleSpec = {
   kind: KIND, version: 1, api: 1, base: 'path', shapeRule: { segments: 'many' }, idPrefix: 'st', labelPrefix: 'T', defaultLayer: 'l-tangga',
   offers: ['axis', 'volume', 'pierces'], settings,
   place(el, ask) {
-    const l = layoutOf(el, ask.story), base = el.set.base as number;
+    const l = layoutOf(el, ask), base = ask.story.level + (el.set.base as number);
     return {
       box: boxOf(outline(l)), z: [base, base + l.height],
       offers: { axis: { pieces: piecesOf({ pts: l.walk }, false), z: l.z.map(z => base + z) }, pierces: el.set.opensFloor ? freeRoom(l, base, el.set.headroom as number) : [] },
     };
   },
   build(el, placed, _joined, ask) {
-    const l = layoutOf(el, ask.story), set = el.set, base = set.base as number, over = near(base, placed.box, ask), volume = solidsOf(l, set, base, arrivesUnder(l, base + l.height, over)), pts = (el.shape as PathShape).pts, line = piecesOf({ pts }, false), n = line.length;
+    const l = layoutOf(el, ask), set = el.set, base = ask.story.level + (set.base as number), over = near(base, placed.box, ask), volume = solidsOf(l, set, base, arrivesUnder(l, base + l.height, over)), pts = (el.shape as PathShape).pts, line = piecesOf({ pts }, false), n = line.length;
     const warn = (name: string, say: string): Issue => ({ code: `stair:${name}`, level: 'warning', els: [el.id], at: l.walk[0]!, say }), head = headOver(l, base, set.headroom as number, over);
     const mats = new Map<string, number>();
     for (const s of volume) mats.set(s.mat, (mats.get(s.mat) ?? 0) + volumeOf(s as Prism));
@@ -124,7 +127,7 @@ const spec: ModuleSpec = {
       ],
     };
   },
-  plan: (el, _placed, _joined, cut, ask) => planOf(layoutOf(el, ask.story), el.set, cut.z - ask.story.level - (el.set.base as number)),
+  plan: (el, _placed, _joined, cut, ask) => planOf(layoutOf(el, ask), el.set, cut.z - ask.story.level - (el.set.base as number)),
   /** With a fixed tread the steps decide where the stair ends, so its drawn line ends there too. */
   follow(tx, look, changed) {
     const all = [...changed.values()].some(c => { const r = c.after ?? c.before; return r?.k === 'story' || r?.k === 'defaults'; });
@@ -132,7 +135,8 @@ const spec: ModuleSpec = {
       if (el.k !== KIND || !(all || changed.has(el.id)) || layerOf(el, look.store, look.modules)?.locked) continue;
       const set = Object.fromEntries(settings.map(d => [d.key, valueOf(tx, el, d)])), old = (el.shape as PathShape).pts;
       if (set.fit !== 'keep tread') continue;
-      const { pts } = layout(el.shape as PathShape, set, (look.store.get(el.story) as StoryRecord | undefined)?.height ?? 3500);
+      const s = look.store.get(el.story) as StoryRecord | undefined, up = storyAbove(look.store, el.story);
+      const { pts } = layout(el.shape as PathShape, set, up && s ? up.level - s.level : s?.height ?? 3500);
       if (pts.some((p, i) => gap(p, old[i]!) > 0.2)) tx.patchShape(el.id, { pts });
     }
   },

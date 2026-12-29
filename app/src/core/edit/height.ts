@@ -1,5 +1,5 @@
 /** Heights of single points on a path: slopes, braces, gutters and pipes. */
-import type { ElementRecord, Mm, ModelView, PathShape } from '../../contracts';
+import type { ElementRecord, Mm, ModelView, PathShape, StoryRecord } from '../../contracts';
 import { model } from '../command/list';
 import { flat, spotOf } from './stretch';
 import { nameOf, no } from './transform';
@@ -7,7 +7,9 @@ import { nameOf, no } from './transform';
 /** The height of every point above the story, also when the path is level. Null when its points have no height of their own. */
 export function heightsOf(look: ModelView, el: ElementRecord): readonly Mm[] | null {
   if (el.shape.base !== 'path' || !look.modules.get(el.k)?.shapeRule.heights) return null;
-  return el.shape.heights ?? look.derive.of(el.id)?.placed.offers.axis?.z.slice() ?? null;
+  if (el.shape.heights) return el.shape.heights;
+  const lvl = (look.store.get(el.story) as StoryRecord | undefined)?.level ?? 0;
+  return look.derive.of(el.id)?.placed.offers.axis?.z.map(z => z - lvl) ?? null;
 }
 export const heightCommands = [
   model('edit.pointHeight', 'part:part z:mm', (tx, a, look) => {

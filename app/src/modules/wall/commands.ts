@@ -5,6 +5,7 @@ import { gap, nameOf, no, piecesOf, pointsAway, valueOf } from '../../core/edit/
 import { band } from '../../core/geo/band';
 import { isPt } from '../../core/where';
 import { ensureDefaults } from '../../library/start';
+import { storyAbove } from '../../core/stories';
 
 const KIND: Kind = 'wall';
 type Set = Record<string, any>;
@@ -52,11 +53,13 @@ export const commands: readonly CommandSpec[] = [
     if (o != null && o !== 'left' && o !== 'right' && !isPt(o.toward ?? o.away)) return no('bad-argument', 'outside is "left", "right", {"toward": [x, y]} or {"away": [x, y]}.');
     ensureDefaults(tx, spec);
     const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
+    const autoLink = set.linkTop === undefined && set.height === undefined && !!story && !!storyAbove(look.store, story);
+    const wallSet = autoLink ? { ...set, linkTop: true } : set;
     for (const p of pieces) {
-      const flip = o == null ? set.flip : o === 'right' || (typeof o === 'object' && (band.st(p, o.toward ?? o.away)[1] < 0) === !!o.toward);
+      const flip = o == null ? wallSet.flip : o === 'right' || (typeof o === 'object' && (band.st(p, o.toward ?? o.away)[1] < 0) === !!o.toward);
       tx.add({
         k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), ...(type && { type }),
-        shape: { base: 'path', pts: [p.a, p.b], ...(p.turn && { turns: [p.turn] }) }, set: { ...set, ...(flip !== undefined && { flip }) },
+        shape: { base: 'path', pts: [p.a, p.b], ...(p.turn && { turns: [p.turn] }) }, set: { ...wallSet, ...(flip !== undefined && { flip }) },
       });
     }
   }),

@@ -156,8 +156,8 @@ const spec: ModuleSpec = {
     };
   },
 
-  plan(el, placed) {
-    const v = values(el), { roof } = placed as Solved, above = v.showAs === 'above', holes = ((el.shape as AreaShape).holes ?? []).map(loopsOf), pen = above ? 'above' : 'edge', over = above ? {} : { over: true as const };
+  plan(el, placed, _joined, cut) {
+    const v = values(el), { roof } = placed as Solved, above = cut.mode === 'top' ? false : cut.otherStory ? true : v.showAs === 'above', holes = ((el.shape as AreaShape).holes ?? []).map(loopsOf), pen = above ? 'above' : 'edge', over = above ? {} : { over: true as const };
     if (!roof) return [{ t: 'line', pieces: piecesOf(outlineOf(el), true), pen: 'problem' }];
     const line = (pieces: readonly Piece[]): PlanItem => ({ t: 'line', pieces, pen, ...over });
     const out: PlanItem[] = [line(roof.outline), ...holes.map(line), ...roof.lines.filter(l => l.kind !== 'eaves' && l.kind !== 'gable').map(l => line([l.piece]))];
@@ -219,7 +219,7 @@ const spec: ModuleSpec = {
       if (!tx.get(TILES)) tx.put({ k: 'composite', id: TILES, name: 'Atap genteng', for: [KIND], skins: [{ mat: 'm-genteng', t: 40, role: 'finish' }, { mat: 'm-reng', t: 30, role: 'other' }, { mat: 'm-kayu', t: 70, role: 'core' }] });
       ensureDefaults(tx, spec);
       const story = (a.story ? look.store.get(a.story) : [...look.store.project.records.values()].find(r => r.k === 'story')) as StoryRecord;
-      const eaves = set.eaves ?? (story.height || undefined);
+      const eaves = set.eaves ?? (story.type === 'roof' ? 0 : story.height || undefined);
       tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story: story.id, ...(a.layer && { layer: a.layer }), ...(a.type && { type: a.type }), shape: { base: 'area', outline: { pts } }, set: { ...set, ...(eaves !== undefined && { eaves }) } });
     }),
     model('roof.edge', 'part:part slope?:yes-no gable?:yes-no pitch?:deg overhang?:mm', (tx, a, look) => {

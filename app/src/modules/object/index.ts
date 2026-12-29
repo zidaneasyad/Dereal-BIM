@@ -1,5 +1,5 @@
 /** Object: a block of furniture or sanitary ware. Its shape point is its middle; angle is where its front faces. */
-import type { LayerRecord, Loop, ModelView, ModuleSpec, Piece, PlanItem, Pt, ResolvedElement, Solid } from '../../contracts';
+import type { LayerRecord, Loop, ModelView, ModuleSpec, Piece, PlanItem, Pt, ResolvedElement, Solid, StoryRecord } from '../../contracts';
 import { checkSet, model } from '../../core/command/list';
 import { no, piecesOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
@@ -52,11 +52,12 @@ function shapeOf(el: ResolvedElement) {
 
 /** The nearest wall face within reach of p: the block's middle and angle with its back on that face. */
 function against(look: ModelView, p: Pt, depth: number, story: string | undefined): { at: Pt; angle: number } | null {
+  const s = story ? look.store.get(story) : undefined, lvl = s?.k === 'story' ? (s as StoryRecord).level : 0;
   let best: { at: Pt; angle: number } | null = null, near = Infinity;
   for (const r of look.store.project.records.values()) {
     if (!('shape' in r) || r.k === KIND || r.story !== story) continue;
     for (const f of look.derive.of(r.id)?.built.offers.faces ?? []) {
-      if (f.z[1] <= 0 || f.z[0] >= 500) continue;
+      if (f.z[1] <= lvl || f.z[0] >= lvl + 500) continue;
       const [s, t] = band.st(f.line, p), side = f.open === 'left' ? 1 : -1, out = t * side;
       if (s < 0 || s > band.length(f.line) || out < -INSIDE || out > depth / 2 + REACH || Math.abs(out) >= near) continue;
       const u = band.directionAt(f.line, s);
@@ -78,13 +79,13 @@ const spec: ModuleSpec = {
     { key: 'flip', type: 'yes-no', initial: false, group: 'position' },
     { key: 'offset', type: 'mm', initial: 0, min: -3000, max: 30000, group: 'position' },
   ],
-  place(el) {
-    const g = shapeOf(el);
-    return { box: boxOf(g.outline), z: [g.offset, g.offset + g.height], offers: { footprint: { region: [g.outline], z: g.offset } } };
+  place(el, ask) {
+    const g = shapeOf(el), z0 = ask.story.level + g.offset;
+    return { box: boxOf(g.outline), z: [z0, z0 + g.height], offers: { footprint: { region: [g.outline], z: z0 } } };
   },
-  build(el, placed) {
-    const g = shapeOf(el), mat = g.block.ceramic ? 'm-keramik' : 'm-kayu';
-    const volume: Solid[] = g.parts.flatMap(p => p.z1 === undefined || !p.white ? [] : [{ solid: 'prism', region: [p.loop], z: [g.offset + p.z0, g.offset + p.z1], mat }]);
+  build(el, placed, _joined, ask) {
+    const g = shapeOf(el), z0 = ask.story.level + g.offset, mat = g.block.ceramic ? 'm-keramik' : 'm-kayu';
+    const volume: Solid[] = g.parts.flatMap(p => p.z1 === undefined || !p.white ? [] : [{ solid: 'prism', region: [p.loop], z: [z0 + p.z0, z0 + p.z1], mat }]);
     const corners = g.corners.map((at, i) => ({ name: `corner.${i}`, at }));
     return {
       offers: { ...placed.offers, volume },
@@ -94,8 +95,8 @@ const spec: ModuleSpec = {
       issues: [],
     };
   },
-  plan(el, _placed, _joined, cut) {
-    const g = shapeOf(el), above = g.offset > cut.z, mat = g.block.ceramic ? 'm-keramik' : 'm-kayu';
+  plan(el, _placed, _joined, cut, ask) {
+    const g = shapeOf(el), above = ask.story.level + g.offset > cut.z, mat = g.block.ceramic ? 'm-keramik' : 'm-kayu';
     const lines: PlanItem[] = g.parts.map((p, i) => ({ t: 'line', pieces: p.loop, pen: above ? 'above' : i ? 'skin' : 'edge', over: true }));
     // "over" is the only way the white also hides floor pattern lines.
     const white: PlanItem[] = above ? [] : g.parts.flatMap(p => p.white ? [{ t: 'fill', fill: 'white', mat, region: [p.white], over: true }] : []);

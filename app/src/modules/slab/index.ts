@@ -1,8 +1,9 @@
 /** Slab: a floor with a thickness. Its top is at `level` above the story. */
 import { cutsFor } from '../../abilities/pierces';
 import '../../abilities/section';
-import type { AreaShape, Ask, CompositeRecord, ElementRecord, Id, LayerRecord, Loop, ModelView, ModuleSpec, PartRef, Piece, PlanItem, Pt, Region, Ring, ToolInput, ToolSpec, ZRange } from '../../contracts';
+import type { AreaShape, Ask, CompositeRecord, ElementRecord, Id, LayerRecord, Loop, ModelView, ModuleSpec, PartRef, Piece, PlanItem, Pt, Region, Ring, StoryRecord, ToolInput, ToolSpec, ZRange } from '../../contracts';
 import { checkSet, checkType, model } from '../../core/command/list';
+import { cutOfStory } from '../../core/stories';
 import { areaSpots } from '../../core/edit/stretch';
 import { elementsOf, gap, layerOf, nameOf, no, piecesOf, valueOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
@@ -36,6 +37,7 @@ const thickness = (set: Record<string, unknown>, c: CompositeRecord | null) => (
 const CUT = 1100;
 /** The outline of the closed room around the first of these places that has one. */
 function roomAround(look: ModelView, story: Id | undefined, places: readonly Pt[], near: Ring | null, to: Edge): Ring | null {
+  const rec = story ? look.store.get(story) : undefined, cutZ = rec?.k === 'story' ? cutOfStory(rec as StoryRecord).z : CUT;
   const walls: Beside[] = [], lines: Piece[] = [], box = near && boxOf(piecesOf(near, true));
   for (const el of elementsOf(look.store)) {
     if (el.story !== story || el.shape.base !== 'path') continue;
@@ -44,7 +46,7 @@ function roomAround(look: ModelView, story: Id | undefined, places: readonly Pt[
     if (!d && box && look.modules.get(el.k)?.joins && boxesTouch(box, boxOf(piecesOf(el.shape, false)))) return null;
     lines.push(...(d?.placed.offers.divides ?? d?.built.offers.divides ?? []));
     if (!layers) continue;
-    const faces = (d!.built.offers.faces ?? []).filter(f => f.z[0] <= CUT && f.z[1] >= CUT).map(f => f.line), core = layers.filter(l => l.core);
+    const faces = (d!.built.offers.faces ?? []).filter(f => f.z[0] <= cutZ && f.z[1] >= cutZ).map(f => f.line), core = layers.filter(l => l.core);
     if (!faces.length) continue;
     lines.push(...faces);
     walls.push({ axis: d!.placed.strip!.axis, face: [layers[0]!.t0, layers.at(-1)!.t1], core: [core[0]!.t0, core.at(-1)!.t1] });
@@ -129,7 +131,7 @@ const spec: ModuleSpec = {
     { key: 'pattern', type: 'choice', choices: ['none', '600', '400', '300'], initial: 'none', group: 'look' },
   ],
   place(el, ask) {
-    const top = el.set.level as number, z = [top - thickness(el.set, el.type ? ask.composite(el.type) : null), top] as const;
+    const top = ask.story.level + (el.set.level as number), z = [top - thickness(el.set, el.type ? ask.composite(el.type) : null), top] as const;
     return { box: boxOf(regionOf(el.shape)[0]!), z, offers: {} };
   },
   build(el, placed, _joined, ask) {
@@ -150,6 +152,7 @@ const spec: ModuleSpec = {
   },
   plan(el, placed, _joined, cut, ask) {
     const region = regionOf(el.shape), open = openAt(region, placed.z, ask), [bottom, top] = placed.z, mat = (el.type && ask.composite(el.type)?.skins[0]?.mat) || 'm-beton';
+    if (cut.otherStory && top <= cut.z && cut.mode !== 'down') return [];
     const lines = (pen: 'edge' | 'above'): PlanItem[] => open.flat().map(l => ({ t: 'line', pieces: l, pen }));
     if (bottom >= cut.z) return lines('above');
     const out: PlanItem[] = [...open.map(region => ({ t: 'fill' as const, fill: top > cut.z ? 'cut' as const : 'surface' as const, mat, region })), ...lines('edge')];

@@ -7,15 +7,16 @@ import { no, piecesOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
 import { loopArea } from '../../core/geo/region';
 import { roomAt } from '../../core/geo/room';
+import { cutOfStory } from '../../core/stories';
 import { ensureDefaults } from '../../library/start';
 
 const KIND = 'zone';
-const REACH = 60000, CUT = 1100;
+const REACH = 60000;
 
 function around(p: Pt, ask: Ask): Region | null {
-  const box = [p[0] - REACH, p[1] - REACH, p[0] + REACH, p[1] + REACH] as const;
+  const box = [p[0] - REACH, p[1] - REACH, p[0] + REACH, p[1] + REACH] as const, cutZ = cutOfStory(ask.story).z;
   // Only faces that are cut at plan height close a room; the edges of a floor don't.
-  const lines = ask.around(box, 'faces').flatMap(x => x.value.filter(f => f.z[0] <= CUT && f.z[1] >= CUT).map(f => f.line));
+  const lines = ask.around(box, 'faces').flatMap(x => x.value.filter(f => f.z[0] <= cutZ && f.z[1] >= cutZ).map(f => f.line));
   return roomAt([...lines, ...ask.around(box, 'divides').flatMap(x => x.value)], p);
 }
 const areaOf = (r: Region) => r.reduce((n, l) => n + loopArea(l), 0) / 1e6;
@@ -34,15 +35,15 @@ const spec: ModuleSpec = {
     { key: 'fill', type: 'yes-no', initial: false, group: 'look' },
     { key: 'textSize', type: 'mm', initial: 2.5, min: 1, max: 10, group: 'look' },
   ],
-  place(el) {
+  place(el, ask) {
     const [x, y] = at(el.shape);
-    return { box: [x - 600, y - 400, x + 600, y + 400], z: [0, el.set.height as number], offers: {} };
+    return { box: [x - 600, y - 400, x + 600, y + 400], z: [ask.story.level, ask.story.level + (el.set.height as number)], offers: {} };
   },
   build(el, placed, _joined, ask) {
     const p = at(el.shape), r = around(p, ask), [x0, y0, x1, y1] = placed.box;
     const label = piecesOf({ pts: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] }, true);
     return {
-      offers: r ? { room: { region: r, name: String(el.set.name), floor: 0, height: el.set.height as number } } : {},
+      offers: r ? { room: { region: r, name: String(el.set.name), floor: ask.story.level, height: el.set.height as number } } : {},
       parts: label.map((l, i) => ({ name: `label.${i}`, at: l })),
       handles: [{ name: 'centre', at: p, kind: 'middle' }],
       quantities: r ? [{ key: 'area', unit: 'm2', value: areaOf(r) }, { key: 'perimeter', unit: 'mm', value: r.flat().reduce((n, x) => n + band.length(x), 0) }] : [],

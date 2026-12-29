@@ -25,7 +25,7 @@ function steel(set: ResolvedElement['set']) {
   return { web: Math.min(set.web as number, w), flange: Math.min(set.flange as number, h / 2 - 0.5) };
 }
 
-function shapeOf(el: ResolvedElement) {
+function shapeOf(el: ResolvedElement, level: number) {
   const s = el.shape as PathShape, set = el.set, pieces = piecesOf(s, false), [t0, t1] = across(set), depth = set.height as number;
   /** The line at distance t, with a clean mitre at the corners. */
   const side = (t: number): readonly Piece[] => {
@@ -34,13 +34,13 @@ function shapeOf(el: ResolvedElement) {
   };
   const mid = side((t0 + t1) / 2), long = pieces.map(band.length), total = long.reduce((n, x) => n + x, 0);
   const before = long.map((_, k) => long.slice(0, k).reduce((n, x) => n + x, 0));
-  const zs = pieces.map((_, k) => [0, 1].map(i => s.heights?.[k + i] ?? (set.level as number)) as [number, number]);
+  const zs = pieces.map((_, k) => [0, 1].map(i => level + (s.heights?.[k + i] ?? (set.level as number))) as [number, number]);
   const up = set.at === 'bottom' ? depth : 0;
   /** Height of an edge changed with "Slope or step an edge", at fraction f. within tells which step applies. */
   const edge = (name: string, k: number, f: number, within: number, normal: number) => {
     const c = el.edges[name];
-    if (c && 'slope' in c) return c.slope[0] + (c.slope[1] - c.slope[0]) * (before[k]! + long[k]! * f) / total;
-    if (c && 'steps' in c) return (c.steps.filter(x => x.s <= before[k]! + long[k]! * within).at(-1) ?? c.steps[0]!).z;
+    if (c && 'slope' in c) return level + c.slope[0] + (c.slope[1] - c.slope[0]) * (before[k]! + long[k]! * f) / total;
+    if (c && 'steps' in c) return level + (c.steps.filter(x => x.s <= before[k]! + long[k]! * within).at(-1) ?? c.steps[0]!).z;
     return normal;
   };
   const steps = Object.values(el.edges).flatMap(c => c && 'steps' in c ? c.steps.map(x => x.s) : []);
@@ -100,15 +100,15 @@ const spec: ModuleSpec = {
     { key: 'showSize', type: 'yes-no', initial: false, group: 'look' },
     { key: 'mark', type: 'text', initial: 'B1', group: 'info' },
   ],
-  place(el) {
-    const g = shapeOf(el);
+  place(el, ask) {
+    const level = ask.story.level, g = shapeOf(el, level);
     return {
       box: boxOf([...g.side(g.t0), ...g.side(g.t1)]), z: g.z,
-      offers: { axis: { pieces: g.pieces, z: g.s.pts.map((_, i) => g.s.heights?.[i] ?? (el.set.level as number)) } },
+      offers: { axis: { pieces: g.pieces, z: g.s.pts.map((_, i) => level + (g.s.heights?.[i] ?? (el.set.level as number))) } },
     };
   },
-  build(el, placed) {
-    const g = shapeOf(el), set = el.set, mat = set.material as string, w = set.width as number, h = set.height as number, i = set.profile === 'I';
+  build(el, placed, _joined, ask) {
+    const g = shapeOf(el, ask.story.level), set = el.set, mat = set.material as string, w = set.width as number, h = set.height as number, i = set.profile === 'I';
     const { web, flange } = steel(set), m = (g.t0 + g.t1) / 2;
     const strips = i ? [
       strip(g, g.t0, g.t1, ([top]) => [top, top - flange], mat),
@@ -142,8 +142,8 @@ const spec: ModuleSpec = {
     };
   },
   plan(el, _placed, _joined, cut, ask) {
-    const g = shapeOf(el), set = el.set, R = g.side(g.t0), L = g.side(g.t1);
-    const pen = g.z[1] <= cut.z - ask.story.level ? 'below' : 'above';
+    const g = shapeOf(el, ask.story.level), set = el.set, R = g.side(g.t0), L = g.side(g.t1);
+    const pen = g.z[1] <= cut.z ? 'below' : 'above';
     const out: PlanItem[] = [{ t: 'line', pen, pieces: [...R, straight(R.at(-1)!.b, L.at(-1)!.b), ...[...L].reverse().map(band.reverse), straight(L[0]!.a, R[0]!.a)] }];
     if (set.centreline) out.push({ t: 'line', pen: 'reference', pieces: g.mid });
     if (set.showSize) {

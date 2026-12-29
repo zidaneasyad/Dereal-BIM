@@ -1,6 +1,6 @@
 /** Column: rectangular or round. In plan it is solid black and covers the wall lines under it. */
 import '../../abilities/section';
-import type { ElementRecord, LayerRecord, Loop, ModuleSpec, PartRef, Piece, PlanItem, Pt, ResolvedElement, Solid } from '../../contracts';
+import type { Ask, ElementRecord, LayerRecord, Loop, ModuleSpec, PartRef, Piece, PlanItem, Pt, ResolvedElement, Solid, ZRange } from '../../contracts';
 import { checkSet, idsOf, model } from '../../core/command/list';
 import { no, piecesOf, valueOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
@@ -33,12 +33,20 @@ function shapeOf(el: ResolvedElement) {
   const plaster = el.set.plaster as number, core = outline(el.set, c, angle, 0);
   return { c, angle, plaster, core, outer: plaster ? outline(el.set, c, angle, plaster) : core };
 }
+function zOf(el: ResolvedElement, ask: Ask): ZRange {
+  const base = ask.story.level + (el.set.baseOffset as number);
+  const top = el.set.linkTop ? (ask.storyAbove ? ask.storyAbove.level : ask.story.level + ask.story.height) + (el.set.topOffset as number) : base + (el.set.height as number);
+  return [base, Math.max(base + 1, top)];
+}
 
 const spec: ModuleSpec = {
   kind: KIND, version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'k', labelPrefix: 'K', defaultLayer: 'l-kolom',
   offers: ['axis', 'section', 'footprint', 'faces', 'volume'],
   settings: [
     { key: 'anchor', type: 'choice', choices: ANCHORS, initial: 'centre', group: 'position' },
+    { key: 'baseOffset', type: 'mm', initial: 0, min: -20000, max: 20000, group: 'position', rises: true },
+    { key: 'linkTop', type: 'yes-no', initial: false, group: 'position' },
+    { key: 'topOffset', type: 'mm', initial: 0, min: -20000, max: 20000, group: 'position', rises: true },
     { key: 'profile', type: 'choice', choices: ['rectangular', 'round'], initial: 'rectangular', group: 'shape' },
     { key: 'width', type: 'mm', initial: 300, min: 50, max: 5000, group: 'shape' },
     { key: 'depth', type: 'mm', initial: 300, min: 50, max: 5000, group: 'shape' },
@@ -46,12 +54,12 @@ const spec: ModuleSpec = {
     { key: 'material', type: 'material', initial: 'm-beton', group: 'build-up' },
     { key: 'plaster', type: 'mm', initial: 0, min: 0, max: 100, group: 'build-up' },
   ],
-  place(el) {
-    const g = shapeOf(el), h = el.set.height as number;
-    return { box: boxOf(g.outer), z: [0, h], offers: { axis: { pieces: [{ a: g.c, b: g.c, turn: 0 }], z: [0, h] }, footprint: { region: [g.outer], z: 0 } } };
+  place(el, ask) {
+    const g = shapeOf(el), z = zOf(el, ask);
+    return { box: boxOf(g.outer), z, offers: { axis: { pieces: [{ a: g.c, b: g.c, turn: 0 }], z }, footprint: { region: [g.outer], z: z[0] } } };
   },
   build(el, placed) {
-    const g = shapeOf(el), h = el.set.height as number, mat = el.set.material as string, z = [0, h] as const;
+    const g = shapeOf(el), z = placed.z, h = z[1] - z[0], mat = el.set.material as string;
     const volume: Solid[] = [{ solid: 'prism', region: [g.core], z, mat }];
     if (g.plaster) volume.push({ solid: 'prism', region: [g.outer, [...g.core].reverse().map(band.reverse)], z, mat: 'm-plester' });
     const faces = g.outer.map((line, i) => ({ part: `face.${i}`, line, z, open: 'right' as const }));
@@ -64,9 +72,12 @@ const spec: ModuleSpec = {
       issues: [],
     };
   },
-  plan(el, placed, _joined, cut, ask) {
+  plan(el, placed, _joined, cut) {
     const g = shapeOf(el), mat = el.set.material as string;
-    if ((el.set.height as number) < cut.z - ask.story.level) return [{ t: 'line', pieces: g.outer, pen: 'edge' }];
+    if (cut.mode !== 'down') {
+      if (placed.z[0] > cut.z) return [{ t: 'line', pieces: g.outer, pen: 'above' }];
+      if (placed.z[1] < cut.z) return [{ t: 'line', pieces: g.outer, pen: 'edge' }];
+    }
     if (!g.plaster) return [{ t: 'fill', fill: 'cut', mat, region: [g.core], over: true }];
     const out: PlanItem[] = [
       { t: 'fill', fill: 'cut', mat, region: [g.outer], over: true, when: 'merged' },

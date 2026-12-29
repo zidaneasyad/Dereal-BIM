@@ -11,7 +11,7 @@ const FAR = 1e6;
 
 interface Values {
   readonly refLine: 'outside' | 'centre' | 'inside' | 'core'; readonly flip: boolean; readonly refOffset: number;
-  readonly baseOffset: number; readonly height: number; readonly showLines: boolean; readonly underRoof: boolean;
+  readonly baseOffset: number; readonly height: number; readonly linkTop: boolean; readonly topOffset: number; readonly showLines: boolean; readonly underRoof: boolean;
   readonly endFinish: readonly [StripEnd['finish'], StripEnd['finish']]; readonly joint: readonly [string, string];
 }
 const values = (el: ResolvedElement) => el.set as unknown as Values;
@@ -50,7 +50,9 @@ const zAt = (e: readonly Stretch[], s: number) => { const x = e.find(x => s < x.
 const ends = (e: readonly Stretch[], L: number) => e.flatMap(x => [Math.max(0, x.from), Math.min(L, x.to)].filter(s => s >= x.from && s <= x.to).map(s => x.at + x.rise * s));
 
 function edgesOf(el: ResolvedElement, ask: Ask, T: Track): { readonly top: Stretch[]; readonly bottom: Stretch[] } {
-  const { baseOffset, height, underRoof } = values(el), story = ask.story.level, low = story + baseOffset, bottom = edgeOf(el.edges.bottom, story, low, T), top = edgeOf(el.edges.top, story, low + height, T);
+  const { baseOffset, height, linkTop, topOffset, underRoof } = values(el), story = ask.story.level, low = story + baseOffset, bottom = edgeOf(el.edges.bottom, story, low, T);
+  const flatTop = linkTop ? Math.max(low + 1, (ask.storyAbove ? ask.storyAbove.level : story + ask.story.height) + topOffset) : low + height;
+  const top = edgeOf(el.edges.top, story, flatTop, T);
   return { bottom, top: underRoof ? roofed(el, ask, T, top, Math.max(...ends(bottom, T.L))) : top };
 }
 /** The top where a roof is over the wall: one stretch per roof face, so a gable wall rises to a point at the ridge. */
@@ -141,6 +143,8 @@ const wall: ModuleSpec = {
     { key: 'flip', type: 'yes-no', initial: false, group: 'position' },
     { key: 'refOffset', type: 'mm', initial: 0, min: -5000, max: 5000, group: 'position' },
     { key: 'baseOffset', type: 'mm', initial: 0, min: -20000, max: 20000, group: 'position', rises: true },
+    { key: 'linkTop', type: 'yes-no', initial: false, group: 'position' },
+    { key: 'topOffset', type: 'mm', initial: 0, min: -20000, max: 20000, group: 'position', rises: true },
     { key: 'height', type: 'mm', initial: 3500, min: 1, max: 30000, group: 'shape', rises: true },
     { key: 'underRoof', type: 'yes-no', initial: false, group: 'position' },
     { key: 'role', type: 'choice', initial: 'interior', choices: ['exterior', 'interior', 'partition'], group: 'info' },
@@ -221,11 +225,17 @@ const wall: ModuleSpec = {
       return whole ? regionsOf(whole) : s.skins.map(k => k.region);
     };
 
+    // Top view (roof plan) shows walls below quietly without cut fill.
+    if (cut.mode === 'top') {
+      const s = joined.slices.at(-1);
+      if (!s) return [];
+      return [{ t: 'line', pieces: s.lines.filter(l => l.open).map(l => l.piece), pen: 'below' }];
+    }
     // Not cut: only the outline, seen from above or dashed when it hangs over the cut.
     if (placed.z[1] <= cut.z || placed.z[0] > cut.z) {
       const low = placed.z[1] <= cut.z, s = low ? joined.slices.at(-1) : joined.slices[0];
       if (!s || (!low && !showLines)) return [];
-      if (low) for (const r of wholeOf(s)) out.push({ t: 'fill', region: r, fill: 'white', mat: main });
+      if (low && cut.mode !== 'down') for (const r of wholeOf(s)) out.push({ t: 'fill', region: r, fill: 'white', mat: main });
       line(s.lines.filter(l => l.open).map(l => l.piece), low ? 'edge' : 'above');
       return out;
     }
