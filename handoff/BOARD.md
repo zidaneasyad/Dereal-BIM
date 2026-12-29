@@ -1,19 +1,24 @@
 # Board
 
-The whole picture is in [PLAN.md](../PLAN.md).
+The whole picture is in [PLAN.md](../PLAN.md). How Claude judges is in [STANDARD.md](STANDARD.md).
 
-Antigravity builds, Claude reviews. One task at a time. A task is **accepted** only after Claude's review and merge.
+**Antigravity builds everything, Claude reviews and merges.** The order is from top to bottom.
 
-| Task | What | State |
-|---|---|---|
-| T1 | Saving into the Google Drive folder | **Accepted** in round 2 on 29 December. The user's 5-minute test with the real Drive is still open |
-| T2 | My own AI draws in the open app | 7 of 10 tasks in the first test. Antigravity is fixing the last eight points |
-| T5 | Railings that also make fences and gates | **Accepted** in round 1 on 29 December, in the app |
-| T3 | Storeys | Antigravity, next |
-| T8 | New screen: properties left, navigator right | Task file ready, after T3 |
-| T9 | Measuring tape on `M`, Dimension moves to `J` | After T8 |
-| T10 | Properties you can see | After T9 |
-| T7 | Mezzanine cut-out, and door, window and room schedules | After T3 |
-| Claude | Sections and elevations, stairs, roofs, beam, direct editing | All in the app since 29 December 08:30. Open: dimensions in a section don't follow yet, 3D editing polish, spiral stairs |
+| Order | Task | What | Builds on | First download, at most | State |
+|---|---|---|---|---|---|
+| | T1 | Saving into the Google Drive folder | | | **Accepted**, in the app |
+| | T5 | Railings that also make fences and gates | | | **Accepted**, in the app |
+| | T2 | My own AI draws in the open app | | 2 KB | Round 2 handed in. **Claude reviews** |
+| 1 | T3 | Storeys with a type | | 5 KB | **Antigravity, about half done** on `agy/T3` |
+| 2 | T8 | New screen and home page. **Taste** | T3 | 3 KB | Ready |
+| 3 | T9 | Measuring tape on `M`, Dimension on `J` | | 1 KB | Ready |
+| 4 | T4 | Sections: dimensions that follow, four elevations at once | T3 | 1 KB | Ready |
+| 5 | T7 | Schedules, and the mezzanine cut-out | T8 | 1 KB | Ready |
+| 6 | T10 | Properties you can see: wall, door, window. **Taste** | T8 | 0.5 KB | Ready |
+| 7 | T11 | Missing connections: columns on axes, beam ends, railing on stairs, level mark, label | T3, T4 | 2 KB | Ready |
+| 8 | T13 | Properties you can see: all other elements | T10 | 0.5 KB | Ready |
+| 9 | T12 | Editing in 3D as good as in plan | T3 | 0.5 KB | Ready |
 
-**How a task goes:** Claude writes `T1.md` and starts it. Antigravity builds on its own branch and writes `T1-report.md`. Claude runs the check, reads the code, tries it in the app, and writes `T1-review.md`: accepted, or a numbered list of what has to change. After two rejected rounds, Claude finishes the task or cuts it smaller, and tells the user.
+The first download is 163.3 KB now and may be 180. The table adds up to 180, so there is no room to waste. What isn't needed for the first plan on screen is loaded later (`ui/later.ts`, `import()`).
+
+T6 doesn't exist.

@@ -10,7 +10,8 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 |---|---|
 | The whole plan: done, connected, next | `PLAN.md` |
 | Older milestones | `milestones.md` |
-| Tasks, reports and reviews | `handoff/`, starting with `handoff/BOARD.md` |
+| Tasks, reports and reviews | `handoff/`, starting with `handoff/START.md` and `BOARD.md` |
+| What Claude expects and compares with | `handoff/STANDARD.md` |
 | Types shared by all parts. This is the law | `app/src/contracts.ts` |
 | How it's built and why | `design/architecture.md` |
 | Every tool, setting and command name | `design/tool-trees.md` |
@@ -23,9 +24,9 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 - Claude's time is scarce: hand in work that needs one review. Try every point of the task yourself in the real app first, and look for what could break it.
 - One task at a time. Read the task file, then only the code you need.
 - Change only the files the task allows. If you need another file, stop and write why in your report.
-- Commit small steps on your branch with one plain sentence each. Never commit to `main`, never merge, never push. There is no online copy and there must not be one.
+- Commit small steps on your branch with one plain sentence each. Never commit to `main` or merge into it, never push. Merging `main` into your own branch is right. There is no online copy and there must not be one.
 - When you're done: `npm run check <task>` in `app/` passes, then write `handoff/<task>-report.md` and commit it. That file is the signal that you're finished.
-- Then run `npm run wait <task>` in `app/`. It prints Claude's review from `handoff/<task>-review.md` when it's there; when it says "No review yet", run it again. Rejected: fix every point, in order, write the report again and wait again. Accepted: it names the next task and the branch to start from.
+- Don't stand still while a review is missing: `handoff/START.md` says how to go on with the next task, with at most two reports waiting.
 
 ## Light
 
