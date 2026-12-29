@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import { createAiTools } from '../src/ai/tools';
 import { loadAbouts } from '../src/ai/guide';
-import type { CommandSpec } from '../src/contracts';
 import { band } from '../src/core/geo/band';
-import { allModules, openHeadless } from '../src/headless';
+import { aiCore, allModules, openHeadless } from '../src/headless';
 
 const open = () => {
   const r = openHeadless(null, allModules());
@@ -147,8 +146,12 @@ describe('section 14 acceptance tasks 1 to 10', () => {
     if (!t9.ok) return;
     const door = m.store.element(t9.created[0]!.id)!;
     expect((door.shape as { host: string }).host).toBe(sharedWall);
-    expect(door.set?.side).toBe('left');
-    expect(door.set?.hinge).toBe('start');
+    const doorInfo = m.ai.find({ where: door.id, fields: ['side', 'hinge'] });
+    expect(doorInfo.ok).toBe(true);
+    if (doorInfo.ok) {
+      expect(doorInfo.items[0]?.fields?.side).toBe('left');
+      expect(doorInfo.items[0]?.fields?.hinge).toBe('start');
+    }
 
     // Task 10: door in the wall next to KM (4 walls border KM) -> refuses ambiguous, draws nothing.
     const before10 = m.toText();
@@ -167,8 +170,7 @@ describe('section 14 acceptance tasks 1 to 10', () => {
 describe('AI safety, look, and find edge cases', () => {
   test('enforces only-by-user, changed-meanwhile, user-is-editing, look text/svg, and empty find note', async () => {
     const m = open();
-    m.commands.specs.set('file.restore', { name: 'file.restore', args: [], scope: 'file', ai: 'no' } as CommandSpec);
-    const noAi = await m.ai.run({ calls: [{ cmd: 'file.restore', args: {} }] });
+    const noAi = await m.ai.run({ calls: [{ cmd: 'file.restore', args: { keep: 'mine' } }] });
     expect(noAi.ok).toBe(false);
     if (!noAi.ok) expect(noAi.refused).toBe('only-by-user');
 
@@ -183,7 +185,7 @@ describe('AI safety, look, and find edge cases', () => {
     const badUndo = m.ai.undo({ rev: m.store.rev });
     expect(badUndo.ok).toBe(false);
 
-    const busyAi = createAiTools({ store: m.store, derive: m.derive, host: m.host, commands: m.commands, editingIds: () => [wid] });
+    const busyAi = createAiTools({ store: m.store, derive: m.derive, host: m.host, commands: m.commands, core: aiCore, editingIds: () => [wid] });
     const blocked = await busyAi.run({ calls: [{ cmd: 'edit.move', args: { els: wid, by: [100, 0] } }] });
     expect(blocked.ok).toBe(false);
     if (!blocked.ok) expect(blocked.refused).toBe('user-is-editing');

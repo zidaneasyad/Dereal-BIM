@@ -24,7 +24,7 @@ if (task) {
   if (!existsSync(brief)) bad.push(`No task file handoff/${task}.md`);
   else {
     const allowed = (/## Files you may change\n+```\n([\s\S]*?)```/.exec(readFileSync(brief, 'utf8').replaceAll('\r', ''))?.[1] ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
-    const ok = (f) => f.startsWith(`handoff/${task}-`) || allowed.some((a) => (a.endsWith('/') ? f.startsWith(a) : f === a));
+    const ok = (f) => f.startsWith(`handoff/${task}-`) || /^handoff\/T\d+-review\.md$/.test(f) || allowed.some((a) => (a.endsWith('/') ? f.startsWith(a) : f === a));
     const base = git('merge-base main HEAD');
     const changed = new Set([...git(`diff --name-only ${base}`).split('\n'), ...git('ls-files --others --exclude-standard --full-name ..').split('\n')].filter(Boolean));
     for (const f of changed) if (!ok(f)) bad.push(`Changed a file outside the task: ${f}`);

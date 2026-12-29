@@ -1,6 +1,7 @@
 import type { AiLinkState } from '../app-types';
 import type { AiTools } from '../contracts';
 import { createAiTools, type AiDeps } from './tools';
+import { createSemanticWhere } from './where';
 
 const URL_BASE = 'http://127.0.0.1:47811';
 const PAIR_KEY = 'bim-studio.ai-pair';
@@ -26,7 +27,9 @@ export interface AiLink {
 }
 
 export function createAiLink(deps: AiDeps, onState: (s: AiLinkState) => void): AiLink {
-  const ai: AiTools = createAiTools(deps);
+  const semanticWhere = createSemanticWhere(deps.core);
+  deps.core.setWhere(semanticWhere);
+  const ai: AiTools = createAiTools({ ...deps, core: { ...deps.core, where: semanticWhere } });
   let es: EventSource | null = null;
   let token: string | null = null;
 

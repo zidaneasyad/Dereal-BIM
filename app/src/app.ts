@@ -3,8 +3,12 @@ import { signal } from '@preact/signals';
 import type { AiLinkState, App } from './app-types';
 import type { AiLink } from './ai/link';
 import type { CommandSpec, DrawStyle, Project, ProjectStore, SessionApi, StoredFile, StoryRecord } from './contracts';
-import { createCommands } from './core/command/run';
+import { modelBox } from './core/command/list';
+import { createCommands, createLook } from './core/command/run';
 import { createDerive } from './core/derive';
+import { band } from './core/geo/band';
+import { centroid, region } from './core/geo/region';
+import { inGroups } from './core/group';
 import { createHost } from './core/module/host';
 import { findModules } from './core/module/find';
 import { resolve } from './core/resolve';
@@ -12,6 +16,7 @@ import { createStore } from './core/store';
 import { hit } from './core/tool/hit';
 import { modifyTools } from './core/tool/modify';
 import { createRunner } from './core/tool/runner';
+import { setWhere, where } from './core/where';
 import { createBackdrop } from './draw/backdrop';
 import { browserStore } from './file/browser';
 import type { FolderStore } from './file/folder';
@@ -124,7 +129,8 @@ export async function createApp(): Promise<App> {
       const { createAiLink } = await import('./ai/link');
       aiLink = createAiLink({
         store, derive, host, commands, session, style: () => style.value,
-        editingIds: () => (tools.state.value.tool ? session?.selection.value ?? [] : []),
+        core: { createLook, modelBox, band, region, centroid, inGroups, resolve, setWhere, where, defaultStyle: styles[0]! },
+        editingIds: () => (tools.state.value.tool && (tools.state.value.step > 0 || tools.state.value.preview) ? session?.selection.value ?? [] : []),
       }, (s) => { aiState.value = s; });
     }
     await aiLink.connect(code);

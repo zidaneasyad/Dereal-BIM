@@ -1,14 +1,10 @@
-import type { Box, Candidate, CompositeRecord, DefaultsRecord, ElementRecord, FindQuery, Id, ModelView, PartRef, Piece, Pt, Region, Resolved, ResolvedElement, Side, Where, WhereApi } from '../contracts';
+import type { DefaultsRecord, Id, ModelView, PartRef, Piece, Pt, Resolved, Side, Where, WhereApi } from '../contracts';
 import { band } from './geo/band';
-import { centroid, region } from './geo/region';
 import { inGroups } from './group';
 
-const err = (why: 'not-found' | 'ambiguous', say: string, candidates: readonly Candidate[] = []): { ok: false; why: 'not-found' | 'ambiguous'; say: string; candidates: readonly Candidate[] } =>
-  ({ ok: false, why, say, candidates: candidates.slice(0, 8) });
-const lost = (say: string) => err('not-found', say);
-const FORMS = 'Use an id, label, room/axis name, [x, y], {on,from,dist}, {between:[a,b]}, {near}, {cross:[a,b]}, {at,plus}, or {find}.';
+const lost = (say: string): { ok: false; why: 'not-found'; say: string; candidates: [] } => ({ ok: false, why: 'not-found', say, candidates: [] });
+const FORMS = 'Use an id like "w12", an id with a part like "w12:end.start", or a point [x, y].';
 export const isPt = (w: unknown): w is Pt => Array.isArray(w) && w.length === 2 && w.every(n => typeof n === 'number' && Number.isFinite(n));
-const isFind = (w: unknown): w is FindQuery => !!w && typeof w === 'object' && 'find' in w;
 
 export const refOf = (text: string): PartRef => {
   const i = text.indexOf(':');
@@ -16,31 +12,7 @@ export const refOf = (text: string): PartRef => {
 };
 export const textOf = (r: PartRef): string => r.part ? `${r.el}:${r.part}` : r.el;
 
-const elements = (look: ModelView) => [...look.store.project.records.values()].filter((r): r is ElementRecord => 'shape' in r);
-const distPt = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-const midOf = (p: Piece) => band.at(p, band.length(p) / 2, 0);
-
-function resolvedOf(el: ElementRecord, look: ModelView): ResolvedElement {
-  const d = look.store.get(`d-${el.k}`) as DefaultsRecord | undefined;
-  return { id: el.id, kind: el.k, shape: el.shape, type: el.type ?? d?.type, label: el.label, links: el.links ?? {}, edges: el.edges ?? {}, set: { ...(d?.set ?? {}), ...(el.set ?? {}) } };
-}
-function anchorOf(el: ElementRecord, look: ModelView): Pt {
-  const d = look.derive.of(el.id), rm = d?.built.offers.room;
-  if (rm) return centroid(rm.region);
-  const s = el.shape;
-  if (s.base === 'point') return s.at;
-  if (s.base === 'path') { const p = lineOf(el.id, look, false); return p ? midOf(p) : s.pts[0]!; }
-  if (s.base === 'area') return s.outline.pts[0]!;
-  const b = d?.placed.box;
-  return b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : [0, 0];
-}
-const cand = (el: ElementRecord, look: ModelView): Candidate => {
-  const name = el.label ?? el.id, s = el.shape;
-  const info = s.base === 'path' ? `${Math.round(band.length({ a: s.pts[0]!, b: s.pts[1]!, turn: s.turns?.[0] ?? 0 }))} mm` : el.k;
-  return { ref: el.id, short: `${name} (${info})`, at: anchorOf(el, look) };
-};
-
-/** The first or last piece of a path (or its host's piece for holes). */
+/** The first or last piece of a path, or null when the element isn't one. */
 function lineOf(id: Id, look: ModelView, last: boolean): Piece | null {
   let el = look.store.element(id);
   if (el?.shape.base === 'hole') el = look.store.element(el.shape.host);
@@ -49,248 +21,70 @@ function lineOf(id: Id, look: ModelView, last: boolean): Piece | null {
   const i = last ? s.pts.length - 2 : 0;
   return { a: s.pts[i]!, b: s.pts[i + 1]!, turn: s.turns?.[i] ?? 0 };
 }
-function refLineOf(r: PartRef, look: ModelView): Piece | null {
-  if (r.part) {
-    const at = look.derive.of(r.el)?.built.parts.find(p => p.name === r.part)?.at;
-    if (at && 'turn' in at) return at;
-  }
-  const ax = look.derive.of(r.el)?.placed.offers.axis?.pieces[0];
-  return ax ?? lineOf(r.el, look, false);
-}
-function distToPiece(p: Piece, q: Pt): number {
-  const [s, t] = band.st(p, q), L = band.length(p);
-  return Math.hypot(t, Math.max(0, -s, s - L));
-}
-function distToEl(el: ElementRecord, target: Pt, look: ModelView): number {
-  const d = look.derive.of(el.id), l = refLineOf({ el: el.id }, look);
-  if (l) return distToPiece(l, target);
-  const b = d?.placed.box;
-  if (!b) return distPt(anchorOf(el, look), target);
-  return Math.hypot(Math.max(b[0] - target[0], 0, target[0] - b[2]), Math.max(b[1] - target[1], 0, target[1] - b[3]));
-}
-function roomOf(w: Where, look: ModelView): Region | null {
-  const r = where.element(w, look);
-  if (!r.ok) return null;
-  return look.derive.of(r.value.el)?.built.offers.room?.region ?? null;
-}
-function thickOf(el: ElementRecord, look: ModelView): number | null {
-  const strip = look.derive.of(el.id)?.placed.strip;
-  if (strip?.layers.length) return strip.layers.at(-1)!.t1 - strip.layers[0]!.t0;
-  const r = resolvedOf(el, look);
-  const c = r.type ? look.store.get(r.type) as CompositeRecord | undefined : undefined;
-  if (c?.skins) return c.skins.reduce((n, s) => n + s.t, 0);
-  return typeof r.set.thickness === 'number' ? r.set.thickness : null;
-}
-function probesOf(el: ElementRecord, look: ModelView): readonly (readonly [Pt, Pt])[] {
-  const d = look.derive.of(el.id), l = d?.placed.strip?.axis ?? lineOf(el.id, look, false);
-  if (!l) return [];
-  const L = band.length(l), half = (thickOf(el, look) ?? 0) / 2 + 40;
-  const off = d?.placed.strip?.layers;
-  const tL = off ? off.at(-1)!.t1 + 30 : half, tR = off ? off[0]!.t0 - 30 : -half;
-  return [0.15, 0.35, 0.5, 0.65, 0.85].map(k => [band.at(l, L * k, tL), band.at(l, L * k, tR)]);
-}
-function facesRoom(el: ElementRecord, rm: Region, look: ModelView, within = 50): boolean {
-  const d = look.derive.of(el.id);
-  const faces = d?.built.offers.faces;
-  if (faces?.length) {
-    for (const f of faces) {
-      const L = band.length(f.line), sign = f.open === 'left' ? 1 : -1;
-      for (const k of [0.2, 0.5, 0.8]) if (region.contains(rm, band.at(f.line, L * k, sign * 30))) return true;
-    }
-  }
-  const pr = probesOf(el, look);
-  if (pr.some(([a, b]) => region.contains(rm, a) || region.contains(rm, b))) return true;
-  const edge = rm[0] ?? [];
-  return edge.some(p => {
-    const m = midOf(p);
-    return distToEl(el, m, look) <= within;
-  });
-}
-function touchesSeg(el: ElementRecord, a: Pt, b: Pt, look: ModelView): boolean {
-  const seg: Piece = { a, b, turn: 0 }, l = refLineOf({ el: el.id }, look);
-  if (l) return band.meet(l, seg, false).length > 0;
-  const bx = look.derive.of(el.id)?.placed.box;
-  if (!bx) return false;
-  return [0, 0.25, 0.5, 0.75, 1].some(k => {
-    const x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k;
-    return x >= bx[0] && x <= bx[2] && y >= bx[1] && y <= bx[3];
-  });
-}
-const boxIn = (b: Box, inB: Box) => b[0] >= inB[0] && b[1] >= inB[1] && b[2] <= inB[2] && b[3] <= inB[3];
 
-function matchFind(q: FindQuery['find'], look: ModelView): ElementRecord[] {
-  const recId = (k: string, v: string) => [...look.store.project.records.values()].find(r => r.k === k && (r.id === v || ('name' in r && String(r.name).toLowerCase() === v.toLowerCase())))?.id ?? v;
-  const typeId = q.type ? recId('composite', q.type) : undefined;
-  const layerId = q.layer ? recId('layer', q.layer) : undefined;
-  const storyId = q.story ? recId('story', q.story) : undefined;
-  return elements(look).filter(el => {
-    if (q.kind && el.k !== q.kind) return false;
-    const r = resolvedOf(el, look), defLayer = look.modules.get(el.k)?.defaultLayer;
-    if (typeId && r.type !== typeId) return false;
-    if (layerId && (el.layer ?? defLayer) !== layerId) return false;
-    if (storyId && el.story !== storyId) return false;
-    if (q.label && (el.label ?? '').toLowerCase() !== q.label.toLowerCase()) return false;
-    if (q.thickness !== undefined) { const t = thickOf(el, look); if (t === null || Math.abs(t - q.thickness) > 0.5) return false; }
-    if (q.set) for (const [k, v] of Object.entries(q.set)) if (JSON.stringify(r.set[k]) !== JSON.stringify(v)) return false;
-    if (q.inside) { const b = look.derive.of(el.id)?.placed.box; if (!b || !boxIn(b, q.inside)) return false; }
-    if (q.hasIssue !== undefined && (Boolean(look.derive.of(el.id)?.built.issues.length) !== q.hasIssue)) return false;
-    return true;
-  });
-}
-
-function matchString(raw: string, look: ModelView): { part?: string; list: Candidate[] } {
-  const { el: name, part } = refOf(raw.trim());
-  const byId = look.store.element(name);
-  if (byId) return { part, list: [cand(byId, look)] };
-  const low = name.toLowerCase();
-  const byLabel = elements(look).filter(e => e.label?.toLowerCase() === low);
-  if (byLabel.length) return { part, list: byLabel.map(e => cand(e, look)) };
-  const words: Candidate[] = [];
-  for (const mod of look.modules.values()) {
-    if (!mod.words?.length) continue;
-    const own = elements(look).filter(e => e.k === mod.kind).flatMap(e => {
-      const d = look.derive.of(e.id);
-      return d ? [{ el: resolvedOf(e, look), built: d.built }] : [];
-    });
-    for (const wd of mod.words) words.push(...wd.match(name, own));
-  }
-  return { part, list: words };
-}
-
-function matchElements(w: Where, look: ModelView): Resolved<readonly PartRef[]> {
-  if (typeof w === 'string') {
-    if (look.store.get(w)?.k === 'group') return { ok: true, value: inGroups(look.store, g => g.includes(w)).map(e => ({ el: e.id })) };
-    const m = matchString(w, look);
-    if (!m.list.length) return lost(`There is no element "${w}". ${FORMS}`);
-    return { ok: true, value: m.list.map(c => ({ el: c.ref, ...(m.part && { part: m.part }) })) };
-  }
-  if (isFind(w)) return { ok: true, value: matchFind(w.find, look).map(e => ({ el: e.id })) };
-  if (w && typeof w === 'object' && 'between' in w) {
-    const [aW, bW] = w.between, rmA = roomOf(aW, look), rmB = roomOf(bW, look);
-    let hits: ElementRecord[];
-    if (rmA && rmB) {
-      hits = elements(look).filter(e => (!w.kind || e.k === w.kind) && e.shape.base === 'path' &&
-        probesOf(e, look).some(([p, q]) => (region.contains(rmA, p) && region.contains(rmB, q)) || (region.contains(rmA, q) && region.contains(rmB, p))));
-    } else {
-      const pa = where.point(aW, look), pb = where.point(bW, look);
-      if (!pa.ok) return pa;
-      if (!pb.ok) return pb;
-      hits = elements(look).filter(e => (!w.kind || e.k === w.kind) && touchesSeg(e, pa.value, pb.value, look));
-    }
-    if (!hits.length) return lost(`No ${w.kind ?? 'element'} sits between ${JSON.stringify(aW)} and ${JSON.stringify(bW)}.`);
-    return { ok: true, value: hits.map(e => ({ el: e.id })) };
-  }
-  if (w && typeof w === 'object' && 'near' in w) {
-    const rm = roomOf(w.near, look);
-    const pool = elements(look).filter(e => (!w.kind || e.k === w.kind) && !(typeof w.near === 'string' && e.id === w.near));
-    if (rm) {
-      const nearRm = pool.filter(e => facesRoom(e, rm, look, w.within ?? 50));
-      if (!nearRm.length) return lost(`No ${w.kind ?? 'element'} is next to ${JSON.stringify(w.near)}.`);
-      return { ok: true, value: nearRm.map(e => ({ el: e.id })) };
-    }
-    const tp = where.point(w.near, look);
-    if (!tp.ok) return tp;
-    const scored = pool.map(e => ({ e, d: distToEl(e, tp.value, look) })).sort((a, b) => a.d - b.d);
-    const picked = w.within !== undefined ? scored.filter(x => x.d <= w.within!) : scored.length ? scored.filter(x => x.d <= scored[0]!.d + 1) : [];
-    if (!picked.length) return lost(`Nothing found near ${JSON.stringify(w.near)}.`);
-    return { ok: true, value: picked.map(x => ({ el: x.e.id })) };
-  }
-  return lost(`${JSON.stringify(w)} doesn't name elements. ${FORMS}`);
-}
-
-export const where: WhereApi = {
+/** Fast baseline resolver: ids, "id:part", groups, points, and basic side/end words. Semantic queries load lazily via setWhere. */
+const basic: WhereApi = {
   element(w, look) {
-    const res = matchElements(w, look);
-    if (!res.ok) return res;
-    if (!res.value.length) return lost(`Nothing matched ${JSON.stringify(w)}.`);
-    if (res.value.length > 1) {
-      const cands = res.value.map(r => { const e = look.store.element(r.el)!; return cand(e, look); });
-      return err('ambiguous', `${res.value.length} elements match ${JSON.stringify(w)}. Pick one by id or label: ${cands.slice(0, 8).map(c => c.short).join(', ')}.`, cands);
-    }
-    return { ok: true, value: res.value[0]! };
+    if (typeof w !== 'string') return lost(`${JSON.stringify(w)} doesn't name one element. ${FORMS}`);
+    const r = refOf(w);
+    return look.store.element(r.el) ? { ok: true, value: r } : lost(`There is no element ${r.el}. ${FORMS}`);
   },
   elements(w, look) {
     const out: PartRef[] = [];
     for (const one of Array.isArray(w) && !isPt(w) ? w as readonly Where[] : [w as Where]) {
-      const r = matchElements(one, look);
+      if (typeof one === 'string' && look.store.get(one)?.k === 'group') { out.push(...inGroups(look.store, g => g.includes(one)).map(e => ({ el: e.id }))); continue; }
+      const r = basic.element(one, look);
       if (!r.ok) return r;
-      out.push(...r.value);
+      out.push(r.value);
     }
     return { ok: true, value: out };
   },
   point(w, look): Resolved<Pt> {
     if (isPt(w)) return { ok: true, value: w };
-    if (w && typeof w === 'object' && 'on' in w) {
-      const ref = where.element(w.on, look);
-      if (!ref.ok) return ref;
-      const line = refLineOf(ref.value, look);
-      if (!line) return lost(`${JSON.stringify(w.on)} has no line to measure along.`);
-      const L = band.length(line);
-      if (w.dist === 'middle') return { ok: true, value: band.at(line, L / 2, 0) };
-      const e = where.end(w.from, ref.value, look);
-      if (!e.ok) return e;
-      return { ok: true, value: band.at(line, e.value === 'start' ? w.dist : L - w.dist, 0) };
-    }
-    if (w && typeof w === 'object' && 'cross' in w) {
-      const [aW, bW] = w.cross, aR = where.element(aW, look), bR = where.element(bW, look);
-      if (!aR.ok) return aR;
-      if (!bR.ok) return bR;
-      const la = refLineOf(aR.value, look), lb = refLineOf(bR.value, look);
-      if (!la || !lb) return lost('cross needs two elements with lines.');
-      let pts = band.meet(la, lb, false);
-      if (!pts.length) pts = band.meet(la, lb, true);
-      if (!pts.length) return lost('Those two lines do not cross.');
-      if (pts.length > 1) return err('ambiguous', `${pts.length} crossings found.`, pts.map((p, i) => ({ ref: `${i}`, short: `[${Math.round(p[0])}, ${Math.round(p[1])}]`, at: p })));
-      return { ok: true, value: pts[0]! };
-    }
-    if (w && typeof w === 'object' && 'at' in w && 'plus' in w) {
-      const base = where.point(w.at, look);
-      if (!base.ok) return base;
-      return { ok: true, value: [base.value[0] + w.plus[0], base.value[1] + w.plus[1]] };
-    }
-    const r = where.element(w, look);
-    if (!r.ok) return r;
+    const r = basic.element(w, look);
+    if (!r.ok) return lost(`${JSON.stringify(w)} isn't a place. ${FORMS}`);
     const { el, part } = r.value, line = lineOf(el, look, part === 'end.end');
     if (line && part === 'end.start') return { ok: true, value: line.a };
     if (line && part === 'end.end') return { ok: true, value: line.b };
-    if (line && part === 'middle') return { ok: true, value: midOf(line) };
-    if (!part) return { ok: true, value: anchorOf(look.store.element(el)!, look) };
+    const s = look.store.element(el)!.shape;
+    if (!part && s.base === 'point') return { ok: true, value: s.at };
     const at = look.derive.of(el)?.built.parts.find(p => p.name === part)?.at;
-    if (!at) return lost(`${JSON.stringify(w)} isn't one place. Name a part, such as "${el}:end.start".`);
-    return { ok: true, value: isPt(at) ? at : midOf(at) };
+    if (!at) return lost(`${w} isn't one place. Name a part, such as "${el}:end.start".`);
+    return { ok: true, value: isPt(at) ? at : band.at(at as Piece, band.length(at as Piece) / 2, 0) };
   },
   side(w, of, look): Resolved<Side> {
     if (w === 'left' || w === 'right') return { ok: true, value: w };
-    let el = look.store.element(of.el);
-    if (el?.shape.base === 'hole') el = look.store.element(el.shape.host);
     if (w === 'outside' || w === 'inside') {
-      const flip = Boolean(el && resolvedOf(el, look).set.flip);
+      let el = look.store.element(of.el);
+      if (el?.shape.base === 'hole') el = look.store.element(el.shape.host);
+      const d = el ? look.store.get(`d-${el.k}`) as DefaultsRecord | undefined : undefined;
+      const flip = Boolean(el && (el.set?.flip ?? d?.set?.flip));
       return { ok: true, value: (w === 'outside') !== flip ? 'left' : 'right' };
     }
     const toward = typeof w === 'object' && 'toward' in w, line = lineOf(of.el, look, false);
-    if (typeof w !== 'object' || !line) return lost('Name the side as "left", "right", "outside", "inside", {"toward": ...}, or {"away": ...}.');
-    const p = where.point(toward ? w.toward : w.away, look);
+    if (typeof w !== 'object' || !line) return lost('Name the side as "left", "right", or as {"toward": [x, y]}.');
+    const p = basic.point(toward ? w.toward : (w as { away: Where }).away, look);
     if (!p.ok) return p;
-    const t = band.st(line, p.value)[1];
-    if (Math.abs(t) < 1) return err('ambiguous', 'That point lies directly on the line, so left and right cannot be told apart.');
-    return { ok: true, value: (t > 0) === toward ? 'left' : 'right' };
+    return { ok: true, value: (band.st(line, p.value)[1] >= 0) === toward ? 'left' : 'right' };
   },
   end(w, of, look) {
     if (w === 'start' || w === 'end') return { ok: true, value: w };
     const a = lineOf(of.el, look, false), b = lineOf(of.el, look, true);
-    if (typeof w !== 'object' || !a || !b) return lost('Name the end as "start", "end", {"near": ...}, or {"far": ...}.');
-    const near = 'near' in w, target = near ? w.near : w.far;
-    let dA: number, dB: number;
-    const asEl = !isPt(target) ? where.element(target, look) : null;
-    const refL = asEl?.ok ? refLineOf(asEl.value, look) : null;
-    if (asEl?.ok && refL && !look.derive.of(asEl.value.el)?.built.offers.room) {
-      dA = Math.abs(band.st(refL, a.a)[1]); dB = Math.abs(band.st(refL, b.b)[1]);
-    } else {
-      const p = where.point(target, look);
-      if (!p.ok) return p;
-      dA = distPt(a.a, p.value); dB = distPt(b.b, p.value);
-    }
-    if (Math.abs(dA - dB) < 1) return err('ambiguous', 'Both ends are equally close to that target.');
-    return { ok: true, value: (dA < dB) === near ? 'start' : 'end' };
+    if (typeof w !== 'object' || !a || !b) return lost('Name the end as "start", "end", or as {"near": [x, y]}.');
+    const near = 'near' in w, p = basic.point(near ? w.near : w.far, look);
+    if (!p.ok) return p;
+    const d = (q: Pt) => Math.hypot(q[0] - p.value[0], q[1] - p.value[1]);
+    return { ok: true, value: (d(a.a) <= d(b.b)) === near ? 'start' : 'end' };
   },
+};
+
+let active: WhereApi = basic;
+export const setWhere = (next: WhereApi): void => { active = next; };
+
+export const where: WhereApi = {
+  element: (w, look) => active.element(w, look),
+  elements: (w, look) => active.elements(w, look),
+  point: (w, look) => active.point(w, look),
+  side: (w, of, look) => active.side(w, of, look),
+  end: (w, of, look) => active.end(w, of, look),
 };

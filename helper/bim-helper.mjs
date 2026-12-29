@@ -33,15 +33,29 @@ function eqHex(a, b) {
 
 function loadPair() {
   mkdirSync(DIR, { recursive: true });
-  if (existsSync(PAIR_FILE)) {
+  const read = () => {
+    if (!existsSync(PAIR_FILE)) return null;
     try {
       const p = JSON.parse(readFileSync(PAIR_FILE, 'utf8'));
-      if (p?.key && p?.code) return p;
-    } catch {}
-  }
+      return p?.key && p?.code ? p : null;
+    } catch { return null; }
+  };
+  const existing = read();
+  if (existing) return existing;
   const pair = { key: randomBytes(16).toString('hex'), code: makeCode() };
-  writeFileSync(PAIR_FILE, JSON.stringify(pair, null, 2) + '\n', { mode: 0o600 });
-  return pair;
+  try {
+    writeFileSync(PAIR_FILE, JSON.stringify(pair, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+    return pair;
+  } catch (e) {
+    if (e?.code !== 'EEXIST') throw e;
+    const waitBuf = new Int32Array(new SharedArrayBuffer(4));
+    for (let i = 0; i < 5; i++) {
+      const got = read();
+      if (got) return got;
+      Atomics.wait(waitBuf, 0, 0, 15);
+    }
+    throw new Error(`Could not read pairing file ${PAIR_FILE} after concurrent creation.`);
+  }
 }
 
 const pair = loadPair();

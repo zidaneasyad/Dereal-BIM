@@ -1,7 +1,5 @@
 import type { CommandAbout, CommandApi, CompositeRecord, DrawStyle, LayerComboRecord, LayerRecord, MaterialRecord, ModelView, ModuleAbout, SessionApi, StoryRecord } from '../contracts';
-import { band } from '../core/geo/band';
-import { resolve } from '../core/resolve';
-import { where } from '../core/where';
+import type { AiCore } from './tools';
 
 const ABOUTS = import.meta.glob<{ readonly default?: ModuleAbout }>('/src/modules/*/about.ts', { eager: true });
 
@@ -108,6 +106,7 @@ export function describeTopic(
   topic: string | undefined,
   look: ModelView,
   commands: CommandApi,
+  core: Pick<AiCore, 'band' | 'resolve' | 'where'>,
   session?: SessionApi | null,
   style?: DrawStyle | null,
 ): string {
@@ -216,17 +215,17 @@ export function describeTopic(
   }
 
   // Element id/label/word
-  const elRef = where.element(q, look);
+  const elRef = core.where.element(q, look);
   if (elRef.ok) {
     const el = look.store.element(elRef.value.el)!, d = look.derive.of(el.id);
-    const full = resolve(look.store, { modules: look.modules } as never, el);
+    const full = core.resolve(look.store, { modules: look.modules } as never, el);
     const comp = full.type ? look.store.get(full.type) as CompositeRecord | undefined : undefined;
     const thick = comp?.skins?.reduce((n, s) => n + s.t, 0);
     const extra: string[] = [];
     if (el.shape.base === 'path' && el.shape.pts.length >= 2) {
       const p = { a: el.shape.pts[0]!, b: el.shape.pts[1]!, turn: el.shape.turns?.[0] ?? 0 };
-      extra.push(`length=${Math.round(band.length(p) * 10) / 10}mm`, `turn=${p.turn}deg`);
-      const r = band.radius(p);
+      extra.push(`length=${Math.round(core.band.length(p) * 10) / 10}mm`, `turn=${p.turn}deg`);
+      const r = core.band.radius(p);
       if (r !== null) extra.push(`radius=${Math.round(r * 10) / 10}mm`);
     }
     if (thick !== undefined) extra.push(`thickness=${thick}mm`);

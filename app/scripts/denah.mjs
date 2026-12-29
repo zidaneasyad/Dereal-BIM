@@ -8,7 +8,7 @@ import { createServer } from 'vite';
 
 const [, , fileArg, callsArg] = process.argv;
 if (!fileArg || !callsArg) {
-  console.error('Usage: npm run denah -- <project.denah> <calls.json>');
+  console.error('Usage: npm run denah -- <project.dbim> <calls.json>');
   process.exit(1);
 }
 
