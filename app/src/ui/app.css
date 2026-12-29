@@ -17,8 +17,9 @@ button{cursor:default;text-align:left}
 /* the drawing */
 #stage{position:fixed;inset:0;overflow:hidden;touch-action:none;contain:strict}
 #stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#stage[data-grip=node]{cursor:move}#stage[data-grip=body]{cursor:grab}#stage[data-grip=ew]{cursor:ew-resize}#stage[data-grip=ns]{cursor:ns-resize}#stage[data-grip=nesw]{cursor:nesw-resize}#stage[data-grip=nwse]{cursor:nwse-resize}
 #stage.drawing{cursor:crosshair}#stage.drag{cursor:grabbing}#stage.turn{cursor:move}
-#c3{visibility:hidden}.v3 #c3{visibility:visible}.v3 #stage canvas:not(#c3){visibility:hidden}
+#c3{visibility:hidden}.v3 #c3{visibility:visible}.v3 #stage canvas:first-child{visibility:hidden}.v3 #stage canvas:nth-child(2){z-index:1}
 
 /* surfaces */
 .surface{background:var(--surface);border-radius:var(--r-surface);box-shadow:var(--shadow-surface);border:1px solid var(--surface-line)}
@@ -157,6 +158,7 @@ input.bad{color:var(--warn);background:var(--warn-soft)}
 .act.main{background:var(--accent);color:var(--on-accent);box-shadow:none}.act.main:hover{background:var(--accent-press)}
 
 /* composite picker */
+.menu .foot{position:sticky;bottom:-5px;margin:5px -5px -5px;padding:5px;background:var(--surface);border-top:1px solid var(--divider)}
 .cmp{display:block;width:100%;padding:9px 10px;border-radius:var(--r-control)}
 .cmp:hover{background:var(--hover)}.cmp.on{background:var(--accent-soft)}
 .cmp svg{display:block;width:100%}
@@ -173,7 +175,7 @@ input.bad{color:var(--warn);background:var(--warn-soft)}
 .tf i{display:inline-block;width:1px;height:14px;margin-left:1px;vertical-align:-2px;background:var(--accent)}
 #track p{margin:0;padding:3px 7px;color:var(--ink-2)}#track p.warn{color:var(--warn)}
 #pal{position:fixed;left:0;top:0;display:flex;gap:1px;padding:4px}
-#pal .btn{width:30px;height:30px;color:var(--ink)}
+#pal .btn{width:30px;height:30px;color:var(--ink)}#pal .btn.lit{background:var(--accent);color:var(--on-accent)}#pal.aside{transition:transform var(--t-fast) var(--ease)}
 #box{position:fixed;pointer-events:none;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent)}
 #box.touch{border-style:dashed}
 #say{position:fixed;left:50%;bottom:calc(var(--dock-edge)*2 + var(--dock-bottom-h));transform:translateX(-50%);max-width:min(560px,calc(100vw - 32px));padding:8px 14px;z-index:8}

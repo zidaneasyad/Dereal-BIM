@@ -1,23 +1,16 @@
-import { batch, computed, effect, signal, untracked } from '@preact/signals';
+import { computed, effect, signal, untracked } from '@preact/signals';
 import { useLayoutEffect } from 'preact/hooks';
 import type { CompositeRecord, HatchId, Id, Json, Kind, MaterialRecord, ResolvedElement, Skin } from '../contracts';
 import { sum } from '../core/num';
-import { Section, composites, hatchLines, thick } from './composite';
+import { Section, add, composites, copyOf, free, hatchLines, thick } from './composite';
 import { Field, Num, Option, Row, Seg } from './fields';
 import { Icon } from './icons';
 import './library.css';
-import { app, boxFrom, call, gear, menu, rev, run, say, selected, session, show, toggleMenu } from './state';
+import { app, boxFrom, call, gear, menu, pages, rev, run, say, selected, session, show, toggleMenu, type Page } from './state';
 import { lastSettings, nameOfKind, pickSettings } from './tools';
 
-// ───────────── where I am. It shares the seat of the settings, so everything that closes those closes this
+// ───────────── where I am
 
-type Page = 'composites' | 'materials' | Id;
-const pages = signal<readonly Page[]>([]);
-export const inLibrary = computed(() => gear.value && pages.value.length > 0);
-export const openLibrary = (page: Page) => batch(() => { menu.value = null; pages.value = [page]; gear.value = true; });
-/** Leaves the seat to the settings. */
-export const closeLibrary = () => { pages.value = []; };
-effect(() => { if (!gear.value) pages.value = []; });
 const go = (page: Page) => { menu.value = null; pages.value = [...pages.value, page]; };
 /** The page left last, so the list opens at its row. */
 let left: Page | undefined;
@@ -62,18 +55,8 @@ effect(() => {
 
 // ───────────── changing. One change is one command, so one undo step
 
-const free = (name: string, used: readonly { name: string }[]) => { let n = 1, t = name; while (used.some((u) => u.name === t)) t = `${name} ${++n}`; return t; };
-function add(what: 'composite' | 'material', name: string, values: object): Id | null {
-  const before = new Set(app.store.project.records.keys());
-  if (!run(call(`library.${what}`, { do: 'add', item: name, values: { ...values, name } as Json }))?.ok) return null;
-  return [...app.store.project.records.values()].find((r) => r.k === what && !before.has(r.id))?.id ?? null;
-}
 const edit = (r: CompositeRecord | MaterialRecord, values: Partial<CompositeRecord> | Partial<MaterialRecord>) =>
   !!run(call(`library.${r.k}`, { do: 'edit', item: r.id, values: values as unknown as Json }))?.ok;
-export function copyOf(id: Id): Id | null {
-  const { k: _, id: __, ...c } = app.store.get(id) as CompositeRecord;
-  return add('composite', free(`${c.name} copy`, composites.value), c);
-}
 const copyMaterial = ({ k: _, id: __, ...m }: MaterialRecord) => add('material', free(`${m.name} copy`, materials.value), m);
 
 function Name({ r, all }: { r: CompositeRecord | MaterialRecord; all: readonly { id: Id; name: string }[] }) {

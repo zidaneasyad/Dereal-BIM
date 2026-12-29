@@ -42,7 +42,7 @@ const spec: ModuleSpec = {
     { key: 'profile', type: 'choice', choices: ['rectangular', 'round'], initial: 'rectangular', group: 'shape' },
     { key: 'width', type: 'mm', initial: 300, min: 50, max: 5000, group: 'shape' },
     { key: 'depth', type: 'mm', initial: 300, min: 50, max: 5000, group: 'shape' },
-    { key: 'height', type: 'mm', initial: 3500, min: 1, max: 30000, group: 'shape' },
+    { key: 'height', type: 'mm', initial: 3500, min: 1, max: 30000, group: 'shape', rises: true },
     { key: 'material', type: 'material', initial: 'm-beton', group: 'build-up' },
     { key: 'plaster', type: 'mm', initial: 0, min: 0, max: 100, group: 'build-up' },
   ],
@@ -64,9 +64,9 @@ const spec: ModuleSpec = {
       issues: [],
     };
   },
-  plan(el, placed, _joined, cut) {
+  plan(el, placed, _joined, cut, ask) {
     const g = shapeOf(el), mat = el.set.material as string;
-    if ((el.set.height as number) < cut.z) return [{ t: 'line', pieces: g.outer, pen: 'edge' }];
+    if ((el.set.height as number) < cut.z - ask.story.level) return [{ t: 'line', pieces: g.outer, pen: 'edge' }];
     if (!g.plaster) return [{ t: 'fill', fill: 'cut', mat, region: [g.core], over: true }];
     const out: PlanItem[] = [
       { t: 'fill', fill: 'cut', mat, region: [g.outer], over: true, when: 'merged' },

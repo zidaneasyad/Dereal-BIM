@@ -1,0 +1,340 @@
+/**
+ * The picture of a section or an elevation, worked out from the volumes of all elements. Never stored.
+ * x runs to the right along the line, y is the height above zero, depth is the distance behind the plane.
+ * Lines behind something nearer are left out here, so every way of painting shows the same picture.
+ */
+import type { Box, DeriveApi, ElementRecord, Id, MaterialRecord, Mm, ModuleHost, Piece, PlanItem, Pt, Region, Solid, Store, StoryRecord, Vec } from '../contracts';
+import type { Looks } from '../abilities/looks';
+import { combine } from './geo/combine';
+import { boxOf, region } from './geo/region';
+import { looksOf } from './looks';
+
+/** soft: the edge that leaves this corner lies in a curve, so it only shows as an outline. */
+export interface Corner { readonly p: readonly [Mm, Mm, Mm]; readonly soft?: boolean }
+/** A flat side of a solid. n points into the open; seen from there the outside runs left round, holes right round. */
+export interface Flat { readonly rings: readonly (readonly Corner[])[]; readonly n: readonly [number, number, number] }
+/** What a kind of solid brings to a section. One file in core/cut/ per kind, found by itself, like view3d/solids/. */
+export interface CutKind<S> {
+  readonly solid: string;
+  faces(s: S): readonly Flat[];
+  /** What an upright plane through a in direction u cuts: outlines as [distance along u, height], left round, without holes. */
+  cut(s: S, a: Pt, u: Vec): readonly (readonly Pt[])[];
+}
+const kinds = new Map(Object.values(import.meta.glob<CutKind<Solid>>('./cut/*.ts', { eager: true, import: 'default' })).map(k => [k.solid, k]));
+
+export interface Picture {
+  readonly items: readonly PlanItem[];
+  /** Around the building, without the level marks. */
+  readonly box: Box;
+  /** What is seen of one element. */
+  of(id: Id): readonly PlanItem[];
+  /** The element that is seen at this place. */
+  at(p: Pt): Id | null;
+  readonly points: readonly Pt[];
+  readonly lines: readonly Piece[];
+}
+
+interface V { readonly x: number; readonly y: number; readonly d: number; readonly ink: 0 | 1 | 2 } // ink: of the edge that leaves this corner; 2 = soft
+/** Something that hides what is behind it. Its depth is A x + B y + C. */
+interface Cover { readonly rings: readonly (readonly V[])[]; readonly A: number; readonly B: number; readonly C: number; readonly near: number; readonly far: number; readonly box: Box; readonly convex: boolean; readonly slack: number }
+interface Face extends Cover { readonly id: Id; readonly mat: Id; readonly plane: string }
+interface Edge { readonly p: V; readonly q: V; readonly id: Id }
+
+const TOL = 0.3, BEHIND = 1;
+/** Materials from this priority up carry the heavy outline; what is under it is finish, as in plan. */
+const STRONG = 300;
+const straight = (a: Pt, b: Pt): Piece => ({ a, b, turn: 0 });
+const loopOf = (pts: readonly Pt[]): Piece[] => pts.map((p, i) => straight(p, pts[(i + 1) % pts.length]!));
+const boxAround = (pts: readonly { readonly x: number; readonly y: number }[]): Box => {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const { x, y } of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  return [x0, y0, x1, y1];
+};
+
+/** The part of an outline where f is not negative. The new side gets no line. */
+function clip(r: readonly V[], f: (v: V) => number): readonly V[] {
+  const all = r.map(f);
+  if (all.every(x => x >= 0)) return r;
+  const out: V[] = [];
+  r.forEach((v, i) => {
+    const w = r[(i + 1) % r.length]!, a = all[i]!, b = all[(i + 1) % r.length]!;
+    if (a >= 0) out.push(v);
+    if (a >= 0 === b >= 0) return;
+    const t = a / (a - b), m = { x: v.x + (w.x - v.x) * t, y: v.y + (w.y - v.y) * t, d: v.d + (w.d - v.d) * t };
+    out.push({ ...m, ink: a >= 0 ? 0 : v.ink });
+  });
+  return out;
+}
+
+const flats = new WeakMap<Solid, readonly Flat[]>();
+const flatsOf = (s: Solid) => { let f = flats.get(s); if (!f) flats.set(s, f = kinds.get(s.solid)?.faces(s) ?? []); return f; };
+
+/** The stretches of p-q, as parts of 1, inside a cover and behind it. */
+function hiddenBy(c: Cover, p: V, q: V): readonly (readonly [number, number])[] {
+  // How far behind the cover the two ends lie; the depth changes evenly in between.
+  const e = BEHIND + c.slack, g0 = p.d - (c.A * p.x + c.B * p.y + c.C) - e, g1 = q.d - (c.A * q.x + c.B * q.y + c.C) - e;
+  if (g0 <= 0 && g1 <= 0) return [];
+  let lo = 0, hi = 1;
+  if (g0 <= 0) lo = g0 / (g0 - g1); else if (g1 <= 0) hi = g0 / (g0 - g1);
+  const dx = q.x - p.x, dy = q.y - p.y;
+  if (c.convex) {
+    const r = c.rings[0]!;
+    for (let i = 0; i < r.length; i++) {
+      const a = r[i]!, b = r[(i + 1) % r.length]!, ex = b.x - a.x, ey = b.y - a.y, L = Math.sqrt(ex * ex + ey * ey);
+      if (L < 1e-6) continue;
+      const s0 = (ex * (p.y - a.y) - ey * (p.x - a.x)) / L + TOL, k = (ex * dy - ey * dx) / L;
+      if (Math.abs(k) < 1e-9) { if (s0 < 0) return []; continue; }
+      const t = -s0 / k;
+      if (k > 0) { if (t > lo) lo = t; } else if (t < hi) hi = t;
+      if (lo >= hi) return [];
+    }
+    return [[lo, hi]];
+  }
+  const L = Math.sqrt(dx * dx + dy * dy) || 1, ts = [lo, hi];
+  for (const r of c.rings) r.forEach((a, i) => {
+    const b = r[(i + 1) % r.length]!, sa = (dx * (a.y - p.y) - dy * (a.x - p.x)) / L, sb = (dx * (b.y - p.y) - dy * (b.x - p.x)) / L;
+    const t = (v: V) => ((v.x - p.x) * dx + (v.y - p.y) * dy) / L / L;
+    if (Math.abs(sa) < TOL) ts.push(t(a));
+    if (Math.abs(sb) < TOL) ts.push(t(b));
+    if (sa > 0 !== sb > 0) ts.push(t(a) + (t(b) - t(a)) * sa / (sa - sb));
+  });
+  const all = ts.filter(t => t >= lo && t <= hi).sort((a, b) => a - b), out: [number, number][] = [];
+  for (let i = 0; i + 1 < all.length; i++) {
+    const a = all[i]!, b = all[i + 1]!, m = (a + b) / 2;
+    if (b - a < 1e-9 || !within(c, p.x + dx * m, p.y + dy * m, TOL)) continue;
+    const last = out.at(-1);
+    if (last && a - last[1] < 1e-9) last[1] = b; else out.push([a, b]);
+  }
+  return out;
+}
+function within(c: Cover, x: number, y: number, tol = 0): boolean {
+  let is = false;
+  for (const r of c.rings) for (let i = 0; i < r.length; i++) {
+    const a = r[i]!, b = r[(i + 1) % r.length]!, ex = b.x - a.x, ey = b.y - a.y;
+    if (tol) { const k = Math.max(0, Math.min(1, ((x - a.x) * ex + (y - a.y) * ey) / (ex * ex + ey * ey || 1))); if (Math.hypot(a.x + ex * k - x, a.y + ey * k - y) < tol) return true; }
+    if (a.y > y !== b.y > y && x < a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x)) is = !is;
+  }
+  return is;
+}
+const isConvex = (r: readonly V[]) => r.length < 4 || r.every((a, i) => { const b = r[(i + 1) % r.length]!, c = r[(i + 2) % r.length]!; return (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) > -1e-3; });
+/** What is left of 0 to 1 without these stretches. */
+function rest(gone: readonly (readonly [number, number])[]): [number, number][] {
+  const out: [number, number][] = [];
+  let at = 0;
+  for (const [a, b] of [...gone].sort((x, y) => x[0] - y[0])) { if (a > at) out.push([at, a]); if (b > at) at = b; }
+  if (at < 1) out.push([at, 1]);
+  return out;
+}
+
+/** Edges of flush faces of one material that lie against each other the other way round, and curves seen from the front, get no line. */
+function edgesOf(faces: readonly Face[]): Edge[] {
+  const out: Edge[] = [], groups = new Map<string, Face[]>(), soft = new Map<string, Edge | null>(), seen = new Set<string>();
+  for (const f of faces) { const g = groups.get(f.plane); if (g) g.push(f); else groups.set(f.plane, [f]); }
+  const place = ({ x, y, d }: V) => `${Math.round(x * 5 + 0.23)},${Math.round(y * 5 + 0.23)},${Math.round(d + 0.23)}`;
+  const add = (e: Edge) => { const a = place(e.p), b = place(e.q), key = a < b ? a + b : b + a; if (!seen.has(key)) { seen.add(key); out.push(e); } };
+  for (const list of groups.values()) {
+    const own = list.flatMap(f => f.rings.flatMap(r => r.flatMap((p, i) => {
+      const q = r[(i + 1) % r.length]!, L = Math.hypot(q.x - p.x, q.y - p.y);
+      return p.ink && L > 0.05 ? [{ p, q, id: f.id, f, L, ux: (q.x - p.x) / L, uy: (q.y - p.y) / L, soft: p.ink === 2 }] : [];
+    })));
+    // Only edges on the same line can lie against each other.
+    const lineOf = (e: typeof own[number]) => { const k = e.ux < -1e-6 || (e.ux < 1e-6 && e.uy < 0) ? -1 : 1; return Math.round((e.p.y * e.ux - e.p.x * e.uy) * k / 4); };
+    const onLine = new Map<number, typeof own>();
+    if (list.length > 1) for (const e of own) { const k = lineOf(e), l = onLine.get(k); if (l) l.push(e); else onLine.set(k, [e]); }
+    for (const e of own) {
+      if (e.soft) { const a = place(e.p), b = place(e.q), key = a < b ? a + b : b + a; soft.set(key, soft.has(key) ? null : e); continue; }
+      const gone: [number, number][] = [];
+      const k = list.length > 1 ? lineOf(e) : 0;
+      if (list.length > 1) for (const at of [k - 1, k, k + 1]) for (const o of onLine.get(at) ?? []) {
+        if (o.f === e.f || o.ux * e.ux + o.uy * e.uy > -0.99999) continue;
+        const s = (v: V) => (v.x - e.p.x) * e.ux + (v.y - e.p.y) * e.uy, t = (v: V) => (v.y - e.p.y) * e.ux - (v.x - e.p.x) * e.uy;
+        if (Math.abs(t(o.p)) < TOL && Math.abs(t(o.q)) < TOL && s(o.p) > 0 && s(o.q) < e.L) gone.push([Math.max(0, s(o.q) / e.L), Math.min(1, s(o.p) / e.L)]);
+      }
+      for (const [a, b] of gone.length ? rest(gone) : [[0, 1]] as const) if ((b - a) * e.L > 0.5) add({ p: mix(e, a), q: mix(e, b), id: e.id });
+    }
+  }
+  for (const e of soft.values()) if (e) add(e);
+  return out;
+}
+const mix = ({ p, q }: { readonly p: V; readonly q: V }, t: number): V => t === 0 ? p : t === 1 ? q : { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t, d: p.d + (q.d - p.d) * t, ink: 1 };
+
+interface Cut { readonly id: Id; readonly mat: Id; readonly r: Region; readonly box: Box }
+/** What one element shows from the line it was seen from last, so a change in one place leaves the rest as it is. */
+const views = new WeakMap<readonly Solid[], { readonly from: string; readonly raw: readonly Cut[]; readonly faces: readonly Face[] }>();
+
+export interface Part { readonly id: Id; readonly solids: readonly Solid[] }
+export interface Around { readonly priority: (mat: Id) => number; readonly stories: readonly Pick<StoryRecord, 'name' | 'level'>[]; readonly ground: Mm }
+
+export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Looks, 'line' | 'depth' | 'cropped'>, { priority, stories, ground }: Around): Picture {
+  const [ax, ay] = line.a, L = Math.hypot(line.b[0] - ax, line.b[1] - ay) || 1, ux = (line.b[0] - ax) / L, uy = (line.b[1] - ay) / L, u: Vec = [ux, uy];
+  const [lo, hi] = cropped ? [0, L] : [-1e7, 1e7];
+  const strong = (mat: Id) => priority(mat) >= STRONG;
+
+  // ───────────── what the plane cuts
+  const raw: Cut[] = [], faces: Face[] = [], from0 = [...line.a, ...line.b, depth, cropped].join();
+  for (const { id, solids } of parts) {
+    let own = views.get(solids);
+    if (own?.from !== from0) views.set(solids, own = { from: from0, ...look(id, solids) });
+    raw.push(...own.raw); faces.push(...own.faces);
+  }
+  function look(id: Id, solids: readonly Solid[]) {
+    const raw: Cut[] = [], faces: Face[] = [];
+    for (const s of solids) {
+      for (const loop of kinds.get(s.solid)?.cut(s, line.a, u) ?? []) {
+        const kept = clip(clip(loop.map(([x, y]): V => ({ x, y, d: 0, ink: 1 })), v => v.x - lo), v => hi - v.x);
+        if (kept.length > 2) { const r = [loopOf(kept.map((v): Pt => [v.x, v.y]))]; raw.push({ id, mat: s.mat, r, box: boxOf(r[0]!) }); }
+      }
+
+      // ───────────── what is behind it and faces this way
+      for (const { rings, n: [nx, ny, nz] } of flatsOf(s)) {
+        const r = nx * ux + ny * uy, v = ny * ux - nx * uy, len = Math.hypot(nx, ny, nz);
+        if (v > -1e-3 * len) continue;
+        const seen = rings.map(ring => {
+          let c: readonly V[] = ring.map(({ p: [x, y, z], soft }) => ({ x: (x - ax) * ux + (y - ay) * uy, y: z, d: (y - ay) * ux - (x - ax) * uy, ink: soft ? 2 : 1 }));
+          c = clip(c, w => w.d);
+          if (depth) c = clip(c, w => depth - w.d);
+          return clip(clip(c, w => w.x - lo), w => hi - w.x);
+        }).filter(c => c.length > 2);
+        if (!seen.length || !rings.length) continue;
+        const box = boxAround(seen[0]!);
+        if (box[2] - box[0] < 0.2 || box[3] - box[1] < 0.2) continue;
+        const o = seen[0]![0]!, A = -r / v, B = -nz / v, C = o.d - A * o.x - B * o.y, ds = seen.flat().map(w => w.d);
+        faces.push({ id, mat: s.mat, rings: seen, box, A, B, C, near: Math.min(...ds), far: Math.max(...ds), convex: seen.length === 1 && isConvex(seen[0]!), slack: TOL * (Math.abs(A) + Math.abs(B)),
+          plane: `${s.mat}/${Math.round(r / len * 2000 + 0.23)}/${Math.round(nz / len * 2000 + 0.23)}/${Math.round((r * o.x + nz * o.y + v * o.d) / len * 2 + 0.23)}` });
+      }
+    }
+    return { raw, faces };
+  }
+
+  // Same materials that touch become one; where two different ones overlap, the stronger runs through.
+  const done: { readonly mat: Id; readonly r: Region; readonly box: Box }[] = [];
+  const meets = (a: Box, b: Box, by: number) => a[0] < b[2] + by && b[0] < a[2] + by && a[1] < b[3] + by && b[1] < a[3] + by;
+  for (const mat of [...new Set(raw.map(c => c.mat))].sort((a, b) => priority(b) - priority(a) || (a < b ? -1 : 1))) {
+    let own: { r: Region; box: Box }[] = [];
+    for (const c of raw) if (c.mat === mat) {
+      let now: { r: Region; box: Box } = c;
+      own = own.filter(o => {
+        if (!meets(o.box, now.box, TOL)) return true;
+        const one = combine(o.r, now.r, 'add');
+        if (one.length !== 1) return true;
+        now = { r: one[0]!, box: boxOf(one[0]!.flat()) };
+        return false;
+      });
+      own.push(now);
+    }
+    for (const over of done.slice()) own = own.flatMap(o => meets(o.box, over.box, -TOL) ? combine(o.r, over.r, 'cut').map(r => ({ r, box: boxOf(r.flat()) })) : [o]);
+    for (const o of own) done.push({ mat, ...o });
+  }
+
+  // ───────────── lines around it: heavy around the structure, finer around finishes and between equals
+  const fine: Record<'cut' | 'edge' | 'skin', Piece[]> = { cut: [], edge: [], skin: [] }, outline: Piece[] = [];
+  const sides = done.flatMap((d, i) => d.r.flat().map(p => { const l = Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]) || 1; return { p, i, l, x: (p.b[0] - p.a[0]) / l, y: (p.b[1] - p.a[1]) / l, box: boxOf([p]), strong: strong(d.mat) }; }));
+  for (const e of sides) {
+    const against: [number, number][] = [], part = (a: number, b: number) => straight([e.p.a[0] + e.x * e.l * a, e.p.a[1] + e.y * e.l * a], [e.p.a[0] + e.x * e.l * b, e.p.a[1] + e.y * e.l * b]);
+    for (const o of sides) {
+      if (o.i === e.i || !meets(e.box, o.box, TOL) || o.x * e.x + o.y * e.y > -0.9999) continue;
+      const s = (q: Pt) => ((q[0] - e.p.a[0]) * e.x + (q[1] - e.p.a[1]) * e.y) / e.l, t = (q: Pt) => Math.abs((q[1] - e.p.a[1]) * e.x - (q[0] - e.p.a[0]) * e.y);
+      const a = Math.max(0, s(o.p.b)), b = Math.min(1, s(o.p.a));
+      if (t(o.p.a) > TOL || t(o.p.b) > TOL || (b - a) * e.l < TOL) continue;
+      against.push([a, b]);
+      if (e.strong !== o.strong ? e.strong : e.i < o.i) fine[e.strong !== o.strong ? 'cut' : 'skin'].push(part(a, b));
+    }
+    for (const [a, b] of rest(against)) if ((b - a) * e.l > TOL) { const p = part(a, b); outline.push(p); fine[e.strong ? 'cut' : 'edge'].push(p); }
+  }
+
+  // ───────────── hiding
+  const covers: Cover[] = done.map(({ r, box }) => ({ rings: r.map(l => l.map(({ a }): V => ({ x: a[0], y: a[1], d: 0, ink: 1 }))), A: 0, B: 0, C: 0, near: 0, far: 0, box, convex: false, slack: 0 }));
+  // Seen from outside, the soil hides what is under it. A section shows the basement.
+  if (!done.length) covers.push({ rings: [[[lo, -1e6], [hi, -1e6], [hi, ground], [lo, ground]].map(([x, y]): V => ({ x: x!, y: y!, d: -2, ink: 0 }))], A: 0, B: 0, C: -2, near: -2, far: -2, box: [lo, -1e6, hi, ground], convex: true, slack: 0 });
+  covers.push(...faces);
+  covers.sort((a, b) => a.near - b.near);
+  const STEPS = 64, left0 = Math.min(...faces.map(f => f.box[0])), step = (Math.max(...faces.map(f => f.box[2])) - left0) / STEPS || 1, slot = (x: number) => Math.max(0, Math.min(STEPS - 1, Math.floor((x - left0) / step) || 0));
+  const slots: Cover[][] = Array.from({ length: STEPS }, () => []);
+  for (const c of covers) for (let i = slot(c.box[0] - TOL); i <= slot(c.box[2] + TOL); i++) slots[i]!.push(c);
+
+  const seen = new Map<Id, Piece[]>(), points: Pt[] = [], lines: Piece[] = [];
+  for (const e of edgesOf(faces)) {
+    const x0 = Math.min(e.p.x, e.q.x), x1 = Math.max(e.p.x, e.q.x), y0 = Math.min(e.p.y, e.q.y), y1 = Math.max(e.p.y, e.q.y), far = Math.max(e.p.d, e.q.d) - BEHIND;
+    const done = new Set<Cover>(), i1 = slot(x1);
+    let left: [number, number][] = [[0, 1]];
+    for (let i = slot(x0); i <= i1 && left.length; i++) for (const c of slots[i]!) {
+      if (c.near >= far) break;
+      if (c.box[0] - TOL > x1 || c.box[2] + TOL < x0 || c.box[1] - TOL > y1 || c.box[3] + TOL < y0 || done.has(c)) continue;
+      done.add(c);
+      for (const [a, b] of hiddenBy(c, e.p, e.q)) left = left.flatMap(([s, t]): [number, number][] => b <= s || a >= t ? [[s, t]] : [...(a > s ? [[s, a] as [number, number]] : []), ...(b < t ? [[b, t] as [number, number]] : [])]);
+      if (!left.length) break;
+    }
+    const long = Math.hypot(x1 - x0, y1 - y0);
+    for (const [a, b] of left) {
+      if ((b - a) * long < 1) continue;
+      const p = mix(e, a), q = mix(e, b), piece = straight([p.x, p.y], [q.x, q.y]), own = seen.get(e.id);
+      if (own) own.push(piece); else seen.set(e.id, [piece]);
+      lines.push(piece); points.push(piece.a, piece.b);
+    }
+  }
+  for (const { r } of done) for (const p of r.flat()) { lines.push(p); points.push(p.a); }
+
+  // ───────────── the drawing, from far to near
+  const items: PlanItem[] = [], x = [...faces.map(f => f.box), ...done.map(d => d.box)];
+  const box: Box = x.length ? [Math.min(...x.map(b => b[0])), Math.min(ground, ...x.map(b => b[1])), Math.max(...x.map(b => b[2])), Math.max(...x.map(b => b[3]))] : [0, ground, L, ground + 3000];
+  // All of them turn left round, so one white shape covers the same as one for each.
+  if (faces.length) items.push({ t: 'fill', fill: 'white', mat: '', region: faces.flatMap(f => f.rings.map(r => loopOf(r.map((v): Pt => [v.x, v.y])))) });
+  for (const [, pieces] of seen) items.push({ t: 'line', pieces, pen: 'edge' });
+  for (const { mat, r } of done) items.push({ t: 'fill', region: r, fill: 'cut', mat, when: 'merged' }, { t: 'fill', region: r, fill: strong(mat) ? 'cut' : 'white', mat, when: 'fine' });
+  if (outline.length) items.push({ t: 'line', pieces: outline, pen: 'cut', when: 'merged' });
+  for (const pen of ['skin', 'edge', 'cut'] as const) if (fine[pen].length) items.push({ t: 'line', pieces: fine[pen], pen, when: 'fine' });
+
+  const from = box[0] - 1500, to = box[2] + 1500, soil: [number, number][] = [];
+  for (const { r } of done) {
+    const xs = r.flat().flatMap(({ a, b }) => a[1] > ground !== b[1] > ground ? [a[0] + (b[0] - a[0]) * (ground - a[1]) / (b[1] - a[1])] : []).sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) soil.push([(xs[i]! - from) / (to - from), (xs[i + 1]! - from) / (to - from)]);
+  }
+  items.push({ t: 'line', pen: 'cut', pieces: rest(soil).map(([a, b]) => straight([from + (to - from) * a, ground], [from + (to - from) * b, ground])) });
+  // Level marks in paper mm: a line, a triangle that stands on it, the height above and the name below.
+  for (const s of stories) {
+    const o: Pt = [from, s.level], p = (dx: number, dy: number): Pt => [o[0] + dx, o[1] + dy];
+    items.push({ t: 'line', pen: 'reference', paper: o, pieces: [straight(p(-24, 0), p(-1, 0))] }, { t: 'line', pen: 'edge', paper: o, pieces: loopOf([p(-20, 0), p(-18.5, 2.4), p(-21.5, 2.4)]) },
+      { t: 'text', paper: o, at: p(-17, 0.9), text: metres(s.level), size: 2.5, angle: 0, align: 'left' }, { t: 'text', paper: o, at: p(-17, -2.9), text: s.name, size: 2, angle: 0, align: 'left' });
+  }
+
+  return {
+    items, box, points, lines,
+    of: id => [...raw.filter(c => c.id === id).map((c): PlanItem => ({ t: 'fill', region: c.r, fill: 'cut', mat: c.mat })), ...(seen.has(id) ? [{ t: 'line', pieces: seen.get(id)!, pen: 'edge' } as const] : [])],
+    at([x, y]) {
+      let best: { id: Id; size: number } | null = null;
+      for (const c of raw) if (region.contains(c.r, [x, y])) { const size = priority(c.mat); if (!best || size > best.size) best = { id: c.id, size }; }
+      if (best) return best.id;
+      let id: Id | null = null, near = Infinity;
+      for (const f of faces) { const d = f.A * x + f.B * y + f.C; if (d < near && x >= f.box[0] && x <= f.box[2] && y >= f.box[1] && y <= f.box[3] && within(f, x, y)) { near = d; id = f.id; } }
+      return id;
+    },
+  };
+}
+/** "+3.50" */
+const metres = (v: Mm) => `${Math.abs(v) < 5 ? '\u00b1' : v > 0 ? '+' : '\u2212'}${(Math.abs(v) / 1000).toFixed(2)}`;
+
+// ───────────── from the model
+
+const known = new WeakMap<DeriveApi, Map<Id, { rev: number; readonly input: readonly unknown[]; readonly picture: Picture }>>();
+/** The picture as the model is now. Worked out again only when something in it changed. */
+export function pictureOf(store: Store, derive: DeriveApi, host: ModuleHost, id: Id): Picture | null {
+  const looks = looksOf(store, host, id);
+  if (!looks) return null;
+  let all = known.get(derive);
+  if (!all) known.set(derive, all = new Map());
+  const old = all.get(id);
+  if (old?.rev === store.rev) return old.picture;
+  const parts: Part[] = [], stories: StoryRecord[] = [], input: unknown[] = [store.element(id)], records = store.project.records;
+  for (const r of records.values()) {
+    if (r.k === 'story') { stories.push(r as StoryRecord); input.push(r); }
+    else if (r.k === 'material' || r.k === 'scene') input.push(r);
+    if (!('shape' in r) || !host.modules.get(r.k)?.offers.includes('volume') || store.element((r as ElementRecord).story)) continue;
+    const solids = derive.of(r.id)?.built.offers.volume;
+    if (solids?.length) { parts.push({ id: r.id, solids }); input.push(solids); }
+  }
+  if (old && old.input.length === input.length && old.input.every((x, i) => x === input[i])) { old.rev = store.rev; return old.picture; }
+  const scene = [...records.values()].find(r => r.k === 'scene') as { set?: Record<string, unknown> } | undefined;
+  const picture = draw(parts, looks, { priority: mat => (store.get(mat) as MaterialRecord | undefined)?.priority ?? 0, stories, ground: Number(scene?.set?.['scene.groundLevel'] ?? -300) });
+  all.set(id, { rev: store.rev, input, picture });
+  return picture;
+}

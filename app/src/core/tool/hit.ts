@@ -13,7 +13,7 @@ const near = (b: Box, p: Pt, r: number) => p[0] > b[0] - r && p[0] < b[2] + r &&
 /** Inside what is drawn filled, so a wall is hit in its body and a door opening isn't part of it. */
 const inBody = (d: Derived, p: Pt) => d.plans.some(c => c.items.some(i => i.t === 'fill' && !i.paper && region.contains(i.region, p)));
 export const shown = (look: ModelView, among: 'all' | readonly Id[]) =>
-  (among === 'all' ? elementsOf(look.store) : among.flatMap(id => look.store.element(id) ?? [])).filter(e => !layerOf(e, look.store, look.modules)?.hidden);
+  (among === 'all' ? elementsOf(look.store) : among.flatMap(id => look.store.element(id) ?? [])).filter(e => (look.within ? e.story === look.within.id : !look.store.element(e.story)) && !layerOf(e, look.store, look.modules)?.hidden);
 
 /** An arc as short straight pieces; exact enough for a box selection. */
 const chords = (p: Piece): Pt[] => { const n = Math.max(1, Math.ceil(Math.abs(p.turn) / 10)), L = band.length(p); return Array.from({ length: n + 1 }, (_, i) => band.at(p, L * i / n, 0)); };
@@ -54,6 +54,8 @@ export const hit: HitApi = {
         if (dist <= radius / 2) out.push({ id, what: 'body', dist, size });
       }
     }
+    const seen = among === 'all' && look.within?.at(p);
+    if (seen) out.push({ id: seen, what: 'body', dist: 0, size: Infinity });
     const rank = { handle: 0, edge: 2, body: 3 }, of = (h: typeof out[number]) => h.first ? 1 : rank[h.what];
     // Of two bodies on top of each other, the smaller one is meant.
     return out.sort((a, c) => of(a) - of(c) || Math.round((a.dist - c.dist) * 10) || a.size - c.size).map(({ size: _, first: __, ...h }) => h);

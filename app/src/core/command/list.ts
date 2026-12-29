@@ -3,6 +3,7 @@ import { band } from '../geo/band';
 import { make, release } from '../group';
 import { hit } from '../tool/hit';
 import { isPt, where } from '../where';
+import { changeArea } from '../edit/area';
 import { elementsOf, gap, layerOf, minus, nameOf, no, piecesOf, pointsAway, show } from '../edit/transform';
 import { besideLine, ringOf, spotOf } from '../edit/stretch';
 
@@ -102,12 +103,14 @@ function comboFor(tx: Tx, look: ModelView, name: string, wanted: unknown, old?: 
 function viewFrom(tx: Tx, look: ModelView, s: Args, name: string, old?: ViewRecord): Partial<ViewRecord> | Refusal {
   const view: ViewName = s.view ?? old?.view ?? 'plan', story = s.story || old?.story || all<StoryRecord>(look, 'story')[0]?.id;
   const centre = s.centre ?? old?.centre ?? [0, 0], scale = s.scale ?? old?.scale ?? 50, mmPerPixel = s.mmPerPixel ?? old?.mmPerPixel ?? 13;
-  if (!['plan', '3d', 'iso'].includes(view)) return no('bad-argument', 'view is "plan", "3d" or "iso".');
+  const section = view === 'section' ? s.section ?? old?.section : undefined;
+  if (!['plan', '3d', 'iso', 'section'].includes(view)) return no('bad-argument', 'view is "plan", "3d", "iso" or "section".');
+  if (view === 'section' && !look.store.element(section)) return no('not-found', 'Say which section or elevation this view shows.');
   if (look.store.get(story)?.k !== 'story') return no('not-found', `There is no story ${JSON.stringify(story)}.`);
   if (!isPt(centre) || !(scale > 0) || !(mmPerPixel > 0)) return no('bad-argument', 'A view needs a centre [x, y], and a scale and zoom above 0.');
   if (s.crop && !(Array.isArray(s.crop) && s.crop.length === 4 && s.crop[0] < s.crop[2] && s.crop[1] < s.crop[3])) return no('bad-argument', 'crop is [left, bottom, right, top] in mm.');
   const orbit = s.orbit ?? old?.orbit, crop = s.crop === null ? undefined : s.crop ?? old?.crop;
-  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, mmPerPixel, ...(view !== 'plan' && orbit && { orbit }), ...(crop && { crop }) };
+  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, mmPerPixel, ...(view !== 'plan' && !section && orbit && { orbit }), ...(crop && { crop }), ...(section && { section }) };
 }
 /** Puts one record at a place in its list and numbers all of them again. */
 function reorder(tx: Tx, list: readonly (ViewRecord | SheetRecord)[], r: ViewRecord | SheetRecord, to: number): void {
@@ -130,7 +133,7 @@ function nextNumber(list: readonly SheetRecord[]): string {
 }
 /** Around these elements, or around everything visible on a story. */
 export function modelBox(look: ModelView, story?: Id, ids?: readonly Id[]): Box | null {
-  const els = ids ? ids.flatMap(i => look.store.element(i) ?? []) : elementsOf(look.store).filter(e => (!story || e.story === story) && !layerOf(e, look.store, look.modules)?.hidden);
+  const els = ids ? ids.flatMap(i => look.store.element(i) ?? []) : elementsOf(look.store).filter(e => (story ? e.story === story : !look.store.element(e.story)) && !layerOf(e, look.store, look.modules)?.hidden);
   const boxes = els.flatMap(e => { const d = look.derive.of(e.id); return d ? [d.placed.box] : []; });
   return boxes.length ? boxes.reduce((b, x) => [Math.min(b[0], x[0]), Math.min(b[1], x[1]), Math.max(b[2], x[2]), Math.max(b[3], x[3])]) : null;
 }
@@ -201,6 +204,8 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       return typeof t === 'number' ? look.edit.curveEdge(tx, a.part, t) : t;
     }, line),
     model('edit.heightChange', 'part:part change:object', (tx, a, look) => look.edit.heightChange(tx, a.part, a.change as EdgeChange | null), line),
+    // turns: how far each side of the shape bends, 0 = straight.
+    ...(['add', 'cut'] as const).map(how => model(`edit.${how}Area`, 'els:elements path:points turns?:object', (tx, a, look) => changeArea(tx, idsOf(a.els), a.path, a.turns ?? undefined, how, look), ['area'])),
     model('edit.apply', 'els:elements from?:text settings?:settings', (tx, a, look) => {
       const el = a.from && look.store.element(a.from), fav = a.from && !el ? find<FavoriteRecord>(look, 'favorite', a.from) : null;
       if (fav && failed(fav)) return no('not-found', `There is no element or favorite ${JSON.stringify(a.from)}.`);
@@ -390,8 +395,9 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
     inWindow('session', 'view.open', 'view:text', (a, app) => {
       const v = find<ViewRecord>(base, 'view', a.view);
       if (failed(v)) return v;
+      if (v.section && !base.store.element(v.section)) return no('not-found', `The section or elevation that ${v.name} shows was deleted. Undo that, or delete this view.`);
       app.setStage({ at: 'model' });
-      app.setView({ name: v.view, story: v.story, scale: v.scale, centre: v.centre, mmPerPixel: v.mmPerPixel, ...(v.orbit && { [v.view === '3d' ? 'turn3d' : 'turnIso']: v.orbit }) });
+      app.setView({ name: v.view, story: v.story, section: v.section, scale: v.scale, centre: v.centre, mmPerPixel: v.mmPerPixel, ...(v.orbit && { [v.view === '3d' ? 'turn3d' : 'turnIso']: v.orbit }) });
       setStyle(v.style);
       const r = base.store.get(v.combo) ? run([{ cmd: 'layer.combination', args: { do: 'apply', name: v.combo } }], { by: 'user', title: `Layers of ${v.name}` }) : null;
       return r && !r.ok ? r : undefined;

@@ -29,7 +29,7 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 
 - No new packages. No new config files. No code for later features.
 - Shortest clear code. No wrapper classes, unused options, commented-out code or second way to do the same thing. A comment only where a rule isn't obvious.
-- First download under 150 KB compressed. The task says how much it may add.
+- First download under 180 KB compressed (150 until 29 December 2026; stairs, roofs and sections came in). The task says how much it may add.
 - `three` only in `src/view3d/`, loaded with `import()`. Big or rare parts load when they're used.
 - No timers or loops that keep running. Paint and calculate only when something changed.
 

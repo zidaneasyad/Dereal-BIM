@@ -15,6 +15,18 @@ function turn(k: ToolInput, cursor: Pt | null): number | null {
 const keep = (k: ToolInput) => ({ keep: k.settings.set.keep === true });
 const ref = (p: PartRef | undefined) => p && textOf(p);
 
+/** A shape over the selected areas. */
+function areaTools(command: string, prompt: string): ToolSpec[] {
+  const edit = (k: ToolInput, path: readonly Pt[]) => path.length > 2 ? call(command, { els: k.selection, path }) : null;
+  return [
+    finish(command, [point('start', prompt), point('end', 'Opposite corner', 'start', 'width', 'height')], (k, c) => {
+      const a = k.points.start, b = k.points.end ?? c;
+      return a && b ? edit(k, [a, [b[0], a[1]], b, [a[0], b[1]]]) : null;
+    }, 'rectangle'),
+    finish(command, [{ ...point('corners', prompt, undefined, 'length', 'angle'), corners: true }], (k, c) => edit(k, c ? [...k.chain, c] : k.chain), 'polygon'),
+  ];
+}
+
 const finish = (command: string, steps: readonly ToolStep[], calls: ToolSpec['calls'], mode?: string): ToolSpec =>
   ({ id: mode ? `${command}.${mode.replace(/ /g, '-')}` : command, command, steps, then: 'finish', calls, ...(mode && { mode }) });
 
@@ -70,6 +82,8 @@ export const modifyTools: readonly ToolSpec[] = [
     return p && to ? call('edit.offset', { part: p, to }) : null;
   } },
 
+  ...areaTools('edit.addArea', 'First corner of the part to add'),
+  ...areaTools('edit.cutArea', 'First corner of the part to cut out'),
   finish('edit.addCorner', [part('edge', 'Where does the corner go?'), point('at', 'Click the place of the new corner')], (k, c) => {
     const p = ref(k.parts.part), at = k.points.at ?? c;
     return p && at ? call('edit.addCorner', { part: p, at }) : null;

@@ -25,7 +25,7 @@ function Colours({ k, list, label }: { k: 'scene.skyColour' | 'scene.groundColou
 
 /** Every change shows at once, so there is no Save button. */
 export function SettingsPanel() {
-  const unit = setting('units.length'), look = setting('backdrop.look'), sky = setting('scene.sky'), flat = viewName.value === 'plan', strength = setting('backdrop.strength');
+  const unit = setting('units.length'), look = setting('backdrop.look'), sky = setting('scene.sky'), flat = viewName.value === 'plan' || viewName.value === 'section', strength = setting('backdrop.strength');
   return <>
     <header><Icon name="gearicon" /><h1>Settings</h1><button class="btn g2" aria-label="Close" data-tip="Close" data-key="Esc" onClick={() => { gear.value = false; }}><Icon name="cross" small /></button></header>
     <Section id="s.workspace" title="Workspace" open>

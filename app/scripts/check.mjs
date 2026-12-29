@@ -9,7 +9,7 @@ const lines = (list, re, say) => { for (const f of list) readFileSync(f, 'utf8')
 const git = (args) => execSync(`git ${args}`, { encoding: 'utf8' }).trim();
 
 // These names are also ordinary words in code.
-const kinds = readdirSync('src/modules').filter((k) => !['grid', 'line', 'text', 'fill', 'object'].includes(k));
+const kinds = readdirSync('src/modules').filter((k) => !['grid', 'line', 'text', 'fill', 'object', 'section'].includes(k));
 lines(['core', 'draw', 'view3d'].flatMap((d) => files(`src/${d}`)), new RegExp(`['"\`](${kinds.join('|')})['"\`.]`), 'Names an element');
 for (const k of readdirSync('src/modules')) {
   lines(files(`src/modules/${k}`), /from '\.\.\/(?!\.\.)/, 'Module imports another module');

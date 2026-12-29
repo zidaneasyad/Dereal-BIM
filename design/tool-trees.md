@@ -1036,6 +1036,29 @@ Railing
     └── Parapet-mounted railing detail
 ```
 
+### Gate
+
+```text
+Gate
+├── Base shape
+│   └── Hole inside a railing or fence
+├── Ways to draw it
+│   ├── Place on a railing or fence, then click the open side [4]
+│   ├── One click [4]
+│   └── Row with equal spacing [4]
+├── Settings
+│   ├── Position: side (right), hinge (start), hold and distance from end
+│   ├── Shape: width (1000), height (0 = same as railing), leaf (single, double, sliding)
+│   ├── Build-up: thickness (40), material (hollow besi)
+│   └── Look: opening angle (90), type mark
+├── Own edits
+│   └── Flip opening side, swap hinge, centre, repeat
+├── Plan look
+│   └── Two posts from the railing, thin leaf outline, swing arc or sliding track
+└── Quantities
+    └── Count, area
+```
+
 ### Roof
 
 ```text
@@ -1476,6 +1499,8 @@ The toolbar, shortcuts and AI all use these names. Modify commands are shared: `
 | `stair.fit` | Lock tread or fit to length | 4 |
 | `railing.draw` | Draw a railing or put it on a stair or slab | 4 |
 | `railing.post` | Move, add or remove one post | 4 |
+| `gate.place` | Place a gate inside a railing or fence | 4 |
+| `gate.flip` | Flip which way a gate opens | 4 |
 | `roof.draw` | Draw a roof | 4 |
 | `roof.edge` | Set slope or gable, pitch, overhang per edge | 4 |
 | `roof.hole` | Add or remove a roof hole | 4 |
@@ -1548,6 +1573,6 @@ Settled on 28 December 2026.
 8. **Roof framing** is drawn as layers first. Real kuda-kuda and gording come later.
 9. **Ceiling (plafon), foundation and rebar** each become their own tool later. They aren't part of the essentials, but the architecture must leave room for them.
 10. **Saving** goes straight into the Google Drive folder on this computer first. Google sign-in comes later, for other computers.
-11. **2D, 3D and isometric** each get their own button. Simple 3D moves from Step 2 to Step 1, for walls only. Editing stays in plan.
+11. **2D, 3D and isometric** each get their own button. Simple 3D moves from Step 2 to Step 1. Changed on 29 December 2026: elements are drawn and edited in 3D and isometric as in plan, with the same tools, plus heights, slopes and the height of single points.
 12. **Settings** hold the workspace, theme, units, background grid, and the 3D sky and ground.
 13. **The Grid tool** (axes with bubbles) stays in Step 2 and gets its own button. The background grid is only a drawing aid.

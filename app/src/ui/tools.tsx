@@ -1,27 +1,28 @@
 import { batch, computed, signal } from '@preact/signals';
-import type { Id, Kind, Shape, ToolInput, ToolSpec } from '../contracts';
+import type { Grip, Id, Kind, Shape, ToolInput, ToolSpec } from '../contracts';
 import { nextWay } from '../core/tool/runner';
-import { app, call, gear, has, human, menu, palette, run, selected, session, toolId, viewName } from './state';
+import { app, call, gear, has, human, inSection, menu, palette, run, selected, session, toolId, viewName } from './state';
 
 /** Name, key and icon. The arrays below are the fixed order of the dock: one array is one button, null is a divider. */
 const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]> = {
   grid: ['Grid', 'G'], wall: ['Wall', 'W'], curtainwall: ['Curtain wall', 'U', 'curtain'], door: ['Door', 'D'], window: ['Window', 'N'],
   opening: ['Opening', 'O'], column: ['Column', 'C'], beam: ['Beam', 'B'], slab: ['Slab', 'S'], roof: ['Roof', 'R'], stair: ['Stair', 'T'],
-  railing: ['Railing', 'H'], zone: ['Zone', 'Z'], object: ['Object', 'I'], dimension: ['Dimension', 'M', 'dim'], level: ['Level mark', 'E'],
+  railing: ['Railing', 'H'], gate: ['Gate'], zone: ['Zone', 'Z'], object: ['Object', 'I'], dimension: ['Dimension', 'M', 'dim'], level: ['Level mark', 'E'],
   text: ['Text', 'X'], label: ['Label', 'A'], line: ['Line', 'L'], fill: ['Fill', 'F'], section: ['Section', 'K'], elevation: ['Elevation', 'Y'],
   'edit.move': ['Move', 'Ctrl+D'], 'edit.rotate': ['Rotate', 'Ctrl+E'], 'edit.mirror': ['Mirror', 'Ctrl+M'], 'edit.multiply': ['Multiply', 'Ctrl+U'],
   'edit.stretch': ['Stretch', 'Ctrl+H'], 'edit.split': ['Split', 'Ctrl+K'], 'edit.trim': ['Trim / extend', 'Ctrl+J'], 'edit.offset': ['Offset', 'Ctrl+I'],
+  'edit.addArea': ['Add an area', '', 'plusarea'], 'edit.cutArea': ['Take away an area', '', 'minusarea'],
   'edit.addCorner': ['Add a corner', '', 'corner'], 'edit.roundCorner': ['Round a corner', '', 'corner'], 'edit.chamferCorner': ['Chamfer a corner', '', 'corner'],
   'edit.removeCorner': ['Remove a corner', '', 'corner'], 'edit.curveEdge': ['Curve an edge', '', 'edge'], 'edit.heightChange': ['Slope or step an edge', '', 'slope'],
 };
 const NEW = 'new';
-const DRAW = [['grid'], ['wall', 'curtainwall'], ['door'], ['window', 'opening'], ['column', 'beam'], ['slab', 'roof'], ['stair', 'railing'], ['zone'], ['object'], [NEW], null,
+const DRAW = [['grid'], ['wall', 'curtainwall'], ['door'], ['window', 'opening'], ['column', 'beam'], ['slab', 'roof'], ['stair', 'railing', 'gate'], ['zone'], ['object'], [NEW], null,
   ['dimension', 'level'], ['text', 'label', 'line', 'fill'], ['section', 'elevation']];
-const MODIFY = [['edit.move'], ['edit.rotate'], ['edit.mirror'], ['edit.multiply'], null, ['edit.stretch'], ['edit.split'], ['edit.trim'], ['edit.offset'], null,
+const MODIFY = [['edit.move'], ['edit.rotate'], ['edit.mirror'], ['edit.multiply'], null, ['edit.stretch'], ['edit.split'], ['edit.trim'], ['edit.offset'], ['edit.addArea', 'edit.cutArea'], null,
   ['edit.addCorner', 'edit.roundCorner', 'edit.chamferCorner', 'edit.removeCorner'], ['edit.curveEdge', 'edit.heightChange'], [NEW]];
 
 /** One tool in the dock. specs: the ways to draw it. */
-export interface Item { readonly id: string; readonly name: string; readonly key: string; readonly icon: string; readonly specs: readonly ToolSpec[]; readonly draws: boolean }
+export interface Item { readonly id: string; readonly name: string; readonly key: string; readonly icon: string; readonly specs: readonly ToolSpec[]; readonly draws: boolean; /** The element it makes, for a tool that draws. */ readonly kind: Kind }
 export type Slot = readonly Item[] | null;
 
 let slots: { draw: readonly Slot[]; modify: readonly Slot[] } | null = null;
@@ -29,13 +30,18 @@ let slots: { draw: readonly Slot[]; modify: readonly Slot[] } | null = null;
 export function dockSlots() {
   if (slots) return slots;
   const own = new Set([...app.host.modules.values()].flatMap((m) => m.tools.map((t) => t.id)));
-  const draw = new Map<string, readonly ToolSpec[]>([...app.host.modules].filter(([, m]) => m.tools.length).map(([k, m]) => [k, m.tools]));
+  // One element can have two buttons, such as a section and an elevation.
+  const draw = new Map<string, ToolSpec[]>(), kinds = new Map<string, Kind>();
+  for (const [k, m] of app.host.modules) for (const t of m.tools) {
+    const own = t.id.split('.')[0]!, id = own in KNOWN ? own : k, l = draw.get(id);
+    if (l) l.push(t); else { draw.set(id, [t]); kinds.set(id, k); }
+  }
   const modify = new Map<string, ToolSpec[]>();
   for (const t of app.toolSpecs) if (!own.has(t.id)) modify.set(t.command, [...(modify.get(t.command) ?? []), t]);
   const lay = (order: readonly (readonly string[] | null)[], have: ReadonlyMap<string, readonly ToolSpec[]>, draws: boolean) => {
     const item = (id: string): Item[] => {
       const specs = have.get(id), k = KNOWN[id];
-      return specs ? [{ id, specs, draws, name: k?.[0] ?? human(id.replace(/^.*\./, '')), key: k?.[1] ?? '', icon: k?.[2] ?? id.replace(/^.*\./, '') }] : [];
+      return specs ? [{ id, specs, draws, kind: kinds.get(id) ?? id, name: k?.[0] ?? human(id.replace(/^.*\./, '')), key: k?.[1] ?? '', icon: k?.[2] ?? id.replace(/^.*\./, '') }] : [];
     };
     const placed = new Set(order.flatMap((o) => o ?? []));
     const out: Slot[] = order.flatMap((o): Slot[] => {
@@ -70,15 +76,22 @@ function bases(item: Item): readonly Shape['base'][] | undefined {
   return app.commands.specs.get(item.id)?.on ?? item.specs[0]!.steps.find((s) => s.only?.base)?.only?.base;
 }
 const selectedBases = computed(() => [...new Set(selected.value.map((e) => e.shape.base))]);
+const fits = (item: Item) => { const on = bases(item); return !on || selectedBases.value.every((b) => on.includes(b)); };
+/** What can be drawn on top of a section or an elevation. */
+const NOTES = ['dimension', 'text', 'line', 'fill'];
 export function usable(item: Item): boolean {
-  if (viewName.value !== 'plan') return false;
-  if (item.draws) return true;
-  const on = bases(item);
-  return !on || selectedBases.value.every((b) => on.includes(b));
+  // What 3D doesn't show can't be drawn there either.
+  const section = inSection.value;
+  if (section) return item.draws ? NOTES.includes(item.id) : selected.value.every((e) => e.story === section) && fits(item);
+  if (item.draws) { const m = app.host.modules.get(item.kind); return viewName.value === 'plan' || viewName.value === 'section' || !!m && (m.base === 'hole' || m.offers.includes('volume')); }
+  return fits(item);
 }
 
 export function use(item: Item, spec: ToolSpec = lastSpec.get(item.id) ?? item.specs[0]!, preset?: Partial<ToolInput>, keep = false) {
   if (!usable(item)) return;
+  // Another way to do what runs from a clicked spot, chosen in the panel, goes on from that spot.
+  const from = palette.value;
+  if (from && item.specs.some((s) => s.id === from.tool) && item.specs.includes(spec)) { lastSpec.set(item.id, spec); return takeUp(from.grip, spec, from.now, false); }
   if (!item.draws && !preset && !selected.value.length) return;
   if (!preset) lastSpec.set(item.id, spec);
   batch(() => {
@@ -87,11 +100,22 @@ export function use(item: Item, spec: ToolSpec = lastSpec.get(item.id) ?? item.s
     const group = [...dockSlots().draw, ...dockSlots().modify].find((s) => s?.includes(item));
     if (group && group.length > 1) lastShown.value = { ...lastShown.value, [group[0]!.id]: item.id };
     if (item.draws) session.select([], 'replace');
-    session.setPicked(item.draws ? lastSet.get(item.id) ?? { set: {} } : keep ? { set: { keep: true } } : null);
+    session.setPicked(item.draws ? lastSet.get(item.kind) ?? { set: {} } : keep ? { set: { keep: true } } : null);
     app.tools.start(spec.id, preset);
   });
   focusWords();
 }
+/** Starts an action at a clicked spot of a selected element, or goes on from the same spot with another one. */
+export function takeUp(grip: Grip, spec: ToolSpec, now: string, keep: boolean, from = grip) {
+  batch(() => {
+    stop();
+    session.setPicked(keep ? { set: { keep: true } } : null);
+    app.tools.start(spec, undefined, from);
+    palette.value = { grip, now, tool: spec.id };
+  });
+}
+/** The way that was used last. */
+export const wayOf = (item: Item) => lastSpec.get(item.id) ?? item.specs[0]!;
 /** A tool that places words takes them straight from the keyboard. */
 export function focusWords() {
   if (itemOf(toolId.value)?.id === 'text') requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#panel input[aria-label=Text]')?.focus());

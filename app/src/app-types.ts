@@ -1,5 +1,6 @@
 /** How the parts are plugged together. app.ts makes it; the screen receives it. */
 import type { CommandApi, DeriveApi, DrawStyle, ElementRecord, HitApi, ModuleHost, ResolvedElement, SessionApi, Store, StoredFile, SyncApi, ToolRunner, ToolSpec, Watchable } from './contracts';
+import type { Sections } from './sections';
 
 export type AiLinkState =
   | { readonly at: 'off' | 'connecting' | 'on' }
@@ -17,6 +18,7 @@ export interface App {
   readonly session: SessionApi;
   readonly files: SyncApi;
   readonly hit: HitApi;
+  readonly sections: Sections;
   readonly style: Watchable<DrawStyle>;
   /** Name of the connected Google Drive root folder, or null when none is remembered. */
   readonly driveName: Watchable<string | null>;

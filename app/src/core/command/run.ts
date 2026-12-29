@@ -9,6 +9,7 @@ import { offset, split, trim } from '../edit/cut';
 import { addCorner, chamferCorner, curveEdge, heightChange, removeCorner, roundCorner } from '../edit/corners';
 import { stretch } from '../edit/stretch';
 import { createTransform, elementsOf, layerOf, lengthOf, nameOf, no, show } from '../edit/transform';
+import { heightCommands } from '../edit/height';
 import { sharedCommands } from './list';
 
 /** Everything a command, a snap or a pick may read of one store. */
@@ -66,6 +67,8 @@ function resolveArg(d: ArgDef, v: unknown, args: Record<string, any>, look: Mode
     }
     case 'layer': case 'material': case 'composite': case 'story': {
       const r = [...look.store.project.records.values()].find(x => x.k === d.type && (x.id === v || ('name' in x && x.name === v)));
+      // Notes drawn in a section have that section as their story.
+      if (!r && d.type === 'story' && look.modules.get(look.store.element(String(v))?.k ?? '')?.offers.includes('looks')) return { value: v as Id };
       return r ? { value: r.id } : no('not-found', `There is no ${d.type} ${JSON.stringify(v)}.`);
     }
     case 'settings': return v && typeof v === 'object' && !Array.isArray(v) ? { value: v as Json } : bad('must be a list of names and values.');
@@ -263,6 +266,6 @@ export function createCommands(store: Store, derive: DeriveApi, host: ModuleHost
       return refused ? fail(refused) : { ok: true, rev: store.rev, dry: false, created: [], changed: [], followed: [], removed: [], newIssues: [], solved: [] };
     },
   };
-  for (const c of [...sharedCommands({ look: base, run, setStyle }), ...[...host.modules.values()].flatMap(m => m.commands), ...extra]) specs.set(c.name, c);
+  for (const c of [...sharedCommands({ look: base, run, setStyle }), ...heightCommands, ...[...host.modules.values()].flatMap(m => m.commands), ...extra]) specs.set(c.name, c);
   return api;
 }

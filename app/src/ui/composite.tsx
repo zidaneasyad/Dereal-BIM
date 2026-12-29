@@ -1,8 +1,7 @@
 import { computed } from '@preact/signals';
-import type { CompositeRecord, HatchId, Id, Kind, MaterialRecord } from '../contracts';
+import type { CompositeRecord, HatchId, Id, Json, Kind, MaterialRecord } from '../contracts';
 import { Option } from './fields';
-import { copyOf, openLibrary } from './library';
-import { app, has, menu, rev, show } from './state';
+import { app, call, has, menu, openLibrary, rev, run, show } from './state';
 
 const K = 0.25; // px per mm, the same for every section, so a thicker wall looks thicker
 const WIDE = 220;
@@ -45,6 +44,17 @@ export const Section = ({ c, k = K, hot }: { c: CompositeRecord; k?: number; hot
   <svg viewBox={`0 0 ${WIDE} ${thick(c) * k}`} height={thick(c) * k} preserveAspectRatio="none" aria-hidden="true" dangerouslySetInnerHTML={{ __html: draw(c, k, hot) }} />;
 
 export const composites = computed(() => { rev.value; return [...app.store.project.records.values()].filter((r): r is CompositeRecord => r.k === 'composite').sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })); });
+
+export const free = (name: string, used: readonly { name: string }[]) => { let n = 1, t = name; while (used.some((u) => u.name === t)) t = `${name} ${++n}`; return t; };
+export function add(what: 'composite' | 'material', name: string, values: object): Id | null {
+  const before = new Set(app.store.project.records.keys());
+  if (!run(call(`library.${what}`, { do: 'add', item: name, values: { ...values, name } as Json }))?.ok) return null;
+  return [...app.store.project.records.values()].find((r) => r.k === what && !before.has(r.id))?.id ?? null;
+}
+export function copyOf(id: Id): Id | null {
+  const { k: _, id: __, ...c } = app.store.get(id) as CompositeRecord;
+  return add('composite', free(`${c.name} copy`, composites.value), c);
+}
 
 /** The current build-up, drawn. A click opens the list beside the panel. value null = several. */
 export function CompositeField({ kind, value, several, set }: { kind: Kind; value: Id | null; several: readonly Id[]; set(id: Id): void }) {

@@ -59,7 +59,8 @@ function roundShape(s: Obj): Obj {
     ...s,
     pts: s.pts?.map(pt),
     turns: turnsOf(s.turns),
-    heights: s.heights?.some((h: number) => mm(h) !== 0) ? s.heights.map(mm) : undefined,
+    // Zeros stay: for some elements no heights means another level than 0.
+    heights: s.heights?.map(mm),
     at: s.at && pt(s.at),
     angle: s.angle && deg(s.angle),
     dist: s.dist === undefined ? undefined : mm(s.dist),

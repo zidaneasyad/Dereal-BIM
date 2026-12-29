@@ -4,8 +4,9 @@ import type { ArgValue, Json, Id, SheetRecord, ViewRecord } from '../contracts';
 import { styles } from '../library/start';
 import { Option } from './fields';
 import { Icon } from './icons';
-import { Publisher } from './sheet';
-import { app, applyCombo, call, combo, combos, has, human, layers, live, menu, onSheet, openSaved, openView, run, scale, session, sheets, stories, storyId, viewName, views } from './state';
+import { sheet as sheetPart } from './later';
+import { fit } from './stage';
+import { app, applyCombo, call, combo, combos, has, human, layers, inSection, live, menu, onSheet, openSaved, openSection, openView, run, scale, sections, session, sheets, stories, storyId, viewName, views } from './state';
 
 type Saved = ViewRecord | SheetRecord;
 
@@ -37,14 +38,15 @@ const lookNow = (): { readonly [k: string]: ArgValue } => {
   const v = session.view.value;
   return {
     view: v.name, story: v.story, combo: combo.value.is?.id ?? '', style: app.style.value.id, scale: v.scale, centre: v.centre, mmPerPixel: v.mmPerPixel,
-    ...(v.name !== 'plan' && { orbit: { ...(v.name === '3d' ? v.turn3d : v.turnIso) } }),
+    ...(v.name === 'section' ? { section: v.section! } : v.name !== 'plan' && { orbit: { ...(v.name === '3d' ? v.turn3d : v.turnIso) } }),
   };
 };
-const VIEW = { plan: '2D', '3d': '3D', iso: 'Iso' };
+export const VIEW = { plan: '2D', '3d': '3D', iso: 'Iso', section: 'Section' };
+const sectionName = () => sections.value.find((s) => s.id === inSection.value)?.name;
 export const placeName = () => {
   const sheet = onSheet.value && sheets.value.find((s) => s.id === onSheet.value);
   if (sheet) return `${sheet.number} ${sheet.name}`;
-  return views.value.find((v) => v.id === openView.value)?.name ?? stories.value.find((s) => s.id === storyId.value)?.name ?? 'Views';
+  return views.value.find((v) => v.id === openView.value)?.name ?? sectionName() ?? stories.value.find((s) => s.id === storyId.value)?.name ?? 'Views';
 };
 
 /** The row whose buttons are open, and the row whose name is being typed. "+view" and "+sheet" are the new ones. */
@@ -102,11 +104,13 @@ export function ViewMap() {
         if (kind === 'view') openView.value = views.value.find((v) => !before.has(v.id))?.id ?? openView.value;
       }} />
     : <Option name={words} run={() => { naming.value = `+${kind}`; }} />);
-  if (publishing.value) return <Publisher back={() => { publishing.value = false; }} />;
+  const Publisher = publishing.value && sheetPart.value?.Publisher;
+  if (Publisher) return <Publisher back={() => { publishing.value = false; }} />;
   return <>
     <div class="cap">Views</div>
     <Rows list={grouped} />
-    {!onSheet.value && fresh('view', `${stories.value.find((s) => s.id === storyId.value)?.name ?? ''} ${VIEW[viewName.value]}`.trim(), () => ({ state: lookNow() as unknown as Json }), 'Save this view')}
+    {!onSheet.value && fresh('view', sectionName() ?? `${stories.value.find((s) => s.id === storyId.value)?.name ?? ''} ${VIEW[viewName.value]}`.trim(), () => ({ state: lookNow() as unknown as Json }), 'Save this view')}
+    {sections.value.length > 0 && <><div class="hr" /><div class="cap">Sections and elevations</div>{sections.value.map((s) => <Option key={s.id} name={s.name} on={s.id === inSection.value && !openView.value} run={() => { openSection(s.id, fit); }} />)}</>}
     {(has('sheet.new') || sheets.value.length > 0) && <><div class="hr" /><div class="cap">Layouts</div><Rows list={sheets.value} />{fresh('sheet', 'Denah', () => ({}), 'New layout')}
       <Option name="Publish" run={() => { publishing.value = true; }} /></>}
   </>;

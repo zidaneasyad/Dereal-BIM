@@ -72,7 +72,7 @@ Three joined buttons at the left end of the bottom dock. One click each, and the
 
 - **The buttons say how I look. The story control beside them says what I look at.** So 3D is no longer in the story list. When a section, sheet or schedule is open, none of the three is marked, and clicking one goes back to the building.
 - Switching keeps the selection, the zoom and the middle of the screen. If the whole building was fitted, it's fitted again.
-- **In 3D and Isometric I look, select, change settings and delete.** Drawing and moving happen in the plan. Tools that need the plan are greyed, and so are scale, snap and guide lines.
+- **3D and Isometric work like the plan**, with the same clicks, tools, palette and tracker. Greyed there: tools whose result 3D doesn't show (grid, zone, dimension, text, line, fill), and the scale. Box selection is only in the plan.
 
 ### Settings
 
@@ -131,7 +131,7 @@ The top dock has two faces and shows the one that can be used:
 | Window | Window, Opening | |
 | Column | Column, Beam | Foundation, Rebar |
 | Slab | Slab, Roof | Ceiling |
-| Stair | Stair, Railing | |
+| Stair | Stair, Railing, Gate | |
 | Zone | Zone | |
 | Object | Object | |
 | Dimension | Dimension, Level mark | |
@@ -205,19 +205,26 @@ One marker at a time, always blue, with its name in small text ("End", "In line 
 - The reference line of a selected or new wall is orange (`--d-ref`) over the blue. Only on screen, never on a sheet or in a PDF.
 - White fill, blue outline. They keep their size at any zoom and react within 8 px.
 - Click to pick up, click to place.
+- Under the pointer a node of the selection grows and turns blue, and a side gets a thick blue line. The mouse pointer changes along: that is what the next click takes.
+- In something thin, such as a wall seen from far, the outer thirds are its sides and the middle is all of it.
+- In 3D nodes show through everything, at the bottom and the top; only at the top when both would touch.
 
 ### Small palette
-- Appears beside the point where a selected element is clicked. At most 6 icons, only what that spot allows. If the panel or a dock is in the way, it moves to the other side.
+- **The second click acts at once.** A node or a side moves with the pointer, a body moves everything that is selected, and the palette appears beside the spot with the running action in blue. The next click places it. Clicking again where it was taken changes nothing.
+- Another icon switches the action and starts from the same spot. `F` steps through them. Icons that need no more clicks, such as Remove, work at once.
+- It stands diagonally beside the spot, so it isn't above, below or beside the pointer, nor on the way a side goes. When the pointer moves on, it waits under the tools. When the pointer crosses it without a click, it steps aside too. The preview stands still while the pointer is on it.
+- `Esc` stops the action and keeps the selection. `Esc` again lets go.
+- With several elements or a group selected, a node or side belongs to the member under the pointer, and a body moves all of them. While groups are suspended, a click on another element goes straight to it.
 
-| Clicked | Palette |
+| Clicked | Palette, the first one runs |
 |---|---|
-| Wall edge | Push edge, Curve, Add a corner, Split here, Slope the top, Swap outside and inside |
-| Wall end | Which wall runs through, Do not join, Reset joint, End finish |
-| Slab or roof edge | Push edge, Curve, Add a corner, Attach to wall (slab), Slope or gable (roof), Overhang (roof) |
-| Slab or zone inside | Add a hole, Move pattern start, Update boundary, Separator |
-| Any corner | Round, Chamfer, Remove |
-| Door or window | Flip hinge, Flip side, Held from, Swap type |
-| Stair turn | Move turn, Risers per flight, Landing or winders |
+| Node | Move, Round, Chamfer, Remove, Leave apart or Join. Only Move and Join at an end that meets nothing |
+| Side of an area | Push, Add a node here, Curve, Straighten, Offset all sides, Add an area, Take away an area |
+| Side of a wall, line or beam | Push, Add a node here, Curve, Straighten, Move, Copy |
+| Body | Move, Copy, Rotate, Mirror; for areas Add and Take away an area; then what the element itself offers (swap sides, cut a hole, follow the walls) |
+| Door, window, opening | Body: Move along, Copy, and its own. Jamb: the width |
+| In 3D: top or bottom | Height or Base, then the same as Body. `Height` is also on sides and bodies |
+| In 3D: node with a height | Move, Up and down, then as above |
 
 ### Layers
 - The bottom dock shows the current combination. Clicking opens one list: combinations on top, layers below with eye and lock.
@@ -340,6 +347,12 @@ The same drawing, standing up. It is made from the same walls and openings as th
 - The ground fades into the sky. No horizon line.
 - Edges keep about 1 px at any zoom and get thinner when far away.
 
+**Heights.** Pulling the top edge or top face changes the height, or the level when there is no height to change. Pulling the bottom moves the base and leaves the top. A setting says with `rises` that it does this, so new elements get it by themselves.
+- A node moves flat, in the level plane it lies in. `V` switches to up and down and back in the same action, without a jump, and both changes are one undo step. On a wall that slopes its top or bottom; on a beam it is the height of that point.
+- Heights catch the tops, bottoms and ends of everything else and the stories, named beside the marker ("Top of W-003"). Otherwise they round to 10 mm. From almost straight above the pointer says nothing about height: type it.
+- While something is in the air: a dashed line down to the floor, a small cross there, and the way it went in plan. The height stands beside the marker.
+- A new element is drawn at the level it will have. A door or window follows the wall face under the pointer, and its swing is drawn on the floor.
+
 In the mock this is a small painter written in the page. It draws one picture when something changes, then stops. It shows the look and isn't the app's 3D engine.
 
 ## 6. Keyboard and mouse
@@ -360,6 +373,8 @@ In the mock this is a small painter written in the page. It draws one picture wh
 | `Tab` | Step through overlapping elements under the cursor | Next tracker field | Next field |
 | `Space` | Flip the selected wall, door or window | Flip side or hinge of the preview | Not used |
 | `Shift` | Add to selection with a click | Lock direction | Bigger steps with arrows |
+| `F` | Fill tool | Next action from the clicked spot, while the palette is there | Not used |
+| `V` | Free | In 3D: flat, or up and down | Not used |
 
 `Space` on a door goes round its four positions: hinge left or right, swing in or out.
 
@@ -380,7 +395,7 @@ In the mock this is a small painter written in the page. It draws one picture wh
 - Handles, palette and tracker keep their size and follow the drawing.
 - **Touchpad:** pinch zooms, and two fingers up or down zoom too. A browser can't reliably tell a touchpad from a mouse wheel, so panning is on the arrow keys. Try this on the real laptop.
 
-**Free letters** are `P`, `V` and `J`. Suggested: `P` ceiling (plafon), `V` foundation, `J` rebar.
+**Free letters** are `P`, `V` and `J`. Suggested: `P` ceiling (plafon), `V` foundation, `J` rebar. A letter for a tool can be the same as one that only works while an action runs, such as `F` and `V`.
 
 **To test on the real computer:** `Ctrl+N` works only in the installed app. `Ctrl+M` may mute the tab in Edge.
 
@@ -408,7 +423,8 @@ In the mock this is a small painter written in the page. It draws one picture wh
 | `edit.roundCorner` | Top dock, Corners; palette | |
 | `edit.chamferCorner` | Top dock, Corners; palette | |
 | `edit.curveEdge` | Top dock, Edge change; palette | |
-| `edit.heightChange` | Top dock, Edge change; palette; panel, Shape | |
+| `edit.heightChange` | Top dock, Edge change; palette; panel, Shape; in 3D a wall's corner with `V` | |
+| `edit.pointHeight` | In 3D a node with `V` | |
 | `edit.verticalEdge` | Top dock, Edge change; panel, Shape | |
 | `edit.pickUp` | Top dock, Pick up | `Alt+click` |
 | `edit.apply` | Top dock, Pick up group | `Ctrl+Alt+click` |
@@ -549,6 +565,7 @@ Sheets is `F6`. It was `F4`, which now belongs to Isometric. `F5` stays free bec
 | Roof | by hand, `roof` | Heavy pitched roof with thickness on light walls |
 | Stair | by hand, `stair` | Plan flight with treads and arrow |
 | Railing | by hand, `railing` | Elevation: heavy rail and posts, light balusters |
+| Gate | by hand, `gate` | Plan: thin fence lines, two solid posts, open leaf, light swing arc |
 | Zone | by hand, `zone` | Room outline with a gap, two lines of text inside |
 | Object | Tabler `armchair` | |
 | Dimension | by hand, `dim` | Dimension line with two slashes |

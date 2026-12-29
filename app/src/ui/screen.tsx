@@ -4,20 +4,23 @@ import { ProjectCorner, TopDock, TwoVersions, ViewDock, bands, sizes, topWidth }
 import { Option } from './fields';
 import { Icon } from './icons';
 import { listen } from './keys';
-import { LibraryPanel, closeLibrary, inLibrary, openLibrary } from './library';
+import { library, settings, sheet } from './later';
 import { ElementPanel, panelShown } from './panel';
-import { SettingsPanel } from './settings';
-import { Palette, SelectBox, Stage, Tracker, swallowNext } from './stage';
-import { gear, has, menu, say, setting, size, start, type Menu } from './state';
+import { Palette } from './palette';
+import { SelectBox, Stage, Tracker, swallowNext } from './stage';
+import { closeLibrary, gear, has, inLibrary, menu, onSheet, openLibrary, say, setting, size, start, type Menu } from './state';
 
 /** The one panel: settings of the app, the library, or of what I draw or selected. */
 function Panel() {
-  if (!gear.value && !panelShown.value) return null;
+  // A part that is still being fetched leaves what was there, never an empty panel.
+  const lib = inLibrary.value && library.value, own = gear.value && !inLibrary.value && settings.value;
+  const Body = lib ? lib.LibraryPanel : own ? own.SettingsPanel : onSheet.value ? sheet.value?.SheetPanel : panelShown.value ? ElementPanel : null;
+  if (!Body) return null;
   const [w, h] = size.value, side = setting('workspace.panelSide'), p = sizes.value.panel;
   // It starts at the top. Only when it would meet the top dock or the project name does it start under the dock.
   const top = side === 'left' || w / 2 + topWidth.value / 2 + 8 > w - p - 16 ? bands.value.top : 16;
-  return <aside id="panel" class="surface g2 pop" aria-label={inLibrary.value ? 'Library' : gear.value ? 'Settings' : 'Element settings'} style={{ [side]: '16px', top: `${top}px`, maxHeight: `${h - top - bands.value.bottom}px` }}>
-    {inLibrary.value ? <LibraryPanel /> : gear.value ? <SettingsPanel /> : <ElementPanel />}
+  return <aside id="panel" class="surface g2 pop" aria-label={lib ? 'Library' : own ? 'Settings' : 'Element settings'} style={{ [side]: '16px', top: `${top}px`, maxHeight: `${h - top - bands.value.bottom}px` }}>
+    <Body />
   </aside>;
 }
 

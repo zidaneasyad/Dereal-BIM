@@ -19,7 +19,9 @@ function cutChange(c: EdgeChange, s: Mm, L: Mm): readonly [EdgeChange, EdgeChang
 export function cutPath(tx: Tx, id: Id, k: number, s: Mm, look: ModelView): Id | Refusal {
   const el = tx.element(id)!, shape = el.shape as PathShape, pieces = piecesOf(shape, false), p = pieces[k]!, Lk = band.length(p);
   const before = pieces.slice(0, k).reduce((n, q) => n + band.length(q), 0), cut = before + s, L = pieces.reduce((n, q) => n + band.length(q), 0);
-  const P = look.num.pt(band.at(p, s, 0)), f = s / Lk, h = shape.heights;
+  // At an inner corner no new point is made: the path only divides there.
+  const corner = s === Lk && k < pieces.length - 1, next = k + (corner ? 2 : 1);
+  const P = corner ? shape.pts[k + 1]! : look.num.pt(band.at(p, s, 0)), f = s / Lk, h = shape.heights;
   // Holes are decided first, so that nothing is written when the cut goes through one.
   const holes = new Map<Id, Partial<HoleShape>>();
   const second = newIdFor(tx, el, look.modules), host = hostOf(look.derive, id);
@@ -46,7 +48,7 @@ export function cutPath(tx: Tx, id: Id, k: number, s: Mm, look: ModelView): Id |
   const z = h && h[k]! + (h[k + 1]! - h[k]!) * f, turns = pieces.map(q => q.turn);
   const { label: _, edges: __, ...rest } = el;
   tx.add({ ...rest, id: second, set: own.next, ...(parts.length && { edges: Object.fromEntries(parts.map(([n, c]) => [n, c[1]])) }),
-    shape: { ...shape, pts: [P, ...shape.pts.slice(k + 1)], turns: [p.turn * (1 - f), ...turns.slice(k + 1)], ...(h && { heights: [z!, ...h.slice(k + 1)] }) } });
+    shape: { ...shape, pts: [P, ...shape.pts.slice(next)], turns: [...(corner ? [] : [p.turn * (1 - f)]), ...turns.slice(k + 1)], ...(h && { heights: [z!, ...h.slice(next)] }) } });
   tx.patchShape(id, { pts: [...shape.pts.slice(0, k + 1), P], turns: [...turns.slice(0, k), p.turn * f], ...(h && { heights: [...h.slice(0, k + 1), z!] }) });
   tx.patchSettings(id, own.set);
   if (parts.length) tx.patch(id, { edges: Object.fromEntries(parts.map(([n, c]) => [n, c[0]])) });
@@ -115,8 +117,9 @@ export function split(tx: Tx, ids: readonly Id[], at: Pt | readonly [Pt, Pt] | '
     const add = (k: number, s: Mm) => {
       const L = band.length(pieces[k]!);
       if ((k === 0 && s < 1) || (k === pieces.length - 1 && s > L - 1)) { atEnd = true; return; }
-      const c = { k, s: Math.min(Math.max(s, 0), L) };
-      if (!cuts.some(x => x.k === k && Math.abs(x.s - c.s) < 1)) cuts.push(c);
+      // Within 1 mm of an inner corner means that corner: the end of the piece before it.
+      const c = k > 0 && s < 1 ? { k: k - 1, s: band.length(pieces[k - 1]!) } : { k, s: s > L - 1 ? L : Math.max(s, 0) };
+      if (!cuts.some(x => x.k === c.k && Math.abs(x.s - c.s) < 1)) cuts.push(c);
     };
     let off = 0;
     if (point) {

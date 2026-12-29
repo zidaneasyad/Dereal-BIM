@@ -1,8 +1,9 @@
 import { batch, computed, effect, signal, Signal, type ReadonlySignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import type { App } from '../app-types';
-import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Id, LayerComboRecord, LayerRecord, Mm, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, ViewRecord, ViewState, Watchable } from '../contracts';
+import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Grip, Id, LayerComboRecord, LayerRecord, Mm, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, ViewRecord, ViewState, Watchable } from '../contracts';
 import { outer } from '../core/group';
+import { allLooks } from '../core/looks';
 import { sum } from '../core/num';
 import { units } from '../core/units';
 import type { Session } from '../session';
@@ -25,11 +26,19 @@ export interface Menu {
 }
 export const menu = signal<Menu | null>(null);
 export const gear = signal(false);
+/** The page of the library that is open, after the pages that led to it. It shares the seat of the settings, so everything that closes those closes it. */
+export type Page = 'composites' | 'materials' | Id;
+export const pages = signal<readonly Page[]>([]);
+export const inLibrary = computed(() => gear.value && pages.value.length > 0);
+export const openLibrary = (page: Page) => batch(() => { menu.value = null; pages.value = [page]; gear.value = true; });
+/** Leaves the seat to the settings. */
+export const closeLibrary = () => { pages.value = []; };
+effect(() => { if (!gear.value) pages.value = []; });
 /** The one line that says why something didn't happen. */
 export const say = signal('');
 export const size = signal<readonly [w: number, h: number]>([innerWidth, innerHeight]);
-/** Where a selected element was clicked a second time, in plan mm. */
-export const palette = signal<{ readonly id: Id; readonly part?: string; readonly at: readonly [number, number] } | null>(null);
+/** Where a selected element was clicked a second time, and the action that runs from there. tool: its id. */
+export const palette = signal<{ readonly grip: Grip; readonly now: string; readonly tool: string } | null>(null);
 /** First corner of a box selection. */
 export const boxFrom = signal<readonly [number, number] | null>(null);
 /** The saved view that was opened last and is still on screen. */
@@ -67,8 +76,11 @@ export const viewName = computed(() => live(session.view).value.name);
 export const scale = computed(() => live(session.view).value.scale);
 export const storyId = computed(() => live(session.view).value.story);
 export const onSheet = computed(() => { const s = live(session.stage).value; return s.at === 'sheet' ? s.sheet : null; });
-/** The plan of the model is on screen: the only place where tools work. */
-export const inPlan = computed(() => viewName.value === 'plan' && !onSheet.value);
+/** The section or elevation on screen. */
+export const inSection = computed(() => { const v = live(session.view).value; return v.name === 'section' && !onSheet.value ? v.section ?? null : null; });
+/** A flat drawing of the model is on screen: the plan, a section or an elevation. */
+export const inPlan = computed(() => (viewName.value === 'plan' || viewName.value === 'section') && !onSheet.value);
+export const sections = computed(() => { rev.value; return allLooks(app.store, app.host).map(({ id, looks }) => ({ id, name: looks.title })); });
 export const selected = computed(() => {
   rev.value;
   return live(session.selection).value.flatMap((id) => app.store.element(id) ?? []);
@@ -137,14 +149,30 @@ export function goBack() {
   batch(() => {
     openView.value = p.note.view as Id | null;
     if (p.note.combo && p.note.combo !== now.combo) applyCombo(p.note.combo as Id);
+    toPlanWhenGone();
     if (p.note.style && p.note.style !== now.style && has('view.style')) run(call('view.style', { style: p.note.style }));
   });
 }
 /** The place in the model before a layout was opened. On a layout the view counts in mm of paper. */
 export let modelView: ViewState | null = null;
+const keepPlan = () => { if (!onSheet.value && viewName.value !== 'section') modelView = session.view.value; };
+/** The section on screen was deleted: back to the plan. */
+function toPlanWhenGone() {
+  const v = session.view.value;
+  if (v.name === 'section' && !app.store.element(v.section ?? '')) session.setView({ ...modelView, name: 'plan', section: undefined });
+}
+/** Opens a section or an elevation. The first time its part is fetched before anything changes on screen. */
+export async function openSection(id: Id, fit: () => void) {
+  menu.value = null; palette.value = null;
+  if (!await app.sections.load()) { say.value = 'Sections could not be loaded. Check the connection and try again.'; return; }
+  if (inSection.value !== id) leave();
+  keepPlan();
+  batch(() => { openView.value = null; session.setStage({ at: 'model' }); session.setView({ ...(onSheet.value && modelView), name: 'section', section: id }); session.select([], 'replace'); });
+  fit();
+}
 export function openSaved(r: ViewRecord | SheetRecord) {
   leave();
-  if (!onSheet.value) modelView = session.view.value;
+  keepPlan();
   batch(() => {
     menu.value = null; palette.value = null;
     if (r.k === 'view') { openView.value = r.id; lastCombo.value = r.combo; run(call('view.open', { view: r.id })); }
@@ -187,22 +215,24 @@ export function start(a: App) {
   app = a;
   session = a.session as Session;
   a.store.onCommit((c) => batch(() => {
+    // A corner that was added, rounded or chamfered makes new pieces of what is selected; they belong to the selection too.
+    if (/Corner$/.test(palette.value?.tool ?? '')) session.select([...c.changes].flatMap(([id, x]) => (!x.before && a.store.element(id) ? [id] : [])), 'add');
     if (!stepping) { undoable.value++; redoable.value = 0; }
     const groupIn = (r?: AnyRecord) => (r as ElementRecord | undefined)?.group;
     if ([...c.changes.values()].some((x) => !x.after || groupIn(x.before) !== groupIn(x.after))) {
       session.refresh();
       if (openView.value && !a.store.get(openView.value)) openView.value = null;
     }
+    toPlanWhenGone();
     rev.value++;
   }));
   effect(() => {
     const theme = setting('theme'), root = document.documentElement;
     if (theme === 'system') delete root.dataset.theme; else root.dataset.theme = theme;
     root.dataset.size = setting('workspace.size');
-    document.body.classList.toggle('v3', viewName.value !== 'plan' && !onSheet.value);
+    document.body.classList.toggle('v3', !inPlan.value && !onSheet.value);
   });
-  // Stretching from a handle keeps the palette of that spot; any other start or end of a tool closes it.
-  let tool: string | null = null;
-  effect(() => { const now = toolId.value; if (!live(session.selection).value.length || (now !== tool && now !== 'edit.stretch')) palette.value = null; tool = now; });
+  // The palette lives as long as an action that was started from its spot.
+  effect(() => { if (palette.value && palette.value.tool !== toolId.value) palette.value = null; });
   if (!a.store.get(session.view.value.story) && stories.value[0]) session.setView({ story: stories.value[0].id });
 }

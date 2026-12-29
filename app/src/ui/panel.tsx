@@ -6,8 +6,7 @@ import { region } from '../core/geo/region';
 import { CompositeField } from './composite';
 import { Field, Num, Pick, Row, Seg, Switch, type Choice } from './fields';
 import { Icon } from './icons';
-import { SheetPanel } from './sheet';
-import { app, call, group, has, human, labelOf, layers, live, onSheet, parseDeg, rev, run, selected, session, show, showDeg, storyId, toolId } from './state';
+import { app, call, group, has, human, labelOf, layers, live, onSheet, palette, parseDeg, rev, run, selected, session, show, showDeg, storyId, toolId } from './state';
 import { iconOfKind, itemOf, nameOfKind, pickSettings, use } from './tools';
 
 type Group = SettingDef['group'];
@@ -55,7 +54,7 @@ const target = computed((): Target | null => {
   rev.value;
   const tool = itemOf(toolId.value);
   if (tool?.draws) {
-    const spec = app.host.modules.get(tool.id)!, now: ToolInput['settings'] = live(session.picked).value ?? { set: {} };
+    const spec = app.host.modules.get(tool.kind)!, now: ToolInput['settings'] = live(session.picked).value ?? { set: {} };
     const r = app.resolve({ k: spec.kind, id: '', story: storyId.value, shape: DUMMY[spec.base], set: now.set, ...(now.type && { type: now.type }) });
     const put = (more: Partial<ToolInput['settings']>) => pickSettings(spec.kind, { ...now, ...more });
     return {
@@ -171,7 +170,7 @@ function Place({ t }: { t: Target }) {
     </>;
   }
   if (areas.length) return <Row label="Area"><span class="say">
-    {(areas.reduce((n, a) => n + region.area([pieces(a.outline), ...(a.holes ?? []).map(pieces)]), 0) / 1e6).toFixed(2)} m²
+    {(areas.reduce((n, a) => n + [a.outline, ...(a.holes ?? [])].reduce((m, r, i) => m + Math.abs(region.area([pieces(r)])) * (i ? -1 : 1), 0), 0) / 1e6).toFixed(2)} m²
   </span></Row>;
   return null;
 }
@@ -234,7 +233,6 @@ function Body({ t }: { t: Target }) {
 
 /** Settings of the running tool or of the selection. Never listens to the mouse or the view. */
 export function ElementPanel() {
-  if (onSheet.value) return <SheetPanel />;
   const t = target.value, item = itemOf(toolId.value), many = selected.value.length;
   const title = group.value ? `Group, ${many} ${kinds.value.length > 1 ? 'elements' : `${nameOfKind(kinds.value[0]!).toLowerCase()}s`}` : `${many} selected`;
   if (!t) return many ? <header><h1>{title}</h1></header> : null;
@@ -244,7 +242,7 @@ export function ElementPanel() {
     {kinds.value.length > 1 && !item?.draws && <div class="tabs"><Seg label="Kind" value={t.kind} set={(k) => { kindTab.value = k; }}
       list={kinds.value.map((k) => { const n = selected.value.filter((e) => e.k === k).length; return { v: k, name: `${n} ${nameOfKind(k).toLowerCase()}${n > 1 ? 's' : ''}` }; })} /></div>}
     <Methods />
-    {item && KEEPS.includes(item.id) && <div class="methods"><Row label="Keep original">
+    {item && !palette.value && KEEPS.includes(item.id) && <div class="methods"><Row label="Keep original">
       <Switch label="Keep original" on={!!live(session.picked).value?.set.keep} set={(v) => session.setPicked({ set: { keep: v } })} /></Row></div>}
     {/* A new key per element: a half-typed number can never land on the next one. */}
     <Body key={t.els.length ? t.els.map((e) => e.id).join() : t.kind} t={t} />

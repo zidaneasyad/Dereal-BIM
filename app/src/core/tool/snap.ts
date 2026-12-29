@@ -37,7 +37,7 @@ const foot = (p: Pt, o: Pt, u: Vec): Pt => plus(o, u, (p[0] - o[0]) * u[0] + (p[
 const R = Math.SQRT1_2;
 
 export const snap: SnapApi = {
-  find(p, radius, from, look, { on, lockDirection, skip, lastDirection }) {
+  find(p, radius, from, look, { on, lockDirection, skip, lastDirection, along }) {
     if (lockDirection && from) {
       // What lies under the pointer still decides how far; the direction stays.
       const hit = on ? snap.find(p, radius, null, look, { on, lockDirection: null, skip, lastDirection: null }) : null, at = foot(hit?.at ?? p, from, lockDirection);
@@ -62,13 +62,17 @@ export const snap: SnapApi = {
       if (p[0] < b[0] - radius || p[0] > b[2] + radius || p[1] < b[1] - radius || p[1] > b[3] + radius) continue;
       for (const x of s.lines) { const far = distTo(x.line, p); if (far <= radius) lines.push({ line: x.line, id: el.id, d: far, ...(x.part && { part: x.part }) }); }
     }
+    if (look.within) {
+      for (const at of look.within.points) { const far = gap(p, at); if (far <= radius && (!point || far < point.d)) point = { at, kind: 'corner', d: far }; }
+      for (const line of look.within.lines) { const far = distTo(line, p); if (far <= radius) lines.push({ line, id: '', d: far }); }
+    }
     if (point) { const { d: _, ...hit } = point; return hit; }
 
     const rays: { u: Vec; kind: SnapHit['kind']; at: Pt; d: number }[] = [];
     if (from && gap(p, from) > radius * 1.5) {
       const add = (u: Vec, kind: SnapHit['kind']) => { const at = foot(p, from, u), d = gap(p, at); if (d <= radius) rays.push({ u, kind, at, d }); };
       add([1, 0], 'horizontal'); add([0, 1], 'vertical'); add([R, R], 'diagonal'); add([R, -R], 'diagonal');
-      if (lastDirection) { add(lastDirection, 'parallel'); add([-lastDirection[1], lastDirection[0]], 'perpendicular'); }
+      for (const u of [...(lastDirection ? [lastDirection] : []), ...(along ?? [])]) { add(u, 'parallel'); add([-u[1], u[0]], 'perpendicular'); }
       rays.sort((a, b) => a.d - b.d);
     }
     const ray = rays[0], guides = [...look.store.project.records.values()].filter((r): r is GuideRecord => r.k === 'guide')
@@ -83,13 +87,13 @@ export const snap: SnapApi = {
       for (const at of band.meet(a, b, true)) { const d = gap(p, at); if (d <= best) { best = d; cross = { at, kind: 'crossing', ...(id && { of: { el: id } }), ...(guide && { guide }) }; } }
     };
     close.forEach((a, i) => {
-      for (const b of close.slice(i + 1)) if (a.id !== b.id) meet(a.line, b.line, a.id);
+      for (const b of close.slice(i + 1)) if (a.id !== b.id || !a.id) meet(a.line, b.line, a.id);
       for (const e of extra) meet(a.line, e, a.id);
     });
     extra.forEach((a, i) => { for (const b of extra.slice(i + 1)) meet(a, b); });
     if (cross) return cross;
     const line = lines[0];
-    if (line) return { at: band.at(line.line, band.st(line.line, p)[0], 0), kind: 'edge', of: { el: line.id, ...(line.part && { part: line.part }) } };
+    if (line) return { at: band.at(line.line, band.st(line.line, p)[0], 0), kind: 'edge', ...(line.id && { of: { el: line.id, ...(line.part && { part: line.part }) } }) };
     if (ray && from) return { at: ray.at, kind: ray.kind, guide: { a: from, b: ray.at, turn: 0 } };
     const g = guides[0];
     return g ? { at: g.at, kind: 'guide', guide: g.line } : null;

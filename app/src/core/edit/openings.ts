@@ -1,5 +1,5 @@
 /** What everything that sits in a host shares: its place, its problems, its commands and its tools. A module adds only what it looks like. */
-import type { ArgValue, Ask, Built, CommandSpec, ElementRecord, HoleShape, Id, Issue, Json, LayerRecord, ModelView, ModuleSpec, Placed, PlanItem, Pt, Refusal, ResolvedElement, SettingDef, Settings, Solid, ToolInput, ToolSpec, ToolStep, Tx, ZRange } from '../../contracts';
+import type { ArgValue, Ask, Built, CommandSpec, DeriveApi, ElementRecord, HoleShape, Id, Issue, Json, LayerRecord, ModelView, ModuleSpec, Piece, Placed, PlanItem, Pt, Refusal, ResolvedElement, SettingDef, Settings, Solid, ToolInput, ToolSpec, ToolStep, Tx, ZRange } from '../../contracts';
 import { ensureDefaults } from '../../library/start';
 import { checkSet, idsOf, model } from '../command/list';
 import { band } from '../geo/band';
@@ -16,9 +16,9 @@ export const positionSettings: readonly SettingDef[] = [
   { key: 'hinge', type: 'end', initial: 'start', group: 'position' },
 ];
 export const sizeSettings = (width: number, height: number, sill: number): SettingDef[] => [
-  { key: 'sill', type: 'mm', initial: sill, min: -20000, max: 30000, group: 'position' },
+  { key: 'sill', type: 'mm', initial: sill, min: -20000, max: 30000, group: 'position', rises: true },
   { key: 'width', type: 'mm', initial: width, min: 100, max: 20000, group: 'shape' },
-  { key: 'height', type: 'mm', initial: height, min: 100, max: 20000, group: 'shape' },
+  { key: 'height', type: 'mm', initial: height, min: 100, max: 20000, group: 'shape', rises: true },
 ];
 export const frameSettings = (depthAt: string): SettingDef[] => [
   { key: 'frame', type: 'choice', choices: ['aluminium', 'wood'], initial: 'aluminium', group: 'build-up' },
@@ -31,25 +31,31 @@ export const frameSettings = (depthAt: string): SettingDef[] => [
 export const markSetting: SettingDef = { key: 'mark', type: 'yes-no', initial: true, group: 'look' };
 const PROFILES = { aluminium: [45, 100, 'm-aluminium'], wood: [60, 120, 'm-kusen-kayu'] } as const;
 
-export interface Spot {
-  readonly span: Run;
-  readonly z: ZRange;
-  /** Across the host. */
-  readonly t: Run;
-  readonly hostZ: ZRange;
-  readonly line: Host['line'];
-  /** Why it can't be cut here. */
-  readonly why: string | null;
-}
-/** Where it is and whether it fits. All three steps of a module ask this, so they always agree. placed: already known to fit, which saves most questions. */
-export function spotIn(el: ResolvedElement, ask: Ask, placed?: Placed): Spot {
+export interface OpenOpts { readonly host?: 'strip' | 'open'; readonly hostPrompt?: string; readonly atPrompt?: string }
+export interface Spot { readonly span: Run; readonly holeS?: Run; readonly z: ZRange; readonly t: Run; readonly hostZ: ZRange; readonly line: Host['line']; readonly why: string | null }
+const segsOf = (axis: readonly Piece[]) => {
+  const lens = axis.map(band.length), starts = lens.map((_, i) => lens.slice(0, i).reduce((a, b) => a + b, 0));
+  return { lens, starts, total: lens.reduce((a, b) => a + b, 0), at: (s: number) => Math.max(0, lens.findIndex((_, k) => k === lens.length - 1 || s < starts[k]! + lens[k]!)) };
+};
+const zIn = (el: ResolvedElement, ask: Ask, hz: ZRange): ZRange => {
+  const z0 = typeof el.set.sill === 'number' ? ask.story.level + el.set.sill : hz[0], h = el.set.height as number;
+  return [z0, el.set.toTop || !h ? hz[1] : z0 + h];
+};
+/** Where it is and whether it fits. open: carrier has no strip joints. */
+export function spotIn(el: ResolvedElement, ask: Ask, placed?: Placed, open = false): Spot {
   const shape = el.shape as HoleShape, h = ask.of(shape.host, 'hosting');
-  if (h?.axis.length !== 1) throw new Error('what it sits in is missing or has no straight or curved line');
-  const line = h.axis[0]!, L = band.length(line), clear = (side: 'left' | 'right', s: number) => ask.clearRun(shape.host, side, s);
-  if (placed?.hole?.fits) return { span: placed.hole.s!, z: placed.z, t: h.across, hostZ: h.z, line, why: null };
-  const width = el.set.width as number, { hold } = shape, span = spanOf(shape, width, [hold === 'end' ? 0 : endAt(clear, false, L), hold === 'end' || hold === 'middle' ? endAt(clear, true, L) : L]), free = freeAt(clear, L, (span[0] + span[1]) / 2);
-  const low = ask.story.level, z0 = low + (el.set.sill as number), z: ZRange = [z0, el.set.toTop ? h.z[1] : z0 + (el.set.height as number)];
-  const out = free ? Math.max(free[0] - span[0], span[1] - free[1]) : 0, room = free ? free[1] - free[0] : 0, it = `This ${el.kind}`, mm = (v: number) => show(Math.ceil(v - 0.05));
+  if (!h?.axis.length) throw new Error('what it sits in is missing or has no straight or curved line');
+  const { lens, starts, total, at } = segsOf(h.axis), width = el.set.width as number, low = ask.story.level, it = `This ${el.kind}`, mm = (v: number) => show(Math.ceil(v - 0.05));
+  const z = placed?.hole?.fits ? placed.z : zIn(el, ask, h.z);
+  if (h.axis.length > 1) {
+    const whole = placed?.hole?.fits ? placed.hole.s! : spanOf(shape, width, [0, total]), k = at((whole[0] + whole[1]) / 2), a = starts[k]!, b = a + lens[k]!;
+    const why = placed?.hole?.fits ? null : whole[0] < a - 0.05 || whole[1] > b + 0.05 ? `${it} crosses a corner. Move it onto one segment, or make it narrower.` : z[1] > h.z[1] + 0.05 ? `${it} is taller than what holds it. Make it lower.` : z[1] - z[0] < 1 ? `${it} has no height left.` : null;
+    return { span: [whole[0] - a, whole[1] - a], holeS: whole, z, t: h.across, hostZ: h.z, line: h.axis[k]!, why };
+  }
+  const line = h.axis[0]!, L = lens[0]!, clear = open ? (_: 'left' | 'right', s: number) => (s >= 0 && s <= L ? [0, L] as Run : null) : (sd: 'left' | 'right', s: number) => ask.clearRun(shape.host, sd, s);
+  if (placed?.hole?.fits) return { span: placed.hole.s!, z, t: h.across, hostZ: h.z, line, why: null };
+  const span = spanOf(shape, width, [shape.hold === 'end' ? 0 : endAt(clear, false, L), shape.hold === 'end' || shape.hold === 'middle' ? endAt(clear, true, L) : L]), free = freeAt(clear, L, (span[0] + span[1]) / 2);
+  const out = free ? Math.max(free[0] - span[0], span[1] - free[1]) : 0, room = free ? free[1] - free[0] : 0;
   const why = !free ? `${it} stands where another wall meets this one, or past the end. Move it along the wall.`
     : room < width - 0.05 ? `${it} is ${show(width)} wide and there is only ${show(Math.floor(room + 0.05))} between the walls here. Make it narrower, or move it.`
     : out > 0.05 ? `${it} runs ${mm(out)} past the free part of the wall. Move it ${mm(out)} back, or make it narrower.`
@@ -60,7 +66,7 @@ export function spotIn(el: ResolvedElement, ask: Ask, placed?: Placed): Spot {
 }
 export function placeIn(el: ResolvedElement, s: Spot, reach: readonly Pt[] = []): Placed {
   const l = localOf(s.line, s.span, 0), [x0, y0, x1, y1] = boxOf([l.along(s.t[0]), l.along(s.t[1])]), xs = reach.map(p => p[0]), ys = reach.map(p => p[1]);
-  return { box: [Math.min(x0, ...xs), Math.min(y0, ...ys), Math.max(x1, ...xs), Math.max(y1, ...ys)], z: s.z, hole: { id: el.id, s: s.span, z: s.z, fits: !s.why }, offers: {} };
+  return { box: [Math.min(x0, ...xs), Math.min(y0, ...ys), Math.max(x1, ...xs), Math.max(y1, ...ys)], z: s.z, hole: { id: el.id, s: s.holeS ?? s.span, z: s.z, fits: !s.why }, offers: {} };
 }
 export function buildIn(el: ResolvedElement, s: Spot, volume: readonly Solid[]): Built {
   const mid = (s.t[0] + s.t[1]) / 2, l = localOf(s.line, s.span, mid), jamb = (u: number) => ({ a: l.p(u, s.t[0]), b: l.p(u, s.t[1]), turn: 0 }), c = (s.span[0] + s.span[1]) / 2;
@@ -123,13 +129,29 @@ export const typeMark = (K: string, settings: readonly SettingDef[], prefix: str
     return others.find(e => e.label && key(e.set) === key(set))?.label ?? `${prefix}${Math.max(0, ...used) + 1}`;
   };
 };
-export function openingCommands(spec: Pick<ModuleSpec, 'kind' | 'settings' | 'idPrefix' | 'labelPrefix' | 'defaultLayer'>): CommandSpec[] {
-  const K = spec.kind, has = (key: string) => spec.settings.some(d => d.key === key), def = (key: string) => spec.settings.find(d => d.key === key)!;
+function resolveHost(derive: DeriveApi, id: Id, mode: 'strip' | 'open') {
+  const d = derive.of(id), h = d?.placed.offers.hosting;
+  return d && h?.axis.length && (mode === 'strip') === !!d.placed.strip ? { id, axis: h.axis, ...segsOf(h.axis), across: h.across, z: h.z, single: h.axis.length === 1 ? hostOf(derive, id) : null } : null;
+}
+const nearSeg = (axis: readonly Piece[], p: Pt) => axis.reduce((best, line, k) => {
+  const [u, t] = band.st(line, p), c = Math.max(0, Math.min(band.length(line), u)), d = Math.hypot(t, u - c);
+  return d < best.d ? { k, u: c, d } : best;
+}, { k: 0, u: 0, d: Infinity });
+export function openingCommands(spec: Pick<ModuleSpec, 'kind' | 'settings' | 'idPrefix' | 'labelPrefix' | 'defaultLayer'>, opts: OpenOpts = {}): CommandSpec[] {
+  const K = spec.kind, mode = opts.host ?? 'strip', has = (key: string) => spec.settings.some(d => d.key === key), def = (key: string) => spec.settings.find(d => d.key === key)!;
+  const seatAny = (look: ModelView, id: Id): Seat | null => {
+    const one = seatOf(look, id);
+    if (one) return one;
+    const el = look.store.element(id), span = look.derive.of(id)?.placed.hole?.s, rh = el?.shape.base === 'hole' ? resolveHost(look.derive, el.shape.host, mode) : null;
+    if (!el || !span || !rh) return null;
+    const k = rh.at((span[0] + span[1]) / 2), a = rh.starts[k]!, b = a + rh.lens[k]!;
+    return { el, shape: el.shape as HoleShape, host: { id: rh.id, line: rh.axis[k]!, L: rh.total, across: rh.across, z: rh.z, clear: (_, s) => (s >= a && s <= b ? [a, b] : null), ends: [0, rh.total] }, span, free: [a, b] };
+  };
   const each = (go: (s: Seat, tx: Tx, a: Args, look: ModelView) => Refusal | void) => (tx: Tx, a: Args, look: ModelView): Refusal | void => {
     for (const id of idsOf(a.els)) {
       const el = tx.element(id)!;
       if (el.k !== K) return no('not-for-this-element', `${nameOf(el)} isn't ${/^[aeiou]/.test(K) ? 'an' : 'a'} ${K}.`);
-      const s = seatOf(look, id), r = s ? go(s, tx, a, look) : no('not-for-this-element', `${nameOf(el)} has no wall it sits in.`);
+      const s = seatAny(look, id), r = s ? go(s, tx, a, look) : no('not-for-this-element', `${nameOf(el)} has no host it sits in.`);
       if (r) return r;
     }
   };
@@ -161,35 +183,27 @@ export function openingCommands(spec: Pick<ModuleSpec, 'kind' | 'settings' | 'id
      * Without at: hold and dist count from the walls at the ends of the host. count: several with equal distances between the meeting walls.
      */
     model(`${K}.place`, 'host:element at?:point dist?:mm hold?:choice=nearer|start|end|middle toward?:point count?:count step?:mm layer?:layer label?:text set?:settings', (tx, a, look) => {
-      const h = hostOf(look.derive, a.host.el), host = look.store.element(a.host.el)!, given = (a.set ?? {}) as Settings, bad = checkSet({ ...spec, kind: K } as ModuleSpec, given);
+      const rh = resolveHost(look.derive, a.host.el, mode), host = look.store.element(a.host.el)!, given = (a.set ?? {}) as Settings, bad = checkSet({ ...spec, kind: K } as ModuleSpec, given);
       if (bad) return bad;
-      if (!h) return no('not-for-this-element', `${nameOf(host)} can't hold ${/^[aeiou]/.test(K) ? 'an' : 'a'} ${K}. Choose a wall.`);
+      if (!rh) return no('not-for-this-element', `${nameOf(host)} can't hold ${/^[aeiou]/.test(K) ? 'an' : 'a'} ${K}. ${opts.hostPrompt ?? 'Choose a wall.'}`);
       const layer = look.store.get(a.layer ?? spec.defaultLayer) as LayerRecord | undefined;
       if (layer?.hidden || layer?.locked) return no('locked', `The layer ${layer.name} is ${layer.hidden ? 'hidden' : 'locked'}. ${layer.hidden ? 'Show' : 'Unlock'} it, or use another layer.`);
       ensureDefaults(tx, { kind: K, settings: spec.settings });
-      const width = valueOf(tx, { k: K, set: given } as ElementRecord, def('width')) as number, s = a.at ? band.st(h.line, a.at)[0] : null;
+      const width = valueOf(tx, { k: K, set: given } as ElementRecord, def('width')) as number;
+      const seg = a.at && !rh.single ? nearSeg(rh.axis, a.at) : { k: 0, u: 0 }, s = a.at ? (rh.single ? band.st(rh.single.line, a.at)[0] : rh.starts[seg.k]! + seg.u) : null;
+      const segRun: Run = [rh.starts[seg.k]!, rh.starts[seg.k]! + rh.lens[seg.k]!], freeAtS = (at: number): Run => (rh.single ? freeAt(rh.single.clear, rh.single.L, at) ?? rh.single.ends : segRun);
+      const h: Host = rh.single ?? { id: rh.id, line: rh.axis[seg.k]!, L: rh.total, across: rh.across, z: rh.z, clear: () => segRun, ends: [0, rh.total] };
       let spans: Run[], shapes: Omit<HoleShape, 'base'>[];
-      if (a.count !== undefined) {
-        const free = freeAt(h.clear, h.L, s ?? h.L / 2) ?? h.ends, r = spread(free, width, a.count);
-        if (failed(r)) return r;
-        spans = r;
-        shapes = r.map(x => put(h, x, free));
-      } else if (s !== null) {
-        const f = fitAt(h, s, width, { dist: a.dist, step: a.step }), hold: Hold = a.hold && a.hold !== 'nearer' ? a.hold : holdOfFit(h, f, a.dist !== undefined);
-        spans = [f.span];
-        shapes = [{ host: h.id, ...holdFor(f.span, hold, h.ends) }];
-      } else {
-        const shape = { base: 'hole' as const, host: h.id, hold: a.hold && a.hold !== 'nearer' ? a.hold as Hold : 'start' as const, dist: a.dist ?? 0 };
-        spans = [spanOf(shape, width, h.ends)];
-        shapes = [shape];
-      }
+      if (a.count !== undefined) { const free = freeAtS(s ?? h.L / 2), r = spread(free, width, a.count); if (failed(r)) return r; spans = r; shapes = r.map(x => put(h, x, free)); }
+      else if (s !== null) { const f = fitAt(h, s, width, { dist: a.dist, step: a.step }); spans = [f.span]; shapes = [{ host: h.id, ...holdFor(f.span, a.hold && a.hold !== 'nearer' ? a.hold : holdOfFit(h, f, a.dist !== undefined), h.ends) }]; }
+      else { const sh = { host: h.id, hold: (a.hold && a.hold !== 'nearer' ? a.hold : 'start') as Hold, dist: a.dist ?? 0 }; spans = [spanOf({ ...sh, base: 'hole' }, width, h.ends)]; shapes = [sh]; }
       const set: Record<string, Json> = { ...given }, label = a.label ?? typeMark(K, spec.settings, spec.labelPrefix)(tx, given, elementsOf(look.store).filter(e => e.k === K));
       if (a.toward) {
-        const [u, t] = band.st(h.line, a.toward), middle = spans.reduce((n, x) => n + x[0] + x[1], 0) / spans.length / 2;
+        const m = spans.reduce((n, x) => n + x[0] + x[1], 0) / spans.length / 2, k = rh.single ? 0 : rh.at(m), [u, t] = band.st(rh.axis[k]!, a.toward);
         if (has('side')) set.side = t > (h.across[0] + h.across[1]) / 2 ? 'left' : 'right';
-        if (has('hinge')) set.hinge = u < middle ? 'start' : 'end';
+        if (has('hinge')) set.hinge = u < m - (rh.starts[k] ?? 0) ? 'start' : 'end';
       }
-      for (const shape of shapes) tx.add({ k: K, id: tx.newId(spec.idPrefix), story: host.story, label, ...(a.layer && { layer: a.layer }), shape: { ...shape, base: 'hole' }, set });
+      for (const sh of shapes) tx.add({ k: K, id: tx.newId(spec.idPrefix), story: host.story, label, ...(a.layer && { layer: a.layer }), shape: { ...sh, base: 'hole' }, set });
     }),
     // The distance counts from the wall that meets the host on that side, also halfway along it.
     model(`${K}.hold`, 'els:elements hold?:choice=nearer|start|end|middle dist?:mm', each((s, tx, a) => {
@@ -211,8 +225,9 @@ export function openingCommands(spec: Pick<ModuleSpec, 'kind' | 'settings' | 'id
 // ───────────── tools
 
 /** turns: a second click says which way it opens. */
-export function openingTools(K: string, turns: boolean): ToolSpec[] {
-  const at: ToolStep = { key: 'at', ask: 'point', only: { base: ['path'] }, fields: ['distance'], prompt: 'Point at a wall. Type the distance to the wall beside it' };
+export function openingTools(K: string, turns: boolean, opts: OpenOpts = {}): ToolSpec[] {
+  const prompt = opts.atPrompt ?? 'Point at a wall. Type the distance to the wall beside it';
+  const at: ToolStep = { key: 'at', ask: 'point', only: { base: ['path'] }, fields: ['distance'], prompt };
   const calls: ToolSpec['calls'] = (k: ToolInput, cursor) => {
     const host = k.parts.at?.el, p = k.points.at ?? cursor, toward = k.points.at && turns ? k.points.side ?? cursor : null, { set, layer } = k.settings, { distance, count } = k.numbers;
     if (!host || !p) return null;
@@ -226,6 +241,6 @@ export function openingTools(K: string, turns: boolean): ToolSpec[] {
   return [
     ...(turns ? [tool('place', [at, { key: 'side', ask: 'point', prompt: 'Which way does it open? Click on that side, near the hinge' }])] : []),
     quick,
-    tool('row', [{ key: 'at', ask: 'point', only: { base: ['path'] }, prompt: 'Point at a wall' }, { key: 'count', ask: 'number', fields: ['count'], prompt: 'How many, with equal distances?' }], (k, c) => calls({ ...k, points: { at: k.points.at ?? c ?? undefined }, numbers: { count: k.numbers.count ?? 3 } }, null)),
+    tool('row', [{ key: 'at', ask: 'point', only: { base: ['path'] }, prompt: prompt.split('.')[0]! }, { key: 'count', ask: 'number', fields: ['count'], prompt: 'How many, with equal distances?' }], (k, c) => calls({ ...k, points: { at: k.points.at ?? c ?? undefined }, numbers: { count: k.numbers.count ?? 3 } }, null)),
   ];
 }
