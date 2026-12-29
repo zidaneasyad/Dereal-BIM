@@ -11,7 +11,10 @@ export const stampText = (t: number) => { const d = new Date(t); return `${dayKe
 const isProj = (f: StoredFile) => f.path.endsWith('.denah') && !f.path.startsWith('backups/');
 const BACKUP_TAIL = /^(\d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}(?:-\d+)?|10|[1-9])\.denah$/;
 export const isBackupOf = (p: string, base: string) => p.startsWith(`backups/${base} `) && BACKUP_TAIL.test(p.slice(base.length + 9));
-export const baseKey = (folder: { readonly id?: string } | null | undefined, path: string) => (folder?.id ? `${folder.id}:${path}` : path);
+export const baseKey = (folder: ProjectStore | null | undefined, path: string) => {
+  const id = (folder as { readonly id?: string } | null | undefined)?.id;
+  return id ? `${id}:${path}` : path;
+};
 const backupsIn = async (to: ProjectStore, base: string) =>
   (await to.list()).filter((f) => isBackupOf(f.path, base)).sort((a, b) => b.stamp.modified - a.stamp.modified);
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));

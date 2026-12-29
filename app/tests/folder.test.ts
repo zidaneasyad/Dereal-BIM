@@ -528,4 +528,25 @@ describe('round 1 safety regressions', () => {
     await s.reconcile();
     expect(s.state.value.at).toBe('browser-only');
   });
+
+  test('9 retries once on focus and online after a Drive failure', async () => {
+    const handlers = new Map<string, () => void>();
+    vi.stubGlobal('window', {});
+    vi.stubGlobal('document', { hidden: false, addEventListener: () => {} });
+    vi.stubGlobal('addEventListener', (ev: string, fn: () => void) => { handlers.set(ev, fn); });
+    try {
+      const x = await setup({ mine: 'A' }), store = createStore(emptyProject('A'));
+      const s = createSync(store, x.browser, P, { folder: x.folder, base: x.base });
+      x.d.faults.gone = true;
+      bumpStore(store, 'x');
+      expect((await s.saveNow()).at).toBe('browser-only');
+
+      x.d.faults.gone = false;
+      handlers.get('online')?.();
+      await vi.waitFor(() => expect(s.state.value.at).toBe('saved'));
+      expect(x.d.getRaw(proj)).toBeDefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
