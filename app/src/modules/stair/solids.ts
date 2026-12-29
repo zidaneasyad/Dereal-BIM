@@ -10,19 +10,23 @@ import { type Layout, loopFrom, type Turn } from './layout';
 interface Slope { readonly s: Mm; readonly z: Mm; readonly g: number }
 export const landing = (t: Turn): Loop => loopFrom([...t.sides[0], ...[...t.sides[1]].reverse()]);
 
-export function solidsOf(l: Layout, set: Settings, base: Mm): Solid[] {
+/** floor: the underside of the floor at the top of the stair, when there is one. */
+export function solidsOf(l: Layout, set: Settings, base: Mm, floor?: Mm): Solid[] {
   const out: Solid[] = [], h = l.half, R = l.riser, g = R / l.tread, steep = Math.hypot(1, g), z = (level: number) => base + level * R;
   const put = (loop: Loop, low: Mm, high: Mm, mat: Id) => { if (high - low > 0.01 && loop.length > 2 && loopArea(loop) > 1) out.push({ solid: 'prism', region: [loop], z: [low, high], mat }); };
   const strip = (leg: number, a: Mm, b: Mm, t0: Mm, t1: Mm) => loopFrom([l.at(leg, a, t0), l.at(leg, b, t0), l.at(leg, b, t1), l.at(leg, a, t1)]);
   /** From a sloped underside, never lower than floor, up to a level or sloped top. */
   const over = (leg: number, a: Mm, b: Mm, t0: Mm, t1: Mm, top: Mm | Slope, under: Slope, floor: Mm, mat: Id) => {
     if (b - a < 0.05) return;
-    const cut = under.s + (floor - under.z) / under.g, way = l.way(leg), plane = (x: Slope): SlopePlane => ({ at: l.at(leg, x.s, 0), z: x.z, rise: [way[0] * x.g, way[1] * x.g] });
-    const high = (s: Mm) => typeof top === 'number' ? top : top.z + (s - top.s) * top.g, ends = cut > a + 0.05 && cut < b - 0.05 ? [a, cut, b] : [a, b];
+    const way = l.way(leg), plane = (s: Mm, z: Mm, g: number): SlopePlane => ({ at: l.at(leg, s, 0), z, rise: [way[0] * g, way[1] * g] });
+    const high = (s: Mm) => typeof top === 'number' ? top : top.z + (s - top.s) * top.g;
+    // An edge that comes this close to the floor stands on it, so no sliver is left between them.
+    const low = (s: Mm) => { const v = under.z + (s - under.s) * under.g; return Math.abs(v - floor) < 15 ? floor : v; };
+    const cut = under.s + (floor - under.z) / under.g, ends = low(a) < floor && low(b) > floor ? [a, cut, b] : [a, b];
     ends.slice(1).forEach((q, i) => {
-      const p = ends[i]!, flat = (p + q) / 2 < cut, low = flat ? floor : under.z + (p - under.s) * under.g;
-      if (typeof top === 'number' && flat) return put(strip(leg, p, q, t0, t1), low, top, mat);
-      if (high(q) - low > 0.01) out.push({ solid: 'prism', region: [strip(leg, p, q, t0, t1)], z: [low, high(q)], mat, ...(typeof top !== 'number' && { top: plane(top) }), ...(!flat && { bottom: plane(under) }) });
+      const p = ends[i]!, from = Math.max(floor, low(p)), to = Math.max(floor, low(q)), flat = to - from < 0.01;
+      if (typeof top === 'number' && flat) return put(strip(leg, p, q, t0, t1), from, top, mat);
+      if (high(q) - from > 0.01) out.push({ solid: 'prism', region: [strip(leg, p, q, t0, t1)], z: [from, high(q)], mat, ...(typeof top !== 'number' && { top: plane(top.s, top.z, top.g) }), ...(!flat && { bottom: plane(p, from, (to - from) / (q - p)) }) });
     });
   };
 
@@ -54,18 +58,20 @@ export function solidsOf(l: Layout, set: Settings, base: Mm): Solid[] {
 
   const mat = 'm-beton', waist = set.waist as Mm, f0 = set.finish as Mm, face = set.finishMaterial as Id, down = waist * steep;
   l.flights.forEach((f, i) => {
-    const before = l.turns[i - 1], after = l.turns[i], floor = before && !before.winders.length ? Math.max(base, z(f.from) - waist) : base;
+    const before = l.turns[i - 1], after = l.turns[i], rest = before && !before.winders.length ? Math.max(base, z(f.from) - waist) : base;
     // The line through the inner corners of the steps, moved down by the waist.
     const under = { s: f.s0, z: z(f.from) - down, g };
     for (let j = 1; j <= f.n; j++) {
       const a = f.s0 + (j - 1) * l.tread, step = a + l.tread, b = j < f.n ? step : Math.max(step, f.s1), top = z(f.from + j) - f0, foot = Math.max(base, top - R);
-      over(f.leg, a, a + f0, -h, h, foot, under, floor, mat);
+      over(f.leg, a, a + f0, -h, h, foot, under, rest, mat);
       if (f0) put(strip(f.leg, a, a + f0, -h, h), foot, top, face);
-      over(f.leg, a + f0, step, -h, h, top, under, floor, mat);
+      over(f.leg, a + f0, step, -h, h, top, under, rest, mat);
       // Before winders the last step can be longer.
       if (b > step + 0.05) put(strip(f.leg, step, b, -h, h), Math.max(base, z(f.from + j) - down), top, mat);
       if (f0) put(strip(f.leg, a - (set.nosing as Mm), b, -h, h), top, top + f0, face);
     }
+    // At the top the waist runs on under the floor until it meets its underside.
+    if (!after && floor !== undefined) over(f.leg, f.s1, f.s0 + (floor - under.z) / g, -h, h, floor, under, base, mat);
     if (!after || after.winders.length) return;
     // The slope runs on under the landing until it meets its flat underside.
     const top = z(after.from + 1), low = Math.max(base, top - waist), end = Math.min(f.s1 + h, f.s0 + (low - under.z) / g), all = landing(after);
