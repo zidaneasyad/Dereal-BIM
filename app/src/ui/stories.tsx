@@ -3,26 +3,28 @@ import { batch, signal } from '@preact/signals';
 import type { Id, Mm, StoryRecord, StoryType } from '../contracts';
 import { sortedStories, storyComboOf, storyTypeOf } from '../core/stories';
 import { STORY_DEFAULTS, STORY_TYPES } from '../library/start';
-import { Field, Num, Option, Pick, Row } from './fields';
+import { Field, Num, Option, Row } from './fields';
 import { Icon } from './icons';
 import { app, applyCombo, call, combos, inSection, live, menu, modelView, onSheet, openView, rev, run, session, stories, storyId } from './state';
 
 const metres = (v: Mm) => `${Math.abs(v) < 5 ? '±' : v > 0 ? '+' : '−'}${(Math.abs(v) / 1000).toFixed(2)}`;
 const openId = signal<Id | null>(null);
+const openPick = signal<string | null>(null);
 const confirmDelete = signal<Id | null>(null);
 
-export const resetStories = () => batch(() => { openId.value = null; confirmDelete.value = null; });
+export const resetStories = () => batch(() => { openId.value = null; openPick.value = null; confirmDelete.value = null; });
 
 export function goToStory(id: Id) {
   const prev = app.store.get(session.view.value.story) as StoryRecord | undefined;
   const next = app.store.get(id) as StoryRecord | undefined;
   if (!next || next.k !== 'story') return;
+  const wasSheet = !!onSheet.value, wasSec = !!inSection.value;
   batch(() => {
     openView.value = null;
-    if (onSheet.value) session.setStage({ at: 'model' });
+    if (wasSheet) session.setStage({ at: 'model' });
     session.setView({
-      ...((onSheet.value || inSection.value) && modelView),
-      name: onSheet.value || inSection.value ? 'plan' : session.view.value.name,
+      ...((wasSheet || wasSec) && modelView),
+      name: wasSheet || wasSec ? 'plan' : session.view.value.name,
       section: undefined,
       story: id,
     });
@@ -47,6 +49,14 @@ const elementCount = (id: Id) => {
   return n;
 };
 
+function InlinePick({ id, label, value, list, set }: { id: string; label: string; value: string | null; list: readonly { v: string; name: string }[]; set(v: string): void }) {
+  const open = openPick.value === id, cur = list.find((x) => x.v === value)?.name ?? 'None';
+  return <>
+    <Row label={label}><button class="fld g2" aria-expanded={open} onClick={() => { openPick.value = open ? null : id; }}><span class="nm">{cur}</span><Icon name="down" small /></button></Row>
+    {open && <div class="in">{list.map((x) => <Option key={x.v} name={x.name} on={x.v === value} run={() => { openPick.value = null; set(x.v); }} />)}</div>}
+  </>;
+}
+
 export function StorySettings({ story }: { story: StoryRecord }) {
   const type = storyTypeOf(story), preset = STORY_DEFAULTS[type], count = elementCount(story.id), only = stories.value.length < 2;
   const edit = (args: Record<string, any>) => !!run(call('story.edit', { do: 'edit', story: story.id, ...args }))?.ok;
@@ -58,12 +68,12 @@ export function StorySettings({ story }: { story: StoryRecord }) {
   ];
   return <div class="more">
     <Row label="Name"><Field label="Story name" text={story.name} take={(name) => (name.trim() && edit({ name: name.trim() }) ? name.trim() : null)} /></Row>
-    <Row label="Type"><Pick label="Story type" value={type} list={STORY_TYPES.map((t) => ({ v: t, name: STORY_DEFAULTS[t].label }))} set={(t) => edit({ type: t as StoryType })} /></Row>
+    <InlinePick id={`${story.id}.t`} label="Type" value={type} list={STORY_TYPES.map((t) => ({ v: t, name: STORY_DEFAULTS[t].label }))} set={(t) => edit({ type: t as StoryType })} />
     <Row label="Level"><Num label="Level" value={story.level} set={(v) => edit({ level: v })} /></Row>
     <Row label="Height"><Num label="Height" value={story.height} min={100} max={30000} set={(v) => edit({ height: v })} /></Row>
     {preset.mode !== 'top' && <Row label="Cut"><Num label="Cut height" value={story.cut ?? preset.cut ?? 1100} min={-10000} max={30000} set={(v) => edit({ cut: v })} /></Row>}
-    <Row label="Trace"><Pick label="Trace story" value={story.trace ?? preset.trace} list={traceList} set={(v) => edit({ trace: v })} /></Row>
-    <Row label="Layers"><Pick label="Usual layers" value={storyComboOf(story, app.store) ?? null} list={combos.value.map((c) => ({ v: c.id, name: c.name }))} set={(v) => edit({ combo: v })} /></Row>
+    <InlinePick id={`${story.id}.r`} label="Trace" value={story.trace ?? preset.trace} list={traceList} set={(v) => edit({ trace: v })} />
+    <InlinePick id={`${story.id}.l`} label="Layers" value={storyComboOf(story, app.store) ?? null} list={combos.value.map((c) => ({ v: c.id, name: c.name }))} set={(v) => edit({ combo: v })} />
     <div>
       <button class="act g2" onClick={() => run(call('story.edit', { do: 'addAbove', story: story.id }))}>Add above</button>
       <button class="act g2" onClick={() => run(call('story.edit', { do: 'addBelow', story: story.id }))}>Add below</button>

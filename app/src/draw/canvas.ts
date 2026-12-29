@@ -491,7 +491,7 @@ export function createCanvas(app: App): Canvas {
   function listen(): void {
     session.view.subscribe(v => {
       if (v.scale !== scale) { styleRev++; restyle = true; dirty = 'all'; }
-      else if (v.story !== story || v.section !== section || v.name !== name || v.traceOn !== traceOn || v.traceStory !== traceStory || v.showAbove !== showAbove) { dirty = 'all'; }
+      else if (v.story !== story || v.section !== section || v.name !== name || v.traceOn !== traceOn || v.traceStory !== traceStory || v.showAbove !== showAbove) { model = true; dirty = 'all'; }
       if (v.name !== name || v.section !== section || v.story !== story) liveDue = true;
       scale = v.scale; story = v.story; section = v.section; name = v.name; traceOn = v.traceOn; traceStory = v.traceStory; showAbove = v.showAbove;
       ask();

@@ -166,11 +166,11 @@ const spec: ModuleSpec = {
     for (const r of holes.reduce((all, h) => all.flatMap(x => combine(x, [h], 'cut')), [[roof.outline]] as ReturnType<typeof combine>)) out.unshift({ t: 'fill', fill: 'white', mat: 'm-kayu', region: r, over: true });
     if (v.arrows) for (const f of roof.faces) {
       if (!f.rise[0] && !f.rise[1]) continue;
-      // In paper millimetres, pointing down the slope.
-      const paper = centroid([f.loop]), d = unit([-f.rise[0], -f.rise[1]]), n = left(d), tip: Pt = [d[0] * 5, d[1] * 5], text = d[0] < -1e-6 || (Math.abs(d[0]) < 1e-6 && d[1] < 0) ? -1 : 1;
+      // In paper millimetres around the face middle, pointing down the slope.
+      const paper = centroid([f.loop]), d = unit([-f.rise[0], -f.rise[1]]), n = left(d), tip = plus(paper, d, 5), text = d[0] < -1e-6 || (Math.abs(d[0]) < 1e-6 && d[1] < 0) ? -1 : 1;
       const to = (b: Pt): Piece => ({ a: tip, b, turn: 0 }), wing = (s: number) => to(plus(plus(tip, d, -1.8), n, s));
-      out.push({ t: 'line', pieces: [to([-tip[0], -tip[1]]), wing(0.7), wing(-0.7)], pen, paper, over: true });
-      out.push({ t: 'text', at: [n[0] * text * 0.8, n[1] * text * 0.8], text: `${Math.round(f.side.pitch * 10) / 10}°`, size: 2.5, angle: Math.atan2(d[1] * text, d[0] * text) * 180 / Math.PI, align: 'centre', paper, over: true });
+      out.push({ t: 'line', pieces: [to(plus(paper, d, -5)), wing(0.7), wing(-0.7)], pen, paper, over: true });
+      out.push({ t: 'text', at: plus(paper, n, text * 0.8), text: `${Math.round(f.side.pitch * 10) / 10}°`, size: 2.5, angle: Math.atan2(d[1] * text, d[0] * text) * 180 / Math.PI, align: 'centre', paper, over: true });
     }
     return out;
   },
@@ -220,7 +220,8 @@ const spec: ModuleSpec = {
       ensureDefaults(tx, spec);
       const story = (a.story ? look.store.get(a.story) : [...look.store.project.records.values()].find(r => r.k === 'story')) as StoryRecord;
       const eaves = set.eaves ?? (story.type === 'roof' ? 0 : story.height || undefined);
-      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story: story.id, ...(a.layer && { layer: a.layer }), ...(a.type && { type: a.type }), shape: { base: 'area', outline: { pts } }, set: { ...set, ...(eaves !== undefined && { eaves }) } });
+      const showAs = set.showAs ?? (story.type === 'roof' ? 'roof plan' : undefined);
+      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story: story.id, ...(a.layer && { layer: a.layer }), ...(a.type && { type: a.type }), shape: { base: 'area', outline: { pts } }, set: { ...set, ...(eaves !== undefined && { eaves }), ...(showAs && { showAs }) } });
     }),
     model('roof.edge', 'part:part slope?:yes-no gable?:yes-no pitch?:deg overhang?:mm', (tx, a, look) => {
       const { el: id, part } = a.part as PartRef, el = roofOf(tx, id);
