@@ -1,0 +1,10 @@
+// The built app as plain files on the user's own Cloudflare. No server code. See handoff/PUBLISH.md.
+{
+  "name": "bim-studio",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" },
+  "routes": [{ "pattern": "bim.dereal.cc", "custom_domain": true }],
+  // Only the address behind the login exists.
+  "workers_dev": false,
+  "preview_urls": false
+}

@@ -1,5 +1,6 @@
 // Fails when the first download is over 180 KB compressed. Counts only what index.html asks for directly, plus static imports.
 import { readFileSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 const html = readFileSync('dist/index.html', 'utf8');
 const seen = new Set();
@@ -14,3 +15,8 @@ const first = [...seen].reduce((n, f) => n + kb(f), 0);
 for (const f of readdirSync('dist/assets')) console.log(`${seen.has(f) ? 'first ' : 'later '} ${kb(f).toFixed(1).padStart(6)} KB  ${f}`);
 console.log(`First download: ${first.toFixed(1)} of 180 KB`);
 if (first > 180) process.exit(1);
+
+// The page's own small script must be the one the headers allow, or the published app stays without its theme.
+const own = [...readFileSync('dist/index.html', 'utf8').replaceAll('\r', '').matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
+const allowed = readFileSync('dist/_headers', 'utf8');
+for (const hash of own) if (!allowed.includes(hash)) { console.error(`public/_headers must allow ${hash}`); process.exitCode = 1; }

@@ -76,7 +76,7 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 
 ## Never
 
-- Save anything of this project in the Enzyme Dropbox, an Enzyme account or anywhere online except the private repository above. The built app, without any project in it, may stand on the user's own Cloudflare; only the user puts it there. Never commit a key, a password or a project file of the user.
+- Save anything of this project in the Enzyme Dropbox, an Enzyme account or anywhere online except the private repository above. The built app, without any project in it, may stand on the user's own Cloudflare, behind a login for the user alone. Only when the user asks for it, and only as `handoff/PUBLISH.md` says. Never commit a key, a password or a project file of the user.
 - Delete or overwrite a user's project file. Test with new files and folders only.
 - Edit settings of Claude, Antigravity or the browser. Write down what the user has to do instead.
 - Say something works when you haven't seen it work.
