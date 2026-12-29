@@ -11,7 +11,10 @@ const git = (args) => execSync(`git ${args}`, { encoding: 'utf8' }).trim();
 // These names are also ordinary words in code.
 const kinds = readdirSync('src/modules').filter((k) => !['grid', 'line', 'text', 'fill', 'object'].includes(k));
 lines(['core', 'draw', 'view3d'].flatMap((d) => files(`src/${d}`)), new RegExp(`['"\`](${kinds.join('|')})['"\`.]`), 'Names an element');
-for (const k of readdirSync('src/modules')) lines(files(`src/modules/${k}`), /from '\.\.\/(?!\.\.)/, 'Module imports another module');
+for (const k of readdirSync('src/modules')) {
+  lines(files(`src/modules/${k}`), /from '\.\.\/(?!\.\.)/, 'Module imports another module');
+  if (!existsSync(`src/modules/${k}/about.ts`)) bad.push(`Missing about.ts: src/modules/${k}/about.ts`);
+}
 lines(files('src').filter((f) => !f.startsWith('src/view3d/')), /from 'three/, 'three outside view3d');
 lines(files('src/ui'), /store\.(begin|commit)\(/, 'Screen changes the model without a command');
 lines(files('src'), /\bsetInterval\(/, 'A timer that keeps running');
