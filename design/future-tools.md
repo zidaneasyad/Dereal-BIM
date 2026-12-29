@@ -134,6 +134,30 @@ Looked at on 29 December 2026: [BimCraft](https://github.com/getcadcraft/bimcraf
 
 **Read, don't take:** `res-stair.js`, `model-curtain.js`, `res-terrain.js`, walls and rooms. Each pulls in 373 files with 86,000 lines, because everything there writes to one shared IFC model. Useful to read before we build the same thing: which cases exist, which limits, what goes wrong. For example spiral stairs, winders, curtain wall corners, terrain cut by a building.
 
+## 3D sandbox: its own window (idea of 29 December, not in the queue)
+
+The user: "do simple thing that rhino or sketchup do, push n pull etc, and i want true curve, it can also do parametric, can it be executable, and it can connect directly to the DBIM but its separate, in case i just want to play around in 3d not the actual BIM-ing, its just like Morph tool but expand, but its open a dedicated window and UI".
+
+**What it is:** a second, small app in the same project, with its own page, window and look. For playing with shapes. BIM Studio doesn't get heavier: it only knows how to show a finished shape.
+
+| Part | Thought |
+|---|---|
+| **Making** | Draw on any face; push and pull; move, turn, scale, copy; follow a path; turn round an axis; loft; join, subtract, intersect; round and chamfer edges; shell |
+| **True curves** | Arcs, circles and free curves are stored as curves and surfaces, never as facets. Facets are only made for the screen. This needs a real geometry kernel; writing one ourselves is not realistic |
+| **Kernel** | To test first: OpenCascade in the browser (true curves, rounding, STEP; big download, only in this window). Manifold is light and quick but works in facets, so it doesn't meet the wish. Check size, licence and speed when the time comes |
+| **Parametric** | Every step stays in a list with its numbers: change one, the rest is made again. Named numbers such as `width` and simple sums. Sliders. No node canvas at first |
+| **Hands** | Same as BIM Studio: click, move, click; typing sets the exact number; `Esc` one step; right click. One new thing: push and pull on a face |
+| **File** | Own file, `.dbim3d`, in the same Drive folder. Works without any BIM project |
+| **Connection** | "Send to project": it stands there as an element **Shape**, linked to its file. Change it in the sandbox: the project offers the new version. In BIM Studio it has material, layer, storey, true cut in plan and section, volume in the schedule. "Edit shape" opens it in its window. Later: a face becomes a wall, slab or roof |
+| **Own program** | First: "Install" in Chrome or Edge gives an own icon and window, for both apps, without extra work. A real `.exe` later, only when the browser is in the way |
+
+**First proof, before any screen:** a box with a round hole and a rounded edge, one push of 200, the hole's radius changed afterwards. All curves true, each step under 100 ms, download size written down. If that fails, the plan changes.
+
+**Doors that must stay open until then**
+- A new kind of solid is a new file (`SolidMap` in `contracts.ts`). Sections, T38 and quantities ask a solid for its cut, faces and volume; they never assume that everything is a prism.
+- Curves stay curves up to the last step before the screen.
+- `core/`, tokens and icons don't depend on BIM Studio's screen, so the second app can use them.
+
 ## Is the door open?
 
 I checked every idea against the architecture. The connecting method held up, but ten things were closed and are now open. Each idea has a small typed version that passes the check. They only prove that the parts fit, not that the tools work.
