@@ -22,7 +22,7 @@ The whole picture is in [PLAN.md](../PLAN.md). How Claude judges is in [STANDARD
 
 The first download is 163.3 KB now and may be 180. The table adds up to 180, so there is no room to waste. What isn't needed for the first plan on screen is loaded later (`ui/later.ts`, `import()`).
 
-**Since 29 December, 11:15: Gemini in the cloud builds the whole queue in [CLOUD.md](CLOUD.md), on branch `cloud`.** T15 leftovers, T16 to T32 in [LATER.md](LATER.md). **T8 and T33 accepted (`T33-review.md`), fixes in T34. New: T35 master layouts, T36 stairs on beams and foundation.** How to build the big ones: [COMPLEX.md](COMPLEX.md). Claude audits everything before it reaches `main`. When merging: put `npm run dev` back to port 5180 on this PC only, not open to the network.
+**Since 29 December, 11:15: Gemini in the cloud builds the whole queue in [CLOUD.md](CLOUD.md), on branch `cloud`.** T15 leftovers, T16 to T32 in [LATER.md](LATER.md). **T8, T33 and T34 accepted (`T33-review.md`, `T34-review.md`); T34b is next. New: T35 master layouts, T36 stairs on beams and foundation.** How to build the big ones: [COMPLEX.md](COMPLEX.md). Claude audits everything before it reaches `main`. When merging: put `npm run dev` back to port 5180 on this PC only, not open to the network.
 
 T6 doesn't exist.
 

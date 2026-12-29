@@ -33,7 +33,8 @@ if (task) {
 
 const run = (name, cmd) => new Promise((done) => {
   let out = '';
-  const p = spawn(cmd, { shell: true });
+  // The cloud container builds for development by default, which counts too much.
+  const p = spawn(cmd, { shell: true, env: cmd === 'npm run build' ? { ...process.env, NODE_ENV: 'production' } : process.env });
   for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { out += d; });
   p.on('close', (code) => {
     console.log(`${code ? 'FAIL' : 'ok  '} ${name} ${out.split('\n').filter((l) => /First download|^\s*Tests /.test(l)).join(' ').trim()}`);
@@ -41,6 +42,6 @@ const run = (name, cmd) => new Promise((done) => {
     done();
   });
 });
-await Promise.all([run('Types', 'npx tsc --noEmit -p .'), run('Tests', 'npx vitest run'), run('Build and size', 'npm run build')]);
+await Promise.all([run('Types', 'node node_modules/typescript/bin/tsc --noEmit -p .'), run('Tests', 'npx vitest run'), run('Build and size', 'npm run build')]);
 console.log(bad.length ? `\n${bad.length} to fix:\n${bad.join('\n')}` : '\nAll rules hold.');
 process.exit(bad.length ? 1 : 0);
