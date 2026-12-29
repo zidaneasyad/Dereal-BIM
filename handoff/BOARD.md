@@ -22,9 +22,9 @@ The whole picture is in [PLAN.md](../PLAN.md). How Claude judges is in [STANDARD
 
 The first download is 163.3 KB now and may be 180. The table adds up to 180, so there is no room to waste. What isn't needed for the first plan on screen is loaded later (`ui/later.ts`, `import()`).
 
-**Publishing on the user's Cloudflare: Antigravity, [PUBLISH.md](PUBLISH.md).**
+**Online since 29 December: version `publish-1` on `bim.dereal.cc`, behind the user's own login ([PUBLISH.md](PUBLISH.md)).** Checked from outside: the page and single files lead to the sign-in, `dereal.cc` and `www` still answer.
 
-**Since 29 December, 11:15: Gemini in the cloud builds the whole queue in [CLOUD.md](CLOUD.md), on branch `cloud`.** T15 leftovers, T16 to T32 in [LATER.md](LATER.md). **T8, T33, T34, T34b accepted (see the review files); T39 (3D below the ground) is next. New: T35 master layouts, T36 stairs on beams and foundation.** How to build the big ones: [COMPLEX.md](COMPLEX.md). Claude audits everything before it reaches `main`. When merging: put `npm run dev` back to port 5180 on this PC only, not open to the network.
+**Since 29 December, 11:15: Gemini in the cloud builds the whole queue in [CLOUD.md](CLOUD.md), on branch `cloud`.** T15 leftovers, T16 to T32 in [LATER.md](LATER.md). **T8, T33, T34, T34b accepted (see the review files); T39 (3D below the ground) is next. New: T40 unweld, align, copy with Ctrl; T35 master layouts, T36 stairs on beams and foundation.** How to build the big ones: [COMPLEX.md](COMPLEX.md). Claude audits everything before it reaches `main`. When merging: put `npm run dev` back to port 5180 on this PC only, not open to the network.
 
 T6 doesn't exist.
 
