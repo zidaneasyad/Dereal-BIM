@@ -131,7 +131,7 @@ The top dock has two faces and shows the one that can be used:
 | Window | Window, Opening | |
 | Column | Column, Beam | Foundation, Rebar |
 | Slab | Slab, Roof | Ceiling |
-| Stair | Stair, Railing | |
+| Stair | Stair, Railing, Gate | |
 | Zone | Zone | |
 | Object | Object | |
 | Dimension | Dimension, Level mark | |
@@ -565,6 +565,7 @@ Sheets is `F6`. It was `F4`, which now belongs to Isometric. `F5` stays free bec
 | Roof | by hand, `roof` | Heavy pitched roof with thickness on light walls |
 | Stair | by hand, `stair` | Plan flight with treads and arrow |
 | Railing | by hand, `railing` | Elevation: heavy rail and posts, light balusters |
+| Gate | by hand, `gate` | Plan: thin fence lines, two solid posts, open leaf, light swing arc |
 | Zone | by hand, `zone` | Room outline with a gap, two lines of text inside |
 | Object | Tabler `armchair` | |
 | Dimension | by hand, `dim` | Dimension line with two slashes |

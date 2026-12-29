@@ -7,7 +7,7 @@ import { app, call, gear, has, human, menu, palette, run, selected, session, too
 const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]> = {
   grid: ['Grid', 'G'], wall: ['Wall', 'W'], curtainwall: ['Curtain wall', 'U', 'curtain'], door: ['Door', 'D'], window: ['Window', 'N'],
   opening: ['Opening', 'O'], column: ['Column', 'C'], beam: ['Beam', 'B'], slab: ['Slab', 'S'], roof: ['Roof', 'R'], stair: ['Stair', 'T'],
-  railing: ['Railing', 'H'], zone: ['Zone', 'Z'], object: ['Object', 'I'], dimension: ['Dimension', 'M', 'dim'], level: ['Level mark', 'E'],
+  railing: ['Railing', 'H'], gate: ['Gate'], zone: ['Zone', 'Z'], object: ['Object', 'I'], dimension: ['Dimension', 'M', 'dim'], level: ['Level mark', 'E'],
   text: ['Text', 'X'], label: ['Label', 'A'], line: ['Line', 'L'], fill: ['Fill', 'F'], section: ['Section', 'K'], elevation: ['Elevation', 'Y'],
   'edit.move': ['Move', 'Ctrl+D'], 'edit.rotate': ['Rotate', 'Ctrl+E'], 'edit.mirror': ['Mirror', 'Ctrl+M'], 'edit.multiply': ['Multiply', 'Ctrl+U'],
   'edit.stretch': ['Stretch', 'Ctrl+H'], 'edit.split': ['Split', 'Ctrl+K'], 'edit.trim': ['Trim / extend', 'Ctrl+J'], 'edit.offset': ['Offset', 'Ctrl+I'],
@@ -16,7 +16,7 @@ const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]
   'edit.removeCorner': ['Remove a corner', '', 'corner'], 'edit.curveEdge': ['Curve an edge', '', 'edge'], 'edit.heightChange': ['Slope or step an edge', '', 'slope'],
 };
 const NEW = 'new';
-const DRAW = [['grid'], ['wall', 'curtainwall'], ['door'], ['window', 'opening'], ['column', 'beam'], ['slab', 'roof'], ['stair', 'railing'], ['zone'], ['object'], [NEW], null,
+const DRAW = [['grid'], ['wall', 'curtainwall'], ['door'], ['window', 'opening'], ['column', 'beam'], ['slab', 'roof'], ['stair', 'railing', 'gate'], ['zone'], ['object'], [NEW], null,
   ['dimension', 'level'], ['text', 'label', 'line', 'fill'], ['section', 'elevation']];
 const MODIFY = [['edit.move'], ['edit.rotate'], ['edit.mirror'], ['edit.multiply'], null, ['edit.stretch'], ['edit.split'], ['edit.trim'], ['edit.offset'], ['edit.addArea', 'edit.cutArea'], null,
   ['edit.addCorner', 'edit.roundCorner', 'edit.chamferCorner', 'edit.removeCorner'], ['edit.curveEdge', 'edit.heightChange'], [NEW]];
