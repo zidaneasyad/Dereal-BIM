@@ -1,5 +1,5 @@
 import { signal, type Signal } from '@preact/signals';
-import type { Json, PersonalSettingsFile, Refusal, SceneRecord, SettingInfo, SettingKey, SettingKeys, SettingsApi, Store } from '../contracts';
+import type { Json, PersonalSettingsFile, ProjectStore, Refusal, SceneRecord, SettingInfo, SettingKey, SettingKeys, SettingsApi, Store } from '../contracts';
 import { mm } from '../core/num';
 import { same } from '../core/store';
 
@@ -41,12 +41,23 @@ function check(d: SettingInfo, v: unknown): Refusal | void {
   if (v < d.min! || v > d.max!) return bad(`must be from ${d.min} to ${d.max}.`, 'out-of-range');
 }
 
-export function createSettings(store: Store): SettingsApi {
+export interface SyncedSettingsApi extends SettingsApi {
+  syncWith(store: ProjectStore): Promise<void>;
+}
+
+export function createSettings(store: Store): SyncedSettingsApi {
   let file: PersonalSettingsFile = { settings: 1, values: {} };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null');
-    if (saved?.settings === 1) file = saved;
+    if (saved?.settings === 1 && saved.values && typeof saved.values === 'object') file = saved;
   } catch { /* no storage or damaged: defaults */ }
+
+  let remoteStore: ProjectStore | null = null;
+  let remoteChain: Promise<unknown> = Promise.resolve();
+
+  const saveLocal = () => {
+    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(file)); } catch { /* kept for this window only */ }
+  };
 
   const scene = () => (store.get('scene') as SceneRecord | undefined)?.set ?? {};
   const get = <K extends SettingKey>(key: K): SettingKeys[K] => {
@@ -58,6 +69,16 @@ export function createSettings(store: Store): SettingsApi {
   const watched = new Map<SettingKey, Signal<any>>();
   const refresh = () => watched.forEach((s, key) => { s.value = get(key); });
   store.onCommit(c => { if (c.changes.has('scene')) refresh(); });
+
+  const queueSync = (to: ProjectStore) => {
+    const p = remoteChain.then(async () => {
+      if (to.state !== 'ready') return;
+      const { syncSettingsFile } = await import('../file/settings-sync');
+      await syncSettingsFile(to, () => file, (next) => { file = next; saveLocal(); refresh(); });
+    });
+    remoteChain = p.catch(() => {});
+    return p;
+  };
 
   /** undefined = back to the default. */
   function put(key: SettingKey, value: Json | undefined) {
@@ -72,8 +93,9 @@ export function createSettings(store: Store): SettingsApi {
     } else {
       // A reset is stored too, with its time, so that the newest wins when two computers merge.
       file = { settings: 1, values: { ...file.values, [key]: { v: value ?? info(key)!.initial, at: Date.now() } } };
-      try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(file)); } catch { /* kept for this window only */ }
+      saveLocal();
       refresh();
+      if (remoteStore?.state === 'ready') queueSync(remoteStore);
     }
   }
 
@@ -93,6 +115,10 @@ export function createSettings(store: Store): SettingsApi {
       let s = watched.get(key);
       if (!s) watched.set(key, s = signal(get(key)));
       return s;
+    },
+    syncWith(to) {
+      remoteStore = to;
+      return queueSync(to);
     },
   };
 }

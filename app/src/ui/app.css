@@ -70,9 +70,10 @@ kbd{font:inherit}
 .q:hover,.q.open{background:var(--hover);color:var(--ink)}
 .q b{font-weight:600;color:var(--ink);font-size:var(--text-l)}
 .q b{max-width:170px;overflow:hidden;text-overflow:ellipsis}
-.q.st{min-width:98px}
+.q.st{min-width:112px}
 .q.ic{padding:0;width:28px;justify-content:center}
 .q.note{color:var(--ink);font-weight:600}
+.q.warn{color:var(--warn);background:var(--warn-soft);font-weight:600}
 .q.ic[disabled]{color:var(--ink-off)}
 
 #gear .i{width:18px;height:18px}
@@ -189,6 +190,7 @@ input.bad{color:var(--warn);background:var(--warn-soft)}
 #two>.btn{position:absolute;right:8px;top:8px}
 #two h1{padding-right:28px;font-size:var(--text-l);line-height:var(--line-l);margin:0 0 4px}
 #two p{margin:0 0 12px;color:var(--ink-2)}
+#two p.warn{color:var(--warn)}
 .ver{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--divider)}
 .ver div{flex:1}.ver small{display:block;font-size:var(--text-m);color:var(--ink-2)}
 

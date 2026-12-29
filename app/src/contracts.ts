@@ -430,8 +430,8 @@ export type WriteResult =
 export type SaveState =
   | { readonly at: 'saved' }
   | { readonly at: 'waiting' | 'saving' }
-  | { readonly at: 'browser-only'; readonly why: string }
-  | { readonly at: 'two-versions'; readonly mine: Stamp; readonly theirs: Stamp; readonly copyPath: string };
+  | { readonly at: 'browser-only'; readonly why: string; readonly needsPermission?: true; readonly failed?: true }
+  | { readonly at: 'two-versions'; readonly mine: Stamp; readonly theirs: Stamp; readonly copyPath: string; readonly error?: string };
 
 /** file/sync.ts */
 export interface SyncApi {
