@@ -35,7 +35,7 @@ const freeName = (base: string, used: readonly string[]) => {
 
 /** Small crisp SVG thumbnail of one layout paper: frame, title strip and placed views. */
 export function PaperThumb({ sheet }: { sheet: SheetRecord }) {
-  const [w, h] = paperSize(sheet), [fx, fy, fw, fh] = frameRect(sheet);
+  const [w, h] = paperSize(sheet), [fx, fy, fw, fh] = frameRect(sheet, app.store.project);
   const Y = (y: number, bh = 0) => h - y - bh;
   return <svg class="paper-pic" viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
     <rect x={0.5} y={0.5} width={w - 1} height={h - 1} class="pp-bg" />

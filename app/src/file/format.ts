@@ -17,7 +17,8 @@ const ORDER: Record<string, readonly string[]> = {
   group: ['group'],
   favorite: ['name', 'for', 'type', 'layer', 'set'],
   view: ['name', 'order', 'folder', 'view', 'story', 'combo', 'style', 'scale', 'centre', 'mmPerPixel', 'orbit', 'crop', 'section'],
-  sheet: ['number', 'name', 'order', 'paper', 'portrait', 'placed', 'title'],
+  sheet: ['number', 'name', 'order', 'paper', 'portrait', 'master', 'placed', 'title'],
+  master: ['name', 'order', 'paper', 'portrait', 'size', 'margins', 'area', 'logos', 'numbering'],
   publisher: ['name', 'sheets', 'files', 'fileName', 'colour'],
   data: ['for', 'name', 'set'],
 };

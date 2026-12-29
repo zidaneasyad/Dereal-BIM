@@ -6,7 +6,8 @@ import { fillColour, penColour, penOrder, fillOrder, fillPass } from '../draw/st
 import { pictureOf } from '../core/section';
 import { styles } from '../library/start';
 import { axes, EYE, FOV } from '../view3d/orbit';
-import { drawingArea, rectCmds, textWidth, titleBlock, titleFields, type Op, type Rect } from './paper';
+import { masterOps, resolveMaster } from './master';
+import { drawingArea, rectCmds, textWidth, type Op, type Rect } from './paper';
 
 /** Plan drawing to paper: the plan point `centre` lands on the paper point `mid`. */
 export function planOps(entries: readonly Sheet[], style: DrawStyle, scale: number, centre: Pt, mid: Pt, frame?: Rect): Op[] {
@@ -405,7 +406,7 @@ export function marks(scale: number, [x, y, w]: Rect, north: boolean, bar: boole
 
 /** The scale, frame size and centre a view gets when placed: its own scale, or the first smaller one that fits. */
 export function defaultFrame(app: App, sheet: SheetRecord, v: ViewRecord): { readonly scale: number; readonly size: readonly [Mm, Mm]; readonly centre: Pt; readonly centreZ?: Mm } {
-  const [, , aw, ah] = drawingArea(sheet), share = isFlat(v) ? 1 : 0.5;
+  const [, , aw, ah] = drawingArea(sheet, app.store.project), share = isFlat(v) ? 1 : 0.5;
   if (v.view === '3d') {
     const box = fit3d(app, v, Math.round(aw * share), Math.round(ah * share));
     return { scale: box.scale, size: [box.w, box.h], centre: box.centre, ...(box.centreZ !== undefined && { centreZ: box.centreZ }) };
@@ -464,5 +465,5 @@ export function sheetOps(app: App, sheet: SheetRecord, picture: (p: PlacedView, 
     if (v.view !== '3d') body.push({ t: 'text', at: [p.at[0] + textWidth(name, 3.2, true) + 3, p.at[1] - 4.5], text: `1:${scale}`, size: 2.5, colour: '#55555b' });
   }
   const scale = scales.size > 1 ? 'As shown' : scales.size ? `1:${[...scales][0]}` : '';
-  return [...titleBlock(sheet, titleFields(app.store.project, sheet, scale)), ...body];
+  return [...masterOps(app.store.project, resolveMaster(app.store.project, sheet), sheet, scale), ...body];
 }

@@ -101,7 +101,7 @@ function size3d(app: App, v: ViewRecord, maxW: Mm, maxH: Mm): { readonly w: Mm; 
 
 /** Places one view in the largest free space inside margins & clear of the title block and other views. */
 export function placeSmart(app: App, sheet: SheetRecord, v: ViewRecord, extraTaken: readonly Rect[] = []): Placement {
-  const rawArea = drawingArea(sheet);
+  const rawArea = drawingArea(sheet, app.store.project);
   const area: Rect = [rawArea[0], rawArea[1] + BOTTOM_PAD, rawArea[2], Math.max(24, rawArea[3] - BOTTOM_PAD)];
   const taken: Rect[] = [...sheet.placed.map((p): Rect => [p.at[0], p.at[1], p.size[0], p.size[1]]), ...extraTaken];
   const free = freeRects(area, taken.map(pad));
@@ -396,7 +396,7 @@ function packIntoRect(app: App, sheet: SheetRecord, host: Rect, entries: readonl
 /** Places several views at once in tidy non-overlapping rows inside the available space. */
 export function placeManySmart(app: App, sheet: SheetRecord, views: readonly ViewRecord[]): readonly Placement[] {
   if (views.length <= 1) return views.map((v) => placeSmart(app, sheet, v));
-  const rawArea = drawingArea(sheet);
+  const rawArea = drawingArea(sheet, app.store.project);
   const area: Rect = [rawArea[0], rawArea[1] + BOTTOM_PAD, rawArea[2], Math.max(24, rawArea[3] - BOTTOM_PAD)];
   const taken: Rect[] = sheet.placed.map((p): Rect => [p.at[0], p.at[1], p.size[0], p.size[1]]);
   const host = bestFreeRect(area, taken);
@@ -440,7 +440,7 @@ function scaleChangeNote(sheet: SheetRecord, totalViews: number, changed: readon
 /** Plans placement of new views onto a sheet, reflowing auto-placed views into tidy rows while leaving hand-placed views untouched. */
 export function planSheetLayout(app: App, sheet: SheetRecord, newViews: readonly ViewRecord[]): SheetPlan {
   if (!newViews.length) return { moves: [], placed: [] };
-  const rawArea = drawingArea(sheet);
+  const rawArea = drawingArea(sheet, app.store.project);
   const area: Rect = [rawArea[0], rawArea[1] + BOTTOM_PAD, rawArea[2], Math.max(24, rawArea[3] - BOTTOM_PAD)];
   const fixed = sheet.placed.filter((p) => !p.auto);
   const movable = sheet.placed.filter((p) => p.auto);
@@ -570,10 +570,10 @@ export function placedAt(sheet: SheetRecord, pt: Pt): PlacedView | null {
 export type AlignEdge = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
 
 /** Aligns one placed view inside the sheet's drawing area. */
-export function alignPlaced(sheet: SheetRecord, key: string, edge: AlignEdge): Pt | null {
+export function alignPlaced(sheet: SheetRecord, key: string, edge: AlignEdge, project?: App['store']['project']): Pt | null {
   const p = sheet.placed.find((x) => x.key === key);
   if (!p) return null;
-  const [ax, ay, aw, ah] = drawingArea(sheet);
+  const [ax, ay, aw, ah] = drawingArea(sheet, project);
   const [w, h] = p.size;
   let [x, y] = p.at;
   if (edge === 'left') x = ax;
@@ -587,7 +587,7 @@ export function alignPlaced(sheet: SheetRecord, key: string, edge: AlignEdge): P
 
 /** Fits a placed view's frame snugly around its drawing, staying inside the drawing area. */
 export function fitPlaced(app: App, sheet: SheetRecord, p: PlacedView, v: ViewRecord): { readonly at: Pt; readonly size: readonly [Mm, Mm]; readonly centre: Pt; readonly centreZ?: Mm; readonly scale?: number } {
-  const [ax, rawAy, aw, rawAh] = drawingArea(sheet);
+  const [ax, rawAy, aw, rawAh] = drawingArea(sheet, app.store.project);
   const ay = rawAy + BOTTOM_PAD, ah = Math.max(24, rawAh - BOTTOM_PAD);
   const midX = p.at[0] + p.size[0] / 2, midY = p.at[1] + p.size[1] / 2;
   if (v.view === '3d') {

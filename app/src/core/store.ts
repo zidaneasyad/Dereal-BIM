@@ -95,6 +95,7 @@ function normalize(r: AnyRecord, get: (id: Id) => AnyRecord | undefined, lookup?
     : r.k === 'composite' ? { skins: r.skins.map(s => ({ ...s, t: mm(s.t) })) }
     : r.k === 'view' ? { centre: pt(r.centre), crop: r.crop?.map(mm) }
     : r.k === 'sheet' ? { placed: r.placed.map(p => clean({ ...p, at: pt(p.at), size: pt(p.size), centre: p.centre && pt(p.centre) })) }
+    : r.k === 'master' ? { margins: { left: mm(r.margins.left), right: mm(r.margins.right), top: mm(r.margins.top), bottom: mm(r.margins.bottom) }, area: r.area.map(mm), ...(r.size && { size: pt(r.size) }) }
     : {};
   return clean({ ...o, ...fix }) as unknown as AnyRecord;
 }

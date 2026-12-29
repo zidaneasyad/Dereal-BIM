@@ -162,7 +162,7 @@ export type EdgeChange =
 export type OtherRecord =
   | MaterialRecord | CompositeRecord | LayerRecord | LayerComboRecord
   | StoryRecord | FavoriteRecord | DefaultsRecord | GuideRecord | SceneRecord
-  | HatchRecord | DataRecord | ViewRecord | SheetRecord | PublisherRecord | GroupRecord;
+  | HatchRecord | DataRecord | ViewRecord | SheetRecord | MasterRecord | PublisherRecord | GroupRecord;
 
 export type AnyRecord = ElementRecord | OtherRecord;
 
@@ -243,9 +243,47 @@ export interface SheetRecord {
   readonly order: number;
   readonly paper: 'A4' | 'A3' | 'A2' | 'A1' | 'A0';
   readonly portrait?: true;
+  readonly master?: Id;
   readonly placed: readonly PlacedView[];
   /** Title block fields that differ from the project's own, such as { "drawnBy": "..." }. */
   readonly title?: Settings;
+}
+export type MasterAnchor = 'left' | 'right' | 'center' | number;
+export type MasterAnchorY = 'bottom' | 'top' | 'middle' | number;
+export interface MasterMargins {
+  readonly left: Mm;
+  readonly right: Mm;
+  readonly top: Mm;
+  readonly bottom: Mm;
+}
+export interface MasterLogo {
+  readonly key: string;
+  readonly at: Pt;
+  readonly size: readonly [Mm, Mm];
+  readonly anchor?: readonly [MasterAnchor, MasterAnchorY];
+  readonly data: string;
+  readonly px: readonly [number, number];
+  readonly name?: string;
+}
+export interface MasterNumbering {
+  readonly prefix: string;
+  readonly start: number;
+  readonly step: number;
+  readonly pad?: number;
+}
+/** A master layout: frame, margins, drawing area, logos, numbering. Drawn elements live as regular line/fill/text records with story = master.id. */
+export interface MasterRecord {
+  readonly k: 'master';
+  readonly id: Id;
+  readonly name: string;
+  readonly order: number;
+  readonly paper: SheetRecord['paper'] | 'custom';
+  readonly portrait?: true;
+  readonly size?: readonly [Mm, Mm];
+  readonly margins: MasterMargins;
+  readonly area: readonly [Mm, Mm, Mm, Mm];
+  readonly logos?: readonly MasterLogo[];
+  readonly numbering?: MasterNumbering;
 }
 /** A saved view on a sheet. Millimetres on paper, from the lower left corner of the sheet. */
 export interface PlacedView {
@@ -1351,8 +1389,8 @@ export interface Orbit {
   readonly up: Deg;
 }
 
-/** What fills the canvas: the model, or one sheet. */
-export type Stage = { readonly at: 'model' } | { readonly at: 'sheet'; readonly sheet: Id };
+/** What fills the canvas: the model, one sheet, or one master layout. */
+export type Stage = { readonly at: 'model' } | { readonly at: 'sheet'; readonly sheet: Id } | { readonly at: 'master'; readonly master: Id };
 
 /** What this window shows. Only session commands and the interface see it. */
 export interface SessionApi {

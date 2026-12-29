@@ -162,7 +162,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     onPaper(ctx);
     ctx.strokeStyle = p.accent;
     ctx.lineWidth = mmpp;
-    const [px, py, pw, ph] = frameRect(s);
+    const [px, py, pw, ph] = frameRect(s, app.store.project);
     ctx.setLineDash([3 * mmpp, 4 * mmpp]);
     ctx.beginPath();
     if (lines.x !== undefined) { ctx.moveTo(lines.x, py); ctx.lineTo(lines.x, py + ph); }
@@ -210,7 +210,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
 
   /** Margins, the middle, hover marks, and the other frames' edges and middles. */
   function targets(s: SheetRecord, axis: 0 | 1, not: string | null): Mm[] {
-    const [ax, ay, aw, ah] = drawingArea(s), from = axis ? ay : ax, size = axis ? ah : aw;
+    const [ax, ay, aw, ah] = drawingArea(s, app.store.project), from = axis ? ay : ax, size = axis ? ah : aw;
     return [from, from + size / 2, from + size, ...marks.map(m => m[axis]), ...s.placed.filter(p => p.key !== not).flatMap(p => [p.at[axis], p.at[axis] + p.size[axis] / 2, p.at[axis] + p.size[axis]])];
   }
   /** How far to shift so that one of `marks` lands on a target, and where the line is. */
