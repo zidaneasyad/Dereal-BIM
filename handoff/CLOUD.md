@@ -9,6 +9,7 @@ You build BIM Studio, a private BIM drawing app for one architect. **T8 and T33 
 - Each task file says which files may change. The "at most KB" in it counts too. `app/package.json`, `vite.config.ts` and the root `package.json` stay as they are now.
 - "What Claude will do" in a task file is the test. Do those steps in the running app before you call it done.
 - Where a task says "wait until accepted" or "Taste": the user has lifted that. Go on.
+- **Don't add Firebase**, a login, a database or a deploy file, also when AI Studio offers it. The user is still thinking about it; it will be a task of its own.
 - Paths on `C:\` and `G:\` are the user's PC. You can't reach them.
 
 ## The rhythm, for every task
@@ -23,11 +24,13 @@ You build BIM Studio, a private BIM drawing app for one architect. **T8 and T33 
 |---|---|---|
 | done | T8 new screen, T33 send to layout and right click | |
 | 1 | **T34 Fixes from the review.** First | `T34.md` |
+| 1b | **T35 Master layouts:** own frame, title block and fields | `T35.md` |
 | 2 | T9 Measuring tape on `M`, Dimension on `J` | `T9.md` |
 | 3 | T4 Sections: dimensions that follow, four elevations | `T4.md` |
 | 4 | T7 Schedules, mezzanine cut-out | `T7.md` |
 | 5 | T10 Properties you can see: wall, door, window | `T10.md` |
 | 6 | T11 Missing connections | `T11.md` |
+| 6b | **T36 Stairs connect to beam, slab and foundation,** bottom and top | `T36.md` |
 | 7 | T13 Properties you can see: the rest | `T13.md` |
 | 8 | T12 Editing in 3D | `T12.md` |
 | 9 | T14 CAD in and out. Take the files from `github.com/getcadcraft/bimcraft`, folder `app/`, the release 0.17 | `T14.md` |

@@ -11,7 +11,7 @@ Short briefs. **`COMPLEX.md` has the method and the test numbers for the hard on
 | Task | Tool | Done when |
 |---|---|---|
 | T16 | **Plinth** (9): follows the walls of a room, stops at doors, profile and height | Move a wall or door: it follows. Length per room in the schedule |
-| T17 | **Foundation**: footplate under columns, continuous stone footing and sloof under walls, on the Pondasi storey | Move a column or wall: its footing follows. Section shows depth and layers |
+| T17 | **Foundation**: footplate under columns, continuous stone footing and sloof under walls, on the Pondasi storey | Move a column or wall: its footing follows. Section shows depth and layers. **Also carries the foot of a stair (T36)** |
 | T18 | **Ceiling** (plafon): from a room, height, drop with cove, grid or panels, ceiling plan as a view | Follows the room. Section shows it. m² in the schedule |
 | T19 | **Slope and ramp** (11): straight, arc, full circle, landings, percent or length asked for | Rise 1000 at 10 % is 10,000 long. Railing can stand on it |
 | T20 | **Sun** (14): place, north, date and hour; shadows in 3D and plan; hours of sun per room. BimCraft's `envir/solar.js` may be taken | Bandung, 21 March, noon: sun 82.8 degrees high. Wind only as a rose from a file the user gives |
