@@ -1,11 +1,11 @@
 # Handoff for Gemini, working in the cloud
 
-You build BIM Studio, a private BIM drawing app for one architect. **Claude looked at slice 1 of T8 (the navigator): good, go on like this.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
+You build BIM Studio, a private BIM drawing app for one architect. **T8 and T33 are accepted: good work, see `T33-review.md`. Next is T34, then the bigger ones.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
 
 ## Rules that are easy to break
 - A finished codebase, not a starting point. **Don't scaffold, rewrite or convert it.** TypeScript, **Preact with signals (not React)**, Vite, our own CSS. No new packages, no Gemini API or other service in the app, no API key in any file.
 - Branch `cloud` only. Never `main` or `agy/`. Never force.
-- Read `AGENTS.md`, `handoff/STANDARD.md` and part C of `handoff/T33.md` once. Then per task: its file and only the code it needs. Search `contracts.ts`, don't read it whole.
+- Read `AGENTS.md`, `handoff/STANDARD.md` and part C of `handoff/T33.md` once. From T4 on also `handoff/COMPLEX.md`: how to build the complicated ones and the numbers they are checked with. Then per task: its file and only the code it needs. Search `contracts.ts`, don't read it whole.
 - Each task file says which files may change. The "at most KB" in it counts too. `app/package.json`, `vite.config.ts` and the root `package.json` stay as they are now.
 - "What Claude will do" in a task file is the test. Do those steps in the running app before you call it done.
 - Where a task says "wait until accepted" or "Taste": the user has lifted that. Go on.
@@ -21,8 +21,8 @@ You build BIM Studio, a private BIM drawing app for one architect. **Claude look
 ## The queue
 | # | Task | File |
 |---|---|---|
-| 1 | T8, slices 2 to 5: folding both sides without a jump, "panel side" setting works again, settings of the chosen item, **home page**, dark and 1280 x 720 | `T8.md` |
-| 1b | **T33 Send to layout, right click.** The user misses both now. Its part C is the standard for how everything feels, also in the tasks after it | `T33.md` |
+| done | T8 new screen, T33 send to layout and right click | |
+| 1 | **T34 Fixes from the review.** First | `T34.md` |
 | 2 | T9 Measuring tape on `M`, Dimension on `J` | `T9.md` |
 | 3 | T4 Sections: dimensions that follow, four elevations | `T4.md` |
 | 4 | T7 Schedules, mezzanine cut-out | `T7.md` |
@@ -33,5 +33,7 @@ You build BIM Studio, a private BIM drawing app for one architect. **Claude look
 | 9 | T14 CAD in and out. Take the files from `github.com/getcadcraft/bimcraft`, folder `app/`, the release 0.17 | `T14.md` |
 | 10 | T15 Leftovers | `T15.md` |
 | 11 | T16 to T32, my own tools and the last big ones | `LATER.md` |
+
+**From T4 on a task is big. One at a time, in the parts you name in your plan, each part its own push.**
 
 **Quality before number.** Ten tasks that hold are worth more than thirty that almost work. Stop cleanly when the budget is nearly used: finish or undo what is open, write the report, push.
