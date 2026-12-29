@@ -3,6 +3,7 @@ import { band } from '../geo/band';
 import { make, release } from '../group';
 import { hit } from '../tool/hit';
 import { isPt, where } from '../where';
+import { changeArea } from '../edit/area';
 import { elementsOf, gap, layerOf, minus, nameOf, no, piecesOf, pointsAway, show } from '../edit/transform';
 import { besideLine, ringOf, spotOf } from '../edit/stretch';
 
@@ -201,6 +202,8 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       return typeof t === 'number' ? look.edit.curveEdge(tx, a.part, t) : t;
     }, line),
     model('edit.heightChange', 'part:part change:object', (tx, a, look) => look.edit.heightChange(tx, a.part, a.change as EdgeChange | null), line),
+    // turns: how far each side of the shape bends, 0 = straight.
+    ...(['add', 'cut'] as const).map(how => model(`edit.${how}Area`, 'els:elements path:points turns?:object', (tx, a, look) => changeArea(tx, idsOf(a.els), a.path, a.turns ?? undefined, how, look), ['area'])),
     model('edit.apply', 'els:elements from?:text settings?:settings', (tx, a, look) => {
       const el = a.from && look.store.element(a.from), fav = a.from && !el ? find<FavoriteRecord>(look, 'favorite', a.from) : null;
       if (fav && failed(fav)) return no('not-found', `There is no element or favorite ${JSON.stringify(a.from)}.`);

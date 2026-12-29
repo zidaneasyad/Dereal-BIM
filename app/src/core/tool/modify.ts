@@ -15,6 +15,29 @@ function turn(k: ToolInput, cursor: Pt | null): number | null {
 const keep = (k: ToolInput) => ({ keep: k.settings.set.keep === true });
 const ref = (p: PartRef | undefined) => p && textOf(p);
 
+/** A shape over the selected areas. The last question ends the tool, so a polygon gets one more for every corner. */
+function areaTools(command: string, prompt: string): ToolSpec[] {
+  const edit = (k: ToolInput, path: readonly Pt[]) => path.length > 2 ? call(command, { els: k.selection, path }) : null;
+  const corner = (i: number) => point(`p${i}`, i > 1 ? 'Next corner. Enter or a second click ends' : i ? 'Second corner' : prompt, i ? `p${i - 1}` : undefined, ...(i ? ['length', 'angle'] as const : []));
+  const steps = [corner(0), corner(1), corner(2)];
+  // rest: where the pointer was when a corner was set. As long as it hasn't moved there is no next one.
+  let n = 0, rest: Pt | null = null;
+  return [
+    finish(command, [point('start', prompt), point('end', 'Opposite corner', 'start', 'width', 'height')], (k, c) => {
+      const a = k.points.start, b = k.points.end ?? c;
+      return a && b ? edit(k, [a, [b[0], a[1]], b, [a[0], b[1]]]) : null;
+    }, 'rectangle'),
+    finish(command, steps, (k, c) => {
+      const pts = steps.map(s => k.points[s.key]).filter(p => p !== undefined), last = c ?? pts.pop();
+      if (!last) return null;
+      if (pts.length !== n) { rest = pts.length > n ? last : null; n = pts.length; }
+      const ends = n > 2 && [rest, pts[0], pts.at(-1)].some(p => p && Math.hypot(...vec(p, last)!) < 1);
+      if (c) steps.splice(n + 1, steps.length, ...(ends ? [] : [corner(n + 1)]));
+      return edit(k, ends ? pts : [...pts, last]);
+    }, 'polygon'),
+  ];
+}
+
 const finish = (command: string, steps: readonly ToolStep[], calls: ToolSpec['calls'], mode?: string): ToolSpec =>
   ({ id: mode ? `${command}.${mode.replace(/ /g, '-')}` : command, command, steps, then: 'finish', calls, ...(mode && { mode }) });
 
@@ -70,6 +93,8 @@ export const modifyTools: readonly ToolSpec[] = [
     return p && to ? call('edit.offset', { part: p, to }) : null;
   } },
 
+  ...areaTools('edit.addArea', 'First corner of the part to add'),
+  ...areaTools('edit.cutArea', 'First corner of the part to cut out'),
   finish('edit.addCorner', [part('edge', 'Where does the corner go?'), point('at', 'Click the place of the new corner')], (k, c) => {
     const p = ref(k.parts.part), at = k.points.at ?? c;
     return p && at ? call('edit.addCorner', { part: p, at }) : null;
