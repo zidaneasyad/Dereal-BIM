@@ -161,6 +161,7 @@ export function run(...calls: CommandCall[]): RunResult | null {
 }
 export function step(back: boolean) {
   stepping = true;
+  say.value = '';
   nextAct.value = null;
   try {
     const c = back ? app.store.undo() : app.store.redo();

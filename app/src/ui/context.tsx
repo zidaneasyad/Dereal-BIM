@@ -436,9 +436,10 @@ function elementMenu(el: ElementRecord, clickedId: Id, worldPt: Pt | null, grip:
     modItems.push({ label: 'Send to layout', sub: layoutSubmenu([{ kind: 'section', id: el.id }]) });
   }
   const derived = app.derive.of(el.id);
+  const hostItems: CtxItem[] = [];
+  let hostStart = -1;
   if (worldPt && derived?.placed.offers.hosting) {
     const hasStrip = !!derived.placed.strip;
-    const hostItems: CtxItem[] = [];
     for (const m of app.host.modules.values()) {
       const h = m.onHostMenu;
       if (!h || (h.requiresStrip && !hasStrip) || !has(h.cmd)) continue;
@@ -450,8 +451,11 @@ function elementMenu(el: ElementRecord, clickedId: Id, worldPt: Pt | null, grip:
         },
       });
     }
-    if (hostItems.length >= 2) modItems.push({ label: 'Add here', sub: hostItems });
-    else if (hostItems.length === 1) modItems.push(hostItems[0]!);
+    if (hostItems.length > 2) modItems.push({ label: 'Add here', sub: hostItems });
+    else if (hostItems.length) {
+      hostStart = modItems.length;
+      modItems.push(...hostItems);
+    }
   }
   if (spec?.typeFrom?.library === 'composite' && !declared.some((c) => 'picker' in c && c.picker === 'type')) {
     const compItem = moduleActionItem({ label: 'Composite', picker: 'type' }, el, sameKindIds, worldPt, grip);
@@ -591,6 +595,9 @@ function elementMenu(el: ElementRecord, clickedId: Id, worldPt: Pt | null, grip:
   if (total() > MAX_ROWS && copyItems.length) {
     settingsRow = { label: 'Settings', sub: tidy([[{ label: 'Properties', key: 'Ctrl+T', run: focusPropertiesPanel }], copySub]) };
     copyItems = [];
+  }
+  if (total() > MAX_ROWS && !atSpot && hostStart >= 0 && hostItems.length === 2) {
+    headMod = [...headMod.slice(0, hostStart), { label: 'Add here', sub: hostItems }, ...headMod.slice(hostStart + hostItems.length)];
   }
   if (total() > MAX_ROWS && !atSpot && headMod.length > 1) {
     headMod = [{ label: elName, sub: modItems }];

@@ -3,7 +3,7 @@ import type { App } from '../app-types';
 import type { Id, Mm, ModuleHost, Orbit, PlacedView, Pt, SheetRecord, Store, StoryRecord, ViewName, ViewRecord } from '../contracts';
 import { allLooks } from '../core/looks';
 import { drawingArea, type Rect } from './paper';
-import { extent, isFlat, scaleOf } from './view';
+import { extent, fit3d, isFlat, scaleOf } from './view';
 
 export const USUAL_SCALES = [20, 50, 100, 200, 500] as const;
 
@@ -32,7 +32,7 @@ export interface Placement {
 
 const GAP = 10;
 const CAPTION = 7;
-const BOTTOM_PAD = 3;
+const BOTTOM_PAD = 0;
 
 const pad = ([x, y, w, h]: Rect): Rect => [x - GAP / 2, y - CAPTION - GAP / 2, w + GAP, h + CAPTION + GAP];
 const overlaps = (a: Rect, b: Rect): boolean =>
@@ -83,7 +83,7 @@ function idealSize(app: App, v: ViewRecord, scale: number, area: Rect): { readon
   if (!e.w || !e.h) {
     return { w: Math.min(area[2], flat ? 120 : Math.round(area[2] * 0.45)), h: Math.min(area[3], flat ? 90 : Math.round(area[3] * 0.45)), centre: e.centre };
   }
-  const margin = v.crop ? 0 : 10;
+  const margin = v.crop ? 0 : 8;
   return {
     w: Math.max(30, Math.round(e.w / scale + margin)),
     h: Math.max(30, Math.round(e.h / scale + margin)),
@@ -91,18 +91,9 @@ function idealSize(app: App, v: ViewRecord, scale: number, area: Rect): { readon
   };
 }
 
-/** Paper size and internal framing scale for a 3D perspective view (no true architectural scale). */
+/** Paper size and exact perspective camera framing for a 3D perspective view (no true architectural scale). */
 function size3d(app: App, v: ViewRecord, maxW: Mm, maxH: Mm): { readonly w: Mm; readonly h: Mm; readonly scale: number; readonly centre: Pt } {
-  const e = extent(app, v, v.scale);
-  const ar = e.w > 0 && e.h > 0 ? Math.max(0.55, Math.min(2.2, e.w / e.h)) : 4 / 3;
-  let w = maxW, h = w / ar;
-  if (h > maxH) { h = maxH; w = h * ar; }
-  w = Math.max(24, Math.min(Math.floor(maxW), Math.round(w)));
-  h = Math.max(24, Math.min(Math.floor(maxH), Math.round(h)));
-  const scale = e.w > 0 && e.h > 0
-    ? Math.max(1, Math.round(Math.max(e.w / Math.max(10, w - 6), e.h / Math.max(10, h - 6))))
-    : v.scale;
-  return { w, h, scale, centre: e.centre };
+  return fit3d(app, v, maxW, maxH);
 }
 
 /** Places one view in the largest free space inside margins & clear of the title block and other views. */
@@ -195,12 +186,37 @@ function rowSplits(n: number, rows: number): number[][] {
   return [topHeavy, bottomHeavy];
 }
 
+/**
+ * Allocates `avail` mm across slots so scaled views (`fixed[i] > 0`) keep their exact requested size
+ * whenever possible, giving remaining space to 3D perspective slots (`fixed[i] === 0`).
+ */
+function budgetSlots(avail: number, fixed: readonly number[], flex: readonly number[], minFlex = 38): number[] {
+  const n = fixed.length;
+  const flexIdx = fixed.flatMap((f, i) => (f === 0 ? [i] : []));
+  const sumFixed = fixed.reduce((a, b) => a + b, 0);
+  const sumFlex = flexIdx.reduce((a, i) => a + Math.max(minFlex, flex[i]!), 0) || 1;
+
+  if (flexIdx.length === 0) {
+    const sum = sumFixed || 1;
+    return fixed.map((f) => Math.max(24, avail * (f / sum)));
+  }
+  if (sumFixed + flexIdx.length * minFlex <= avail) {
+    const rem = avail - sumFixed;
+    return fixed.map((f, i) => (f > 0 ? f : Math.max(minFlex, rem * (Math.max(minFlex, flex[i]!) / sumFlex))));
+  }
+  const flexShare = Math.min(avail * 0.35, flexIdx.length * minFlex);
+  const eachFlex = Math.max(24, flexShare / flexIdx.length);
+  const fixedAvail = Math.max(24 * (n - flexIdx.length), avail - eachFlex * flexIdx.length);
+  const sF = sumFixed || 1;
+  return fixed.map((f) => (f > 0 ? Math.max(24, fixedAvail * (f / sF)) : eachFlex));
+}
+
 /** Fits one entry into a cell of [cellW, cellH] mm. */
 function fitInCell(app: App, sheet: SheetRecord, entry: PackEntry, cellW: Mm, cellH: Mm, area: Rect): Placement {
   const { v, reqScale } = entry;
   if (v.view === '3d') {
-    const capW = Math.min(cellW, Math.round(area[2] * 0.52));
-    const capH = Math.min(cellH, Math.round(area[3] * 0.54));
+    const capW = Math.min(cellW, Math.round(area[2] * 0.58));
+    const capH = Math.min(cellH, Math.round(area[3] * 0.58));
     const box = size3d(app, v, Math.max(24, capW), Math.max(24, capH));
     return { at: [0, 0], size: [box.w, box.h], scale: box.scale, shrunk: false, centre: box.centre };
   }
@@ -232,88 +248,136 @@ function fitInCell(app: App, sheet: SheetRecord, entry: PackEntry, cellW: Mm, ce
   };
 }
 
-/** Packs entries into tidy non-overlapping rows inside `host`, choosing the row split with least shrinkage and best proportions. */
-function packIntoRect(app: App, sheet: SheetRecord, host: Rect, entries: readonly PackEntry[], area: Rect): {
+interface PackResult {
   readonly placements: Placement[];
   readonly shrinkCount: number;
   readonly shrinkRatio: number;
   readonly drawnArea: number;
-} {
+}
+
+function scorePack(entries: readonly PackEntry[], placements: Placement[]): PackResult {
+  const shrinkCount = placements.filter((p) => p.shrunk).length;
+  const shrinkRatio = placements.reduce((acc, p, i) => acc + (entries[i]!.v.view === '3d' ? 0 : p.scale / entries[i]!.reqScale - 1), 0);
+  const drawnArea = placements.reduce((acc, p) => acc + p.size[0] * p.size[1], 0);
+  return { placements, shrinkCount, shrinkRatio, drawnArea };
+}
+
+const isBetterPack = (cand: PackResult, best: PackResult | null): boolean =>
+  !best
+  || cand.shrinkCount < best.shrinkCount
+  || (cand.shrinkCount === best.shrinkCount && cand.shrinkRatio < best.shrinkRatio - 0.01)
+  || (cand.shrinkCount === best.shrinkCount && Math.abs(cand.shrinkRatio - best.shrinkRatio) <= 0.01 && cand.drawnArea > best.drawnArea);
+
+/** Packs `rows` (index groups) inside `host`, giving scaled views priority over 3D perspectives. */
+function layoutRows(
+  app: App,
+  sheet: SheetRecord,
+  host: Rect,
+  entries: readonly PackEntry[],
+  nat: readonly { readonly w: Mm; readonly h: Mm }[],
+  rows: readonly (readonly number[])[],
+  area: Rect,
+): PackResult {
+  const n = entries.length, rCount = rows.length;
+  const availH = Math.max(24 * rCount, host[3] - (GAP + CAPTION) * (rCount - 1));
+  const rowFixedH = rows.map((row) => Math.max(0, ...row.filter((i) => entries[i]!.v.view !== '3d').map((i) => nat[i]!.h)));
+  const rowFlexH = rows.map((row) => Math.max(0, ...row.filter((i) => entries[i]!.v.view === '3d').map((i) => nat[i]!.h)));
+  const rowBudgetsH = budgetSlots(availH, rowFixedH, rowFlexH, 40);
+
+  const placedByIdx: Placement[] = new Array(n);
+  const rowHeights: number[] = [];
+  const rowWidths: number[] = [];
+
+  rows.forEach((row, r) => {
+    const cellH = Math.max(24, rowBudgetsH[r]!);
+    const availW = Math.max(24 * row.length, host[2] - GAP * (row.length - 1));
+    const fixedW = row.map((i) => (entries[i]!.v.view !== '3d' ? nat[i]!.w : 0));
+    const flexW = row.map((i) => (entries[i]!.v.view === '3d' ? nat[i]!.w : 0));
+    const budgetsW = budgetSlots(availW, fixedW, flexW, 48);
+
+    let rw = 0, rh = 0;
+    row.forEach((idx, c) => {
+      const cellW = Math.max(24, budgetsW[c]!);
+      const pl = fitInCell(app, sheet, entries[idx]!, cellW, cellH, area);
+      placedByIdx[idx] = pl;
+      rw += pl.size[0] + (c > 0 ? GAP : 0);
+      rh = Math.max(rh, pl.size[1]);
+    });
+    rowWidths.push(rw);
+    rowHeights.push(rh);
+  });
+
+  // Lay out rows vertically centered inside host, each row horizontally centered and bottom-aligned.
+  const totalUsedH = rowHeights.reduce((a, b) => a + b, 0) + (GAP + CAPTION) * (rCount - 1);
+  let topY = host[1] + host[3] - Math.max(0, (host[3] - totalUsedH) / 2);
+  rows.forEach((row, r) => {
+    const rh = rowHeights[r]!, rw = rowWidths[r]!;
+    const rowY = Math.max(host[1], topY - rh);
+    let x = host[0] + Math.max(0, (host[2] - rw) / 2);
+    for (const idx of row) {
+      const pl = placedByIdx[idx]!;
+      placedByIdx[idx] = { ...pl, at: [Math.round(x * 10) / 10, Math.round(rowY * 10) / 10] };
+      x += pl.size[0] + GAP;
+    }
+    topY = rowY - (GAP + CAPTION);
+  });
+
+  return scorePack(entries, placedByIdx);
+}
+
+/** Packs entries into tidy non-overlapping rows or 2 columns inside `host`, preserving scaled views' scale first. */
+function packIntoRect(app: App, sheet: SheetRecord, host: Rect, entries: readonly PackEntry[], area: Rect): PackResult {
   const n = entries.length;
   const maxRows = Math.min(n, 4);
-  // Natural sizes at requested scale for proportional row/column budgeting.
   const nat = entries.map((e) => e.v.view === '3d'
     ? size3d(app, e.v, Math.round(area[2] * 0.45), Math.round(area[3] * 0.45))
     : idealSize(app, e.v, e.reqScale, area));
 
-  let best: { placements: Placement[]; shrinkCount: number; shrinkRatio: number; drawnArea: number } | null = null;
+  let best: PackResult | null = null;
 
+  // 1. Row-based splits.
   for (let rCount = 1; rCount <= maxRows; rCount++) {
     for (const counts of rowSplits(n, rCount)) {
       const rows: number[][] = [];
       let cursor = 0;
       for (const c of counts) { rows.push(Array.from({ length: c }, (_, i) => cursor + i)); cursor += c; }
-
-      const availH = Math.max(24 * rCount, host[3] - (GAP + CAPTION) * (rCount - 1));
-      const rowNatH = rows.map((row) => Math.max(...row.map((i) => nat[i]!.h)));
-      const sumNatH = rowNatH.reduce((a, b) => a + b, 0) || 1;
-      const rowBudgetsH = rowNatH.map((h) => Math.max(28, availH * (h / sumNatH)));
-      // Clamp total row budgets to availH.
-      const totalBH = rowBudgetsH.reduce((a, b) => a + b, 0);
-      const scaleH = totalBH > availH ? availH / totalBH : 1;
-
-      const placedByIdx: Placement[] = new Array(n);
-      const rowHeights: number[] = [];
-      const rowWidths: number[] = [];
-
-      rows.forEach((row, r) => {
-        const cellH = Math.max(24, rowBudgetsH[r]! * scaleH);
-        const availW = Math.max(24 * row.length, host[2] - GAP * (row.length - 1));
-        const sumNatW = row.reduce((a, i) => a + nat[i]!.w, 0) || 1;
-        const budgetsW = row.map((i) => Math.max(28, availW * (nat[i]!.w / sumNatW)));
-        const totalBW = budgetsW.reduce((a, b) => a + b, 0);
-        const scaleW = totalBW > availW ? availW / totalBW : 1;
-
-        let rw = 0, rh = 0;
-        row.forEach((idx, c) => {
-          const cellW = Math.max(24, budgetsW[c]! * scaleW);
-          const pl = fitInCell(app, sheet, entries[idx]!, cellW, cellH, area);
-          placedByIdx[idx] = pl;
-          rw += pl.size[0] + (c > 0 ? GAP : 0);
-          rh = Math.max(rh, pl.size[1]);
-        });
-        rowWidths.push(rw);
-        rowHeights.push(rh);
-      });
-
-      // Lay out rows vertically centered inside host, each row horizontally centered and bottom-aligned.
-      const totalUsedH = rowHeights.reduce((a, b) => a + b, 0) + (GAP + CAPTION) * (rCount - 1);
-      let topY = host[1] + host[3] - Math.max(0, (host[3] - totalUsedH) / 2);
-      rows.forEach((row, r) => {
-        const rh = rowHeights[r]!, rw = rowWidths[r]!;
-        const rowY = Math.max(host[1], topY - rh);
-        let x = host[0] + Math.max(0, (host[2] - rw) / 2);
-        for (const idx of row) {
-          const pl = placedByIdx[idx]!;
-          placedByIdx[idx] = {
-            ...pl,
-            at: [Math.round(x * 10) / 10, Math.round(rowY * 10) / 10],
-          };
-          x += pl.size[0] + GAP;
-        }
-        topY = rowY - (GAP + CAPTION);
-      });
-
-      const shrinkCount = placedByIdx.filter((p) => p.shrunk).length;
-      const shrinkRatio = placedByIdx.reduce((acc, p, i) => acc + (entries[i]!.v.view === '3d' ? 0 : p.scale / entries[i]!.reqScale - 1), 0);
-      const drawnArea = placedByIdx.reduce((acc, p) => acc + p.size[0] * p.size[1], 0);
-      const better = !best
-        || shrinkCount < best.shrinkCount
-        || (shrinkCount === best.shrinkCount && shrinkRatio < best.shrinkRatio - 0.01)
-        || (shrinkCount === best.shrinkCount && Math.abs(shrinkRatio - best.shrinkRatio) <= 0.01 && drawnArea > best.drawnArea);
-      if (better) best = { placements: placedByIdx, shrinkCount, shrinkRatio, drawnArea };
+      const cand = layoutRows(app, sheet, host, entries, nat, rows, area);
+      if (isBetterPack(cand, best)) best = cand;
     }
   }
+
+  // 2. Two-column splits (e.g. tall plan on the left, section + 3D stacked on the right) so scaled views keep their scale.
+  if (n >= 2 && n <= 6) {
+    const splits: [number[], number[]][] = [];
+    for (let k = 1; k < n; k++) {
+      splits.push([Array.from({ length: k }, (_, i) => i), Array.from({ length: n - k }, (_, i) => k + i)]);
+    }
+    if (n === 3) splits.push([[0, 2], [1]]);
+    const availW = Math.max(48, host[2] - GAP);
+    for (const [leftIdx, rightIdx] of splits) {
+      const colFixedW = [leftIdx, rightIdx].map((col) => Math.max(0, ...col.filter((i) => entries[i]!.v.view !== '3d').map((i) => nat[i]!.w)));
+      const colFlexW = [leftIdx, rightIdx].map((col) => Math.max(0, ...col.filter((i) => entries[i]!.v.view === '3d').map((i) => nat[i]!.w)));
+      const [wL, wR] = budgetSlots(availW, colFixedW, colFlexW, 56) as [number, number];
+      const leftHost: Rect = [host[0], host[1], wL, host[3]];
+      const rightHost: Rect = [host[0] + wL + GAP, host[1], wR, host[3]];
+      const sub = (idxs: number[], rect: Rect) =>
+        layoutRows(app, sheet, rect, idxs.map((i) => entries[i]!), idxs.map((i) => nat[i]!), idxs.map((_, j) => [j]), area);
+      const resL = sub(leftIdx, leftHost), resR = sub(rightIdx, rightHost);
+      const merged: Placement[] = new Array(n);
+      leftIdx.forEach((orig, j) => { merged[orig] = resL.placements[j]!; });
+      rightIdx.forEach((orig, j) => { merged[orig] = resR.placements[j]!; });
+      // Center the combined two-column block horizontally inside host.
+      const minX = Math.min(...merged.map((p) => p.at[0]));
+      const maxX = Math.max(...merged.map((p) => p.at[0] + p.size[0]));
+      const shiftX = host[0] + Math.max(0, (host[2] - (maxX - minX)) / 2) - minX;
+      if (Math.abs(shiftX) > 0.2) {
+        for (let i = 0; i < n; i++) merged[i] = { ...merged[i]!, at: [Math.round((merged[i]!.at[0] + shiftX) * 10) / 10, merged[i]!.at[1]] };
+      }
+      const cand = scorePack(entries, merged);
+      if (isBetterPack(cand, best)) best = cand;
+    }
+  }
+
   return best!;
 }
 
@@ -338,6 +402,26 @@ export interface ReflowMove {
 export interface SheetPlan {
   readonly moves: readonly ReflowMove[];
   readonly placed: readonly Placement[];
+  readonly note?: string;
+}
+
+function joinNames(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+/** Plain-language summary when one or more scaled views had to change scale to fit on the sheet. */
+function scaleChangeNote(sheet: SheetRecord, totalViews: number, changed: readonly { readonly name: string; readonly scale: number }[]): string | undefined {
+  if (!changed.length) return undefined;
+  if (totalViews === 1 && changed.length === 1) return `Placed at 1:${changed[0]!.scale} so it fits on ${sheet.paper}.`;
+  const allWord = totalViews === 2 ? 'both' : totalViews === 3 ? 'all three' : `all ${totalViews}`;
+  const firstScale = changed[0]!.scale;
+  if (changed.every((c) => c.scale === firstScale)) {
+    const names = joinNames(changed.map((c) => c.name));
+    return `${names} ${changed.length === 1 ? 'is' : 'are'} now 1:${firstScale}, so ${allWord} fit on ${sheet.paper}.`;
+  }
+  const detail = joinNames(changed.map((c) => `${c.name} (1:${c.scale})`));
+  return `${detail} changed scale, so ${allWord} fit on ${sheet.paper}.`;
 }
 
 /** Plans placement of new views onto a sheet, reflowing auto-placed views into tidy rows while leaving hand-placed views untouched. */
@@ -347,12 +431,22 @@ export function planSheetLayout(app: App, sheet: SheetRecord, newViews: readonly
   const area: Rect = [rawArea[0], rawArea[1] + BOTTOM_PAD, rawArea[2], Math.max(24, rawArea[3] - BOTTOM_PAD)];
   const fixed = sheet.placed.filter((p) => !p.auto);
   const movable = sheet.placed.filter((p) => p.auto);
+  const totalViews = sheet.placed.length + newViews.length;
+
+  const noteFor = (moves: readonly { name: string; prevScale: number; scale: number; is3d: boolean }[], placed: readonly Placement[]) => {
+    const changed: { name: string; scale: number }[] = [];
+    for (const m of moves) if (!m.is3d && m.scale !== m.prevScale) changed.push({ name: m.name, scale: m.scale });
+    newViews.forEach((v, i) => {
+      const pl = placed[i]!;
+      if (v.view !== '3d' && pl.shrunk) changed.push({ name: v.name, scale: pl.scale });
+    });
+    return scaleChangeNote(sheet, totalViews, changed);
+  };
 
   if (!movable.length) {
-    return {
-      moves: [],
-      placed: newViews.length === 1 ? [placeSmart(app, sheet, newViews[0]!)] : placeManySmart(app, sheet, newViews),
-    };
+    const placed = newViews.length === 1 ? [placeSmart(app, sheet, newViews[0]!)] : placeManySmart(app, sheet, newViews);
+    const note = noteFor([], placed);
+    return { moves: [], placed, ...(note && { note }) };
   }
 
   const fixedRects: Rect[] = fixed.map((p) => [p.at[0], p.at[1], p.size[0], p.size[1]]);
@@ -378,15 +472,24 @@ export function planSheetLayout(app: App, sheet: SheetRecord, newViews: readonly
     const directFitsWell = v0.view === '3d'
       ? direct.size[0] >= ideal3d!.w * 0.85 && direct.size[1] >= ideal3d!.h * 0.85
       : !direct.shrunk;
-    if (directFitsWell) return { moves: [], placed: [direct] };
+    if (directFitsWell) {
+      const note = noteFor([], [direct]);
+      return { moves: [], placed: [direct], ...(note && { note }) };
+    }
   }
 
-  // Only reflow when packing does not leave the new view worse off than placing directly.
+  // Only reflow when packing does not leave views worse off than placing directly.
   if (newViews.length === 1) {
     const direct = placeSmart(app, sheet, newViews[0]!);
     const newPacked = packed.placements.at(-1)!;
-    const directBetter = newViews[0]!.view !== '3d' && !direct.shrunk && newPacked.shrunk;
-    if (directBetter) return { moves: [], placed: [direct] };
+    const v0 = newViews[0]!;
+    const directBetter = v0.view === '3d'
+      ? packed.shrinkCount > 0 && direct.size[0] >= 55 && direct.size[1] >= 40
+      : !direct.shrunk && (newPacked.shrunk || packed.shrinkCount > 0);
+    if (directBetter) {
+      const note = noteFor([], [direct]);
+      return { moves: [], placed: [direct], ...(note && { note }) };
+    }
   }
 
   const moves: ReflowMove[] = movableEntries.map((m, i) => {
@@ -394,7 +497,16 @@ export function planSheetLayout(app: App, sheet: SheetRecord, newViews: readonly
     return { key: m.p.key, at: pl.at, size: pl.size, scale: pl.scale, centre: pl.centre };
   });
   const placed = packed.placements.slice(movableEntries.length);
-  return { moves, placed };
+  const note = noteFor(
+    movableEntries.map((m, i) => ({
+      name: m.p.caption || m.entry.v.name,
+      prevScale: m.entry.reqScale,
+      scale: packed.placements[i]!.scale,
+      is3d: m.entry.v.view === '3d',
+    })),
+    placed,
+  );
+  return { moves, placed, ...(note && { note }) };
 }
 
 const sameOrbit = (a?: Orbit, b?: Orbit) => (!a && !b) || (!!a && !!b && Math.abs(a.around - b.around) < 1 && Math.abs(a.up - b.up) < 1);

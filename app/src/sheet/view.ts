@@ -1,10 +1,11 @@
 /** A saved view placed on a sheet, as paint operations in paper mm. Views are live: worked out again after every change. */
 import type { App } from '../app-types';
-import type { Box, Derived, DeriveApi, ElementRecord, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, DrawStyle, Mm, PlacedView, Pt, SheetRecord, SolidInput, Store, StoryRecord, ViewRecord, ViewState } from '../contracts';
+import type { Box, Derived, DeriveApi, ElementRecord, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, DrawStyle, Mm, Orbit, PlacedView, Pt, SheetRecord, SolidInput, Store, StoryRecord, ViewRecord, ViewState } from '../contracts';
 import { prepare, type Cmd, type Look, type Sheet } from '../draw/paths';
 import { fillColour, penColour, penOrder, fillOrder, fillPass } from '../draw/style';
 import { pictureOf } from '../core/section';
 import { styles } from '../library/start';
+import { EYE, FOV } from '../view3d/orbit';
 import { drawingArea, rectCmds, textWidth, titleBlock, titleFields, type Op, type Rect } from './paper';
 
 /** Plan drawing to paper: the plan point `centre` lands on the paper point `mid`. */
@@ -116,26 +117,206 @@ function plan(app: App, v: ViewRecord, scale: number): readonly Sheet[] {
 }
 
 const orbit = (v: ViewRecord) => v.orbit ?? (v.view === 'iso' ? { around: 225, up: 35.264 } : { around: 238, up: 32 });
+const TAN_HALF = Math.tan(FOV * Math.PI / 360);
+export const PERSPECTIVE_MARGIN: Mm = 5;
+
+function boxes3d(app: App, v: ViewRecord): (readonly [Box, number, number])[] {
+  const s = seen(app, v);
+  return shapes(s.store).flatMap(e => {
+    const p = in3dView(s, v, e) ? visible(app, s, e.id)?.placed : null;
+    return p ? [[p.box, p.z[0], p.z[1]] as const] : [];
+  });
+}
+
+function camBasis(o: Orbit) {
+  const a = o.around * Math.PI / 180, u = o.up * Math.PI / 180;
+  return { r: [-Math.sin(a), Math.cos(a)] as const, f: [-Math.cos(a), -Math.sin(a)] as const, sin: Math.sin(u), cos: Math.cos(u) };
+}
+
+/** Projects one 3D point with the exact same perspective camera as view3d/cameras.ts (FOV=40, EYE=1200). */
+export function perspectiveProject(pt: readonly [number, number, number], centre: Pt, far: number, o: Orbit): {
+  readonly u: number;
+  readonly v: number;
+  readonly depth: number;
+} {
+  const { r, f, sin, cos } = camBasis(o);
+  const dx = pt[0] - centre[0], dy = pt[1] - centre[1], dz = pt[2] - EYE;
+  const cx = r[0] * dx + r[1] * dy;
+  const fy = f[0] * dx + f[1] * dy;
+  const cy = fy * sin + dz * cos;
+  const cb = -fy * cos + dz * sin;
+  const depth = far - cb;
+  return { u: cx / depth, v: cy / depth, depth };
+}
+
+export interface PerspectiveFit {
+  readonly centre: Pt;
+  readonly far: number;
+  readonly scale: number;
+  readonly w: Mm;
+  readonly h: Mm;
+  readonly aspect: number;
+}
+
+/**
+ * Fits 3D boxes into a paper frame of `size` mm with `margin` mm free all round,
+ * using the exact perspective camera (same distance and FOV as view3d/cameras.ts).
+ */
+export function perspectiveFit(
+  boxes: readonly (readonly [Box, number, number])[],
+  o: Orbit,
+  size: readonly [Mm, Mm],
+  margin: Mm = PERSPECTIVE_MARGIN,
+): PerspectiveFit | null {
+  const pts: [number, number, number][] = [];
+  for (const [b, z0, z1] of boxes) {
+    if (!b.every(Number.isFinite) || b[0] > b[2] || b[1] > b[3]) continue;
+    for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) for (const z of [z0, z1]) pts.push([x, y, z]);
+  }
+  if (!pts.length) return null;
+
+  const { r, f, sin, cos } = camBasis(o);
+  const safeSin = Math.max(0.07, sin);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y, z] of pts) {
+    const sx = r[0] * x + r[1] * y, sy = (f[0] * x + f[1] * y) * sin + (z - EYE) * cos;
+    if (sx < x0) x0 = sx;
+    if (sx > x1) x1 = sx;
+    if (sy < y0) y0 = sy;
+    if (sy > y1) y1 = sy;
+  }
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 / safeSin;
+  let cx0 = r[0] * mx + f[0] * my, cy0 = r[1] * mx + f[1] * my;
+
+  const [fw, fh] = size;
+  const m = Math.min(margin, fw * 0.25, fh * 0.25);
+  const targetU = 2 * TAN_HALF * Math.max(10, fw - 2 * m) / fh;
+  const targetV = 2 * TAN_HALF * Math.max(10, fh - 2 * m) / fh;
+  const span0 = Math.max(1000, x1 - x0, y1 - y0);
+
+  const measure = (c0: number, c1: number, dist: number) => {
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    let du0 = 1, du1 = 1, dv0 = 1, dv1 = 1;
+    for (const [x, y, z] of pts) {
+      const dx = x - c0, dy = y - c1, dz = z - EYE;
+      const cx = r[0] * dx + r[1] * dy, fy = f[0] * dx + f[1] * dy;
+      const cy = fy * sin + dz * cos, cb = -fy * cos + dz * sin;
+      const depth = dist - cb;
+      if (depth <= Math.max(10, dist / 38)) return null;
+      const u = cx / depth, v = cy / depth;
+      if (u < u0) { u0 = u; du0 = depth; }
+      if (u > u1) { u1 = u; du1 = depth; }
+      if (v < v0) { v0 = v; dv0 = depth; }
+      if (v > v1) { v1 = v; dv1 = depth; }
+    }
+    return { u0, u1, v0, v1, du0, du1, dv0, dv1, uSpan: u1 - u0, vSpan: v1 - v0, uMid: (u0 + u1) / 2, vMid: (v0 + v1) / 2 };
+  };
+
+  const solveFar = (c0: number, c1: number) => {
+    let maxCb = -Infinity;
+    for (const [x, y, z] of pts) {
+      const cb = -(f[0] * (x - c0) + f[1] * (y - c1)) * cos + (z - EYE) * sin;
+      if (cb > maxCb) maxCb = cb;
+    }
+    let lo = Math.max(100, maxCb * 1.03 + 100);
+    let hi = Math.max(lo * 2, maxCb + span0 / TAN_HALF);
+    for (let i = 0; i < 20; i++) {
+      const q = measure(c0, c1, hi);
+      if (q && q.uSpan <= targetU && q.vSpan <= targetV) break;
+      hi *= 2;
+    }
+    for (let i = 0; i < 26; i++) {
+      const mid = (lo + hi) / 2;
+      const q = measure(c0, c1, mid);
+      if (q && q.uSpan <= targetU && q.vSpan <= targetV) hi = mid;
+      else lo = mid;
+    }
+    return hi;
+  };
+
+  let far = solveFar(cx0, cy0);
+  for (let i = 0; i < 16; i++) {
+    const q = measure(cx0, cy0, far);
+    if (!q) { far = solveFar(cx0, cy0); continue; }
+    if (Math.abs(q.uMid) < 1e-4 && Math.abs(q.vMid) < 1e-4) break;
+    // Exact zero-crossing for extreme corners; keeping far + df * cos leaves every corner's depth invariant.
+    const dr = (q.u0 + q.u1) / (1 / q.du0 + 1 / q.du1);
+    const df = (q.v0 + q.v1) / (safeSin * (1 / q.dv0 + 1 / q.dv1));
+    cx0 += r[0] * dr + f[0] * df;
+    cy0 += r[1] * dr + f[1] * df;
+    far = solveFar(cx0, cy0);
+  }
+
+  const final = measure(cx0, cy0, far)!;
+  const rawScale = (2 * TAN_HALF * far) / fh;
+  const scale = Math.max(1, Math.ceil(rawScale * 10) / 10);
+  const actualFar = (fh * scale) / (2 * TAN_HALF);
+  const actual = measure(cx0, cy0, actualFar) ?? final;
+  return {
+    centre: [Math.round(cx0 * 10) / 10, Math.round(cy0 * 10) / 10],
+    far: actualFar,
+    scale,
+    w: actual.uSpan * actualFar,
+    h: actual.vSpan * actualFar,
+    aspect: actual.uSpan / Math.max(1e-6, actual.vSpan),
+  };
+}
+
+/** Fits a 3D perspective view into a specific paper frame size with ~5 mm free all round. */
+export function fit3dFrame(app: App, v: ViewRecord, size: readonly [Mm, Mm], margin: Mm = PERSPECTIVE_MARGIN): PerspectiveFit | null {
+  return perspectiveFit(boxes3d(app, v), orbit(v), size, margin);
+}
+
+/** Picks a tidy paper size inside [maxW, maxH] matching the perspective aspect ratio and fits the camera with ~5 mm margin all round. */
+export function fit3d(app: App, v: ViewRecord, maxW: Mm, maxH: Mm, margin: Mm = PERSPECTIVE_MARGIN): {
+  readonly w: Mm;
+  readonly h: Mm;
+  readonly scale: number;
+  readonly centre: Pt;
+} {
+  const capW = Math.max(24, Math.floor(maxW)), capH = Math.max(24, Math.floor(maxH));
+  const boxes = boxes3d(app, v);
+  const o = orbit(v);
+  if (!boxes.length) {
+    let w = capW, h = Math.round(w * 3 / 4);
+    if (h > capH) { h = capH; w = Math.round(h * 4 / 3); }
+    return { w: Math.max(24, Math.min(capW, w)), h: Math.max(24, Math.min(capH, h)), scale: v.scale, centre: v.centre };
+  }
+  const pickSize = (ar: number): [Mm, Mm] => {
+    const clamped = Math.max(0.45, Math.min(3.0, ar));
+    const m = Math.min(margin, capW * 0.25, capH * 0.25);
+    const inW = Math.max(10, capW - 2 * m), inH = Math.max(10, capH - 2 * m);
+    let iw = inW, ih = iw / clamped;
+    if (ih > inH) { ih = inH; iw = ih * clamped; }
+    return [Math.max(24, Math.min(capW, Math.round(iw + 2 * m))), Math.max(24, Math.min(capH, Math.round(ih + 2 * m)))];
+  };
+  const p1 = perspectiveFit(boxes, o, [capW, capH], margin)!;
+  let [w, h] = pickSize(p1.aspect);
+  let fit = perspectiveFit(boxes, o, [w, h], margin)!;
+  const [w2, h2] = pickSize(fit.aspect);
+  if (w2 !== w || h2 !== h) { w = w2; h = h2; fit = perspectiveFit(boxes, o, [w, h], margin)!; }
+  return { w, h, scale: fit.scale, centre: fit.centre };
+}
 
 /** What there is to see, in model mm: its middle on the plan and how wide and high it looks. */
 export function extent(app: App, v: ViewRecord, scale = v.scale): { readonly centre: Pt; readonly w: Mm; readonly h: Mm } {
+  if (v.view === '3d') {
+    const fit = perspectiveFit(boxes3d(app, v), orbit(v), [140, 105], PERSPECTIVE_MARGIN);
+    return fit ? { centre: fit.centre, w: fit.w, h: fit.h } : { centre: v.centre, w: 0, h: 0 };
+  }
   let boxes: (readonly [Box, number, number])[];
   if (isFlat(v)) boxes = v.crop ? [[v.crop, 0, 0]] : plan(app, v, scale).map(e => [e.box, 0, 0]);
-  else {
-    const s = seen(app, v);
-    boxes = shapes(s.store).flatMap(e => { const p = in3dView(s, v, e) ? visible(app, s, e.id)?.placed : null; return p ? [[p.box, p.z[0], p.z[1]] as const] : []; });
-  }
+  else boxes = boxes3d(app, v);
   const flat = isFlat(v), o = flat ? { around: 270, up: 90 } : orbit(v), a = o.around * Math.PI / 180, u = o.up * Math.PI / 180;
   const r = [-Math.sin(a), Math.cos(a)] as const, f = [-Math.cos(a), -Math.sin(a)] as const, sin = Math.sin(u), cos = flat ? 0 : Math.cos(u);
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [b, z0, z1] of boxes) if (b.every(Number.isFinite) && b[0] <= b[2]) for (const x of [b[0], b[2]]) for (const y of [b[1], b[3]]) for (const z of [z0, z1]) {
-    // 1200: the height the 3D camera looks at.
-    const sx = r[0] * x + r[1] * y, sy = (f[0] * x + f[1] * y) * sin + (z - 1200) * cos;
+    const sx = r[0] * x + r[1] * y, sy = (f[0] * x + f[1] * y) * sin + (z - EYE) * cos;
     x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
   }
   if (x0 > x1) return { centre: v.centre, w: 0, h: 0 };
-  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 / sin, room = v.view === '3d' ? 1.15 : 1;
-  return { centre: [r[0] * mx + f[0] * my, r[1] * mx + f[1] * my], w: (x1 - x0) * room, h: (y1 - y0) * room };
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 / sin;
+  return { centre: [r[0] * mx + f[0] * my, r[1] * mx + f[1] * my], w: x1 - x0, h: y1 - y0 };
 }
 
 /** A 3D or isometric view as a JPEG of px pixels that fills a frame of `size` paper mm. White paper, light colours. */
@@ -159,7 +340,9 @@ export const scaleOf = (app: App, p: PlacedView) => p.scale ?? (app.store.get(p.
 
 /** The plan point in the middle of a frame. */
 export function centreOf(app: App, p: PlacedView, v: ViewRecord): Pt {
-  return p.centre ?? extent(app, v, scaleOf(app, p)).centre;
+  if (p.centre) return p.centre;
+  if (v.view === '3d') return fit3dFrame(app, v, p.size)?.centre ?? v.centre;
+  return extent(app, v, scaleOf(app, p)).centre;
 }
 
 /** The centre after the drawing was slid by dx, dy paper mm inside its frame. */
@@ -193,25 +376,20 @@ export function marks(scale: number, [x, y, w]: Rect, north: boolean, bar: boole
   return ops;
 }
 
-/** The scale and frame a view gets when it is placed: its own scale, or the first smaller one that fits. */
-export function defaultFrame(app: App, sheet: SheetRecord, v: ViewRecord): { readonly scale: number; readonly size: readonly [Mm, Mm] } {
+/** The scale, frame size and centre a view gets when placed: its own scale, or the first smaller one that fits. */
+export function defaultFrame(app: App, sheet: SheetRecord, v: ViewRecord): { readonly scale: number; readonly size: readonly [Mm, Mm]; readonly centre: Pt } {
   const [, , aw, ah] = drawingArea(sheet), share = isFlat(v) ? 1 : 0.5;
-  let scale = v.scale, e = extent(app, v, scale);
   if (v.view === '3d') {
-    const ar = e.w > 0 && e.h > 0 ? Math.max(0.55, Math.min(2.2, e.w / e.h)) : 4 / 3;
-    const capW = Math.round(aw * share), capH = Math.round(ah * share);
-    let w = capW, h = w / ar;
-    if (h > capH) { h = capH; w = h * ar; }
-    w = Math.max(30, Math.round(w)); h = Math.max(30, Math.round(h));
-    const frameScale = e.w > 0 && e.h > 0 ? Math.max(1, Math.round(Math.max(e.w / Math.max(10, w - 6), e.h / Math.max(10, h - 6)))) : v.scale;
-    return { scale: frameScale, size: [w, h] };
+    const box = fit3d(app, v, Math.round(aw * share), Math.round(ah * share));
+    return { scale: box.scale, size: [box.w, box.h], centre: box.centre };
   }
+  let scale = v.scale, e = extent(app, v, scale);
   for (const s of [20, 50, 100, 200, 500, 1000]) {
     if (e.w / scale <= aw * share && e.h / scale <= ah * share) break;
     if (s > scale) e = extent(app, v, scale = s);
   }
   const fit = (mm: number, most: number, empty: number) => Math.round(Math.min(most, mm ? Math.max(30, mm / scale + 10) : empty));
-  return { scale, size: [fit(e.w, aw, 120), fit(e.h, ah, 90)] };
+  return { scale, size: [fit(e.w, aw, 120), fit(e.h, ah, 90)], centre: e.centre };
 }
 
 /** Elements with a warning or an error that show in a view on these sheets. */

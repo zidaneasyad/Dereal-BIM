@@ -124,6 +124,11 @@ export function begin(app: App) {
       if (m.keys && t.closest('#stage')) swallowNext();
     }
   }, true);
+  addEventListener('keydown', (e) => {
+    if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
+    if ((e.key === 'Enter' || e.key === ' ') && (e.target as Element | null)?.closest?.('#say')) return;
+    if (say.value || nextAct.value) { say.value = ''; nextAct.value = null; }
+  }, true);
   // Buttons don't take the focus from a mouse click, so Enter and Space stay with the drawing.
   document.addEventListener('mousedown', (e) => { if (e.button === 1 || (e.target as Element).closest('button')) e.preventDefault(); });
 }

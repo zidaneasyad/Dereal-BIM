@@ -181,8 +181,7 @@ export function sendToLayout(items: readonly LayoutItem[], target: SheetRecord |
   const newKey = actual.placed.find((p) => !beforeKeys.has(p.key))?.key ?? actual.placed.at(-1)?.key ?? null;
   pendingFrame.value = newKey;
   openSaved(actual);
-  const note = plan.placed.find((p) => p.note)?.note;
-  if (note) say.value = note;
+  if (plan.note) say.value = plan.note;
   return true;
 }
 

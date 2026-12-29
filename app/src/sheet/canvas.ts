@@ -11,7 +11,7 @@ import { context } from '../ui/later';
 import { call, gear, menu, modelView, openSaved, pendingFrame, run, setting } from '../ui/state';
 import { placedAt } from './layout';
 import { drawingArea, frameRect, paperSize, type Op, type Rect } from './paper';
-import { centreOf, defaultFrame, extent, isFlat, panned, scaleOf, sheetOps, shot } from './view';
+import { centreOf, defaultFrame, isFlat, panned, scaleOf, sheetOps, shot } from './view';
 
 /** The key of the selected frame, and the view waiting to be placed. */
 export const chosen = signal<string | null>(null);
@@ -240,9 +240,9 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     const view = placing.value && app.store.get(placing.value) as ViewRecord | undefined;
     if (view) {
       follow(s, at);
-      const [x, y] = ghost!, { scale, size } = defaultFrame(app, s, view), before = new Set(s.placed.map(p => p.key));
+      const [x, y] = ghost!, { scale, size, centre } = defaultFrame(app, s, view), before = new Set(s.placed.map(p => p.key));
       stop();
-      run(call('sheet.place', { sheet: s.id, view: view.id, at: [x, y], size: [...size], ...(scale !== view.scale && { scale }), centre: extent(app, view, scale).centre }));
+      run(call('sheet.place', { sheet: s.id, view: view.id, at: [x, y], size: [...size], ...(scale !== view.scale && { scale }), centre: [...centre] }));
       chosen.value = sheet()?.placed.find(p => !before.has(p.key))?.key ?? null;
       return;
     }
