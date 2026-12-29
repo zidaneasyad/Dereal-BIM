@@ -4,9 +4,9 @@ import type { CommandCall, ElementRecord, Id, Json, Kind, ModuleSpec, Pt, Resolv
 import { heldAt } from '../core/edit/holes';
 import { region } from '../core/geo/region';
 import { CompositeField } from './composite';
-import { Field, Num, Pick, Row, Seg, Switch, type Choice } from './fields';
+import { Field, Num, Option, Pick, Row, Seg, Switch, type Choice } from './fields';
 import { Icon } from './icons';
-import { app, call, group, has, human, labelOf, layers, live, onSheet, palette, parseDeg, rev, run, selected, session, show, showDeg, storyId, toolId } from './state';
+import { app, call, group, has, human, labelOf, layers, live, menu, onSheet, palette, parseDeg, rev, run, selected, session, show, showDeg, stories, storyId, toggleMenu, toolId } from './state';
 import { iconOfKind, itemOf, nameOfKind, pickSettings, use } from './tools';
 
 type Group = SettingDef['group'];
@@ -193,9 +193,22 @@ export function Section({ id, title, short, open, children }: { id: string; titl
 function Info({ t }: { t: Target }) {
   const els = t.els.map((e) => e.id), one = t.els.length === 1 ? t.els[0]! : null;
   const words = (key: 'label' | 'note') => (v: string) => (run(key === 'label' && has(`${t.kind}.rename`) ? call(`${t.kind}.rename`, { el: els[0]!, name: v }) : call('edit.settings', { els, [key]: v }))?.ok ? v : null);
+  const allIds = selected.value.map((e) => e.id), curStory = common(selected.value.map((e) => e.story));
+  const otherStories = stories.value.filter((s) => s.id !== curStory);
   return <>
     {one && <Row label="ID"><Field label="Element ID" text={labelOf(one)} take={words('label')} /></Row>}
     <Row label="Layer"><Pick label="Layer" value={t.layer} list={layers.value.map((l) => ({ v: l.id, name: l.name }))} set={(l) => t.setLayer(l)} /></Row>
+    {els.length > 0 && stories.value.length > 1 && has('edit.moveToStory') && <Row label="Storey">
+      <Pick label="Storey" value={curStory} list={stories.value.map((s) => ({ v: s.id, name: s.name }))} set={(s) => !!run(call('edit.moveToStory', { els: allIds, story: s }))?.ok} />
+    </Row>}
+    {els.length > 0 && otherStories.length > 0 && has('edit.copyToStories') && <Row label="Copy to">
+      <button class="fld g2" onClick={(e) => toggleMenu({ id: 'copyStory', by: e.currentTarget, place: 'field', body: () => <>
+        {otherStories.map((s) => <Option key={s.id} name={s.name} run={() => { menu.value = null; run(call('edit.copyToStories', { els: allIds, stories: [s.id] })); }} />)}
+        {otherStories.length > 1 && <Option name="All other storeys" run={() => { menu.value = null; run(call('edit.copyToStories', { els: allIds, stories: otherStories.map((s) => s.id) })); }} />}
+      </> })}>
+        <span class="nm">Another storey…</span><Icon name="down" small />
+      </button>
+    </Row>}
     {els.length > 0 && <Row label="Note"><Field label="Note" placeholder="None" text={common(t.els.map((e) => e.note ?? ''))} take={words('note')} /></Row>}
   </>;
 }

@@ -1,5 +1,6 @@
 import { look, newProject, openFile, openLayers, saveFile } from './docks';
 import { app, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId, walk } from './state';
+import { stepStory, toggleTrace } from './stories';
 import { nextAction } from './palette';
 import { dropBox, fit, nextUnder, pan } from './stage';
 import { allItems, flip, regroup, remove, use } from './tools';
@@ -23,9 +24,12 @@ function table(): Key[] {
     ...k('Alt+G', 'Suspend groups', () => session.suspendGroups(!live(session.suspended).value)),
     ...k('Ctrl+T', 'Settings of the selection', focusPanel),
     ...k('F2', '2D plan', () => look('plan')),
+    ...k('Alt+F2', 'Trace other storey', toggleTrace),
     ...k('F3', '3D', () => look('3d')),
     ...k('F4', 'Isometric, next corner', () => look('iso')),
     ...k('Home', 'Fit', () => { leave(); fit(); }),
+    ...k('Ctrl+PageUp', 'Storey above', () => stepStory(1)),
+    ...k('Ctrl+PageDown', 'Storey below', () => stepStory(-1)),
     ...k('PageDown', 'Next view or layout', () => walk(1)),
     ...k('PageUp', 'Previous view or layout', () => walk(-1)),
     ...k('ArrowLeft', 'Pan', () => pan(80, 0)),

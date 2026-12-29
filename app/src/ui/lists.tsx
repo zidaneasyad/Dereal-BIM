@@ -6,6 +6,7 @@ import { Option } from './fields';
 import { Icon } from './icons';
 import { sheet as sheetPart } from './later';
 import { fit } from './stage';
+import { StoryList, resetStories } from './stories';
 import { app, applyCombo, call, combo, combos, has, human, layers, inSection, live, menu, onSheet, openSaved, openSection, openView, run, scale, sections, session, sheets, stories, storyId, viewName, views } from './state';
 
 type Saved = ViewRecord | SheetRecord;
@@ -39,6 +40,7 @@ const lookNow = (): { readonly [k: string]: ArgValue } => {
   return {
     view: v.name, story: v.story, combo: combo.value.is?.id ?? '', style: app.style.value.id, scale: v.scale, centre: v.centre, mmPerPixel: v.mmPerPixel,
     ...(v.name === 'section' ? { section: v.section! } : v.name !== 'plan' && { orbit: { ...(v.name === '3d' ? v.turn3d : v.turnIso) } }),
+    ...(v.stories3d && { stories3d: v.stories3d }), ...(v.showAbove !== undefined && { showAbove: v.showAbove }),
   };
 };
 export const VIEW = { plan: '2D', '3d': '3D', iso: 'Iso', section: 'Section' };
@@ -107,6 +109,8 @@ export function ViewMap() {
   const Publisher = publishing.value && sheetPart.value?.Publisher;
   if (Publisher) return <Publisher back={() => { publishing.value = false; }} />;
   return <>
+    <StoryList />
+    <div class="hr" />
     <div class="cap">Views</div>
     <Rows list={grouped} />
     {!onSheet.value && fresh('view', sectionName() ?? `${stories.value.find((s) => s.id === storyId.value)?.name ?? ''} ${VIEW[viewName.value]}`.trim(), () => ({ state: lookNow() as unknown as Json }), 'Save this view')}
@@ -115,7 +119,7 @@ export function ViewMap() {
       <Option name="Publish" run={() => { publishing.value = true; }} /></>}
   </>;
 }
-export const resetMap = () => batch(() => { unfolded.value = null; naming.value = null; publishing.value = false; });
+export const resetMap = () => batch(() => { unfolded.value = null; naming.value = null; publishing.value = false; resetStories(); });
 
 // ───────────── layers
 

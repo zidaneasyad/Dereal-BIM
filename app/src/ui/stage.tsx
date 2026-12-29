@@ -6,6 +6,7 @@ import { band } from '../core/geo/band';
 import { region } from '../core/geo/region';
 import { outer } from '../core/group';
 import { num } from '../core/num';
+import { resolveTrace } from '../core/stories';
 import { gripAt } from '../core/tool/grip';
 import { createCanvas, type Canvas } from '../draw/canvas';
 import { bands, sizes } from './docks';
@@ -66,8 +67,12 @@ export function fit() {
     if (b) boxes.push([[b[0] - 1500 - 26 * v.scale, b[1] - 5 * v.scale, b[2] + 1500, b[3] + 5 * v.scale], 0, 0]);
   } else {
     const off = new Set(layers.value.filter((l) => l.hidden).map((l) => l.id));
+    const curLevel = (app.store.get(v.story) as { level?: number } | undefined)?.level ?? 0;
     for (const r of app.store.project.records.values()) {
-      if (!('shape' in r) || (app.store.element(r.story)?.id ?? null) !== inSection.value || (chosen.length ? !chosen.includes(r.id) : off.has(r.layer ?? app.host.modules.get(r.k)?.defaultLayer ?? ''))) continue;
+      if (!('shape' in r) || (chosen.length ? !chosen.includes(r.id) : off.has(r.layer ?? app.host.modules.get(r.k)?.defaultLayer ?? ''))) continue;
+      if (inSection.value) { if ((app.store.element(r.story)?.id ?? null) !== inSection.value) continue; }
+      else if (inPlan.value) { if (r.story !== v.story) continue; }
+      else if (app.store.element(r.story) || (v.stories3d === 'up-to' && ((app.store.get(r.story) as { level?: number } | undefined)?.level ?? 0) > curLevel)) continue;
       const p = app.derive.of(r.id)?.placed;
       if (p && p.box.every(Number.isFinite)) boxes.push([p.box, p.z[0], p.z[1]]);
     }
@@ -109,7 +114,11 @@ function follow(shift: boolean): boolean {
 // ───────────── what is under the pointer
 
 const geo = { ...band, ...region };
-export const model = (): ModelView => ({ store: app.store, derive: app.derive, modules: app.host.modules, geo, num, within: app.sections.within() } as unknown as ModelView);
+export const model = (): ModelView => {
+  const v = session.view.value, within = app.sections.within();
+  const traceStory = v.name === 'plan' && v.traceOn ? resolveTrace(app.store, v.story, v.traceStory) : null;
+  return { store: app.store, derive: app.derive, modules: app.host.modules, geo, num, within, ...(v.name === 'plan' && { story: v.story, traceStory }) } as unknown as ModelView;
+};
 export const mouse = { x: 0, y: 0, over: false, tab: 0 };
 /** Handles show only on what is selected, so for anything else they come last: a click takes what is seen under it. */
 const hits = (p: Pt, among: 'all' | readonly Id[] = 'all') => {

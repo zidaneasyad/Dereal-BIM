@@ -5,7 +5,7 @@ import { outer, units } from '../core/group';
 import { Field, Option } from './fields';
 import { Icon } from './icons';
 import { LayerList, ScaleList, StyleList, ViewMap, placeName, resetMap, styleName } from './lists';
-import { app, call, combo, fold, has, isOpen, inPlan, leave, live, menu, modelView, onSheet, openLibrary, openView, redoable, rev, run, say, scale, selected, session, setting, size, step, toggleMenu, toolId, undoable, viewName } from './state';
+import { app, call, combo, fold, has, isOpen, inPlan, leave, live, menu, modelView, onSheet, openLibrary, openView, redoable, rev, run, say, scale, selected, session, setting, size, step, stories, storyId, toggleMenu, toolId, undoable, viewName } from './state';
 import { dockSlots, itemOf, lastShown, remove, stop, toggle, regroup, usable, use, type Item } from './tools';
 
 // ───────────── sizes, so that nothing has to be measured
@@ -115,7 +115,12 @@ export function ViewDock() {
       return <button key={v} class={on ? 'on g2' : 'g2'} aria-pressed={on} aria-label={tip} data-tip={on && v === 'iso' ? 'Isometric, next corner' : tip} data-key={k} onClick={() => look(v)}>{words}</button>;
     })}</div>
     {opt('map', placeName(), 'Views and layouts', {}, (e) => { resetMap(); toggleMenu({ id: 'map', by: e.currentTarget, place: 'up', width: 336, body: () => <ViewMap /> }); })}
-    {opt('scale', `1:${scale.value}`, 'Scale', { off: !flat }, (e) => toggleMenu({ id: 'scale', by: e.currentTarget, place: 'up', width: 120, body: () => <ScaleList /> }))}
+    {flat ? opt('scale', `1:${scale.value}`, 'Scale', {}, (e) => toggleMenu({ id: 'scale', by: e.currentTarget, place: 'up', width: 120, body: () => <ScaleList /> }))
+      : !onSheet.value && (() => {
+          const upTo = live(session.view).value.stories3d === 'up-to', name = stories.value.find((s) => s.id === storyId.value)?.name ?? 'Storey';
+          return <button class={`opt g2 ${upTo ? 'open' : ''}`} id="opt-stories3d" aria-pressed={upTo} aria-label="Storeys shown in 3D" data-tip={upTo ? 'Show all storeys' : `Only ${name} and below`}
+            onClick={() => session.setView({ stories3d: upTo ? 'all' : 'up-to' })}><span class="nm">{upTo ? `Up to ${name}` : 'All storeys'}</span></button>;
+        })()}
     {open && <>
       <span class="gap" />
       {opt('layers', `${c.is?.name ?? 'Layers'}${c.changed ? ', changed' : ''}`, 'Layers', { icon: 'stack', k: 'Ctrl+L' }, (e) => openLayers(e.currentTarget))}

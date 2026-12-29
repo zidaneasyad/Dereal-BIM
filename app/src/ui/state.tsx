@@ -222,6 +222,7 @@ export function start(a: App) {
     if ([...c.changes.values()].some((x) => !x.after || groupIn(x.before) !== groupIn(x.after))) {
       session.refresh();
       if (openView.value && !a.store.get(openView.value)) openView.value = null;
+      if (!a.store.get(session.view.value.story) && stories.value[0]) session.setView({ story: stories.value[0].id });
     }
     toPlanWhenGone();
     rev.value++;
