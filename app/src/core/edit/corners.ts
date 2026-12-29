@@ -131,10 +131,15 @@ function cutCorner(tx: Tx, corner: PartRef, size: Mm, round: boolean, look: Mode
   const a = plus(P, u, back), b = plus(P, v, back), cross = u[0] * v[1] - u[1] * v[0];
   // From a to b: a corner that turns left when coming in along "one" gives an arc that turns left.
   const turn = round ? (180 - angle * 180 / Math.PI) * (cross < 0 ? 1 : -1) : 0;
+  // Heights of a path's points. One without its own can still say them through its axis.
+  const zOf = (e: ElementRecord) => e.shape.base === 'path' ? e.shape.heights ?? look.derive.of(e.id)?.placed.offers.axis?.z : undefined;
+  /** The height where a side is cut off, on its own slope: from the corner (point k) toward point next. */
+  const part = (z: readonly Mm[], k: number, next: number, side: Piece) => z[k]! + (z[next]! - z[k]!) * back / band.length(side);
   if (!other) {
     const s = spot as { i: number; ring: number }, r = ringOf(el, s.ring)!, turns = piecesOf(r, el.shape.base === 'area').map(p => p.turn);
     turns.splice(s.i, 0, turn);
-    if (el.shape.base === 'path' && el.shape.heights) tx.patchShape(el.id, { heights: el.shape.heights.flatMap((h, i) => i === s.i ? [h, h] : [h]) });
+    const h = el.shape.base === 'path' && el.shape.heights;
+    if (h) tx.patchShape(el.id, { heights: h.flatMap((z, i) => i === s.i ? [part(h, i, i - 1, one), part(h, i, i + 1, two)] : [z]) });
     return writeRing(tx, tx.element(el.id)!, s.ring, { pts: r.pts.flatMap((p, i) => i === s.i ? [a, b] : [p]), turns });
   }
   const i = (spot as { i: 0 | 1 }).i, line: Piece = i ? { a, b, turn } : { a: b, b: a, turn: -turn };
@@ -143,7 +148,15 @@ function cutCorner(tx: Tx, corner: PartRef, size: Mm, round: boolean, look: Mode
   const links = [linksOf(look, el), linksOf(look, other.el)], moves = new Moves(tx);
   const { label: _, edges: __, links: ___, ...rest } = el, set = { ...el.set };
   for (const d of look.modules.get(el.k)?.settings ?? []) if (d.per === 'end' || pointsAway(d)) delete set[d.key];
-  tx.add({ ...rest, id: newIdFor(tx, el, look.modules), set, shape: { base: 'path', pts: [line.a, line.b], turns: [line.turn] } });
+  const sides = ([[el, i, one], [other.el, other.i, two]] as const).map(([e, end, side]) => {
+    const z = zOf(e), k = z && end ? z.length - 1 : 0;
+    return { e, k, z, cut: z && part(z, k, end ? k - 1 : 1, side) };
+  });
+  const [za, zb] = [sides[0]!.cut, sides[1]!.cut], own = sides.some(x => x.e.shape.base === 'path' && x.e.shape.heights);
+  // The new piece runs from one height to the other; two level ones at the same height need none.
+  const heights = za !== undefined && zb !== undefined && (own || za !== zb) ? i ? [za, zb] : [zb, za] : null;
+  tx.add({ ...rest, id: newIdFor(tx, el, look.modules), set, shape: { base: 'path', pts: [line.a, line.b], turns: [line.turn], ...(heights && { heights }) } });
+  for (const { e, k, z, cut } of sides) if (z && e.shape.base === 'path' && e.shape.heights) tx.patchShape(e.id, { heights: z.map((v, n) => n === k ? cut! : v) });
   const put = (id: Id, end: 0 | 1, p: Pt) => { const m = moves.of(id); m.pts[end ? m.pts.length - 1 : 0] = p; };
   put(el.id, i, a);
   put(other.el.id, other.i, b);

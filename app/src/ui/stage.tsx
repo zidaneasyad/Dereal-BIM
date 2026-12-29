@@ -1,19 +1,19 @@
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { Box, Derived, ElementRecord, HitResult, Id, LayerRecord, MaterialRecord, ModelView, Pt, SceneApi, SceneLook, ToolInput, ToolSpec, TrackerField, ViewState } from '../contracts';
-import { modelBox } from '../core/command/list';
+import type { Box, Derived, Grip, Id, LayerRecord, MaterialRecord, ModelView, Pt, SceneApi, SceneLook, TrackerField, ViewState } from '../contracts';
+import { modelBox, paperSize } from '../core/command/list';
 import { band } from '../core/geo/band';
 import { region } from '../core/geo/region';
 import { outer } from '../core/group';
 import { num } from '../core/num';
+import { gripAt } from '../core/tool/grip';
 import { createCanvas, type Canvas } from '../draw/canvas';
-import { createSheetCanvas } from '../sheet/canvas';
-import { paperSize } from '../sheet/paper';
 import { bands, sizes } from './docks';
-import { Icon } from './icons';
+import { library, settings, sheet } from './later';
+import { begin, clearWay, extras, under } from './palette';
 import { panelShown } from './panel';
-import { app, boxFrom, call, gear, group, has, human, inPlan, layers, leave, live, onSheet, palette, rev, run, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
-import { allItems, applyTo, itemOf, pickUp, focusWords, quickCommands, runQuick, stop, usable, use } from './tools';
+import { app, boxFrom, gear, human, inPlan, layers, leave, live, onSheet, rev, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
+import { applyTo, itemOf, pickUp, focusWords } from './tools';
 
 const rad = (d: number) => d * Math.PI / 180;
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -40,7 +40,7 @@ function ground(px: number, py: number, v = session.view.value): Pt | null {
   }
   return [v.centre[0] + r[0] * x + f[0] * y, v.centre[1] + r[1] * x + f[1] * y];
 }
-const pixel = (p: Pt): readonly [number, number] => {
+export const pixel = (p: Pt): readonly [number, number] => {
   const v = session.view.value, [w, h] = size.value;
   return [w / 2 + (p[0] - v.centre[0]) / v.mmPerPixel, h / 2 - (p[1] - v.centre[1]) / v.mmPerPixel];
 };
@@ -84,68 +84,29 @@ export function fit() {
 
 // ───────────── the drawing and 3D
 
-let canvas: Canvas | null = null, sheetCanvas: ReturnType<typeof createSheetCanvas> | null = null;
+let canvas: Canvas | null = null, sheetCanvas: ReturnType<typeof import('./sheet').createSheetCanvas> | null = null;
 
-let scene: SceneApi | null = null, loading: Promise<void> | null = null, asked = 0, shown = false, seen = new Map<Id, Derived | null>(), dirty = true;
-const ready = signal(false);
-function load3d(el: HTMLCanvasElement) {
+/** The 3D part, once it is there. */
+let space: typeof import('./space') | null = null, loading: Promise<void> | null = null;
+function load3d(el: HTMLCanvasElement, top: HTMLCanvasElement) {
   return loading ??= (async () => {
-    const s = (await import('../view3d/index')).scene;
-    await s.prepare(el);
-    scene = s;
-    ready.value = true;
+    const s = await import('./space');
+    await s.open(el, top);
+    space = s;
   })().catch((e) => { loading = null; console.error(e); });
 }
-const visible = (id: Id): Derived | null => {
-  const e = app.store.element(id), l = e && app.store.get(e.layer ?? app.host.modules.get(e.k)?.defaultLayer ?? '') as LayerRecord | undefined;
-  return e && !l?.hidden ? app.derive.of(id) : null;
-};
-/** Puts only the elements whose result changed on the scene's list. Neighbours at a joint are found this way too. */
-function refresh3d() {
-  const next = new Map<Id, Derived | null>(), stale: Id[] = [];
-  for (const r of app.store.project.records.values()) if ('shape' in r) next.set(r.id, visible(r.id));
-  for (const [id, d] of next) if (seen.get(id) !== d) stale.push(id);
-  for (const id of seen.keys()) if (!next.has(id)) stale.push(id);
-  seen = next;
-  if (stale.length) scene!.stale(stale);
-}
-function paint3d() {
-  asked = 0;
-  const v = session.view.value;
-  if (!scene || v.name === 'plan' || onSheet.value) return;
-  const ids = session.selection.value;
-  if (shown && !dirty) return scene.repaint(v, ids);
-  refresh3d();
-  const g = session.settings.get.bind(session.settings);
-  const how: SceneLook = {
-    sky: g('scene.sky'), skyColour: g('scene.skyColour'), ground: g('scene.ground'), groundColour: g('scene.groundColour'), groundLevel: g('scene.groundLevel'), shadows: g('scene.shadows'),
-    colourOf: (mat) => (app.store.get(mat) as MaterialRecord | undefined)?.colour ?? '#dddddd',
-  };
-  scene.show(v, ids, (id) => { const d = seen.get(id); return d ? { id, solids: d.built.offers.volume ?? [] } : null; }, how);
-  shown = true;
-  dirty = false;
-}
-function watch3d() {
-  effect(() => {
-    rev.value;
-    for (const k of ['scene.sky', 'scene.skyColour', 'scene.ground', 'scene.groundColour', 'scene.groundLevel', 'scene.shadows', 'theme'] as const) setting(k);
-    dirty = true;
-  });
-  app.store.onCommit((c) => { if ([...c.changes.values()].some((x) => (x.after ?? x.before)?.k === 'material')) seen = new Map(); });
-  effect(() => {
-    live(session.view).value; live(session.selection).value; rev.value; size.value; setting('theme'); setting('scene.sky'); setting('scene.skyColour'); setting('scene.ground');
-    setting('scene.groundColour'); setting('scene.groundLevel'); setting('scene.shadows');
-    if (!ready.value) return;
-    if (viewName.value === 'plan' || onSheet.value) { if (shown) { scene!.hide(); shown = false; } }
-    else if (!asked) asked = requestAnimationFrame(paint3d);
-  });
+/** Hands the pointer to the running tool. False when it points at nothing, such as the sky. */
+function follow(shift: boolean): boolean {
+  const p = inPlan.value && ground(mouse.x, mouse.y), a = p ? { p } : space?.aim(mouse.x, mouse.y);
+  if (a) app.tools.move(a.p, { shift, ...('value' in a && { value: a.value }) });
+  return !!a;
 }
 
 // ───────────── what is under the pointer
 
 const geo = { ...band, ...region };
-const model = (): ModelView => ({ store: app.store, derive: app.derive, modules: app.host.modules, geo, num } as unknown as ModelView);
-const mouse = { x: 0, y: 0, over: false, tab: 0 };
+export const model = (): ModelView => ({ store: app.store, derive: app.derive, modules: app.host.modules, geo, num } as unknown as ModelView);
+export const mouse = { x: 0, y: 0, over: false, tab: 0 };
 /** Handles show only on what is selected, so for anything else they come last: a click takes what is seen under it. */
 const hits = (p: Pt, among: 'all' | readonly Id[] = 'all') => {
   const list = app.hit.at(p, 8 * session.view.value.mmPerPixel, model(), among);
@@ -162,29 +123,12 @@ export function nextUnder(): boolean {
   session.select([ids[++mouse.tab % ids.length]!], 'replace');
   return true;
 }
-const tools = (first: (s: ToolSpec['steps'][number]) => boolean) => allItems().flatMap((i) => (i.draws || !usable(i) ? [] : i.specs.filter((s) => s.steps[0] && first(s.steps[0])).slice(0, 1).map((spec) => ({ item: i, spec }))));
-/** Starts a change that already knows the place that was clicked. */
-const withPart = (spec: ToolSpec, el: Id, part?: string): Partial<ToolInput> => ({ parts: { [spec.steps[0]!.key]: { el, ...(part && { part }) } } });
-
-function choose(hit: HitResult | undefined, shift: boolean, at: Pt | null) {
-  const now = session.selection.value;
-  if (hit && gear.value) gear.value = false;
-  if (shift) { if (hit) session.select([hit.id], 'toggle'); palette.value = null; return; }
-  if (!now.length) { if (hit) session.select([hit.id], 'replace'); return; }
-  // While something is selected everything else is locked: a click beside it only lets go.
-  // With groups suspended I go from one member to the next, so that click selects.
-  if (!hit || !now.includes(hit.id)) return session.select(hit && session.suspended.value ? [hit.id] : [], 'replace');
-  session.point(hit.id);
-  if (!at) return;
-  if (hit.what === 'handle') {
-    const t = tools(() => true).find((x) => x.item.id === 'edit.stretch');
-    if (t) {
-      use(t.item, t.spec, withPart(t.spec, hit.id, hit.part));
-      palette.value = { id: hit.id, at, part: hit.part! };
-      return;
-    }
-  }
-  palette.value = { id: hit.id, at, ...(hit.part && { part: hit.part }) };
+/** What a click here does: something with what is selected, or another element that it takes. */
+function aimAt(p: Pt, shift: boolean): { readonly grip?: Grip; readonly other?: Id } {
+  const now = session.selection.value, free = shift || !now.length, grip = free ? null : gripAt(p, 8 * session.view.value.mmPerPixel, model(), now);
+  // While something is selected everything else is locked. Suspending groups is for one member after another, so there the next one is one click away.
+  const top = free || (session.suspended.value && (!grip || grip.what === 'body')) ? hits(p)[0]?.id : undefined;
+  return top && (free || !now.includes(top)) ? { other: top } : grip ? { grip } : {};
 }
 
 // ───────────── mouse
@@ -203,7 +147,7 @@ function orbit(dx: number, dy: number, p: Pt): void {
   session.setView({ [key]: to, mmPerPixel, centre: [p[0] - b.r[0] * x - b.f[0] * y2, p[1] - b.r[1] * x - b.f[1] * y2] });
 }
 
-let swallow = false;
+let stage: HTMLElement | null = null, swallow = false;
 /** A click on the drawing that only closed a list does nothing else. */
 export const swallowNext = () => { swallow = true; };
 let middle = 0, held: { x: number; y: number; pivot: Pt | null } | null = null, last = { t: 0, x: 0, y: 0 };
@@ -228,10 +172,12 @@ function press(e: PointerEvent) {
   const p = ground(e.clientX, e.clientY), twice = e.timeStamp - last.t < 380 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6;
   last = { t: e.timeStamp, x: e.clientX, y: e.clientY };
   if (onSheet.value) { if (p) sheetCanvas?.press(p, twice); return; }
-  if (toolId.value && p) { app.tools.move(p, { shift: e.shiftKey }); app.tools.click(); focusWords(); return; }
+  if (toolId.value) { if (follow(e.shiftKey)) { app.tools.click(); space?.settle(); focusWords(); } return; }
   if (viewName.value !== 'plan') {
-    const id = scene?.pick(e.clientX, e.clientY);
-    return choose(id ? { id, what: 'body', dist: 0 } : undefined, e.shiftKey, null);
+    const at = space?.over(e.clientX, e.clientY, e.shiftKey || e.altKey);
+    if (e.altKey) { if (at?.other) (e.ctrlKey ? applyTo : pickUp)(at.other); }
+    else if (at) take(at, e.shiftKey);
+    return;
   }
   if (!p) return;
   const from = boxFrom.value;
@@ -241,11 +187,17 @@ function press(e: PointerEvent) {
     batch(() => { boxFrom.value = null; session.select(ids, e.shiftKey ? 'add' : 'replace'); });
     return;
   }
-  const now = session.selection.value;
   if (e.altKey) { const h = hits(p)[0]; if (h) (e.ctrlKey ? applyTo : pickUp)(h.id); return; }
-  const h = (now.length && !e.shiftKey && hits(p, now)[0]) || (!now.length || e.shiftKey || session.suspended.value ? hits(p)[0] : undefined);
-  if (!h && (!now.length || e.shiftKey)) { boxFrom.value = p; return; }
-  choose(h, e.shiftKey, p);
+  if (!take(aimAt(p, e.shiftKey), e.shiftKey)) boxFrom.value = p;
+}
+/** False when there was nothing to take and nothing to let go. */
+function take({ grip, other }: ReturnType<typeof aimAt>, shift: boolean): boolean {
+  if (gear.value && (grip || other)) gear.value = false;
+  if (grip) { session.point(grip.id); begin(grip); }
+  else if (other) session.select([other], shift ? 'toggle' : 'replace');
+  else if (session.selection.value.length && !shift) session.select([], 'replace');
+  else return false;
+  return true;
 }
 function move(e: PointerEvent) {
   mouse.x = e.clientX; mouse.y = e.clientY; mouse.over = true;
@@ -262,17 +214,27 @@ function move(e: PointerEvent) {
     return;
   }
   if (toolId.value) {
-    const p = ground(e.clientX, e.clientY);
-    if (p) app.tools.move(p, { shift: e.shiftKey });
+    follow(e.shiftKey);
     seatTracker();
-    if (palette.value && farFromPalette()) palette.value = null;
+    clearWay();
   } else if (boxFrom.value) drawBox();
   hover(e.shiftKey);
 }
-/** Shows what a click would take. Nothing while something is selected, because then the rest is locked. */
+/** Shows what a click would do: which element it takes, or which node, side or body of the selection it acts on. */
 function hover(shift: boolean) {
-  const free = inPlan.value && mouse.over && !toolId.value && !boxFrom.value && (shift || !session.selection.value.length), p = free && ground(mouse.x, mouse.y);
-  canvas?.hover(p ? hits(p)[0]?.id ?? null : null);
+  const flat = inPlan.value, free = mouse.over && !toolId.value && !boxFrom.value && !onSheet.value && !held, p = free && flat && ground(mouse.x, mouse.y);
+  const { grip = null, other = null } = (p ? aimAt(p, shift) : free && !flat && space?.over(mouse.x, mouse.y, shift)) || {};
+  canvas?.hover(flat ? other : null);
+  canvas?.grip(flat ? grip : null);
+  if (!flat) space?.hover(grip, other);
+  if (stage) stage.dataset.grip = grip ? grip.what === 'top' || grip.what === 'base' ? 'ns' : grip.z !== undefined && grip.what === 'side' ? 'node' : grip.line ? across(grip) : grip.what : '';
+}
+/** After the picture has changed under a resting mouse. */
+export const hoverAgain = () => hover(false);
+/** The arrow that points the way a side can go. */
+function across({ line }: Grip): string {
+  const { a, b } = line!, d = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI + 360) % 180;
+  return ['ns', 'nwse', 'ew', 'nesw'][Math.round(d / 45) % 4]!;
 }
 function release(e: PointerEvent) {
   held = null;
@@ -289,25 +251,26 @@ function wheel(e: WheelEvent) {
 export function Stage() {
   const base = useRef<HTMLCanvasElement>(null), top = useRef<HTMLCanvasElement>(null), solid = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
+    stage = box.current!;
     canvas = createCanvas(app);
     canvas.attach(base.current!, top.current!);
-    sheetCanvas = createSheetCanvas(app, base.current!, top.current!);
     fit();
-    watch3d();
     box.current!.addEventListener('wheel', wheel, { passive: false });
-    // 3D is fetched after the plan has painted, so the first switch is quick.
-    const soon = () => { load3d(solid.current!); };
+    // 3D, the settings, layouts and the library are fetched after the plan has painted, so the first switch is quick.
+    const soon = () => { load3d(solid.current!, top.current!).then(settings.fetch).then(sheet.fetch).then(library.fetch); };
     requestAnimationFrame(() => setTimeout(() => ('requestIdleCallback' in window ? requestIdleCallback(soon, { timeout: 4000 }) : soon()), 200));
-    effect(() => { if (viewName.value !== 'plan') load3d(solid.current!); });
+    effect(() => { if (viewName.value !== 'plan') load3d(solid.current!, top.current!); });
     // Shift alone, with the mouse at rest, already shows what the next movement does.
     for (const k of ['keydown', 'keyup'] as const) addEventListener(k, (e) => { if (held && e.key === 'Shift') box.current!.classList.toggle('turn', turns(e)); });
     // A tool that starts, or a view that moves under a resting mouse, aims at where the mouse is now.
-    effect(() => { live(session.view).value; if (toolId.value && inPlan.value && mouse.over && !held) { const p = ground(mouse.x, mouse.y); if (p) untracked(() => app.tools.move(p, { shift: false })); } });
+    effect(() => { live(session.view).value; if (toolId.value && !onSheet.value && mouse.over && !held) untracked(() => follow(false)); });
+    // When an action ends, or the selection changes, the resting mouse shows what the next click does.
+    effect(() => { toolId.value; live(session.selection).value; live(session.suspended).value; rev.value; untracked(() => hover(false)); });
+    effect(() => { if (onSheet.value && sheet.value) untracked(() => { sheetCanvas ??= sheet.value!.createSheetCanvas(app, base.current!, top.current!); }); });
     // A layout opens fitted.
     effect(() => { if (onSheet.value) queueMicrotask(fit); });
   }, []);
-  const flat = viewName.value === 'plan' || !!onSheet.value;
-  return <div ref={box} id="stage" class={flat && toolId.value ? 'drawing' : ''}
+  return <div ref={box} id="stage" class={toolId.value ? 'drawing' : ''}
     onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onPointerLeave={() => { mouse.over = false; hover(false); }} onContextMenu={(e) => e.preventDefault()}>
     <canvas ref={base} role="img" aria-label="Drawing" /><canvas ref={top} aria-hidden="true" /><canvas ref={solid} id="c3" role="img" aria-label="3D view" />
   </div>;
@@ -315,17 +278,23 @@ export function Stage() {
 
 // ───────────── what floats by the pointer
 
+export const screenOf = (g: Grip) => (g.z !== undefined && extras.at?.(g)) || pixel(g.at);
 /** Beside a point, on the other side when a dock, the panel or an edge is in the way. */
-function seat(el: HTMLElement, w: number, h: number, x: number, y: number, dx: number, dy: number) {
+export function seat(el: HTMLElement, w: number, h: number, x: number, y: number, dx: number, dy: number) {
   const [W, H] = size.value, side = panelShown.value || gear.value ? setting('workspace.panelSide') : null, strip = sizes.value.panel + 24;
   const l0 = side === 'left' ? strip : 8, r0 = (side === 'right' ? W - strip : W) - 8, t0 = bands.value.top, b0 = H - bands.value.bottom;
   let l = x + dx, t = y + dy;
   if (l + w > r0) l = x - Math.abs(dx) - w;
   if (t + h > b0) t = y - Math.abs(dy) - h;
+  else if (t < t0 && dy < 0) t = y - dy - h;
   el.style.transform = `translate(${Math.round(clamp(l, l0, Math.max(l0, r0 - w)))}px,${Math.round(clamp(t, t0, Math.max(t0, b0 - h)))}px)`;
 }
 const track: { el: HTMLElement | null; w: number; h: number } = { el: null, w: 0, h: 0 };
-const seatTracker = () => { if (track.el) seat(track.el, track.w, track.h, mouse.x, mouse.y, 18, 16); };
+function seatTracker() {
+  if (!track.el) return;
+  const low = under(mouse.x + 18, mouse.y + 16, track.w, track.h);
+  seat(track.el, track.w, track.h, mouse.x, mouse.y, 18, low === null ? 16 : low + 8 - mouse.y);
+}
 
 const number = (f: TrackerField, v: number) => (f === 'angle' ? `${showDeg(Math.round(v * 10) / 10)}°` : f === 'count' ? String(Math.round(v)) : show(v));
 /** Shows what the runner knows. Digits reach the runner from anywhere, so nothing has to be clicked here, and it never catches a click. */
@@ -333,7 +302,7 @@ export function Tracker() {
   const ref = useRef<HTMLDivElement>(null), s = live(app.tools.state).value, fields = s.tracker;
   // Drawing explains itself; collecting points, or working on something that is there, needs a word.
   const plain = itemOf(s.tool)?.draws && !s.marks?.length && app.toolSpecs.find((t) => t.id === s.tool)?.steps[0]?.ask === 'point';
-  const words = s.refusal?.say ?? (fields.length || plain ? '' : s.prompt), on = inPlan.value && !!s.tool && (fields.length > 0 || !!words);
+  const words = s.refusal?.say ?? (fields.length || plain ? '' : s.prompt), on = !onSheet.value && !!s.tool && (fields.length > 0 || !!words);
   useLayoutEffect(() => {
     track.el = on ? ref.current : null;
     if (track.el) { track.w = track.el.offsetWidth; track.h = track.el.offsetHeight; seatTracker(); }
@@ -362,46 +331,5 @@ export function SelectBox() {
   return from && inPlan.value ? <div id="box" ref={(e) => { boxEl = e; }} /> : null;
 }
 
-const QUICK: Record<string, readonly [string, string]> = { 'wall.reverse': ['Swap outside and inside', 'flip'], 'door.centre': ['Centre between the walls', 'onlines'], 'window.centre': ['Centre between the walls', 'onlines'], 'opening.centre': ['Centre between the walls', 'onlines'],
-  'door.flip': ['Flip side', 'flip'], 'door.hinge': ['Swap hinge', 'mirror'], 'window.flip': ['Flip side', 'flip'], 'window.hinge': ['Swap hinge', 'mirror'],
-  'slab.attach': ['Follow the walls of this room', 'lock'], 'slab.detach': ['Let go of the walls', 'unlock'] };
-/** Join or leave apart, at an end that meets something. */
-function jointHere(el: ElementRecord, part: string) {
-  const i = part === 'end.start' ? 0 : 1, cmd = `${el.k}.jointOverride`;
-  if (!has(cmd)) return [];
-  const apart = (app.resolve(el).set.joint as readonly string[])[i] === 'apart', met = app.derive.of(el.id)?.joined?.slices.some((s) => s.ends[i].joint !== 'free');
-  return apart || met ? [{ name: apart ? 'Join' : 'Leave apart', icon: apart ? 'corner' : 'split', run: () => { run(call(cmd, { el: el.id, end: i ? 'end' : 'start', do: apart ? 'auto' : 'apart' })); } }] : [];
-}
-/** Only what this spot allows, six at most. */
-const spot = computed(() => {
-  const p = palette.value, el = p && app.store.element(p.id);
-  if (!p || !el) return [];
-  const kind = p.part && app.derive.of(p.id)?.built.handles.find((h) => h.name === p.part)?.kind;
-  const what = kind === 'end' || kind === 'corner' ? kind : p.part ? 'edge' : null;
-  const changes = tools((s) => (!s.only?.base || s.only.base.includes(el.shape.base)) && (s.ask === 'part' || s.ask === 'element') && (s.only?.part ? s.only.part === what || (s.only.part === 'end' && what === 'corner') : s.ask === 'element' && what !== 'end' && what !== 'corner'));
-  return [
-    ...(kind === 'end' ? jointHere(el, p.part!) : []),
-    ...quickCommands(el.k).filter((c) => c.name !== (app.resolve(el).set.followWalls === 'off' ? 'slab.detach' : 'slab.attach')).slice(0, 3).map((c) => ({ name: QUICK[c.name]?.[0] ?? human(c.name.replace(/^.*\./, '')), icon: QUICK[c.name]?.[1] ?? 'flip', run: () => runQuick(c.name, [el.id]) })),
-    // What its own tool can do to an element that is there, such as cutting a hole in this floor.
-    ...allItems().flatMap((i) => (i.draws && i.id === el.k ? i.specs.filter((s) => s.steps[0]?.ask === 'element' && s.steps[0].only).map((spec) => ({ name: human(spec.mode ?? i.name), icon: 'opening', run: () => use(i, spec, withPart(spec, el.id)) })) : [])),
-    ...changes.map(({ item, spec }) => ({ name: item.name, icon: item.icon, run: () => use(item, spec, withPart(spec, el.id, p.part)) })),
-  ].slice(0, 6);
-});
-let palEl: { readonly current: HTMLElement | null } | null = null;
-/** While stretching: the pointer has clearly left both the handle and the palette beside it. */
-function farFromPalette(): boolean {
-  const r = palEl?.current?.getBoundingClientRect(), [x, y] = pixel(palette.value!.at);
-  return !!r && (mouse.x < Math.min(r.left, x) - 24 || mouse.x > Math.max(r.right, x) + 24 || mouse.y < Math.min(r.top, y) - 24 || mouse.y > Math.max(r.bottom, y) + 24);
-}
-export function Palette() {
-  const ref = useRef<HTMLDivElement>(null), p = palette.value, list = spot.value;
-  if (p) live(session.view).value;
-  useLayoutEffect(() => { if (ref.current && p) { const [x, y] = pixel(p.at); seat(ref.current, list.length * 31 + 9, 40, x, y, 16, toolId.value ? -60 : -19); } });
-  palEl = ref;
-  if (!p || !list.length || !inPlan.value || (toolId.value && toolId.value !== 'edit.stretch')) return null;
-  return <div ref={ref} id="pal" class="surface g2" role="toolbar" aria-label="Change here">
-    {list.map((b) => <button key={b.name} class="btn g2" aria-label={b.name} data-tip={b.name} onClick={() => { palette.value = null; stop(); b.run(); }}><Icon name={b.icon} /></button>)}
-  </div>;
-}
 /** Esc: a box that was started is dropped. */
 export const dropBox = () => { const on = !!boxFrom.value; boxFrom.value = null; return on; };

@@ -1,0 +1,385 @@
+/** Working in 3D and isometric: what is under the pointer, heights, the live picture and what is drawn over it. Comes with the 3D part, after the plan is on screen. */
+import { effect, untracked } from '@preact/signals';
+import type { CommandCall, DeriveApi, Derived, ElementRecord, Grip, Id, LayerRecord, MaterialRecord, Mm, Piece, Pt, SceneLook, StoryRecord, ToolSpec } from '../contracts';
+import { heightsOf } from '../core/edit/height';
+import { spotOf } from '../core/edit/stretch';
+import { gap, valueOf } from '../core/edit/transform';
+import { band } from '../core/geo/band';
+import { footOn, sidesOf } from '../core/tool/grip';
+import { distTo } from '../core/tool/hit';
+import { marker, node } from '../draw/canvas';
+import { palettes } from '../draw/style';
+import { onPlane, onUpright, pickAt, preview, scene, toScreen, type Hit3, type P3 } from '../view3d/index';
+import { extras, type Action } from './palette';
+import { hoverAgain, model, mouse } from './stage';
+import { app, call, labelOf, live, onSheet, palette, rev, session, setting, show, size, toolId, viewName } from './state';
+import { itemOf } from './tools';
+
+const NEAR = 8, HEIGHT = 'edit.height';
+const at3 = (p: Pt, z: Mm): P3 => [p[0], p[1], z];
+/** Pixels between two places. */
+const px = (a: P3, b: P3) => { const p = toScreen(a), q = toScreen(b); return p && q ? Math.hypot(p[0] - q[0], p[1] - q[1]) : Infinity; };
+const story = () => (app.store.get(session.view.value.story) as StoryRecord | undefined)?.level ?? 0;
+const visible = (id: Id): Derived | null => {
+  const e = app.store.element(id), l = e && app.store.get(e.layer ?? app.host.modules.get(e.k)?.defaultLayer ?? '') as LayerRecord | undefined;
+  return e && !l?.hidden ? app.derive.of(id) : null;
+};
+const elements = () => [...app.store.project.records.values()].filter((r): r is ElementRecord => 'shape' in r);
+const risers = (el: Pick<ElementRecord, 'k'>) => app.host.modules.get(el.k)?.settings.filter((d) => d.rises) ?? [];
+
+// ───────────── nodes, sides and faces
+
+interface Node3 { readonly part: string; readonly at: Pt; readonly z: readonly Mm[] }
+const known = new WeakMap<Derived, readonly Node3[]>();
+/** Every node with the heights it stands at: its own, or the bottom and the top. */
+function nodesOf(id: Id): readonly Node3[] {
+  const el = app.store.element(id), d = el && visible(id), old = d && known.get(d);
+  if (old) return old;
+  if (!el || !d?.built.offers.volume || el.shape.base === 'point' || el.shape.base === 'hole') return [];
+  const own = heightsOf(model(), el), path = el.shape.base === 'path' ? el.shape : null, low = d.placed.offers.axis?.z, top = el.edges?.top;
+  const nodes = d.built.handles.filter((h) => h.kind === 'end' || h.kind === 'corner').map((h): Node3 => {
+    const spot = spotOf(el, h.name), i = spot?.at === 'end' ? spot.i && path!.pts.length - 1 : spot?.at === 'corner' ? spot.i : 0;
+    return { part: h.name, at: h.at, z: own ? [own[i]!] : [path && low?.[i] !== undefined ? low[i]! : d.placed.z[0], path?.pts.length === 2 && top && 'slope' in top ? story() + top.slope[i as 0 | 1] : d.placed.z[1]] };
+  });
+  known.set(d, nodes);
+  return nodes;
+}
+/** The heights at which a node is shown. In something thin the top one is enough. */
+const shownAt = (n: Node3) => (n.z.length > 1 && px(at3(n.at, n.z[0]!), at3(n.at, n.z[1]!)) < 18 ? [n.z[1]!] : n.z);
+/** Bottom and top of an upright face at this place. */
+function reach(el: ElementRecord, d: Derived, p: Pt): readonly [Mm, Mm] {
+  const [a, b] = nodesOf(el.id);
+  if (el.shape.base !== 'path' || el.shape.pts.length > 2 || a?.z.length !== 2 || b?.z.length !== 2) return d.placed.z;
+  const f = Math.max(0, Math.min(1, gap(a.at, p) / (gap(a.at, b.at) || 1)));
+  return [a.z[0]! + (b.z[0]! - a.z[0]!) * f, a.z[1]! + (b.z[1]! - a.z[1]!) * f];
+}
+function gripOn({ id, at: [ax, ay, az], normal, side }: Hit3): Grip {
+  const el = app.store.element(id)!, d = app.derive.of(id)!, p: Pt = [ax, ay], here = at3(p, az), can = risers(el).length > 0, own = { id, at: p, by: p, z: az };
+  if (can && side !== 'upright') return { ...own, what: side === 'top' ? 'top' : 'base' };
+  if (can) {
+    const [low, high] = reach(el, d, p), up = px(here, at3(p, high)), down = px(here, at3(p, low)), zone = Math.min(NEAR, (up + down) * 0.3);
+    if (up <= zone) return { ...own, what: 'top', z: high };
+    if (down <= zone) return { ...own, what: 'base', z: low };
+  }
+  const { base } = el.shape, [s, other] = sidesOf(model(), el, d).map((x) => ({ ...x, d: distTo(x.line, p) })).sort((a, b) => a.d - b.d);
+  if (base === 'hole') {
+    const foot = s && footOn(s.line, p);
+    if (s && other && px(here, at3(foot!, az)) <= Math.min(NEAR, 0.3 * px(at3(foot!, az), at3(footOn(other.line, p), az)))) return { ...own, what: 'side', part: s.part, at: foot!, line: s.line };
+    return { ...own, what: 'body', part: 'middle', at: d.built.handles.find((h) => h.name === 'middle')?.at ?? p };
+  }
+  if (!s || side !== 'upright') return { ...own, what: 'body' };
+  const foot = footOn(s.line, p), way = band.directionAt(s.line, band.st(s.line, foot)[0]);
+  // The short face at the end of a wall or beam means that end.
+  if (base === 'path' && Math.abs(way[0] * normal[0] + way[1] * normal[1]) > 0.7) {
+    const end = d.built.handles.filter((h) => h.kind === 'end').reduce((a, b) => (gap(b.at, p) < gap(a.at, p) ? b : a));
+    return { ...own, what: 'node', part: end.name, at: end.at };
+  }
+  return { ...own, what: 'side', part: s.part, at: foot, line: s.line };
+}
+/** What a click here does, as in the plan. A node shows through everything, so it can be taken through everything. */
+export function over(x: number, y: number, shift: boolean): { readonly grip?: Grip; readonly other?: Id } {
+  const now = session.selection.value, free = shift || !now.length;
+  let best: Grip | null = null, far = NEAR + 1;
+  if (!free && now.length <= 50) for (const id of now) for (const n of nodesOf(id)) for (const z of shownAt(n)) {
+    const s = toScreen(at3(n.at, z)), d = s ? Math.hypot(s[0] - x, s[1] - y) : Infinity;
+    if (d < far) { far = d; best = { id, what: 'node', part: n.part, at: n.at, by: onPlane(x, y, z) ?? n.at, z }; }
+  }
+  if (best) return { grip: best };
+  const h = pickAt(x, y);
+  if (!h) return {};
+  if (!free && now.includes(h.id)) return { grip: gripOn(h) };
+  return free || session.suspended.value ? { other: h.id } : {};
+}
+
+// ───────────── where the pointer is, for a running tool
+
+/** The upright face under the pointer that can hold an opening. Worked out from the faces, so an opening that is being placed isn't in its own way. */
+function onHost(x: number, y: number): Pt | null {
+  let best: Pt | null = null, high = -Infinity;
+  for (const el of elements()) {
+    const d = el.story === session.view.value.story ? visible(el.id) : null, faces = d?.placed.offers.hosting && d.built.offers.faces;
+    for (const f of faces || []) {
+      const a = onPlane(x, y, f.z[0]), b = onPlane(x, y, f.z[1]);
+      if (!a || !b || gap(a, b) < 1) continue;
+      for (const p of band.meet({ a, b, turn: 0 }, f.line, false)) {
+        const z = f.z[0] + (f.z[1] - f.z[0]) * gap(a, p) / gap(a, b);
+        if (z > high) { best = p; high = z; }
+      }
+    }
+  }
+  return best;
+}
+/** The level a new element will have, so it is drawn where it will be. */
+function drawnAt(kind: string): Mm {
+  const def = app.host.modules.get(kind)?.base === 'hole' ? undefined : risers({ k: kind }).find((d) => d.group === 'position');
+  return story() + (def ? valueOf(app.store, { k: kind, set: session.picked.value?.set ?? {} } as ElementRecord, def) as number : 0);
+}
+/** The level plane of the running tool, and where the pointer meets it. fixed: the first click has settled it. */
+let plane = 0, fixed = false, last: Pt | null = null;
+export const settle = () => { fixed = true; };
+/** The pointer for the running tool. Null on the sky. */
+export function aim(x: number, y: number): { readonly p: Pt; readonly value?: number } | null {
+  const state = app.tools.state.value, item = itemOf(state.tool), step = item?.specs.find((s) => s.id === state.tool)?.steps[state.step], g = palette.value?.grip;
+  if (state.tool === HEIGHT) return rising && { p: rising.through, value: climb(x, y, rising) };
+  const hole = g && app.store.element(g.id)?.shape.base === 'hole';
+  if (step?.ask === 'point' && (step.only || hole)) { plane = story(); last = onHost(x, y) ?? onPlane(x, y, plane); }
+  else if (step?.ask === 'element' || step?.ask === 'part' || (!g && !item?.draws && !fixed)) {
+    const h = pickAt(x, y);
+    plane = h && step?.ask === 'point' ? h.at[2] : story();
+    last = h ? [h.at[0], h.at[1]] : onPlane(x, y, plane);
+  } else {
+    if (g) plane = free?.g === g && state.tool === 'edit.stretch' ? free.z : g.z ?? 0;
+    else if (item?.draws) plane = drawnAt(item.id);
+    last = onPlane(x, y, plane);
+  }
+  return last && { p: last };
+}
+
+// ───────────── up and down
+
+interface Mark { readonly z: Mm; readonly at: Pt; readonly name: string }
+/** z0, v0: height and value at the start. off: from the pointer to the place, so nothing jumps. */
+interface Rising { readonly through: Pt; readonly z0: Mm; readonly v0: number; readonly way: number; readonly off: Mm; readonly marks: readonly Mark[] }
+let rising: Rising | null = null, caught: string | null = null, height = 0, value = 0;
+
+/** The tops, bottoms and ends of everything else, and the stories. */
+function marksAround(id: Id): Mark[] {
+  const out: Mark[] = [];
+  for (const el of elements()) {
+    const d = el.id === id || (el.shape.base === 'hole' && el.shape.host === id) ? null : visible(el.id);
+    if (!d?.built.offers.volume) continue;
+    const [x0, y0, x1, y1] = d.placed.box, at: Pt = [(x0 + x1) / 2, (y0 + y1) / 2], name = labelOf(el);
+    out.push({ z: d.placed.z[1], at, name: `Top of ${name}` }, { z: d.placed.z[0], at, name: `Bottom of ${name}` });
+    if (heightsOf(model(), el)) for (const n of nodesOf(el.id)) out.push({ z: n.z[0]!, at: n.at, name: `End of ${name}` });
+  }
+  for (const s of app.store.project.records.values()) if (s.k === 'story') out.push({ z: (s as StoryRecord).level, at: [0, 0], name: (s as StoryRecord).name });
+  return out;
+}
+/** The value for where the pointer is. From almost straight above it says nothing, and the last one stays. */
+function climb(x: number, y: number, r: Rising): number {
+  const raw = onUpright(x, y, r.through), scale = px(at3(r.through, r.z0), at3(r.through, r.z0 + 100)) / 100;
+  if (raw === null || !(scale > 0.002) || scale === Infinity) return value;
+  let z = raw + r.off;
+  const far = (m: Mark) => Math.round(Math.abs(m.z - z)), hit = session.snapOn.value ? r.marks.filter((m) => far(m) * scale <= NEAR).sort((a, b) => far(a) - far(b) || gap(a.at, r.through) - gap(b.at, r.through))[0] : undefined;
+  const same = Math.abs(z - r.z0) * scale <= 4;
+  caught = same || !hit ? null : hit.name;
+  z = same ? r.z0 : hit ? hit.z : z;
+  const v = r.v0 + (z - r.z0) * r.way, step = same || hit ? 0 : scale < 0.03 ? 100 : scale < 0.3 ? 10 : 1;
+  return value = step ? Math.round(v / step) * step : v;
+}
+
+interface Pull { readonly field: 'level' | 'height'; readonly v0: number; readonly z0: Mm; readonly way: number; calls(v: number): readonly CommandCall[] }
+/** Which settings bring its top or its base up, found by trying: so it's right for every element, however it counts. */
+function pullOf(el: ElementRecord, which: 'top' | 'base'): Pull | null {
+  const z = app.derive.of(el.id)!.placed.z, to = (set: { readonly [key: string]: number }) => call('edit.settings', { els: [el.id], set });
+  const tried = risers(el).flatMap(({ key, ...def }) => {
+    const own = valueOf(app.store, el, { key, ...def }) as number;
+    // 0 can mean "as thick as it is", so the second try starts from the real size.
+    for (const v of own ? [own] : [0, z[1] - z[0]]) {
+      const r = app.commands.preview([to({ [key]: v + 10 })]), now = r.result.ok ? r.derive.of(el.id)?.placed.z : null;
+      if (!now) continue;
+      const low = Math.round(now[0] - z[0]) / 10, high = Math.round(now[1] - z[1]) / 10;
+      if ([low, high].every((n) => n === 0 || Math.abs(n) === 1) && (low || high)) return [{ key, v, low, high }];
+    }
+    return [];
+  });
+  const one = tried.find((t) => (which === 'top' ? t.high && !t.low : t.low && !t.high)), all = tried.find((t) => t.low && t.high), size = tried.find((t) => t.high && !t.low), main = one ?? all;
+  if (!main) return null;
+  const way = which === 'top' ? main.high : main.low;
+  // The base alone: where it stands goes up and its height gives way, so the top stays.
+  const give = !one && which === 'base' ? size : undefined;
+  return { field: one ? 'height' : 'level', v0: main.v, z0: z[which === 'top' ? 1 : 0], way, calls: (v) => [to({ [main.key]: v, ...(give && { [give.key]: give.v - (v - main.v) }) })] };
+}
+/** One node alone: its own height, or the slope of the top or bottom it belongs to. */
+function pullNode(el: ElementRecord, g: Grip): Pull | null {
+  const own = heightsOf(model(), el), spot = spotOf(el, g.part);
+  if (spot?.at !== 'end' && spot?.at !== 'corner') return null;
+  if (own) return { field: 'level', v0: own[spot.at === 'end' && spot.i ? own.length - 1 : spot.i]!, z0: g.z!, way: 1, calls: (z) => [call('edit.pointHeight', { part: `${el.id}:${g.part}`, z })] };
+  if (el.shape.base !== 'path' || el.shape.pts.length > 2 || spot.at !== 'end') return null;
+  const z = nodesOf(el.id).map((n) => n.z), up = Math.abs(g.z! - z[spot.i]![1]!) < Math.abs(g.z! - z[spot.i]![0]!) ? 1 : 0, side = up ? 'top' : 'bottom', now = el.edges?.[side];
+  // Steps along the edge have their own tool.
+  if (now && !('slope' in now)) return null;
+  const level = story(), ends = z.map((e) => e[up]! - level);
+  return { field: 'level', v0: ends[spot.i]!, z0: z[spot.i]![up]!, way: 1, calls: (v) => {
+    const slope = ends.map((h, k) => (k === spot.i ? v : h));
+    // Level again at its own height: no slope is left behind.
+    return [call('edit.heightChange', { part: `${el.id}:${side}`, change: !now && slope[0] === slope[1] ? null : { slope } })];
+  } };
+}
+
+/** A node goes flat and up and down in one action: what the one way gave is kept while the other runs. */
+let free: { readonly g: Grip; to: Pt | null; v: number | null; z: Mm; readonly pull: Pull | null } | null = null;
+const freeOf = (g: Grip) => (free?.g === g ? free : (free = { g, to: null, v: null, z: g.z!, pull: pullNode(app.store.element(g.id)!, g) }));
+const moved = (g: Grip, to: Pt | null): readonly CommandCall[] => (to && gap(to, g.at) > 0.05 ? [call('edit.stretch', { part: `${g.id}:${g.part}`, to })] : []);
+function flat(g: Grip) {
+  const f = freeOf(g), own = app.toolSpecs.find((s) => s.id === 'edit.stretch')!, at = f.to ?? g.at, by = (mouse.over && onPlane(mouse.x, mouse.y, f.z)) || at;
+  const spec: ToolSpec = { ...own, calls(k, c) {
+    f.to = k.points.to ?? c ?? f.to;
+    const both = [...moved(g, f.to), ...(f.v !== null && f.pull ? f.pull.calls(f.v) : [])];
+    return both.length ? both : own.calls(k, c);
+  } };
+  return { spec, grip: { ...g, at, by } };
+}
+function raise(g: Grip, which?: 'top' | 'base') {
+  const f = which ? null : freeOf(g), pull = f ? f.pull : pullOf(app.store.element(g.id)!, which!);
+  if (!pull) return null;
+  // On a slope the place itself counts, not the highest one.
+  const base = which === g.what ? g.z! : pull.z0, v = f?.v ?? pull.v0, through = f?.to ?? g.at, z0 = base + (v - pull.v0) * pull.way, now = mouse.over ? onUpright(mouse.x, mouse.y, through) : null;
+  rising = { through, z0, v0: v, way: pull.way, off: now === null ? 0 : z0 - now, marks: marksAround(g.id) };
+  value = v;
+  height = z0;
+  const spec: ToolSpec = {
+    id: HEIGHT, command: 'edit.settings', then: 'finish', steps: [{ key: 'to', ask: 'number', fields: [pull.field], prompt: 'How high?' }],
+    calls(k) {
+      const to = k.numbers.to;
+      if (to === undefined) return null;
+      height = base + (to - pull.v0) * pull.way;
+      if (f) { f.v = to; f.z = height; }
+      return [...(f ? moved(g, f.to) : []), ...pull.calls(to)];
+    },
+  };
+  return { spec, grip: { ...g, at: through, by: through, value: v } };
+}
+/** The palette in 3D: what the plan offers, and heights. */
+extras.of = (g, list) => {
+  const up = (name: string, which?: 'top' | 'base'): Action => ({ name, icon: 'updown', tool: HEIGHT, from: (x) => raise(x, which) });
+  if (g.what === 'node') return [{ ...list[0]!, from: flat }, ...(freeOf(g).pull ? [up('Up and down')] : []), ...list.slice(1)];
+  if (!risers(app.store.element(g.id)!).length) return list;
+  return g.what === 'top' ? [up('Height', 'top'), ...list] : g.what === 'base' ? [up('Base', 'base'), ...list] : [list[0]!, up('Height', 'top'), ...list.slice(1)];
+};
+extras.at = (g) => toScreen(at3(g.at, g.z!));
+
+// ───────────── the picture
+
+const LOOK = ['scene.sky', 'scene.skyColour', 'scene.ground', 'scene.groundColour', 'scene.groundLevel', 'scene.shadows', 'theme'] as const;
+let seen = new Map<Id, Derived | null>(), dirty = true, shown = false, asked = 0, plate: HTMLCanvasElement | null = null, held: Grip | null = null, hovered: Id | null = null;
+/** What the picture shows now. */
+let from: { view: unknown; ids: unknown; draft: DeriveApi | null } = { view: null, ids: null, draft: null };
+/** over: only what lies over the picture has changed. */
+let whole = false;
+const ask = (over = false) => { whole ||= !over; if (!asked) asked = requestAnimationFrame(() => { asked = 0; if (whole || dirty || !shown) paint(); else paintOver(); }); };
+/** Puts only the elements whose result changed on the scene's list. Neighbours at a joint are found this way too. */
+function refresh() {
+  const next = new Map<Id, Derived | null>(), stale: Id[] = [];
+  for (const r of elements()) next.set(r.id, visible(r.id));
+  for (const [id, d] of next) if (seen.get(id) !== d) stale.push(id);
+  for (const id of seen.keys()) if (!next.has(id)) stale.push(id);
+  seen = next;
+  if (stale.length) scene.stale(stale);
+}
+const touched = new WeakMap<DeriveApi, readonly Id[]>();
+function paint() {
+  whole = false;
+  const view = session.view.value, ids = session.selection.value, { preview: draft } = app.tools.state.value;
+  if (view.name === 'plan' || onSheet.value) return;
+  const solids = (id: Id, d: Derived | null | undefined) => (d ? { id, solids: d.built.offers.volume ?? [] } : null), now = (id: Id) => solids(id, seen.get(id));
+  const stood = !shown || dirty;
+  if (stood) {
+    refresh();
+    const g = session.settings.get.bind(session.settings);
+    const how: SceneLook = {
+      sky: g('scene.sky'), skyColour: g('scene.skyColour'), ground: g('scene.ground'), groundColour: g('scene.groundColour'), groundLevel: g('scene.groundLevel'), shadows: g('scene.shadows'),
+      colourOf: (mat) => (app.store.get(mat) as MaterialRecord | undefined)?.colour ?? '#dddddd',
+    };
+    scene.show(view, ids, now, how);
+    shown = true;
+    dirty = false;
+  } else if (from.view !== view || (!draft && from.ids !== ids)) scene.repaint(view, ids);
+  if (from.draft && !draft) preview(null, now, ids);
+  // The faces are where they belong again, so the resting mouse looks once more.
+  if (stood || (from.draft && !draft)) hoverAgain();
+  if (draft && (draft !== from.draft || from.view !== view)) {
+    if (!touched.has(draft)) touched.set(draft, draft.takeChanged().map((c) => c.id));
+    // Everything that differs from what is saved, so also what an earlier step of this action has moved.
+    const changed = touched.get(draft)!.filter((id) => draft.of(id)?.built.offers.volume !== seen.get(id)?.built.offers.volume);
+    preview(changed, (id) => solids(id, draft.of(id)), [...ids, ...changed.filter((id) => !seen.has(id))]);
+  }
+  from = { view, ids, draft };
+  paintOver();
+}
+
+/** Handles, the highlighted place, snaps and heights, in a fixed size over the picture. */
+function paintOver() {
+  const c = plate!, ctx = c.getContext('2d')!, dpr = c.width / (c.clientWidth || 1), p = palettes.light, state = app.tools.state.value;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const line = (width: number, colour: string, dash: number[], ...pts: readonly P3[]) => {
+    ctx.beginPath();
+    let on = false;
+    for (const q of pts) { const s = toScreen(q); if (s) { if (on) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]); } on = !!s; }
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = width;
+    ctx.setLineDash(dash);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  };
+  const bent = (l: Piece, z: (p: Pt) => Mm): P3[] => { const n = Math.max(1, Math.ceil(Math.abs(l.turn) / 6)), L = band.length(l); return Array.from({ length: n + 1 }, (_, i) => { const q = band.at(l, L * i / n, 0); return at3(q, z(q)); }); };
+  const outline = (id: Id, width: number, edges: readonly (0 | 1)[]) => {
+    const el = app.store.element(id), d = el && visible(id);
+    if (!d) return;
+    for (const l of d.built.offers.faces?.map((f) => f.line) ?? d.built.parts.flatMap((x) => ('turn' in x.at ? [x.at] : []))) for (const k of edges) line(width, p.accent, [], ...bent(l, (q) => reach(el, d, q)[k]));
+  };
+
+  if (!state.tool) {
+    if (hovered) outline(hovered, 1.5, [0, 1]);
+    const el = held && app.store.element(held.id), d = held && visible(held.id);
+    if (held && el && d) {
+      if (held.what === 'top' || held.what === 'base') outline(held.id, 3, [held.what === 'top' ? 1 : 0]);
+      if (held.what === 'side') { const low = bent(held.line!, (q) => reach(el, d, q)[0]), high = bent(held.line!, (q) => reach(el, d, q)[1]); line(3, p.accent, [], ...low, ...high.reverse(), low[0]!); }
+    }
+    const ids = session.selection.value;
+    if (ids.length <= 50) for (const id of ids) for (const n of nodesOf(id)) for (const z of shownAt(n)) {
+      const s = toScreen(at3(n.at, z)), on = held?.what === 'node' && held.id === id && held.part === n.part && held.z === z;
+      if (s) node(ctx, p, s[0], s[1], on ? 6.5 : 4.5, on);
+    }
+    return;
+  }
+  const level = story(), g = palette.value?.grip, draft = state.preview;
+  // An opening is shut in 3D, so its plan on the floor shows which way it opens.
+  for (const id of (draft && touched.get(draft)) ?? []) {
+    const d = draft!.of(id), was = seen.get(id);
+    if (d?.placed.hole && (!was || was.plans !== d.plans)) for (const { items } of d.plans) for (const i of items) if (i.t === 'line' && i.when !== 'merged') for (const l of i.pieces) line(1, p.accent, [], ...bent(l, () => level));
+  }
+  /** Where a place in the air is in plan: its shadow on the floor, and the way it went. */
+  const shadow = (q: Pt, z: Mm) => {
+    const r = 6 * session.view.value.mmPerPixel;
+    if (g && gap(g.at, q) > 1) line(1, p.fine, [2, 4], at3(g.at, level), at3(q, level));
+    line(1.25, p.fine, [], at3([q[0] - r, q[1]], level), at3([q[0] + r, q[1]], level));
+    line(1.25, p.fine, [], at3([q[0], q[1] - r], level), at3([q[0], q[1] + r], level));
+    line(1, p.accent, [4, 4], at3(q, level), at3(q, z));
+  };
+  if (state.tool === HEIGHT && rising) {
+    shadow(rising.through, height);
+    const s = toScreen(at3(rising.through, height));
+    if (s) marker(ctx, p, s[0], s[1], [show(height - level), ...(caught ? [caught] : [])].join('   '), true);
+    return;
+  }
+  const at = state.snap?.at ?? last;
+  if (at && Math.abs(plane - level) > 1) shadow(at, plane);
+  if (state.snap?.guide) line(1, p.accent, [3, 4], ...bent(state.snap.guide, () => plane));
+  for (const m of state.marks ?? []) { const s = toScreen(at3(m, plane)); if (s) marker(ctx, p, s[0], s[1], null, false); }
+  const s = state.snap && toScreen(at3(state.snap.at, plane));
+  if (s) marker(ctx, p, s[0], s[1], state.snap!.kind, false);
+}
+
+/** Shows what a click takes, over the picture. */
+export function hover(grip: Grip | null, other: Id | null) {
+  if (grip?.id === held?.id && grip?.part === held?.part && grip?.what === held?.what && grip?.z === held?.z && other === hovered) return;
+  held = grip;
+  hovered = other;
+  if (shown) ask(true);
+}
+export async function open(el: HTMLCanvasElement, top: HTMLCanvasElement) {
+  plate = top;
+  await scene.prepare(el);
+  app.store.onCommit((c) => { if ([...c.changes.values()].some((x) => (x.after ?? x.before)?.k === 'material')) seen = new Map(); });
+  effect(() => { rev.value; LOOK.forEach(setting); dirty = true; });
+  effect(() => { if (!toolId.value) free = rising = null; fixed = false; });
+  effect(() => {
+    live(session.view).value; live(session.selection).value; rev.value; size.value; live(app.tools.state).value; LOOK.forEach(setting);
+    if (viewName.value !== 'plan' && !onSheet.value) untracked(() => ask());
+    else if (shown) { scene.hide(); shown = false; from.draft = null; }
+  });
+}

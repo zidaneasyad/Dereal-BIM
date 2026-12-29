@@ -37,7 +37,7 @@ const foot = (p: Pt, o: Pt, u: Vec): Pt => plus(o, u, (p[0] - o[0]) * u[0] + (p[
 const R = Math.SQRT1_2;
 
 export const snap: SnapApi = {
-  find(p, radius, from, look, { on, lockDirection, skip, lastDirection }) {
+  find(p, radius, from, look, { on, lockDirection, skip, lastDirection, along }) {
     if (lockDirection && from) {
       // What lies under the pointer still decides how far; the direction stays.
       const hit = on ? snap.find(p, radius, null, look, { on, lockDirection: null, skip, lastDirection: null }) : null, at = foot(hit?.at ?? p, from, lockDirection);
@@ -68,7 +68,7 @@ export const snap: SnapApi = {
     if (from && gap(p, from) > radius * 1.5) {
       const add = (u: Vec, kind: SnapHit['kind']) => { const at = foot(p, from, u), d = gap(p, at); if (d <= radius) rays.push({ u, kind, at, d }); };
       add([1, 0], 'horizontal'); add([0, 1], 'vertical'); add([R, R], 'diagonal'); add([R, -R], 'diagonal');
-      if (lastDirection) { add(lastDirection, 'parallel'); add([-lastDirection[1], lastDirection[0]], 'perpendicular'); }
+      for (const u of [...(lastDirection ? [lastDirection] : []), ...(along ?? [])]) { add(u, 'parallel'); add([-u[1], u[0]], 'perpendicular'); }
       rays.sort((a, b) => a.d - b.d);
     }
     const ray = rays[0], guides = [...look.store.project.records.values()].filter((r): r is GuideRecord => r.k === 'guide')

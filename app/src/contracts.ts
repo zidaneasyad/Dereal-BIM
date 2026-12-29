@@ -624,7 +624,7 @@ export interface ModuleSpec {
   readonly api: 1;
   readonly base: Shape['base'];
   /** Rules for the base shape. */
-  readonly shapeRule: { readonly segments?: 'one' | 'many'; readonly curved?: boolean };
+  readonly shapeRule: { readonly segments?: 'one' | 'many'; readonly curved?: boolean; /** Every point can have a height of its own. */ readonly heights?: true };
   readonly idPrefix: string;
   readonly labelPrefix: string;
   readonly defaultLayer: Id;
@@ -697,6 +697,8 @@ export interface SettingDef {
   readonly tool?: string;
   /** The other way round: only for a placed element, never while drawing one. */
   readonly placed?: true;
+  /** It moves the top or the bottom up and down, so in 3D it can be pulled there. */
+  readonly rises?: true;
 }
 export type ValueType =
   | 'mm' | 'deg' | 'number' | 'count' | 'choice' | 'yes-no' | 'text'
@@ -1161,9 +1163,11 @@ export interface ToolStep {
   readonly optional?: true;
   /** Any number of points on elements, until Enter, a second click on the last one, or a click beside everything. They come in chain and sides. */
   readonly many?: true;
+  /** The corners of an outline, each measured from the one before, until Enter, the first corner again or a second click on the last one. They come in chain. */
+  readonly corners?: true;
   readonly prompt: string;
 }
-export type TrackerField = 'length' | 'angle' | 'x' | 'y' | 'radius' | 'height' | 'width' | 'distance' | 'count' | 'spacing';
+export type TrackerField = 'level' | 'length' | 'angle' | 'x' | 'y' | 'radius' | 'height' | 'width' | 'distance' | 'count' | 'spacing';
 export interface ToolInput {
   readonly points: { readonly [key: string]: Pt | undefined };
   readonly parts: { readonly [key: string]: PartRef | undefined };
@@ -1181,11 +1185,29 @@ export interface ToolInput {
 /** core/tool/runner.ts: a small state machine without any screen code. */
 export interface ToolRunner {
   readonly state: Watchable<ToolState>;
-  start(toolId: string, preset?: Partial<ToolInput>): void;
-  move(p: Pt, keys: { readonly shift: boolean }): void;
+  /** grip: the tool begins at this place of an element, without asking for it again. Another tool started from the same grip begins at the same place. */
+  start(tool: string | ToolSpec, preset?: Partial<ToolInput>, grip?: Grip): void;
+  /** value: what the pointer means for a step that asks for a number, such as a height in 3D. */
+  move(p: Pt, keys: { readonly shift: boolean; readonly value?: number }): void;
   click(): void;
   /** Digits, Tab, Enter, Backspace, Escape. */
   key(k: string): void;
+}
+/** A clicked place on a selected element, and what it means there: one node, one side, its top or base, or all of it. */
+export interface Grip {
+  readonly id: Id;
+  readonly what: 'node' | 'side' | 'top' | 'base' | 'body';
+  readonly part?: PartName;
+  /** The exact place on the element. */
+  readonly at: Pt;
+  /** Where the pointer was. */
+  readonly by: Pt;
+  /** The side that is meant. */
+  readonly line?: Piece;
+  /** Only in 3D: the height of the place. The pointer moves in the level plane through it. */
+  readonly z?: Mm;
+  /** What a number asked here begins with. */
+  readonly value?: number;
 }
 export interface ToolState {
   readonly tool: string | null;
@@ -1214,6 +1236,8 @@ export interface SnapOptions {
   readonly lockDirection: Vec | null;
   readonly skip: readonly Id[];
   readonly lastDirection: Vec | null;
+  /** More directions to catch, such as those of the two sides at a corner. */
+  readonly along?: readonly Vec[];
 }
 export interface HitApi {
   /** Everything under the point, best first: handle, edge, body. Tab walks through the list. */

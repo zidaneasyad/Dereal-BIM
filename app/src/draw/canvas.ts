@@ -1,6 +1,6 @@
 /** Two stacked canvases. base: background, backdrop, drawing. live: guides, preview, selection, hover, snap marker. */
 import type { App } from '../app-types';
-import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, ElementRecord, GuideRecord, HatchRecord, Id, MaterialRecord, LayerRecord, SnapHit, ViewState } from '../contracts';
+import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, ElementRecord, Grip, GuideRecord, HatchRecord, Id, MaterialRecord, LayerRecord, SnapHit, ViewState } from '../contracts';
 import { outer, whole } from '../core/group';
 import { createBackdrop } from './backdrop';
 import { commands, prepare, toPath2D, type Cmd, type Look, type Sheet } from './paths';
@@ -9,6 +9,8 @@ import { fillColour, fillOrder, fillPass, palettes, penColour, penOrder, penPx, 
 export interface Canvas extends CanvasApi {
   /** The element under the pointer, from hit(). */
   hover(id: Id | null): void;
+  /** What a click would take hold of on something that is selected. */
+  grip(g: Grip | null): void;
 }
 
 /** A sheet with its paths made once. */
@@ -28,6 +30,42 @@ const snapName: Record<SnapHit['kind'], string> = {
   horizontal: 'Horizontal', vertical: 'Vertical', diagonal: 'Diagonal', parallel: 'Parallel', perpendicular: 'Perpendicular', locked: 'Locked',
 };
 const pointSnaps: readonly SnapHit['kind'][] = ['end', 'corner', 'middle', 'centre', 'crossing'];
+
+type Colours = { readonly accent: string; readonly handle: string; readonly floor: string };
+/** The square on a node; a circle in the middle of something. */
+export function node(ctx: CanvasRenderingContext2D, p: Colours, x: number, y: number, r: number, on: boolean, round = false): void {
+  ctx.fillStyle = on ? p.accent : p.handle;
+  ctx.strokeStyle = p.accent;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  if (round) ctx.arc(x, y, r, 0, Math.PI * 2);
+  else ctx.rect(x - r, y - r, r * 2, r * 2);
+  ctx.fill();
+  ctx.stroke();
+}
+/** What the pointer caught, with its name. Without a name: a dot, for a place that was clicked. */
+export function marker(ctx: CanvasRenderingContext2D, p: Colours, x: number, y: number, name: string | null, square: boolean): void {
+  ctx.strokeStyle = ctx.fillStyle = p.accent;
+  ctx.lineWidth = 1.7;
+  ctx.beginPath();
+  if (name === null) { ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill(); return; }
+  if (square || pointSnaps.includes(name as SnapHit['kind'])) ctx.rect(x - 5.5, y - 5.5, 11, 11);
+  else {
+    ctx.moveTo(x - 5, y); ctx.lineTo(x + 5, y); ctx.moveTo(x, y - 5); ctx.lineTo(x, y + 5);
+    ctx.moveTo(x + 7, y); ctx.arc(x, y, 7, 0, Math.PI * 2);
+  }
+  ctx.stroke();
+  ctx.font = '11.5px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'alphabetic';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = p.floor;
+  const words = snapName[name as SnapHit['kind']] ?? name, room = x - 16 > ctx.measureText(words).width, at = room ? x - 12 : x + 12;
+  if (!room) ctx.textAlign = 'left';
+  ctx.strokeText(words, at, y - 14);
+  ctx.fillText(words, at, y - 14);
+}
 
 const overlaps = (a: Box, b: Box) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
 
@@ -52,7 +90,7 @@ export function createCanvas(app: App): Canvas {
   const backdrop = createBackdrop(session.settings, theme);
 
   let base: HTMLCanvasElement, live: HTMLCanvasElement, bc: CanvasRenderingContext2D, lc: CanvasRenderingContext2D;
-  let dpr = 1, frame = 0, hovered: Id | null = null;
+  let dpr = 1, frame = 0, hovered: Id | null = null, held: Grip | null = null;
   let entries = new Map<Id, Entry>();
   /** What the next frame has to do. */
   let model = true, restyle = true, liveDue = true;
@@ -308,6 +346,12 @@ export function createCanvas(app: App): Canvas {
     }
 
     ctx.strokeStyle = p.accent;
+    const line = !state.tool && held?.line;
+    if (line) {
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 3.5 * mpp;
+      ctx.stroke(toPath2D(commands([line])));
+    }
     if (state.snap?.guide) {
       ctx.lineWidth = mpp;
       dashed(toPath2D(commands([state.snap.guide])));
@@ -331,45 +375,18 @@ export function createCanvas(app: App): Canvas {
       ctx.setLineDash([]);
     }
     if (!state.tool && selection.length <= 50) {
-      ctx.fillStyle = p.handle;
       ctx.lineWidth = 1.5;
       for (const id of selection) {
         if (!entries.has(id)) continue;
         for (const h of app.derive.of(id)?.built.handles ?? []) {
-          const x = X(h.at[0]), y = Y(h.at[1]), r = h.kind === 'edge' ? 3.5 : 4.5;
-          ctx.beginPath();
-          if (h.kind === 'middle') ctx.arc(x, y, r, 0, Math.PI * 2);
-          else ctx.rect(x - r, y - r, r * 2, r * 2);
-          ctx.fill();
-          ctx.stroke();
+          const x = X(h.at[0]), y = Y(h.at[1]), on = held?.what === 'node' && held.at[0] === h.at[0] && held.at[1] === h.at[1], r = on ? 6.5 : h.kind === 'edge' ? 3.5 : 4.5;
+          node(ctx, p, x, y, r, on, h.kind === 'middle');
         }
       }
     }
 
-    ctx.fillStyle = p.accent;
-    for (const m of state.marks ?? []) { ctx.beginPath(); ctx.arc(X(m[0]), Y(m[1]), 4, 0, Math.PI * 2); ctx.fill(); }
-
-    const snap = state.tool ? state.snap : null;
-    if (snap) {
-      const x = X(snap.at[0]), y = Y(snap.at[1]);
-      ctx.lineWidth = 1.7;
-      ctx.beginPath();
-      if (pointSnaps.includes(snap.kind)) ctx.rect(x - 5.5, y - 5.5, 11, 11);
-      else {
-        ctx.moveTo(x - 5, y); ctx.lineTo(x + 5, y); ctx.moveTo(x, y - 5); ctx.lineTo(x, y + 5);
-        ctx.moveTo(x + 7, y); ctx.arc(x, y, 7, 0, Math.PI * 2);
-      }
-      ctx.stroke();
-      ctx.font = '11.5px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'alphabetic';
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = p.floor;
-      ctx.strokeText(snapName[snap.kind], x - 12, y - 14);
-      ctx.fillStyle = p.accent;
-      ctx.fillText(snapName[snap.kind], x - 12, y - 14);
-    }
+    for (const m of state.marks ?? []) marker(ctx, p, X(m[0]), Y(m[1]), null, false);
+    if (state.tool && state.snap) marker(ctx, p, X(state.snap.at[0]), Y(state.snap.at[1]), state.snap.kind, false);
   }
 
   function sharpen(): void { sharpTimer = 0; still = null; dirty = 'all'; drawn = null; liveDue = true; ask(); }
@@ -480,6 +497,7 @@ export function createCanvas(app: App): Canvas {
       ask();
     },
     repaintLive() { liveDue = true; ask(); },
+    grip(g) { if (g?.id !== held?.id || g?.part !== held?.part || g?.what !== held?.what) { held = g; liveDue = true; ask(); } },
     hover(id) { if (id !== hovered) { hovered = id; liveDue = true; ask(); } },
   };
 }

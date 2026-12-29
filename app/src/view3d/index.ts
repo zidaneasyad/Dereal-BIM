@@ -8,6 +8,14 @@
  *   scene.pick(clientX, clientY)                  the element under the pointer
  *   scene.hide()                                  on leaving
  *
+ * Editing. All of these use the view last given to show() or repaint():
+ *   pickAt(clientX, clientY, among?)              element, exact place, direction of the face
+ *   toScreen([x, y, z])                           client pixels of a point
+ *   onPlane(clientX, clientY, z)                  plan point on a level plane
+ *   onUpright(clientX, clientY, planPoint)        height on an upright line
+ *   preview(changedIds, draftSource, selection)   one frame of an edit going on
+ *   preview(null, source, selection)              after the commit, or to drop it
+ *
  * Camera moves take a ViewState and return a new one, to hand to session.setView:
  *   pan(view, dxPixels, dyPixels)
  *   zoomAt(view, px, py, factor, [width, height])     factor above 1 goes away
@@ -15,5 +23,6 @@
  *   nextCorner(view, 1 | -1, centreOf(selection))             isometric, F4 again
  *   groundAt(view, px, py, [width, height])           plan point under a pixel, null on the sky
  */
-export { centreOf, scene, snapshot } from './scene';
+export { centreOf, onPlane, onUpright, pickAt, preview, scene, snapshot, toScreen } from './scene';
+export type { Hit3, P3 } from './pointer';
 export { groundAt, nextCorner, orbit, pan, zoomAt } from './orbit';

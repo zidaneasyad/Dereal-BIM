@@ -1,5 +1,5 @@
 import { batch, computed, signal } from '@preact/signals';
-import type { Id, Kind, Shape, ToolInput, ToolSpec } from '../contracts';
+import type { Grip, Id, Kind, Shape, ToolInput, ToolSpec } from '../contracts';
 import { nextWay } from '../core/tool/runner';
 import { app, call, gear, has, human, menu, palette, run, selected, session, toolId, viewName } from './state';
 
@@ -11,13 +11,14 @@ const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]
   text: ['Text', 'X'], label: ['Label', 'A'], line: ['Line', 'L'], fill: ['Fill', 'F'], section: ['Section', 'K'], elevation: ['Elevation', 'Y'],
   'edit.move': ['Move', 'Ctrl+D'], 'edit.rotate': ['Rotate', 'Ctrl+E'], 'edit.mirror': ['Mirror', 'Ctrl+M'], 'edit.multiply': ['Multiply', 'Ctrl+U'],
   'edit.stretch': ['Stretch', 'Ctrl+H'], 'edit.split': ['Split', 'Ctrl+K'], 'edit.trim': ['Trim / extend', 'Ctrl+J'], 'edit.offset': ['Offset', 'Ctrl+I'],
+  'edit.addArea': ['Add an area', '', 'plusarea'], 'edit.cutArea': ['Take away an area', '', 'minusarea'],
   'edit.addCorner': ['Add a corner', '', 'corner'], 'edit.roundCorner': ['Round a corner', '', 'corner'], 'edit.chamferCorner': ['Chamfer a corner', '', 'corner'],
   'edit.removeCorner': ['Remove a corner', '', 'corner'], 'edit.curveEdge': ['Curve an edge', '', 'edge'], 'edit.heightChange': ['Slope or step an edge', '', 'slope'],
 };
 const NEW = 'new';
 const DRAW = [['grid'], ['wall', 'curtainwall'], ['door'], ['window', 'opening'], ['column', 'beam'], ['slab', 'roof'], ['stair', 'railing'], ['zone'], ['object'], [NEW], null,
   ['dimension', 'level'], ['text', 'label', 'line', 'fill'], ['section', 'elevation']];
-const MODIFY = [['edit.move'], ['edit.rotate'], ['edit.mirror'], ['edit.multiply'], null, ['edit.stretch'], ['edit.split'], ['edit.trim'], ['edit.offset'], null,
+const MODIFY = [['edit.move'], ['edit.rotate'], ['edit.mirror'], ['edit.multiply'], null, ['edit.stretch'], ['edit.split'], ['edit.trim'], ['edit.offset'], ['edit.addArea', 'edit.cutArea'], null,
   ['edit.addCorner', 'edit.roundCorner', 'edit.chamferCorner', 'edit.removeCorner'], ['edit.curveEdge', 'edit.heightChange'], [NEW]];
 
 /** One tool in the dock. specs: the ways to draw it. */
@@ -71,14 +72,17 @@ function bases(item: Item): readonly Shape['base'][] | undefined {
 }
 const selectedBases = computed(() => [...new Set(selected.value.map((e) => e.shape.base))]);
 export function usable(item: Item): boolean {
-  if (viewName.value !== 'plan') return false;
-  if (item.draws) return true;
+  // What 3D doesn't show can't be drawn there either.
+  if (item.draws) { const m = app.host.modules.get(item.id); return viewName.value === 'plan' || !!m && (m.base === 'hole' || m.offers.includes('volume')); }
   const on = bases(item);
   return !on || selectedBases.value.every((b) => on.includes(b));
 }
 
 export function use(item: Item, spec: ToolSpec = lastSpec.get(item.id) ?? item.specs[0]!, preset?: Partial<ToolInput>, keep = false) {
   if (!usable(item)) return;
+  // Another way to do what runs from a clicked spot, chosen in the panel, goes on from that spot.
+  const from = palette.value;
+  if (from && item.specs.some((s) => s.id === from.tool) && item.specs.includes(spec)) { lastSpec.set(item.id, spec); return takeUp(from.grip, spec, from.now, false); }
   if (!item.draws && !preset && !selected.value.length) return;
   if (!preset) lastSpec.set(item.id, spec);
   batch(() => {
@@ -92,6 +96,17 @@ export function use(item: Item, spec: ToolSpec = lastSpec.get(item.id) ?? item.s
   });
   focusWords();
 }
+/** Starts an action at a clicked spot of a selected element, or goes on from the same spot with another one. */
+export function takeUp(grip: Grip, spec: ToolSpec, now: string, keep: boolean, from = grip) {
+  batch(() => {
+    stop();
+    session.setPicked(keep ? { set: { keep: true } } : null);
+    app.tools.start(spec, undefined, from);
+    palette.value = { grip, now, tool: spec.id };
+  });
+}
+/** The way that was used last. */
+export const wayOf = (item: Item) => lastSpec.get(item.id) ?? item.specs[0]!;
 /** A tool that places words takes them straight from the keyboard. */
 export function focusWords() {
   if (itemOf(toolId.value)?.id === 'text') requestAnimationFrame(() => document.querySelector<HTMLInputElement>('#panel input[aria-label=Text]')?.focus());

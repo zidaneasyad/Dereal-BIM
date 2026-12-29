@@ -4,7 +4,7 @@ import type { ArgValue, Json, Id, SheetRecord, ViewRecord } from '../contracts';
 import { styles } from '../library/start';
 import { Option } from './fields';
 import { Icon } from './icons';
-import { Publisher } from './sheet';
+import { sheet as sheetPart } from './later';
 import { app, applyCombo, call, combo, combos, has, human, layers, live, menu, onSheet, openSaved, openView, run, scale, session, sheets, stories, storyId, viewName, views } from './state';
 
 type Saved = ViewRecord | SheetRecord;
@@ -102,7 +102,8 @@ export function ViewMap() {
         if (kind === 'view') openView.value = views.value.find((v) => !before.has(v.id))?.id ?? openView.value;
       }} />
     : <Option name={words} run={() => { naming.value = `+${kind}`; }} />);
-  if (publishing.value) return <Publisher back={() => { publishing.value = false; }} />;
+  const Publisher = publishing.value && sheetPart.value?.Publisher;
+  if (Publisher) return <Publisher back={() => { publishing.value = false; }} />;
   return <>
     <div class="cap">Views</div>
     <Rows list={grouped} />

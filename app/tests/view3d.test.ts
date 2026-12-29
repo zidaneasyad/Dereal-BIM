@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
-import { Vector3 } from 'three';
+import { Box3, Vector3 } from 'three';
 import type { Piece, Prism, Pt, ViewState } from '../src/contracts';
 import { cameraFor } from '../src/view3d/cameras';
 import { groundAt, nextCorner, zoomAt } from '../src/view3d/orbit';
+import { meetPlane, meetUpright, nearest, project, rayAt, type Lens, type P3 } from '../src/view3d/pointer';
 import { edgesOf } from '../src/view3d/scene';
 import { build } from '../src/view3d/solids/prism';
 
@@ -40,13 +41,20 @@ test('edge lines: none inside flush pieces, none along a smooth curve', () => {
   const box = (id: string, x0: number, x1: number, z0 = 0, z1 = 2800, mat = 'm') => ({ id, body: build({ region: [rect(x0, 0, x1, 150)], z: [z0, z1], mat }) });
   const total = (e: number[][]) => e.reduce((s, a) => s + Math.hypot(a[3]! - a[0]!, a[4]! - a[1]!, a[5]! - a[2]!), 0);
   const whole = total(edgesOf([box('a', 0, 3000)]));
-  expect(whole).toBeCloseTo(4 * 3000 + 4 * 150 + 4 * 2800, 0); // the twelve edges of a box, once each
+  expect(whole).toBeCloseTo(4 * 3000 + 4 * 150 + 8 * 2800, 0); // the edges of a box; a corner comes from both its faces
   expect(total(edgesOf([box('a', 0, 1000), box('b', 1000, 3000)]))).toBeCloseTo(whole, 0); // joined, flush
   // Pier, sill piece, lintel and pier of one wall: only the box and the opening.
   const wall = [box('w', 0, 1000), box('w', 1000, 2000, 0, 900), box('w', 1000, 2000, 2100, 2800), box('w', 2000, 3000)];
   for (const [x0, , z0, x1, , z1] of edgesOf(wall)) if (x0 === x1 && (x0 === 1000 || x0 === 2000)) expect(Math.min(z0!, z1!) >= 900 && Math.max(z0!, z1!) <= 2100 || z0 === z1).toBe(true);
   // A wall on a slab of another material keeps the line between them.
   expect(edgesOf([box('a', 0, 1000), box('s', 0, 1000, -120, 0, 'c')]).filter((e) => e[2] === 0 && e[5] === 0).length).toBeGreaterThan(0);
+  // A ramp from nothing to 500: also a line along the edge where the top meets the bottom.
+  const ramp = build({ region: [rect(0, 0, 1000, 150)], z: [0, 0], top: { at: [0, 0], z: 0, rise: [0.5, 0] }, mat: 'm' });
+  expect(edgesOf([{ id: 'r', body: ramp }]).some((e) => e[0] === 0 && e[3] === 0 && Math.abs(e[4]! - e[1]!) === 150)).toBe(true);
+  // Turned walls with a face on a half millimetre stay flush.
+  const c = Math.cos(0.3), t = Math.sin(0.3), at = (x: number, y: number): Pt => [1000 + c * x - t * y, 2000 + t * x + c * y];
+  const turned = (id: string, x0: number, x1: number) => ({ id, body: build({ region: [loop(at(x0, -57.5), at(x1, -57.5), at(x1, 57.5), at(x0, 57.5))], z: [0, 2800], mat: 'm' }) });
+  expect(total(edgesOf([turned('a', 0, 1000), turned('b', 1000, 3000)]))).toBeCloseTo(total(edgesOf([turned('a', 0, 3000)])), 0);
   const round = build({ region: [[{ a: [1000, 0], b: [-1000, 0], turn: 180 }, { a: [-1000, 0], b: [1000, 0], turn: 180 }]], z: [0, 1000], mat: 'm' });
   expect(edgesOf([{ id: 'r', body: round }]).every((e) => e[2] === e[5])).toBe(true);
 });
@@ -67,4 +75,45 @@ test('plan, 3D and isometric show the same centre and size; zoom stays on the po
     expect(after[0]).toBeCloseTo(900, 4); expect(after[1]).toBeCloseTo(500, 4);
   }
   expect(nextCorner({ ...v, name: 'iso' }).turnIso.around).toBe(315);
+});
+
+const base: ViewState = { name: '3d', centre: [2000, 1000], mmPerPixel: 10, story: 's', scale: 100, turn3d: { around: 238, up: 32 }, turnIso: { around: 225, up: 35.264 } };
+/** A picture that doesn't start at the corner of the window and has a fractional size, as with display scaling. */
+const lens = (name: '3d' | 'iso'): Lens => ({ camera: cameraFor({ ...base, name }, [1200, 800]), at: { left: 40.5, top: 12.25, width: 1200.4, height: 799.8 } });
+const near = (a: readonly number[], b: readonly number[]) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i]!, 3));
+
+test('pickAt: a wall, through its door hole, and a sloped top', () => {
+  const thing = (id: string, ...solids: Prism[]) => { const bodies = solids.map(build), box = new Box3(); for (const b of bodies) for (let i = 0; i < b.pos.length; i += 3) box.expandByPoint(new Vector3().fromArray(b.pos, i)); return [id, { bodies, box }] as const; };
+  const piece = (x0: number, x1: number, z0: number, z1: number): Prism => ({ region: [rect(x0, 0, x1, 150)], z: [z0, z1], mat: 'm' });
+  const all = [
+    thing('behind', { region: [rect(-9000, 4000, 9000, 4100)], z: [-9000, 9000], mat: 'm' }),
+    thing('wall', piece(0, 1000, 0, 2800), piece(1000, 2000, 2100, 2800), piece(2000, 4000, 0, 2800)),
+    thing('beam', { region: [rect(0, -3000, 4000, -2800)], z: [0, 0], bottom: { at: [0, 0], z: 300, rise: [0.5, 0] }, top: { at: [0, 0], z: 600, rise: [0.5, 0] }, mat: 'm' }),
+  ];
+  for (const name of ['3d', 'iso'] as const) {
+    const l = lens(name), pick = (p: P3, among = all) => nearest(rayAt(l, ...project(l, p)!), among)!;
+    const wall = pick([3000, 0, 1400]); // the middle of the face, exactly on the line between its two triangles
+    expect([wall.id, wall.side]).toEqual(['wall', 'upright']);
+    near(wall.at, [3000, 0, 1400]); near(wall.normal, [0, -1, 0]);
+    expect(pick([1500, 0, 1900]).id).toBe('behind');
+    const beam = pick([1000, -2900, 1100]);
+    expect([beam.id, beam.side]).toEqual(['beam', 'top']);
+    near(beam.at, [1000, -2900, 1100]); near(beam.normal, [-0.5 / Math.hypot(0.5, 1), 0, 1 / Math.hypot(0.5, 1)]);
+    expect(pick([3000, 0, 1400], [all[0]!]).id).toBe('behind');
+  }
+});
+
+test('screen to model and back, in both cameras', () => {
+  for (const name of ['3d', 'iso'] as const) {
+    const l = lens(name);
+    for (const p of [[2500, -700, 0], [5200, 1800, 3150], [-1500, 2500, -300]] as P3[]) {
+      const aim = rayAt(l, ...project(l, p)!);
+      near(meetPlane(aim, p[2])!, [p[0], p[1]]);
+      near([meetUpright(aim, [p[0], p[1]])!], [p[2]]);
+    }
+  }
+  const l = lens('3d'), eye = l.camera.position;
+  expect(project(l, [2 * eye.x - 2000, 2 * eye.y - 1000, 2 * eye.z])).toBeNull(); // behind the camera
+  expect(meetPlane(rayAt(l, 640, 12.25), eye.z + 5000)).toBeNull(); // the ray goes down
+  expect(meetPlane(rayAt(l, 640, -300), 0)).toBeNull(); // the sky
 });

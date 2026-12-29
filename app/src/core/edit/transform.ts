@@ -96,12 +96,13 @@ function moveShape(s: Shape, m: Motion): Shape {
 export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi, 'move' | 'rotate' | 'mirror' | 'multiply'> {
   /** What a hole does when it is moved without its host: it slides along. */
   function slide(tx: Tx, el: ElementRecord, s: HoleShape, m: Motion): HoleShape | Refusal {
-    if (!m.by) return no('not-for-this-element', `${nameOf(el)} sits in ${s.host} and turns with it. Select ${s.host} instead, or move ${nameOf(el)} along it.`);
-    const host = tx.element(s.host)?.shape;
+    const carrier = tx.element(s.host), on = carrier ? nameOf(carrier) : s.host;
+    if (!m.by) return no('not-for-this-element', `${nameOf(el)} sits in ${on} and turns with it. Select ${on} instead, or move ${nameOf(el)} along it.`);
+    const host = carrier?.shape;
     if (host?.base !== 'path') return s.outline ? moveShape(s, m) as HoleShape : s;
     const first = piecesOf(host, false)[0]!, L = band.length(first), u = band.directionAt(first, s.hold === 'end' ? L - (s.dist ?? 0) : s.hold === 'middle' ? L / 2 + (s.dist ?? 0) : s.dist ?? 0);
     const along = m.by[0] * u[0] + m.by[1] * u[1], dist = (s.dist ?? 0) + (s.hold === 'end' ? -along : along);
-    if (s.hold !== 'middle' && (dist < 0 || dist > lengthOf(host))) return no('out-of-range', `${nameOf(el)} would leave ${s.host}. It can move ${show(s.dist ?? 0)} toward the end that holds it.`);
+    if (s.hold !== 'middle' && (dist < 0 || dist > lengthOf(host))) return no('out-of-range', `${nameOf(el)} would leave ${on}. It can move ${show(s.dist ?? 0)} toward the end that holds it.`);
     return { ...s, dist };
   }
 

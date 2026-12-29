@@ -1,0 +1,21 @@
+/** Heights of single points on a path: slopes, braces, gutters and pipes. */
+import type { ElementRecord, Mm, ModelView, PathShape } from '../../contracts';
+import { model } from '../command/list';
+import { flat, spotOf } from './stretch';
+import { nameOf, no } from './transform';
+
+/** The height of every point above the story, also when the path is level. Null when its points have no height of their own. */
+export function heightsOf(look: ModelView, el: ElementRecord): readonly Mm[] | null {
+  if (el.shape.base !== 'path' || !look.modules.get(el.k)?.shapeRule.heights) return null;
+  return el.shape.heights ?? look.derive.of(el.id)?.placed.offers.axis?.z.slice() ?? null;
+}
+export const heightCommands = [
+  model('edit.pointHeight', 'part:part z:mm', (tx, a, look) => {
+    const el = tx.element(a.part.el)!, bad = flat(el, el.id), spot = spotOf(el, a.part.part), z = heightsOf(look, el);
+    if (bad) return bad;
+    if (!z) return no('not-for-this-element', `The points of ${nameOf(el)} have no height of their own. Give its top a slope instead.`);
+    if (spot?.at !== 'end' && spot?.at !== 'corner') return no('not-found', `Name a point of ${nameOf(el)}, such as "${el.id}:end.end".`);
+    const i = spot.at === 'end' ? spot.i && (el.shape as PathShape).pts.length - 1 : spot.i;
+    tx.patchShape(el.id, { heights: z.map((h, k) => k === i ? a.z : h) });
+  }, ['path']),
+];

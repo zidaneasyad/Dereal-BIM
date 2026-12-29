@@ -1548,6 +1548,6 @@ Settled on 28 December 2026.
 8. **Roof framing** is drawn as layers first. Real kuda-kuda and gording come later.
 9. **Ceiling (plafon), foundation and rebar** each become their own tool later. They aren't part of the essentials, but the architecture must leave room for them.
 10. **Saving** goes straight into the Google Drive folder on this computer first. Google sign-in comes later, for other computers.
-11. **2D, 3D and isometric** each get their own button. Simple 3D moves from Step 2 to Step 1, for walls only. Editing stays in plan.
+11. **2D, 3D and isometric** each get their own button. Simple 3D moves from Step 2 to Step 1. Changed on 29 December 2026: elements are drawn and edited in 3D and isometric as in plan, with the same tools, plus heights, slopes and the height of single points.
 12. **Settings** hold the workspace, theme, units, background grid, and the 3D sky and ground.
 13. **The Grid tool** (axes with bubbles) stays in Step 2 and gets its own button. The background grid is only a drawing aid.

@@ -16,9 +16,9 @@ export const positionSettings: readonly SettingDef[] = [
   { key: 'hinge', type: 'end', initial: 'start', group: 'position' },
 ];
 export const sizeSettings = (width: number, height: number, sill: number): SettingDef[] => [
-  { key: 'sill', type: 'mm', initial: sill, min: -20000, max: 30000, group: 'position' },
+  { key: 'sill', type: 'mm', initial: sill, min: -20000, max: 30000, group: 'position', rises: true },
   { key: 'width', type: 'mm', initial: width, min: 100, max: 20000, group: 'shape' },
-  { key: 'height', type: 'mm', initial: height, min: 100, max: 20000, group: 'shape' },
+  { key: 'height', type: 'mm', initial: height, min: 100, max: 20000, group: 'shape', rises: true },
 ];
 export const frameSettings = (depthAt: string): SettingDef[] => [
   { key: 'frame', type: 'choice', choices: ['aluminium', 'wood'], initial: 'aluminium', group: 'build-up' },
