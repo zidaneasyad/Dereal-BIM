@@ -188,18 +188,18 @@ export const snap: SnapApi = {
     // Crossings: two elements, an element line with an alignment line, or two alignment lines from different sources.
     const close = lines.slice(0, 8), extra = aligns.slice(0, 6);
     let cross: SnapHit | null = null, best = radius;
-    const meet = (a: Piece, b: Piece, id?: Id, guides?: readonly Piece[], label?: string) => {
+    const meet = (a: Piece, b: Piece, id?: Id, from?: Pt, label?: string) => {
       for (const at of band.meet(a, b, true)) {
         const d = gap(p, at);
         if (d <= best) {
           best = d;
-          cross = { at, kind: 'crossing', ...(id && { of: { el: id } }), ...(guides && { guides }), ...(label && { label }) };
+          cross = { at, kind: 'crossing', ...(id && { of: { el: id } }), ...(from && { guides: [seg(from, at)] }), ...(label && { label }) };
         }
       }
     };
     close.forEach((a, i) => {
       for (const b of close.slice(i + 1)) if (a.id !== b.id || !a.id) meet(a.line, b.line, a.id);
-      for (const e of extra) meet(a.line, e.line, a.id, [seg(e.origin, p)], e.label);
+      for (const e of extra) meet(a.line, e.line, a.id, e.origin, e.label);
     });
     extra.forEach((a, i) => {
       for (const b of extra.slice(i + 1)) {

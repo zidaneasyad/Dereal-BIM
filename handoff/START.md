@@ -15,7 +15,12 @@ You build BIM Studio, Claude Code reviews and merges. Gemini in the cloud built 
 3. The task file, its review if there is one, and only the code you need. From T4 on also `handoff/COMPLEX.md`.
 
 ## Now
-**T40, part B, then part C** ([T40.md](T40.md), [T40-review.md](T40-review.md)). Part A is accepted. Each part: one commit "T40: part B, ...", `npm run check` once at its end, at most 5 lines in `handoff/T40-report.md`, push. After part C: stop, and tell the user in one line that Claude can review.
+**T35, master layouts** ([T35.md](T35.md)). T40 is accepted, see [T40-review.md](T40-review.md). It's big, so three parts, each its own commit ("T35: part A, ...") and push:
+- **A. The built-in frame becomes data:** the record `master`, the drawing area, paper and margins, parts that hold to an edge. Old projects look and print exactly as before. Prove that first, everything else stands on it.
+- **B. Make and edit masters:** the navigator, drawing on a master, logo, choosing another master on a layout.
+- **C. Fields, numbering, and taking a master along** to another project.
+
+`npm run check` once at the end of each part, at most 5 lines for each in `handoff/T35-report.md`. After part C: stop, and tell the user in one line that Claude can review.
 
 ## Afterwards
 Look for `handoff/<task>-review.md` after the merge. Something to repair comes first, then the next task of the queue in `CLOUD.md`. One task, push, stop. Ask the user only when a step needs their own hands or a choice is really theirs.

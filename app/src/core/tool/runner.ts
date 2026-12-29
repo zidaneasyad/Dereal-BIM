@@ -560,6 +560,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       }
       if (k === 'Backspace') {
         if (typing) { typing = typing.slice(0, -1) || null; return show(); }
+        if (placed.length) { placed.pop(); return show(); }
         if (s.corners) return back();
         if (s.many) { const p = chain.pop(); if (p) sides.delete(p); return show(); }
         const m = made.at(-1);

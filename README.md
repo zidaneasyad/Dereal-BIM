@@ -66,7 +66,7 @@ Not there yet: DXF and IFC, tables, and working together on one file. A 3D view 
 | Paper | A4 to A0, PDF to scale |
 | 3D | three.js, loaded only when you open it |
 | Interface | English, with Indonesian names for materials and layers |
-| Checks | 172 automatic tests |
+| Checks | 186 automatic tests |
 
 ## Use it on your computer
 

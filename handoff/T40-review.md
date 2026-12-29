@@ -15,3 +15,23 @@
 
 ## For next time
 - Start the commit message with "T40: part B, ...".
+
+---
+
+# Parts B and C: accepted
+29 December. Very good work: it feels like Archicad, and the report is exact about what was and wasn't tried.
+
+**Checks:** types, build, all 186 tests, 177.6 of 180 KB. Three marks cost nothing measurable: under 1 ms with 300 walls.
+
+**Seen by hand,** dark, 1280 x 720:
+- Marks on two corners: level line, then the crossing of both. With Shift: onto a slanted wall, and level with a wall's end, exactly 5000.
+- Ctrl held: copy, with plus and "Copy". Ctrl + click twice. Ctrl tapped, `1500`, `Enter`: exactly 1500. A door copied along its own wall, in 3D.
+
+**Not tried by me:** marks in 3D, sections, trace and on layouts; views copied on a layout; rotating and mirroring with Ctrl (tested by your tests); the palette next to the Distance box in 3D (you measured it); light theme.
+
+**Changed by Claude:**
+- `Ctrl+Z` and `Backspace` while placing copies went to what I did before, which could take away the very wall being copied. They now take back the last copy. In a test.
+- At a crossing of a wall with an alignment line, the dotted line ended at the pointer. It ends at the crossing now.
+
+## For next time
+- **2.4 KB are left in the first download,** and many tasks follow. New panels, windows and rare tools go through `ui/later.ts` or `import()`. Name the size in every report.

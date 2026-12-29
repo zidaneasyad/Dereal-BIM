@@ -109,6 +109,11 @@ test('Ctrl + click places 3 copies in a row as ONE undo step', () => {
     tools.click({ ctrl: true });
   }
   expect(tools.state.value.copyCount).toBe(3);
+  // Backspace, and Ctrl+Z in the app, take back the last copy only.
+  tools.key('Backspace');
+  expect([tools.state.value.copyCount, els('column').length]).toEqual([2, 1]);
+  tools.move([3000, 0], { shift: false });
+  tools.click({ ctrl: true });
   tools.key('Escape');
   expect(els('column').length).toBe(4);
   store.undo();

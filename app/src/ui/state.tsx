@@ -164,6 +164,8 @@ export function step(back: boolean) {
   say.value = '';
   nextAct.value = null;
   try {
+    // While placing copies, going back takes the last copy, not what I did before.
+    if (back && app.tools.state.value.copyCount) return app.tools.key('Backspace');
     const c = back ? app.store.undo() : app.store.redo();
     if (c) batch(() => { undoable.value = Math.max(0, undoable.value + (back ? -1 : 1)); redoable.value = Math.max(0, redoable.value + (back ? 1 : -1)); });
     else (back ? undoable : redoable).value = 0;
