@@ -6,16 +6,67 @@ No account, no server, no subscription. Your drawings are files in a folder you 
 
 > **Early version.** It works, but parts are missing and there will be mistakes. Keep copies of your work, and don't rely on it alone for a real building.
 
+![A two-storey house in 3D](design/screenshots/3d.jpg)
+
+| Plan | Section |
+|---|---|
+| ![Floor plan with grid, rooms and dimensions](design/screenshots/plan.jpg) | ![Section through the same house](design/screenshots/section.jpg) |
+
+![An A2 layout with two plans, a section and a perspective](design/screenshots/layout.jpg)
+
+*One small test house, made with the app's own commands. The project file is 4 KB. The app itself starts empty.*
+
 ## What it does
 
-- **Draws with real elements:** walls, doors, windows, gates, openings, columns, beams, slabs, roofs, stairs, railings, rooms, grids and objects. Wall corners join by themselves, and what belongs to a wall follows it.
+- **Draws with real elements.** Wall corners join by themselves, and what belongs to a wall follows it.
 - **2D, 3D and sections of one model.** Change it in one, and the others follow.
-- **Dimensions, text, lines and fills.**
-- **Saved views, layouts and PDF** with scales, title block, north arrow and scale bar.
+- **Layouts and PDF** with several views at their own scale, title block, north arrow and scale bar.
 - **Click, move, click.** No hold and drag. Keys and terms are close to Archicad's.
-- **Small:** the first download is under 180 KB.
 
-Not there yet: DXF and IFC, and working together on one file. It's made for a desktop with a mouse, not for a phone.
+Not there yet: DXF and IFC, tables, and working together on one file. A 3D view on a layout is still a picture; plans and sections are real lines. It's made for a desktop with a mouse, not for a phone.
+
+## Tools
+
+**Draw**
+
+| Tool | Key | What it makes |
+|---|---|---|
+| Grid | `G` | One axis, or a whole set from distances such as `6000, 4000` |
+| Wall | `W` | Chain, single, rectangle or curved. Brick, light block, concrete, gypsum, with their layers |
+| Door | `D` | Single, double, sliding or folding |
+| Window | `N` | Fixed, casement, sliding or top-hung, in one or more panels |
+| Opening | `O` | A hole through a wall |
+| Column | `C` | Rectangular or round, one by one or on all grid crossings |
+| Beam | `B` | Straight, curved, chain, or between two supports. Rectangle or I |
+| Slab | `S` | Polygon, rectangle or from a room, with holes |
+| Roof | `R` | Hip, gable, shed or flat. Walls can be cut to it |
+| Stair | `T` | Concrete, steel or wood, with steps worked out from the height |
+| Railing, gate | `H` | Railing, balcony, glass or fence, with posts. Gates stand in a fence |
+| Zone | `Z` | A room with name, number and area |
+| Object | `I` | Beds, sofas, tables, kitchen, bathroom |
+| Dimension | `M` | Chains that follow the elements |
+| Text, line, fill | `X` `L` `F` | For what the model doesn't show |
+| Section, elevation | `K` | A live drawing of the model |
+
+**Change:** move `Ctrl+D`, rotate `Ctrl+E`, mirror `Ctrl+M`, multiply `Ctrl+U`, stretch `Ctrl+H`, split `Ctrl+K`, trim and extend `Ctrl+J`, offset `Ctrl+I`, add or take away an area, add, round or chamfer a corner, curve an edge, group `Ctrl+G`. With `Shift` as well, move, rotate and mirror keep the original.
+
+**Look:** plan `F2`, 3D `F3`, isometric `F4`, fit `Home`, snap `Q`. Pan with the middle mouse button; with `Shift` it turns the 3D view.
+
+**Organise:** storeys, layers and layer combinations, drawing styles, materials and wall build-ups, favourites, saved views, layouts, publisher sets.
+
+## Specs
+
+| | |
+|---|---|
+| Runs in | Chrome or Edge, on a desktop |
+| Size | 174 KB for the first download, about 365 KB for everything (compressed) |
+| Server, account | None |
+| Units | Millimetres, kept to 0.1 mm |
+| Project file | `.dbim`, with automatic earlier versions |
+| Paper | A4 to A0, PDF to scale |
+| 3D | three.js, loaded only when you open it |
+| Interface | English, with Indonesian names for materials and layers |
+| Checks | 164 automatic tests |
 
 ## Use it on your computer
 
