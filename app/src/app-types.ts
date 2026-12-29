@@ -1,6 +1,11 @@
 /** How the parts are plugged together. app.ts makes it; the screen receives it. */
 import type { CommandApi, DeriveApi, DrawStyle, ElementRecord, HitApi, ModuleHost, ResolvedElement, SessionApi, Store, StoredFile, SyncApi, ToolRunner, ToolSpec, Watchable } from './contracts';
 
+export type AiLinkState =
+  | { readonly at: 'off' | 'connecting' | 'on' }
+  | { readonly at: 'pair'; readonly error?: string }
+  | { readonly at: 'error'; readonly say: string };
+
 export interface App {
   readonly store: Store;
   readonly host: ModuleHost;
@@ -17,6 +22,12 @@ export interface App {
   readonly driveName: Watchable<string | null>;
   /** Connects the remembered Drive folder (one click) or picks a new one. */
   connectDrive(pickNew?: boolean): Promise<boolean>;
+  /** State of the local AI helper link. */
+  readonly aiState: Watchable<AiLinkState>;
+  /** Connects to the local AI helper (optional 12-character pairing code). */
+  connectAi(code?: string): Promise<void>;
+  /** Ends the local AI helper link. */
+  disconnectAi(): void;
   /** Element settings with the project defaults filled in. */
   resolve(el: ElementRecord): ResolvedElement;
   /** Every project on this computer and Drive folder, newest first, without the automatic copies. */

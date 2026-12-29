@@ -53,6 +53,7 @@ export function createCanvas(app: App): Canvas {
 
   let base: HTMLCanvasElement, live: HTMLCanvasElement, bc: CanvasRenderingContext2D, lc: CanvasRenderingContext2D;
   let dpr = 1, frame = 0, hovered: Id | null = null;
+  let aiLit = new Set<Id>(), aiTimer = 0;
   let entries = new Map<Id, Entry>();
   /** What the next frame has to do. */
   let model = true, restyle = true, liveDue = true;
@@ -280,6 +281,10 @@ export function createCanvas(app: App): Canvas {
     const selection = session.selection.value, groups = !session.suspended.value, chosen = selection.flatMap(id => (!away.has(id) && entries.get(id)) || []);
     draw(ctx, chosen, v, true);
     refLines(app.derive, chosen);
+    if (aiLit.size) {
+      const lit = [...aiLit].flatMap(id => (!away.has(id) && !selection.includes(id) && entries.get(id)) || []);
+      if (lit.length) { ctx.globalAlpha = 0.65; draw(ctx, lit, v, true); ctx.globalAlpha = 1; }
+    }
 
     if (state.preview) {
       const l = look(), ink: Entry[] = [], blue: Entry[] = [];
@@ -442,6 +447,11 @@ export function createCanvas(app: App): Canvas {
       for (const { before, after } of c.changes.values()) {
         const k = (after ?? before)!.k;
         if (k === 'material' || k === 'hatch' || k === 'layer') restyle = true;
+      }
+      if (c.by === 'ai') {
+        aiLit = new Set([...c.changes].filter(([, x]) => x.after && 'shape' in x.after).map(([id]) => id));
+        clearTimeout(aiTimer);
+        if (aiLit.size) aiTimer = window.setTimeout(() => { aiLit = new Set(); liveDue = true; ask(); }, 900);
       }
       liveDue = true;
       ask();

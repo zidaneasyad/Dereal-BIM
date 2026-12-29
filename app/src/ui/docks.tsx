@@ -142,6 +142,7 @@ const saveLabel = (s: SaveState) => {
 export const twoOpen = signal(true);
 let lastStateAt: SaveState['at'] | null = null;
 let lastFailed = false;
+let lastAiErr = false;
 export const newProject = () => { menu.value = null; run(call('file.new', { name: 'Untitled' })); };
 export const openFile = () => { menu.value = null; run(call('file.open')); };
 export const saveFile = () => { menu.value = null; run(call('file.save')); };
@@ -149,6 +150,11 @@ const downloadCopy = () => { menu.value = null; run(call('file.save', { download
 const connectDrive = (pickNew: boolean) => {
   menu.value = null;
   app.connectDrive(pickNew).catch((e) => { say.value = String(e?.message ?? e); });
+};
+const toggleAi = () => {
+  menu.value = null;
+  if (app.aiState.value.at === 'on' || app.aiState.value.at === 'connecting') app.disconnectAi();
+  else app.connectAi().catch((e) => { say.value = String(e?.message ?? e); });
 };
 const test50Changes = async () => {
   menu.value = null;
@@ -194,6 +200,7 @@ export function openProject(by: Element) {
         {has('file.open') && <Option name="Open file" k="Ctrl+O" run={openFile} />}
         {has('file.save') && <Option name="Save now" k="Ctrl+S" run={saveFile} />}
         {has('file.save') && <Option name="Download copy" run={downloadCopy} />}
+        <Option name={live(app.aiState).value.at === 'on' ? 'Disconnect AI' : 'Connect AI'} run={toggleAi} />
         {has('library.composite') && <Option name="Composites and materials" run={() => openLibrary('composites')} />}
         {import.meta.env.DEV && <><div class="hr" /><Option name="Test: 50 quick changes" run={test50Changes} /></>}
         <Files title="Projects" list={files.value.others} words={nameOf} />
@@ -204,22 +211,39 @@ export function openProject(by: Element) {
 }
 
 export function ProjectCorner() {
-  const s = live(app.files.state).value, two = s.at === 'two-versions', needPerm = s.at === 'browser-only' && !!s.needsPermission, failed = s.at === 'browser-only' && !!s.failed;
+  const s = live(app.files.state).value, ai = live(app.aiState).value, two = s.at === 'two-versions', needPerm = s.at === 'browser-only' && !!s.needsPermission, failed = s.at === 'browser-only' && !!s.failed;
   if (s.at === 'two-versions' && lastStateAt !== 'two-versions') twoOpen.value = true;
   if (s.at === 'browser-only' && s.failed && !lastFailed) say.value = s.why;
+  if (ai.at === 'error' && !lastAiErr) say.value = ai.say;
   lastStateAt = s.at;
   lastFailed = failed;
+  lastAiErr = ai.at === 'error';
   rev.value;
-  return <div class="quiet g2" id="tl" ref={(e) => { if (e) { const w = e.offsetWidth + 8; if (w !== corner.peek()) corner.value = w; } }}>
-    <button class={`q g2 ${menu.value?.id === 'file' ? 'open' : ''}`} aria-haspopup="menu" aria-label={`Project: ${app.store.project.header.name}`} onClick={(e) => openProject(e.currentTarget)}><b>{app.store.project.header.name}</b></button>
-    <button class="q ic g2" disabled={!undoable.value} aria-label="Undo" data-tip="Undo" data-key="Ctrl+Z" onClick={() => step(true)}><Icon name="undo" small /></button>
-    <button class="q ic g2" disabled={!redoable.value} aria-label="Redo" data-tip="Redo" data-key="Ctrl+Y" onClick={() => step(false)}><Icon name="redo" small /></button>
-    <button class={`q g2 st ${failed ? 'warn' : two || needPerm ? 'note' : ''}`} data-tip={s.at === 'browser-only' ? s.why : undefined} aria-live="polite" onClick={() => {
-      if (two) twoOpen.value = !twoOpen.value;
-      else if (needPerm) connectDrive(false);
-      else app.files.saveNow();
-    }}>{saveLabel(s)}</button>
-  </div>;
+  return <>
+    <div class="quiet g2" id="tl" ref={(e) => { if (e) { const w = e.offsetWidth + 8; if (w !== corner.peek()) corner.value = w; } }}>
+      <button class={`q g2 ${menu.value?.id === 'file' ? 'open' : ''}`} aria-haspopup="menu" aria-label={`Project: ${app.store.project.header.name}`} onClick={(e) => openProject(e.currentTarget)}><b>{app.store.project.header.name}</b></button>
+      <button class="q ic g2" disabled={!undoable.value} aria-label="Undo" data-tip="Undo" data-key="Ctrl+Z" onClick={() => step(true)}><Icon name="undo" small /></button>
+      <button class="q ic g2" disabled={!redoable.value} aria-label="Redo" data-tip="Redo" data-key="Ctrl+Y" onClick={() => step(false)}><Icon name="redo" small /></button>
+      <button class={`q g2 st ${failed ? 'warn' : two || needPerm ? 'note' : ''}`} data-tip={s.at === 'browser-only' ? s.why : undefined} aria-live="polite" onClick={() => {
+        if (two) twoOpen.value = !twoOpen.value;
+        else if (needPerm) connectDrive(false);
+        else app.files.saveNow();
+      }}>{saveLabel(s)}</button>
+      {ai.at === 'on' && <button class="q g2 ai" data-tip="AI connected. Click to disconnect." aria-label="Disconnect AI" onClick={() => app.disconnectAi()}><i />AI</button>}
+    </div>
+    {ai.at === 'pair' && <AiPair error={ai.error} />}
+  </>;
+}
+
+const pairCode = signal('');
+function AiPair({ error }: { error?: string }) {
+  const submit = () => app.connectAi(pairCode.value).then(() => { if (app.aiState.value.at === 'on') pairCode.value = ''; });
+  return <div id="aipair" class="surface g2 pop" role="dialog" aria-label="Pair AI">
+    <h1>Connect AI</h1><p>Paste the 12-character code shown by your AI helper.</p>
+    {error && <p class="warn">{error}</p>}
+    <div class="row"><input class="fld g2" placeholder="XXXX-XXXX-XXXX" value={pairCode.value} onInput={(e) => { pairCode.value = e.currentTarget.value; }} onKeyDown={(e) => { if (e.key === 'Enter') submit(); }} />
+      <button class="act main g2" onClick={submit}>Pair</button></div>
+    <button class="btn g2" aria-label="Close" onClick={() => app.disconnectAi()}><Icon name="cross" small /></button></div>;
 }
 
 const when = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });

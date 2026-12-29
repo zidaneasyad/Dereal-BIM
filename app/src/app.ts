@@ -1,6 +1,7 @@
 /** Plugs the parts together. Another project is opened by remembering its path and reloading the page. */
 import { signal } from '@preact/signals';
-import type { App } from './app-types';
+import type { AiLinkState, App } from './app-types';
+import type { AiLink } from './ai/link';
 import type { CommandSpec, DrawStyle, Project, ProjectStore, SessionApi, StoredFile, StoryRecord } from './contracts';
 import { createCommands } from './core/command/run';
 import { createDerive } from './core/derive';
@@ -67,14 +68,19 @@ export async function createApp(): Promise<App> {
 
   let folder: FolderStore | null = null;
   let folderLoading: Promise<FolderStore> | null = null;
+  const openMark = () => `${path}.open`;
+  const dropOpen = () => { if (folder?.state === 'ready') folder.drop(openMark()).catch(() => {}); };
+  const writeOpen = (f: FolderStore) => { if (f.state === 'ready' && !f.error) f.write(openMark(), new TextEncoder().encode(new Date().toISOString()), null).catch(() => {}); };
   const loadFolder = () => (folderLoading ??= import('./file/folder').then(async ({ createFolderStore }) => {
     const f = createFolderStore();
     await f.init();
     folder = f;
     driveName.value = f.folderName;
     files.attachFolder(f);
+    writeOpen(f);
     return f;
   }));
+  addEventListener('pagehide', dropOpen);
 
   const bgDrive = () => loadFolder().then(async (f) => {
     if (f.state !== 'ready' || f.error) return;
@@ -105,10 +111,25 @@ export async function createApp(): Promise<App> {
     if (!ok) return false;
     driveName.value = f.folderName;
     files.attachFolder(f);
+    writeOpen(f);
     await files.onConnect();
     await settings.syncWith(f).catch(() => {});
     return true;
   }
+
+  const aiState = signal<AiLinkState>({ at: 'off' });
+  let aiLink: AiLink | null = null;
+  async function connectAi(code?: string): Promise<void> {
+    if (!aiLink) {
+      const { createAiLink } = await import('./ai/link');
+      aiLink = createAiLink({
+        store, derive, host, commands, session, style: () => style.value,
+        editingIds: () => (tools.state.value.tool ? session?.selection.value ?? [] : []),
+      }, (s) => { aiState.value = s; });
+    }
+    await aiLink.connect(code);
+  }
+  const disconnectAi = () => { aiLink?.disconnect(); };
 
   const say = (text: string) => ({ refused: 'failed' as const, say: text });
   const fileCommands: readonly CommandSpec[] = [
@@ -175,5 +196,5 @@ export async function createApp(): Promise<App> {
   const toolSpecs = [...[...host.modules.values()].flatMap((m) => m.tools), ...modifyTools];
   const backdrop = createBackdrop(settings, () => 'light');
   const tools = createRunner({ store, derive, host, commands, session: () => session, specs: toolSpecs, backdrop: (p, r) => backdrop.snap(p, r) });
-  return { store, host, derive, commands, tools, toolSpecs, session: live, files, hit, style, driveName, connectDrive, resolve: (el) => resolve(store, host, el), projects, openProject, notice };
+  return { store, host, derive, commands, tools, toolSpecs, session: live, files, hit, style, driveName, connectDrive, aiState, connectAi, disconnectAi, resolve: (el) => resolve(store, host, el), projects, openProject, notice };
 }
