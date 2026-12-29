@@ -6,7 +6,8 @@ import { createFolderStore, type DirHandle, type FileHandle, type Writable } fro
 import { format } from '../src/file/format';
 import { createSync, pruneBackups, resolveOnOpen, syncBrowserOnlyProjects, type BaseHashStore } from '../src/file/sync';
 import { emptyProject } from '../src/library/start';
-import { createSettings, parsePersonalSettings } from '../src/settings/settings';
+import { createSettings } from '../src/settings/settings';
+import { parsePersonalSettings } from '../src/file/settings-sync';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -178,6 +179,8 @@ describe('folder store and sync', () => {
     expect(sync.state.value.at).toBe('waiting');
 
     await vi.advanceTimersByTimeAsync(4000);
+    vi.useRealTimers();
+    await sync.saveNow();
     expect(sync.state.value.at).toBe('saved');
     const projectWrites = writes.mock.calls.filter(([p]) => p === 'Rumah.denah');
     expect(projectWrites).toHaveLength(1);

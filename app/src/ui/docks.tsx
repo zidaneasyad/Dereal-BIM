@@ -132,10 +132,12 @@ export function ViewDock() {
 // ───────────── project corner
 
 const saveLabel = (s: SaveState) => {
-  if (s.at === 'saved') return 'Saved in Drive';
-  if (s.at === 'waiting' || s.at === 'saving') return 'Saving';
-  if (s.at === 'two-versions') return 'Two versions';
-  return s.needsPermission ? 'Reconnect Drive' : 'Saved here only';
+  switch (s.at) {
+    case 'saved': return 'Saved in Drive';
+    case 'waiting': case 'saving': return 'Saving';
+    case 'two-versions': return 'Two versions';
+    case 'browser-only': return s.needsPermission ? 'Reconnect Drive' : 'Saved here only';
+  }
 };
 export const twoOpen = signal(true);
 let lastStateAt: SaveState['at'] | null = null;
