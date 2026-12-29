@@ -20,6 +20,8 @@ Each milestone ends with something I can open and try. The next one starts only 
 
 **Where my projects are:** in the browser I use for the app, on this computer. Another browser doesn't see them. Until saving to Google Drive works, use "Save file" in the project menu for a copy.
 
+**Added on 29 December:** groups (automatic for everything drawn in one operation), Group `Ctrl+G`, Ungroup `Ctrl+Shift+G`, Suspend groups `Alt+G`; Offset moved to `Ctrl+I`; an orange reference line; pan and orbit in one movement. **M3, M6 and Google Drive saving are built by Antigravity and reviewed by Claude.**
+
 ### Decided during the night, for me to check
 1. Moving a wall leaves its neighbours. Pushing the middle of a wall takes them along.
 2. Showing or hiding a layer is an undo step.
@@ -75,7 +77,7 @@ Tools 3, 10 and 12 aren't in this table because they're already inside M5 and M6
 Open this folder and say what to change, or: **"M1 to M5 approved, continue with milestones.md."**
 
 **For the agent that continues:**
-1. Read this file and `design/night-plan.md` (build rules). Then only what you need: `design/architecture.md`, `app/src/contracts.ts`, which is the current contract (`design/contracts.ts` is the older plan).
+1. Read this file and `AGENTS.md` (rules for every agent). Open work and who does it: `handoff/BOARD.md`. Then only what you need: `design/architecture.md`, `app/src/contracts.ts`, which is the current contract (`design/contracts.ts` is the older plan).
 2. In `app/`: `npm run dev` (port 5180), `npx vitest run`, `npx tsc --noEmit -p .`, `npm run build` (fails above 150 KB). After a change, build again so the starter shows it.
 3. **Routing agreed: balanced.** Opus for geometry, editing and the screen; Sonnet for the rest. Packages and local git were approved. No remote, nothing goes online.
 4. Memory on this PC is low: two or three workers, one test command at a time.

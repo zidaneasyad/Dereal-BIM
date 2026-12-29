@@ -270,7 +270,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
         return tx.remove(c.id);
       }
       const v = { ...c, ...a.values, k: 'composite', id: c.id } as CompositeRecord;
-      if (!v.name || !v.for?.length || !v.skins?.length) return no('bad-argument', 'A composite needs a name, the kinds it is for, such as ["wall"], and at least one skin.');
+      if (!v.name || !v.for?.length || !v.skins?.length) return no('bad-argument', 'A composite needs a name, a list of the kinds it is for, and at least one skin.');
       for (const s of v.skins) {
         if (look.store.get(s.mat)?.k !== 'material') return no('not-found', `There is no material ${JSON.stringify(s.mat)}.`);
         if (!(s.t >= 1) || !['core', 'finish', 'other'].includes(s.role)) return no('out-of-range', 'Every skin is at least 1 mm thick and is core, finish or other.');
