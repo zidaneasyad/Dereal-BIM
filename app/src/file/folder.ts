@@ -9,12 +9,15 @@ export interface DirHandle {
   readonly name: string;
   queryPermission?(opts: { mode: 'readwrite' }): Promise<PermissionState>;
   requestPermission?(opts: { mode: 'readwrite' }): Promise<PermissionState>;
+  isSameEntry?(other: DirHandle): Promise<boolean>;
   getDirectoryHandle(name: string, opts?: { create?: boolean }): Promise<DirHandle>;
   getFileHandle(name: string, opts?: { create?: boolean }): Promise<FileHandle>;
   removeEntry(name: string): Promise<void>;
   values(): AsyncIterable<DirHandle | FileHandle>;
 }
 export interface FolderStore extends ProjectStore {
+  readonly id: string;
+  readonly error: string;
   readonly folderName: string | null;
   readonly hasHandle: boolean;
   init(): Promise<void>;
@@ -26,7 +29,8 @@ export interface FolderOpts {
   saveHandle?(h: DirHandle): Promise<void>;
 }
 
-const ROOT = 'BIM Studio', KEY = 'drive-handle';
+const ROOT = 'BIM Studio', KEY = 'drive-handle', ID_KEY = 'drive-id';
+const newId = () => typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const isErr = (e: unknown, ...names: string[]) => e instanceof Error && names.includes(e.name);
 const isPerm = (e: unknown) => isErr(e, 'NotAllowedError', 'SecurityError');
 const isMissing = (e: unknown) => isErr(e, 'NotFoundError', 'InvalidStateError');
@@ -42,19 +46,22 @@ export function createFolderStore(opts: FolderOpts = {}): FolderStore {
   const db = typeof indexedDB !== 'undefined' && !opts.loadHandle && !opts.saveHandle ? createStore('bim-studio-folder', 'meta') : undefined;
   const load = opts.loadHandle ?? (async () => (db ? get<DirHandle>(KEY, db) : undefined));
   const save = opts.saveHandle ?? (async (h: DirHandle) => { if (db) await set(KEY, h, db); });
+  const loadId = async () => (db ? get<string>(ID_KEY, db) : undefined);
+  const saveId = async (v: string) => { if (db) await set(ID_KEY, v, db); };
   const doPick = opts.pick ?? (async () => {
     const fn = (globalThis as { showDirectoryPicker?: (o: { id: string; mode: string }) => Promise<DirHandle> }).showDirectoryPicker;
     if (!fn) throw new Error('This browser cannot pick a folder.');
     return fn({ id: 'bim-studio', mode: 'readwrite' });
   });
 
-  let handle: DirHandle | null = null, state: ProjectStore['state'] = 'unavailable';
+  let handle: DirHandle | null = null, state: ProjectStore['state'] = 'unavailable', folderId = newId(), lastError = '';
 
   const fail = (e: unknown): WriteResult => {
-    if (isPerm(e)) { state = 'needs-permission'; return { ok: false, why: 'denied', detail: 'Drive permission lost.' }; }
-    if (isQuota(e)) return { ok: false, why: 'failed', detail: 'The drive is full.' };
-    if (isMissing(e)) return { ok: false, why: 'missing-folder', detail: 'Drive folder not found.' };
-    return { ok: false, why: 'failed', detail: e instanceof Error ? e.message : String(e) };
+    if (isPerm(e)) { state = 'needs-permission'; lastError = 'Drive permission lost.'; return { ok: false, why: 'denied', detail: lastError }; }
+    if (isQuota(e)) { lastError = 'The drive is full.'; return { ok: false, why: 'failed', detail: lastError }; }
+    if (isMissing(e)) { lastError = 'Drive folder not found.'; return { ok: false, why: 'missing-folder', detail: lastError }; }
+    lastError = e instanceof Error ? e.message : String(e);
+    return { ok: false, why: 'failed', detail: lastError };
   };
 
   async function dirOf(dirs: readonly string[], create: boolean) {
@@ -65,16 +72,15 @@ export function createFolderStore(opts: FolderOpts = {}): FolderStore {
   }
 
   async function activate(h: DirHandle) {
-    handle = h; state = 'ready';
-    try { await dirOf([ROOT, 'projects'], true); await dirOf([ROOT, 'backups'], true); }
-    catch (e) { if (isPerm(e)) { state = 'needs-permission'; return false; } }
-    return true;
+    handle = h; state = 'ready'; lastError = '';
+    try { await dirOf([ROOT, 'projects'], true); await dirOf([ROOT, 'backups'], true); return true; }
+    catch (e) { fail(e); return false; }
   }
 
   async function listDir(dirs: readonly string[], prefix: string, out: StoredFile[]) {
     let dir: DirHandle;
     try { dir = await dirOf(dirs, false); } catch (e) {
-      if (isPerm(e)) { state = 'needs-permission'; throw e; }
+      if (isPerm(e)) { state = 'needs-permission'; lastError = 'Drive permission lost.'; throw e; }
       if (isErr(e, 'NotFoundError')) return;
       throw e;
     }
@@ -86,25 +92,34 @@ export function createFolderStore(opts: FolderOpts = {}): FolderStore {
   }
 
   const pick = async () => {
-    try { const h = await doPick(); await save(h); return await activate(h); }
-    catch (e) { if (isErr(e, 'AbortError')) return false; throw e; }
+    try {
+      const prev = handle, h = await doPick();
+      const same = prev && h.isSameEntry ? await h.isSameEntry(prev).catch(() => false) : false;
+      if (!same) { folderId = newId(); await saveId(folderId).catch(() => {}); }
+      await save(h);
+      return await activate(h);
+    } catch (e) { if (isErr(e, 'AbortError')) return false; throw e; }
   };
 
   return {
     name: 'folder',
+    get id() { return folderId; },
+    get error() { return lastError; },
     get state() { return state; },
     get folderName() { return handle?.name ?? null; },
     get hasHandle() { return handle !== null; },
 
     async init() {
-      const saved = await load().catch(() => undefined);
+      const [saved, sid] = await Promise.all([load().catch(() => undefined), loadId().catch(() => undefined)]);
+      if (sid) folderId = sid;
+      else if (saved) { folderId = newId(); await saveId(folderId).catch(() => {}); }
       if (!saved) { handle = null; state = 'unavailable'; return; }
       handle = saved;
       if (!saved.queryPermission) { await activate(saved); return; }
       try {
         if ((await saved.queryPermission({ mode: 'readwrite' })) === 'granted') await activate(saved);
-        else state = 'needs-permission';
-      } catch { state = 'needs-permission'; }
+        else { state = 'needs-permission'; lastError = 'Drive permission needed.'; }
+      } catch { state = 'needs-permission'; lastError = 'Drive permission needed.'; }
     },
     pick,
     async connect() {
@@ -112,8 +127,8 @@ export function createFolderStore(opts: FolderOpts = {}): FolderStore {
       if (!handle.requestPermission) return activate(handle);
       try {
         if ((await handle.requestPermission({ mode: 'readwrite' })) === 'granted') return await activate(handle);
-        state = 'needs-permission'; return false;
-      } catch (e) { if (!isErr(e, 'AbortError')) state = 'needs-permission'; return false; }
+        state = 'needs-permission'; lastError = 'Drive permission needed.'; return false;
+      } catch (e) { if (!isErr(e, 'AbortError')) { state = 'needs-permission'; lastError = 'Drive permission needed.'; } return false; }
     },
     async list() {
       if (!handle || state !== 'ready') return [];
@@ -127,8 +142,9 @@ export function createFolderStore(opts: FolderOpts = {}): FolderStore {
         const [dirs, file] = split(path);
         const f = await (await (await dirOf(dirs, false)).getFileHandle(file, { create: false })).getFile();
         const bytes = await toBytes(f);
+        lastError = '';
         return { bytes, stamp: { modified: f.lastModified, size: f.size, hash: await sha256(bytes) } };
-      } catch (e) { if (isPerm(e)) state = 'needs-permission'; throw e; }
+      } catch (e) { if (isPerm(e)) { state = 'needs-permission'; lastError = 'Drive permission lost.'; } throw e; }
     },
     async write(path, bytes, expected) {
       if (!handle) return { ok: false, why: 'missing-folder', detail: 'No Drive folder connected.' };
@@ -142,7 +158,7 @@ export function createFolderStore(opts: FolderOpts = {}): FolderStore {
           const f = await existing.getFile();
           if (expected === null || f.lastModified !== expected.modified || f.size !== expected.size) {
             const hash = await sha256(await toBytes(f)), now: Stamp = { modified: f.lastModified, size: f.size, hash };
-            if (expected === null ? hash === myHash : false) return { ok: true, stamp: now };
+            if (expected === null ? hash === myHash : false) { lastError = ''; return { ok: true, stamp: now }; }
             if (expected === null || !expected.hash || hash !== expected.hash) return { ok: false, why: 'changed', now };
           }
         }
@@ -151,16 +167,17 @@ export function createFolderStore(opts: FolderOpts = {}): FolderStore {
         try { await w.write(bytes); await w.close(); } catch (e) { await w.abort().catch(() => {}); return fail(e); }
         const cf = await fh.getFile(), cb = await toBytes(cf), ch = await sha256(cb);
         if (cb.length !== bytes.length || ch !== myHash) {
-          return { ok: false, why: 'failed', detail: 'Saved file did not match. Your work is safe in this browser.' };
+          lastError = 'Saved file did not match. Your work is safe in this browser.';
+          return { ok: false, why: 'failed', detail: lastError };
         }
-        state = 'ready';
+        state = 'ready'; lastError = '';
         return { ok: true, stamp: { modified: cf.lastModified, size: cf.size, hash: ch } };
       } catch (e) { return fail(e); }
     },
     async drop(path) {
       if (!handle || state !== 'ready') return;
       try { const [dirs, file] = split(path); await (await dirOf(dirs, false)).removeEntry(file); }
-      catch (e) { if (isPerm(e)) { state = 'needs-permission'; throw e; } if (!isErr(e, 'NotFoundError')) throw e; }
+      catch (e) { if (isPerm(e)) { state = 'needs-permission'; lastError = 'Drive permission lost.'; throw e; } if (!isErr(e, 'NotFoundError')) throw e; }
     },
   };
 }
