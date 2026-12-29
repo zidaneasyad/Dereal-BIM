@@ -1,6 +1,6 @@
 # The plan: what's done, what connects, what's next
 
-29 December 2026, 08:45. This is the one overview. Details are in the linked files. [handoff/BOARD.md](handoff/BOARD.md) says who is working on what.
+29 December 2026, 09:45. This is the one overview. Details are in the linked files. [handoff/BOARD.md](handoff/BOARD.md) says who is working on what.
 
 ## 1. What's done and what's not
 
@@ -113,26 +113,29 @@ Each storey also has: name, level, height, cut height, which storey shows throug
 
 ## 7. Order
 
-| # | What | Who | Result |
-|---|---|---|---|
-| 1 | AI connection, last fixes (T2) | Antigravity | Claude or Antigravity draws in the open app |
-| 2 | Storeys, with types (T3) | Antigravity | Two-storey houses |
-| 3 | New screen: properties left, navigator right (T8) | Antigravity | Everything in its place |
-| 4 | Measuring tape (T9) | Antigravity | `M` |
-| 5 | Better sections: dimensions that follow, four elevations at once (T4) | Claude | A drawing set without repair work |
-| 6 | Schedules: doors, windows, rooms (T7) | Antigravity | |
-| 7 | Properties you can see (T10), one element at a time, wall first | Antigravity, then Claude's eye | |
-| 8 | Columns on axes, beam ends, railing on stairs, level mark, label | Claude | The missing connections |
-| 9 | Polish editing in 3D | Claude | |
-| 10 | My own tools from the list | Later | |
+**Antigravity builds everything. Claude writes down beforehand what it expects, compares, and sends back what falls short.** The rules for that are in [handoff/STANDARD.md](handoff/STANDARD.md).
 
-Claude reviews every step before it reaches the app.
+| # | What | Result |
+|---|---|---|
+| | AI connection (T2), waits for Claude's review | Claude or Antigravity draws in the open app |
+| 1 | Storeys, with types (T3), about half done | Two-storey houses |
+| 2 | New screen and home page (T8) | Everything in its place |
+| 3 | Measuring tape (T9) | `M` |
+| 4 | Better sections: dimensions that follow, four elevations at once (T4) | A drawing set without repair work |
+| 5 | Schedules, and the mezzanine cut-out (T7) | Door, window and room lists on a layout |
+| 6 | Properties you can see: wall, door, window (T10) | Sets the style |
+| 7 | Columns on axes, beam ends, railing on stairs, level mark, label (T11) | The missing connections |
+| 8 | Properties you can see: all the rest (T13) | |
+| 9 | Editing in 3D as good as in plan (T12) | |
+| 10 | My own tools from the list | Later |
+
+Antigravity may work at most two tasks ahead of Claude's review. T8 and T10 are about taste: what builds on them waits until they're accepted.
 
 **Not now:** curtain wall, spiral stairs, DXF and IFC, "Ask AI" inside the app.
 
-## 8. For me to decide, no hurry
+## 8. Decided on 29 December
 
-1. Is `J` fine for Dimension?
-2. Should the navigator be open or folded when I start?
-3. Weekly limit for Claude: 60%, or more this week?
-4. The roof is hidden behind the Slab button. Own button?
+1. Dimension moves to `J`, `M` is the measuring tape.
+2. The navigator is open when I start. The app starts with a **home page**: my projects with a small picture, name and date, "New project" and "Open file". One click opens.
+3. Claude may go over 60% this week, but as little as possible: Antigravity builds, Claude reviews and sends back. Since 09:45 that also counts for the tasks that were Claude's.
+4. Column, beam, slab, roof, stair and railing each have their own button. Gate stays with railing.

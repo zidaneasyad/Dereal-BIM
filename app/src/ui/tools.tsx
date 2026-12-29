@@ -16,7 +16,7 @@ const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]
   'edit.removeCorner': ['Remove a corner', '', 'corner'], 'edit.curveEdge': ['Curve an edge', '', 'edge'], 'edit.heightChange': ['Slope or step an edge', '', 'slope'],
 };
 const NEW = 'new';
-const DRAW = [['grid'], ['wall', 'curtainwall'], ['door'], ['window', 'opening'], ['column', 'beam'], ['slab', 'roof'], ['stair', 'railing', 'gate'], ['zone'], ['object'], [NEW], null,
+const DRAW = [['grid'], ['wall', 'curtainwall'], ['door'], ['window', 'opening'], ['column'], ['beam'], ['slab'], ['roof'], ['stair'], ['railing', 'gate'], ['zone'], ['object'], [NEW], null,
   ['dimension', 'level'], ['text', 'label', 'line', 'fill'], ['section', 'elevation']];
 const MODIFY = [['edit.move'], ['edit.rotate'], ['edit.mirror'], ['edit.multiply'], null, ['edit.stretch'], ['edit.split'], ['edit.trim'], ['edit.offset'], ['edit.addArea', 'edit.cutArea'], null,
   ['edit.addCorner', 'edit.roundCorner', 'edit.chamferCorner', 'edit.removeCorner'], ['edit.curveEdge', 'edit.heightChange'], [NEW]];

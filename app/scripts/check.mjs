@@ -1,4 +1,4 @@
-// npm run check [task]: the rules a machine can check. With a task name it also checks which files were changed.
+// npm run check [task] [branch it builds on]: the rules a machine can check. With a task name it also checks which files were changed, since main or since that branch.
 import { execSync, spawn } from 'node:child_process';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -21,9 +21,10 @@ if (task) {
   if (!existsSync(brief)) bad.push(`No task file handoff/${task}.md`);
   else {
     const allowed = (/## Files you may change\n+```\n([\s\S]*?)```/.exec(readFileSync(brief, 'utf8').replaceAll('\r', ''))?.[1] ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
-    const ok = (f) => f.startsWith(`handoff/${task}-`) || allowed.some((a) => (a.endsWith('/') ? f.startsWith(a) : f === a));
-    const base = git('merge-base main HEAD');
-    const changed = new Set([...git(`diff --name-only ${base}`).split('\n'), ...git('ls-files --others --exclude-standard --full-name ..').split('\n')].filter(Boolean));
+    const ok = (f) => f.startsWith(`handoff/${task}-`) || /^handoff\/T\d+-review.*\.md$/.test(f) || allowed.some((a) => (a.endsWith('/') ? f.startsWith(a) : f === a));
+    const since = (b) => git(`diff --name-only ${b}`).split('\n'), base = git(`merge-base ${process.argv[3] ?? 'main'} HEAD`), other = new Set(since('main'));
+    // What came in with main isn't the task's own work.
+    const changed = new Set([...since(base).filter((f) => other.has(f)), ...git('ls-files --others --exclude-standard --full-name ..').split('\n')].filter(Boolean));
     for (const f of changed) if (!ok(f)) bad.push(`Changed a file outside the task: ${f}`);
     const deps = (t) => JSON.stringify([JSON.parse(t).dependencies, JSON.parse(t).devDependencies]);
     if (deps(git(`show ${base}:app/package.json`)) !== deps(readFileSync('package.json', 'utf8'))) bad.push('Packages changed');
