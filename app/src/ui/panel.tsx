@@ -54,7 +54,7 @@ const target = computed((): Target | null => {
   rev.value;
   const tool = itemOf(toolId.value);
   if (tool?.draws) {
-    const spec = app.host.modules.get(tool.id)!, now: ToolInput['settings'] = live(session.picked).value ?? { set: {} };
+    const spec = app.host.modules.get(tool.kind)!, now: ToolInput['settings'] = live(session.picked).value ?? { set: {} };
     const r = app.resolve({ k: spec.kind, id: '', story: storyId.value, shape: DUMMY[spec.base], set: now.set, ...(now.type && { type: now.type }) });
     const put = (more: Partial<ToolInput['settings']>) => pickSettings(spec.kind, { ...now, ...more });
     return {

@@ -57,7 +57,7 @@ function Frame({ sheet, frameKey }: { sheet: SheetRecord; frameKey: string }) {
   </Part>;
 }
 
-const MARK = { plan: '2D', '3d': '3D', iso: 'Iso' };
+const MARK = { plan: '2D', '3d': '3D', iso: 'Iso', section: 'Section' };
 
 export function SheetPanel() {
   rev.value;

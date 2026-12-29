@@ -17,6 +17,7 @@ import type { FolderStore } from './file/folder';
 import { EXT, OLD_EXT, format } from './file/format';
 import { baseKey, createSync, localBaseStore, renameOldFiles, renameProject } from './file/sync';
 import { emptyProject, styles } from './library/start';
+import { createSections } from './sections';
 import { createSession } from './session';
 import { createSettings } from './settings/settings';
 
@@ -185,6 +186,7 @@ export async function createApp(): Promise<App> {
 
   const toolSpecs = [...[...host.modules.values()].flatMap((m) => m.tools), ...modifyTools];
   const backdrop = createBackdrop(settings, () => 'light');
-  const tools = createRunner({ store, derive, host, commands, session: () => session, specs: toolSpecs, backdrop: (p, r) => backdrop.snap(p, r) });
-  return { store, host, derive, commands, tools, toolSpecs, session: live, files, hit, style, driveName, connectDrive, resolve: (el) => resolve(store, host, el), projects, openProject, notice };
+  const sections = createSections(store, derive, host, live);
+  const tools = createRunner({ store, derive, host, commands, session: () => session, specs: toolSpecs, backdrop: (p, r) => backdrop.snap(p, r), within: () => sections.within() });
+  return { store, host, derive, commands, tools, toolSpecs, session: live, files, hit, sections, style, driveName, connectDrive, resolve: (el) => resolve(store, host, el), projects, openProject, notice };
 }

@@ -9,7 +9,7 @@ import { toPath2D } from '../draw/paths';
 import { palettes, type Theme } from '../draw/style';
 import { call, gear, menu, modelView, openSaved, run, setting } from '../ui/state';
 import { drawingArea, frameRect, paperSize, type Op, type Rect } from './paper';
-import { centreOf, defaultFrame, extent, panned, scaleOf, sheetOps, shot } from './view';
+import { centreOf, defaultFrame, extent, isFlat, panned, scaleOf, sheetOps, shot } from './view';
 
 /** The key of the selected frame, and the view waiting to be placed. */
 export const chosen = signal<string | null>(null);
@@ -128,7 +128,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
       ctx.shadowColor = 'transparent';
       // Asked on every paint, so that zoom can sharpen 3D pictures.
       const images = new Map<string, Op>();
-      for (const x of s.placed) { const view = app.store.get(x.view) as ViewRecord | undefined; if (view && view.view !== 'plan') images.set(x.key, picture(x, view)); }
+      for (const x of s.placed) { const view = app.store.get(x.view) as ViewRecord | undefined; if (view && !isFlat(view)) images.set(x.key, picture(x, view)); }
       const of = `${s.id} ${app.store.rev}`;
       if (!preview && ops?.of !== of) ops = { of, list: sheetOps(app, s, x => images.get(x.key) ?? null) };
       paint(ctx, preview ? sheetOps(app, preview, x => images.get(x.key) ?? null) : ops!.list, mmpp);
@@ -323,7 +323,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
       if (s && grip) {
         const to = slid(s, at);
         // A 3D picture is only taken again once it is let go.
-        if (to && (app.store.get(to.p.view) as ViewRecord).view === 'plan') preview = { ...s, placed: s.placed.map(x => (x === to.p ? { ...x, centre: to.centre } : x)) };
+        if (to && isFlat(app.store.get(to.p.view) as ViewRecord)) preview = { ...s, placed: s.placed.map(x => (x === to.p ? { ...x, centre: to.centre } : x)) };
         ask(!!preview);
       } else if (s && (drag || placing.value)) follow(s, at);
     },
