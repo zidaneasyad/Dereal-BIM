@@ -2,12 +2,26 @@
 
 You build BIM Studio, a private BIM drawing app for one architect. **T8, T33, T34 and T34b are accepted: good work. Next is T39, small, then T40, then T35.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
 
+## The user pays for every step you take
+This part goes before every other rule about testing, here, in `AGENTS.md`, in `STANDARD.md` and in the task files.
+
+1. **Read once.** The task file, then search for the places you need. Don't read whole folders, old reports or a file you have already seen.
+2. **Think first, then write.** A plan of at most ten lines, then all changes of one part together. No trying things out to see what happens.
+3. **While building: only the test file of what you change,** `npx vitest run tests/<file>`, and only when there is something new to know.
+4. **`npm run check` once, at the end of a part.** It fails: fix everything it names together, then run it once more.
+5. **Look at the running app once for each task,** at its two or three most important points, one picture each at most. Claude does the full round by hand. Don't go looking for more ways to break it.
+6. **The same mistake twice: stop.** Undo that piece, write one line in the report, go on. No third try.
+7. **Nothing extra:** no tidying of code that works, no second version, no new tests for what is already tested, no long summaries. The report has at most 15 lines.
+8. **After each task: push and stop.** Say in one line what is done, and wait. The next one starts when the user says so.
+
+Saving is never a reason to leave out a part silently, to weaken a test, or to write "works" for something you haven't seen. "Not tried" is a good answer.
+
 ## Rules that are easy to break
 - A finished codebase, not a starting point. **Don't scaffold, rewrite or convert it.** TypeScript, **Preact with signals (not React)**, Vite, our own CSS. No new packages, no Gemini API or other service in the app, no API key in any file.
 - Branch `cloud` only. Never `main` or `agy/`. Never force.
 - Read `AGENTS.md`, `handoff/STANDARD.md` and part C of `handoff/T33.md` once. From T4 on also `handoff/COMPLEX.md`: how to build the complicated ones and the numbers they are checked with. Then per task: its file and only the code it needs. Search `contracts.ts`, don't read it whole.
 - Each task file says which files may change. The "at most KB" in it counts too. `app/package.json`, `vite.config.ts` and the root `package.json` stay as they are now.
-- "What Claude will do" in a task file is the test. Do those steps in the running app before you call it done.
+- "What Claude will do" in a task file is what Claude checks afterwards. Build so that it holds. You try only its two or three most important points yourself.
 - Where a task says "wait until accepted" or "Taste": the user has lifted that. Go on.
 - **No Firebase**, no login, no database, also when AI Studio offers it. The user hosts on their own Cloudflare: `T37.md`. You prepare, you never deploy.
 - Paths on `C:\` and `G:\` are the user's PC. You can't reach them.
@@ -15,9 +29,9 @@ You build BIM Studio, a private BIM drawing app for one architect. **T8, T33, T3
 ## The rhythm, for every task
 1. Build it in small steps. The app works after each one.
 2. `npm run check` in `app/`: types, tests, size. A failing check is fixed before anything new. Never delete or weaken a test or a limit to pass.
-3. Write `handoff/<task>-report.md`, at most one page: what works and was seen, what wasn't tried, what is half done. Honest is better than complete.
+3. Write `handoff/<task>-report.md`, at most 15 lines: what works and was seen, what wasn't tried, what is half done. Honest is better than complete.
 4. **Commit and push, with the task's name first: `T9: ...`. One task per push, never two together**, so Claude can take one out without losing the rest.
-5. Next task. When something fails three times: undo it, write why in the report, go on.
+5. Stop and wait for the user. When something fails twice: undo it and write why in the report.
 
 ## The queue
 | # | Task | File |
