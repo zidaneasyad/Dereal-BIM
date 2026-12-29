@@ -1,10 +1,12 @@
-import type { AnyRecord, ArgDef, Box, CommandApi, CommandSpec, CompositeRecord, DataRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, Id, Json, LayerComboRecord, LayerRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingKey, Settings, SheetRecord, StoryRecord, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
+import type { AnyRecord, ArgDef, Box, CommandApi, CommandSpec, CompositeRecord, DataRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, Id, Json, LayerComboRecord, LayerRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingKey, Settings, SheetRecord, StoryRecord, StoryType, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
+import { STORY_DEFAULTS, STORY_TYPES } from '../../library/start';
 import { band } from '../geo/band';
-import { make, release } from '../group';
+import { copier, make, release } from '../group';
+import { sortedStories } from '../stories';
 import { hit } from '../tool/hit';
 import { isPt, where } from '../where';
 import { changeArea } from '../edit/area';
-import { elementsOf, gap, layerOf, minus, nameOf, no, piecesOf, pointsAway, show } from '../edit/transform';
+import { elementsOf, gap, layerOf, minus, nameOf, newIdFor, no, piecesOf, pointsAway, renameInSet, show } from '../edit/transform';
 import { besideLine, ringOf, spotOf } from '../edit/stretch';
 
 interface Deps { readonly look: ModelView; readonly run: CommandApi['run']; readonly setStyle: (id: Id) => void }
@@ -110,7 +112,8 @@ function viewFrom(tx: Tx, look: ModelView, s: Args, name: string, old?: ViewReco
   if (!isPt(centre) || !(scale > 0) || !(mmPerPixel > 0)) return no('bad-argument', 'A view needs a centre [x, y], and a scale and zoom above 0.');
   if (s.crop && !(Array.isArray(s.crop) && s.crop.length === 4 && s.crop[0] < s.crop[2] && s.crop[1] < s.crop[3])) return no('bad-argument', 'crop is [left, bottom, right, top] in mm.');
   const orbit = s.orbit ?? old?.orbit, crop = s.crop === null ? undefined : s.crop ?? old?.crop;
-  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, mmPerPixel, ...(view !== 'plan' && !section && orbit && { orbit }), ...(crop && { crop }), ...(section && { section }) };
+  const stories3d = s.stories3d ?? old?.stories3d, showAbove = s.showAbove ?? old?.showAbove;
+  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, mmPerPixel, ...(view !== 'plan' && !section && orbit && { orbit }), ...(crop && { crop }), ...(section && { section }), ...(stories3d && { stories3d }), ...(showAbove !== undefined && { showAbove }) };
 }
 /** Puts one record at a place in its list and numbers all of them again. */
 function reorder(tx: Tx, list: readonly (ViewRecord | SheetRecord)[], r: ViewRecord | SheetRecord, to: number): void {
@@ -139,15 +142,136 @@ export function modelBox(look: ModelView, story?: Id, ids?: readonly Id[]): Box 
 }
 const pair = (v: unknown): Pt | Refusal => isPt(v) && v[0] > 0 && v[1] > 0 ? v : no('bad-argument', 'size is [width, height] in mm on paper.');
 
+/** Collects elements and their hosted openings; refuses an opening without its host. */
+function collectWithHoles(look: ModelView, rawIds: readonly Id[]): Id[] | Refusal {
+  const named = new Set(rawIds);
+  for (const id of named) {
+    const el = look.store.element(id);
+    if (el?.shape.base === 'hole' && !named.has(el.shape.host))
+      return no('not-for-this-element', `${nameOf(el)} sits in ${el.shape.host}. Move or copy the host instead.`);
+  }
+  return [...named, ...elementsOf(look.store).filter(e => e.shape.base === 'hole' && named.has(e.shape.host) && !named.has(e.id)).map(e => e.id)];
+}
+
+function storyNameFor(list: readonly StoryRecord[], type: StoryType): string {
+  const base = STORY_DEFAULTS[type].name;
+  const used = new Set(list.map(s => s.name));
+  if (type === STORY_TYPES[0] || type === STORY_TYPES[3]) return freeName(base, [...used]);
+  for (let i = 1; ; i++) { const t = `${base} ${i}`; if (!used.has(t)) return t; }
+}
+
+function storyEdit(tx: Tx, a: Args, look: ModelView): Refusal | void {
+  const list = sortedStories(look.store), ref = a.story ? list.find(s => s.id === a.story) : undefined;
+  const resolveCombo = (v: unknown): Id | undefined | Refusal => {
+    if (v === undefined || v === null || v === '') return undefined;
+    const c = find<LayerComboRecord>(look, 'combo', v);
+    return failed(c) ? c : c.id;
+  };
+  const resolveTraceArg = (v: unknown): Id | 'below' | 'above' | 'off' | undefined | Refusal => {
+    if (v === undefined || v === null || v === '') return undefined;
+    if (v === 'below' || v === 'above' || v === 'off') return v;
+    const s = find<StoryRecord>(look, 'story', v);
+    return failed(s) ? s : s.id;
+  };
+
+  if (a.do === 'addAbove' || a.do === 'addBelow') {
+    const above = a.do === 'addAbove';
+    const anchor = ref ?? (above ? list.at(-1) : list[0]);
+    if (!anchor) return no('not-found', 'There is no story to add beside.');
+    const type: StoryType = a.type ?? (!above && anchor === list[0] ? STORY_TYPES[0]! : STORY_TYPES[1]!);
+    const preset = STORY_DEFAULTS[type];
+    const height = a.height ?? preset.height;
+    if (!(height >= 100 && height <= 30000)) return no('out-of-range', 'height must be from 100 to 30000.');
+    const trace = resolveTraceArg(a.trace);
+    if (trace && typeof trace !== 'string') return trace;
+    const combo = resolveCombo(a.combo) ?? (look.store.get(preset.combo)?.k === 'combo' ? preset.combo : undefined);
+    if (combo && typeof combo !== 'string') return combo;
+    const i = list.indexOf(anchor);
+    const level = above ? anchor.level + anchor.height : anchor === list[0] ? anchor.level - height : anchor.level;
+    const shiftFrom = above ? i + 1 : anchor === list[0] ? list.length : i;
+    for (let k = shiftFrom; k < list.length; k++) put(tx, { ...list[k]!, level: list[k]!.level + height });
+    const next: StoryRecord = {
+      k: 'story', id: tx.newId('s'), name: a.name || storyNameFor(list, type), level, height,
+      ...(type !== STORY_TYPES[1] && { type }),
+      ...(a.cut !== undefined ? { cut: a.cut } : preset.cut !== undefined && type !== STORY_TYPES[1] ? { cut: preset.cut } : {}),
+      ...(trace ? { trace } : preset.trace !== 'below' ? { trace: preset.trace } : {}),
+      ...(combo ? { combo } : {}),
+    };
+    return put(tx, next);
+  }
+
+  if (!ref) return no('bad-argument', 'Name the story to change.');
+
+  if (a.do === 'delete') {
+    if (list.length < 2) return no('in-use', 'A project must keep at least one story.');
+    const els = elementsOf(look.store).filter(e => e.story === ref.id);
+    if (els.length && !a.force) return no('in-use', `${ref.name} has ${els.length} element${els.length === 1 ? '' : 's'}. Confirm to delete them along with the story.`);
+    for (const e of els) tx.remove(e.id);
+    const i = list.indexOf(ref), rest = list.filter(s => s.id !== ref.id);
+    if (ref.level >= 0) for (let k = i + 1; k < list.length; k++) put(tx, { ...list[k]!, level: list[k]!.level - ref.height });
+    const nearest = rest.reduce((best, s) => Math.abs(s.level - ref.level) < Math.abs(best.level - ref.level) ? s : best);
+    for (const v of all<ViewRecord>(look, 'view')) if (v.story === ref.id) put(tx, { ...v, story: nearest.id });
+    return tx.remove(ref.id);
+  }
+
+  const i = list.indexOf(ref);
+  let next: StoryRecord = { ...ref };
+  if (a.name) next = { ...next, name: a.name };
+  if (a.do === 'rename') return put(tx, next);
+
+  if (a.type) {
+    const preset = STORY_DEFAULTS[a.type as StoryType];
+    next = { ...next, type: a.type as StoryType };
+    if (a.cut === undefined) { const { cut: _, ...clean } = next; next = preset.cut !== undefined ? { ...clean, cut: preset.cut } : clean; }
+    if (a.trace === undefined) { const { trace: _, ...clean } = next; next = { ...clean, trace: preset.trace }; }
+    if (a.combo === undefined && look.store.get(preset.combo)?.k === 'combo') next = { ...next, combo: preset.combo };
+  }
+  if (a.cut !== undefined) {
+    if (a.cut < -10000 || a.cut > 30000) return no('out-of-range', 'cut must be from -10000 to 30000.');
+    next = { ...next, cut: a.cut };
+  }
+  if (a.trace !== undefined) {
+    const tr = resolveTraceArg(a.trace);
+    if (tr && typeof tr !== 'string') return tr;
+    const { trace: _, ...clean } = next;
+    next = tr ? { ...clean, trace: tr } : clean;
+  }
+  if (a.combo !== undefined) {
+    const cb = resolveCombo(a.combo);
+    if (cb && typeof cb !== 'string') return cb;
+    const { combo: _, ...clean } = next;
+    next = cb ? { ...clean, combo: cb } : clean;
+  }
+  if (a.height !== undefined) {
+    if (!(a.height >= 100 && a.height <= 30000)) return no('out-of-range', 'height must be from 100 to 30000.');
+    const delta = a.height - ref.height;
+    next = { ...next, height: a.height };
+    if (delta) for (let k = i + 1; k < list.length; k++) put(tx, { ...list[k]!, level: list[k]!.level + delta });
+  }
+  if (a.level !== undefined) {
+    const delta = a.level - ref.level;
+    next = { ...next, level: a.level };
+    if (delta) {
+      const prev = list[i - 1];
+      if (prev && Math.abs(prev.level + prev.height - ref.level) < 1 && prev.height + delta >= 100) put(tx, { ...prev, height: prev.height + delta });
+      for (let k = i + 1; k < list.length; k++) {
+        const cur = list[k]!;
+        put(tx, { ...cur, level: cur.level + delta });
+      }
+    }
+  }
+  put(tx, next);
+}
+
 export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec[] {
   const line = ['path', 'area'] as const;
   const onSheet = (go: (tx: Tx, sheet: SheetRecord, a: Args, look: ModelView) => Refusal | void): Run => (tx, a, look) => { const s = find<SheetRecord>(look, 'sheet', a.sheet); return failed(s) ? s : go(tx, s, a, look); };
   const onView = (go: (tx: Tx, view: ViewRecord, a: Args, look: ModelView) => Refusal | void): Run => (tx, a, look) => { const v = find<ViewRecord>(look, 'view', a.view); return failed(v) ? v : go(tx, v, a, look); };
   const placedIn = (s: SheetRecord, key: unknown) => s.placed.find(p => p.key === key) ?? no('not-found', `Sheet ${s.number} has no placed view ${JSON.stringify(key)}.`);
-  const camera = (name: ViewName) => inWindow('session', `view.${name}`, `centre?:point mmPerPixel?:number story?:story${name === 'plan' ? '' : ' around?:deg up?:deg'}`, (a, app) => {
+  const camera = (name: ViewName) => inWindow('session', `view.${name}`, `centre?:point mmPerPixel?:number story?:story${name === 'plan' ? '' : ' around?:deg up?:deg stories3d?:choice=all|up-to'}`, (a, app) => {
     const v = app.view.value, turn = name === '3d' ? 'turn3d' : 'turnIso';
     app.setStage({ at: 'model' });
-    app.setView({ name, ...(a.centre && { centre: a.centre }), ...(a.mmPerPixel > 0 && { mmPerPixel: a.mmPerPixel }), ...(a.story && { story: a.story }),
+    app.setView({ name, ...(a.centre && { centre: a.centre }), ...(a.mmPerPixel > 0 && { mmPerPixel: a.mmPerPixel }), ...(a.story && { story: a.story }), ...(a.stories3d && { stories3d: a.stories3d }),
       ...((a.around !== undefined || a.up !== undefined) && { [turn]: { around: a.around ?? v[turn].around, up: Math.min(90, Math.max(1, a.up ?? v[turn].up)) } }) });
   });
 
@@ -222,6 +346,35 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       }
     }),
     model('edit.delete', 'els:elements', (tx, a) => { for (const id of idsOf(a.els)) tx.remove(id); }),
+    model('story.edit', `do:choice=addAbove|addBelow|edit|rename|delete story?:story name?:text type?:choice=${STORY_TYPES.join('|')} height?:mm level?:mm cut?:mm trace?:text combo?:text force?:yes-no`, storyEdit),
+    model('edit.moveToStory', 'els:elements story:story', (tx, a, look) => {
+      const ids = collectWithHoles(look, idsOf(a.els));
+      if (!Array.isArray(ids)) return ids;
+      for (const id of ids) tx.patch(id, { story: a.story });
+    }),
+    model('edit.copyToStories', 'els:elements stories:object', (tx, a, look) => {
+      const raw = Array.isArray(a.stories) ? a.stories : [a.stories];
+      const targets: Id[] = [];
+      for (const item of raw) {
+        const s = find<StoryRecord>(look, 'story', item);
+        if (failed(s)) return s;
+        if (!targets.includes(s.id)) targets.push(s.id);
+      }
+      if (!targets.length) return no('bad-argument', 'Choose at least one story to copy to.');
+      const ids = collectWithHoles(look, idsOf(a.els));
+      if (!Array.isArray(ids)) return ids;
+      const els = ids.map(id => tx.element(id)!);
+      for (const storyId of targets) {
+        const map = new Map<Id, Id>(els.map(e => [e.id, newIdFor(tx, e, look.modules)]));
+        const to = (id: Id) => map.get(id) ?? id, groupOf = copier(tx);
+        for (const el of els) {
+          const { label, group: old, ...rest } = el, group = groupOf(old), set = { ...el.set, ...renameInSet(el, look.modules, to) };
+          const shape = el.shape.base === 'hole' ? { ...el.shape, host: to(el.shape.host) } : el.shape;
+          const links = el.links ? Object.fromEntries(Object.entries(el.links).map(([n, r]): [string, PartRef] => [n, { ...r, el: to(r.el) }])) : undefined;
+          tx.add({ ...rest, id: to(el.id), story: storyId, ...(el.shape.base === 'hole' && label !== undefined && { label }), ...(group && { group }), shape, set, ...(links && { links }) });
+        }
+      }
+    }),
     model('group.make', 'els:elements', (tx, a, look) => make(tx, look.store, idsOf(a.els))),
     model('group.release', 'els:elements', (tx, a, look) => release(tx, look.store, idsOf(a.els))),
 
@@ -397,10 +550,24 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       if (failed(v)) return v;
       if (v.section && !base.store.element(v.section)) return no('not-found', `The section or elevation that ${v.name} shows was deleted. Undo that, or delete this view.`);
       app.setStage({ at: 'model' });
-      app.setView({ name: v.view, story: v.story, section: v.section, scale: v.scale, centre: v.centre, mmPerPixel: v.mmPerPixel, ...(v.orbit && { [v.view === '3d' ? 'turn3d' : 'turnIso']: v.orbit }) });
+      app.setView({ name: v.view, story: v.story, section: v.section, scale: v.scale, centre: v.centre, mmPerPixel: v.mmPerPixel, ...(v.orbit && { [v.view === '3d' ? 'turn3d' : 'turnIso']: v.orbit }), ...(v.stories3d && { stories3d: v.stories3d }), ...(v.showAbove !== undefined && { showAbove: v.showAbove }) });
       setStyle(v.style);
       const r = base.store.get(v.combo) ? run([{ cmd: 'layer.combination', args: { do: 'apply', name: v.combo } }], { by: 'user', title: `Layers of ${v.name}` }) : null;
       return r && !r.ok ? r : undefined;
+    }),
+    inWindow('session', 'view.story', 'story?:story trace?:text traceOn?:yes-no showAbove?:yes-no stories3d?:choice=all|up-to', (a, app) => {
+      let traceStory: Id | 'below' | 'above' | 'off' | undefined;
+      if (a.trace !== undefined) {
+        if (a.trace === 'below' || a.trace === 'above' || a.trace === 'off') traceStory = a.trace;
+        else { const s = find<StoryRecord>(base, 'story', a.trace); if (failed(s)) return s; traceStory = s.id; }
+      }
+      app.setView({
+        ...(a.story && { story: a.story }),
+        ...(traceStory !== undefined && { traceStory }),
+        ...(a.traceOn !== undefined && { traceOn: a.traceOn }),
+        ...(a.showAbove !== undefined && { showAbove: a.showAbove }),
+        ...(a.stories3d && { stories3d: a.stories3d }),
+      });
     }),
     inWindow('session', 'view.style', 'style:text', a => setStyle(a.style)),
     // to: 'all', 'selection', elements, or a box [left, bottom, right, top].
@@ -430,7 +597,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
     inWindow('session', 'select.box', 'box:object touch:yes-no kind?:text how?:choice=replace|add|toggle', (a, app) => {
       const b = a.box;
       if (!Array.isArray(b) || b.length !== 4 || !b.every(Number.isFinite)) return no('bad-argument', 'box is [left, bottom, right, top] in mm.');
-      const ids = hit.box([Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])], a.touch, base);
+      const ids = hit.box([Math.min(b[0], b[2]), Math.min(b[1], b[3]), Math.max(b[0], b[2]), Math.max(b[1], b[3])], a.touch, { ...base, story: app.view.value.story });
       app.select(ids.filter(id => !a.kind || base.store.element(id)?.k === a.kind), a.how ?? 'replace');
     }),
     inWindow('session', 'select.find', 'where:object how?:choice=replace|add|toggle', (a, app) => { const r = where.elements(a.where, base); return r.ok ? app.select(idsOf(r.value), a.how ?? 'replace') : no(r.why, r.say); }),
