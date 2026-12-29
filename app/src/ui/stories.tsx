@@ -1,7 +1,7 @@
 /** Reusable storey list and settings component. Designed to live in the bottom dock now and move straight into the right navigator (T8). */
 import { batch, signal } from '@preact/signals';
 import type { Id, Mm, StoryRecord, StoryType } from '../contracts';
-import { sortedStories, storyTypeOf } from '../core/stories';
+import { sortedStories, storyComboOf, storyTypeOf } from '../core/stories';
 import { STORY_DEFAULTS, STORY_TYPES } from '../library/start';
 import { Field, Num, Option, Pick, Row } from './fields';
 import { Icon } from './icons';
@@ -26,7 +26,9 @@ export function goToStory(id: Id) {
       section: undefined,
       story: id,
     });
-    if (next.combo && next.combo !== prev?.combo && app.store.get(next.combo)) applyCombo(next.combo);
+    const prevCombo = prev ? storyComboOf(prev, app.store) : undefined;
+    const nextCombo = storyComboOf(next, app.store);
+    if (nextCombo && nextCombo !== prevCombo) applyCombo(nextCombo);
   });
 }
 
@@ -61,7 +63,7 @@ export function StorySettings({ story }: { story: StoryRecord }) {
     <Row label="Height"><Num label="Height" value={story.height} min={100} max={30000} set={(v) => edit({ height: v })} /></Row>
     {preset.mode !== 'top' && <Row label="Cut"><Num label="Cut height" value={story.cut ?? preset.cut ?? 1100} min={-10000} max={30000} set={(v) => edit({ cut: v })} /></Row>}
     <Row label="Trace"><Pick label="Trace story" value={story.trace ?? preset.trace} list={traceList} set={(v) => edit({ trace: v })} /></Row>
-    <Row label="Layers"><Pick label="Usual layers" value={story.combo ?? null} list={combos.value.map((c) => ({ v: c.id, name: c.name }))} set={(v) => edit({ combo: v })} /></Row>
+    <Row label="Layers"><Pick label="Usual layers" value={storyComboOf(story, app.store) ?? null} list={combos.value.map((c) => ({ v: c.id, name: c.name }))} set={(v) => edit({ combo: v })} /></Row>
     <div>
       <button class="act g2" onClick={() => run(call('story.edit', { do: 'addAbove', story: story.id }))}>Add above</button>
       <button class="act g2" onClick={() => run(call('story.edit', { do: 'addBelow', story: story.id }))}>Add below</button>

@@ -94,6 +94,15 @@ export function createCanvas(app: App): Canvas {
   let base: HTMLCanvasElement, live: HTMLCanvasElement, bc: CanvasRenderingContext2D, lc: CanvasRenderingContext2D;
   let dpr = 1, frame = 0, hovered: Id | null = null, held: Grip | null = null;
   let entries = new Map<Id, Entry>(), traceEntries: Entry[] = [], extraEntries: Entry[] = [];
+  let styleRev = 0;
+  const entryCache = new WeakMap<Derived['plans'], { readonly rev: number; readonly entry: Entry }>();
+  const cachedEntry = (id: Id, plans: Derived['plans'], l: Look): Entry => {
+    const hit = entryCache.get(plans);
+    if (hit && hit.rev === styleRev) return hit.entry;
+    const e = entry(id, plans, l);
+    entryCache.set(plans, { rev: styleRev, entry: e });
+    return e;
+  };
   /** The picture of the section on screen, and what it shows of the elements that were pointed at. */
   let picture: { readonly of: Picture; readonly entry: Entry; readonly parts: Map<Id, Entry> } | null = null;
   /** What the next frame has to do. */
@@ -135,14 +144,14 @@ export function createCanvas(app: App): Canvas {
         if (!d) continue;
         const old = entries.get(r.id);
         if (old && old.plans === d.plans && !restyle) { next.set(r.id, old); continue; }
-        const e = entry(r.id, d.plans, l);
+        const e = cachedEntry(r.id, d.plans, l);
         next.set(r.id, e);
         if (old) areas.push(old.box);
         areas.push(e.box);
       } else if (inPlan) {
         if (traceId && r.story === traceId) {
           const d = app.derive.of(r.id);
-          if (d) nextTrace.push(entry(r.id, d.plans, l));
+          if (d) nextTrace.push(cachedEntry(r.id, d.plans, l));
         }
         if (app.derive.planOn) {
           const items = app.derive.planOn(r.id, story);
@@ -481,20 +490,22 @@ export function createCanvas(app: App): Canvas {
   let scale = 0, story = '', section: Id | undefined, name = '', style: DrawStyle | null = null, traceOn: boolean | undefined, traceStory: ViewState['traceStory'], showAbove: boolean | undefined;
   function listen(): void {
     session.view.subscribe(v => {
-      if (v.scale !== scale || v.story !== story || v.section !== section || v.name !== name || v.traceOn !== traceOn || v.traceStory !== traceStory || v.showAbove !== showAbove) { restyle = true; dirty = 'all'; }
+      if (v.scale !== scale) { styleRev++; restyle = true; dirty = 'all'; }
+      else if (v.story !== story || v.section !== section || v.name !== name || v.traceOn !== traceOn || v.traceStory !== traceStory || v.showAbove !== showAbove) { dirty = 'all'; }
       if (v.name !== name || v.section !== section || v.story !== story) liveDue = true;
       scale = v.scale; story = v.story; section = v.section; name = v.name; traceOn = v.traceOn; traceStory = v.traceStory; showAbove = v.showAbove;
       ask();
     });
     session.stage.subscribe(() => { drawn = null; all(); });
     app.sections.ready.subscribe(() => { model = true; all(); });
-    app.style.subscribe(s => { if (s !== style) { style = s; restyle = true; all(); } });
+    app.style.subscribe(s => { if (s !== style) { style = s; styleRev++; restyle = true; all(); } });
     app.store.onCommit(c => {
       model = true;
       // A material, hatch, layer or story can change paths of elements that did not change themselves.
       for (const { before, after } of c.changes.values()) {
         const k = (after ?? before)!.k;
-        if (k === 'material' || k === 'hatch' || k === 'layer' || k === 'story') restyle = true;
+        if (k === 'material' || k === 'hatch') { styleRev++; restyle = true; }
+        else if (k === 'layer' || k === 'story') restyle = true;
       }
       liveDue = true;
       ask();

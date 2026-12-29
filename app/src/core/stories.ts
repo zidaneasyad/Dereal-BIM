@@ -22,7 +22,14 @@ export function storyBelow(store: Pick<Store, 'project'>, id: Id): StoryRecord |
 
 export function cutOfStory(s: StoryRecord): Cut {
   const preset = STORY_DEFAULTS[storyTypeOf(s)];
+  if (preset.mode === 'top') return { z: s.level + s.height, mode: 'top' };
   return { z: s.level + (s.cut ?? preset.cut ?? s.height), mode: preset.mode };
+}
+
+export function storyComboOf(s: StoryRecord, store: Pick<Store, 'project'>): Id | undefined {
+  if (s.combo && store.project.records.get(s.combo)?.k === 'combo') return s.combo;
+  const d = STORY_DEFAULTS[storyTypeOf(s)].combo;
+  return store.project.records.get(d)?.k === 'combo' ? d : undefined;
 }
 
 export function resolveTrace(store: Pick<Store, 'project'>, storyId: Id, override?: Id | 'below' | 'above' | 'off'): Id | null {

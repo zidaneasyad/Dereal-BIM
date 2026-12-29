@@ -184,7 +184,7 @@ function storyEdit(tx: Tx, a: Args, look: ModelView): Refusal | void {
     if (!(height >= 100 && height <= 30000)) return no('out-of-range', 'height must be from 100 to 30000.');
     const trace = resolveTraceArg(a.trace);
     if (trace && typeof trace !== 'string') return trace;
-    const combo = resolveCombo(a.combo) ?? (look.store.get(preset.combo)?.k === 'combo' ? preset.combo : undefined);
+    const combo = resolveCombo(a.combo);
     if (combo && typeof combo !== 'string') return combo;
     const i = list.indexOf(anchor);
     const level = above ? anchor.level + anchor.height : anchor === list[0] ? anchor.level - height : anchor.level;
@@ -193,9 +193,9 @@ function storyEdit(tx: Tx, a: Args, look: ModelView): Refusal | void {
     const next: StoryRecord = {
       k: 'story', id: tx.newId('s'), name: a.name || storyNameFor(list, type), level, height,
       ...(type !== STORY_TYPES[1] && { type }),
-      ...(a.cut !== undefined ? { cut: a.cut } : preset.cut !== undefined && type !== STORY_TYPES[1] ? { cut: preset.cut } : {}),
-      ...(trace ? { trace } : preset.trace !== 'below' ? { trace: preset.trace } : {}),
-      ...(combo ? { combo } : {}),
+      ...(a.cut !== undefined && a.cut !== null && { cut: a.cut }),
+      ...(trace && { trace }),
+      ...(combo && { combo }),
     };
     return put(tx, next);
   }
@@ -219,14 +219,9 @@ function storyEdit(tx: Tx, a: Args, look: ModelView): Refusal | void {
   if (a.name) next = { ...next, name: a.name };
   if (a.do === 'rename') return put(tx, next);
 
-  if (a.type) {
-    const preset = STORY_DEFAULTS[a.type as StoryType];
-    next = { ...next, type: a.type as StoryType };
-    if (a.cut === undefined) { const { cut: _, ...clean } = next; next = preset.cut !== undefined ? { ...clean, cut: preset.cut } : clean; }
-    if (a.trace === undefined) { const { trace: _, ...clean } = next; next = { ...clean, trace: preset.trace }; }
-    if (a.combo === undefined && look.store.get(preset.combo)?.k === 'combo') next = { ...next, combo: preset.combo };
-  }
-  if (a.cut !== undefined) {
+  if (a.type) next = { ...next, type: a.type as StoryType };
+  if (a.cut === null) { const { cut: _, ...clean } = next; next = clean; }
+  else if (a.cut !== undefined) {
     if (a.cut < -10000 || a.cut > 30000) return no('out-of-range', 'cut must be from -10000 to 30000.');
     next = { ...next, cut: a.cut };
   }
