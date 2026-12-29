@@ -9,6 +9,8 @@ import { Field, Num, Option, Pick, Row, Seg, Switch } from './fields';
 import { app, call, labelOf, onSheet, parseDeg, rev, run, say, sheets, views } from './state';
 import './sheet.css';
 
+export { createSheetCanvas } from '../sheet/canvas';
+
 /** Like a field, but it can be emptied. */
 function Words({ label, value, set }: { label: string; value: string; set(v: string): void }) {
   return <Row label={label}><input key={value} class="fld g2" aria-label={label} defaultValue={value} spellcheck={false} autocomplete="off"

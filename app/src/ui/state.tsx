@@ -25,6 +25,14 @@ export interface Menu {
 }
 export const menu = signal<Menu | null>(null);
 export const gear = signal(false);
+/** The page of the library that is open, after the pages that led to it. It shares the seat of the settings, so everything that closes those closes it. */
+export type Page = 'composites' | 'materials' | Id;
+export const pages = signal<readonly Page[]>([]);
+export const inLibrary = computed(() => gear.value && pages.value.length > 0);
+export const openLibrary = (page: Page) => batch(() => { menu.value = null; pages.value = [page]; gear.value = true; });
+/** Leaves the seat to the settings. */
+export const closeLibrary = () => { pages.value = []; };
+effect(() => { if (!gear.value) pages.value = []; });
 /** The one line that says why something didn't happen. */
 export const say = signal('');
 export const size = signal<readonly [w: number, h: number]>([innerWidth, innerHeight]);

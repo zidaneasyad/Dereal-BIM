@@ -1,4 +1,3 @@
-import { openLibrary } from './library';
 import type { TargetedMouseEvent } from 'preact';
 import { computed, signal } from '@preact/signals';
 import type { Orbit, SaveState, ViewName, StoredFile } from '../contracts';
@@ -6,7 +5,7 @@ import { outer, units } from '../core/group';
 import { Field, Option } from './fields';
 import { Icon } from './icons';
 import { LayerList, ScaleList, StyleList, ViewMap, placeName, resetMap, styleName } from './lists';
-import { app, call, combo, fold, has, isOpen, inPlan, leave, live, menu, modelView, onSheet, openView, redoable, rev, run, say, scale, selected, session, setting, size, step, toggleMenu, toolId, undoable, viewName } from './state';
+import { app, call, combo, fold, has, isOpen, inPlan, leave, live, menu, modelView, onSheet, openLibrary, openView, redoable, rev, run, say, scale, selected, session, setting, size, step, toggleMenu, toolId, undoable, viewName } from './state';
 import { dockSlots, itemOf, lastShown, remove, stop, toggle, regroup, usable, use, type Item } from './tools';
 
 // ───────────── sizes, so that nothing has to be measured

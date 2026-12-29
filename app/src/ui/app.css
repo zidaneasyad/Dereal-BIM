@@ -156,6 +156,7 @@ input.bad{color:var(--warn);background:var(--warn-soft)}
 .act.main{background:var(--accent);color:var(--on-accent);box-shadow:none}.act.main:hover{background:var(--accent-press)}
 
 /* composite picker */
+.menu .foot{position:sticky;bottom:-5px;margin:5px -5px -5px;padding:5px;background:var(--surface);border-top:1px solid var(--divider)}
 .cmp{display:block;width:100%;padding:9px 10px;border-radius:var(--r-control)}
 .cmp:hover{background:var(--hover)}.cmp.on{background:var(--accent-soft)}
 .cmp svg{display:block;width:100%}

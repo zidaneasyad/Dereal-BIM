@@ -6,7 +6,6 @@ import { region } from '../core/geo/region';
 import { CompositeField } from './composite';
 import { Field, Num, Pick, Row, Seg, Switch, type Choice } from './fields';
 import { Icon } from './icons';
-import { SheetPanel } from './sheet';
 import { app, call, group, has, human, labelOf, layers, live, onSheet, palette, parseDeg, rev, run, selected, session, show, showDeg, storyId, toolId } from './state';
 import { iconOfKind, itemOf, nameOfKind, pickSettings, use } from './tools';
 
@@ -234,7 +233,6 @@ function Body({ t }: { t: Target }) {
 
 /** Settings of the running tool or of the selection. Never listens to the mouse or the view. */
 export function ElementPanel() {
-  if (onSheet.value) return <SheetPanel />;
   const t = target.value, item = itemOf(toolId.value), many = selected.value.length;
   const title = group.value ? `Group, ${many} ${kinds.value.length > 1 ? 'elements' : `${nameOfKind(kinds.value[0]!).toLowerCase()}s`}` : `${many} selected`;
   if (!t) return many ? <header><h1>{title}</h1></header> : null;

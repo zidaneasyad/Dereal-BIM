@@ -1,16 +1,15 @@
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Box, Derived, Grip, Id, LayerRecord, MaterialRecord, ModelView, Pt, SceneApi, SceneLook, TrackerField, ViewState } from '../contracts';
-import { modelBox } from '../core/command/list';
+import { modelBox, paperSize } from '../core/command/list';
 import { band } from '../core/geo/band';
 import { region } from '../core/geo/region';
 import { outer } from '../core/group';
 import { num } from '../core/num';
 import { gripAt } from '../core/tool/grip';
 import { createCanvas, type Canvas } from '../draw/canvas';
-import { createSheetCanvas } from '../sheet/canvas';
-import { paperSize } from '../sheet/paper';
 import { bands, sizes } from './docks';
+import { library, settings, sheet } from './later';
 import { begin, clearWay, extras, under } from './palette';
 import { panelShown } from './panel';
 import { app, boxFrom, gear, human, inPlan, layers, leave, live, onSheet, rev, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
@@ -85,7 +84,7 @@ export function fit() {
 
 // ───────────── the drawing and 3D
 
-let canvas: Canvas | null = null, sheetCanvas: ReturnType<typeof createSheetCanvas> | null = null;
+let canvas: Canvas | null = null, sheetCanvas: ReturnType<typeof import('./sheet').createSheetCanvas> | null = null;
 
 /** The 3D part, once it is there. */
 let space: typeof import('./space') | null = null, loading: Promise<void> | null = null;
@@ -255,11 +254,10 @@ export function Stage() {
     stage = box.current!;
     canvas = createCanvas(app);
     canvas.attach(base.current!, top.current!);
-    sheetCanvas = createSheetCanvas(app, base.current!, top.current!);
     fit();
     box.current!.addEventListener('wheel', wheel, { passive: false });
-    // 3D is fetched after the plan has painted, so the first switch is quick.
-    const soon = () => { load3d(solid.current!, top.current!); };
+    // 3D, the settings, layouts and the library are fetched after the plan has painted, so the first switch is quick.
+    const soon = () => { load3d(solid.current!, top.current!).then(settings.fetch).then(sheet.fetch).then(library.fetch); };
     requestAnimationFrame(() => setTimeout(() => ('requestIdleCallback' in window ? requestIdleCallback(soon, { timeout: 4000 }) : soon()), 200));
     effect(() => { if (viewName.value !== 'plan') load3d(solid.current!, top.current!); });
     // Shift alone, with the mouse at rest, already shows what the next movement does.
@@ -268,6 +266,7 @@ export function Stage() {
     effect(() => { live(session.view).value; if (toolId.value && !onSheet.value && mouse.over && !held) untracked(() => follow(false)); });
     // When an action ends, or the selection changes, the resting mouse shows what the next click does.
     effect(() => { toolId.value; live(session.selection).value; live(session.suspended).value; rev.value; untracked(() => hover(false)); });
+    effect(() => { if (onSheet.value && sheet.value) untracked(() => { sheetCanvas ??= sheet.value!.createSheetCanvas(app, base.current!, top.current!); }); });
     // A layout opens fitted.
     effect(() => { if (onSheet.value) queueMicrotask(fit); });
   }, []);
