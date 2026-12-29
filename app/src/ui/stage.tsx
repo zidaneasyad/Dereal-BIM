@@ -172,9 +172,10 @@ function choose(hit: HitResult | undefined, shift: boolean, at: Pt | null) {
   if (shift) { if (hit) session.select([hit.id], 'toggle'); palette.value = null; return; }
   if (!now.length) { if (hit) session.select([hit.id], 'replace'); return; }
   // While something is selected everything else is locked: a click beside it only lets go.
-  if (!hit || !now.includes(hit.id)) return session.select([], 'replace');
+  // With groups suspended I go from one member to the next, so that click selects.
+  if (!hit || !now.includes(hit.id)) return session.select(hit && session.suspended.value ? [hit.id] : [], 'replace');
   session.point(hit.id);
-  if (!at || (now.length > 1 && !group.value)) return;
+  if (!at) return;
   if (hit.what === 'handle') {
     const t = tools(() => true).find((x) => x.item.id === 'edit.stretch');
     if (t) {
@@ -242,7 +243,7 @@ function press(e: PointerEvent) {
   }
   const now = session.selection.value;
   if (e.altKey) { const h = hits(p)[0]; if (h) (e.ctrlKey ? applyTo : pickUp)(h.id); return; }
-  const h = hits(p, now.length && !e.shiftKey ? now : 'all')[0];
+  const h = (now.length && !e.shiftKey && hits(p, now)[0]) || (!now.length || e.shiftKey || session.suspended.value ? hits(p)[0] : undefined);
   if (!h && (!now.length || e.shiftKey)) { boxFrom.value = p; return; }
   choose(h, e.shiftKey, p);
 }
