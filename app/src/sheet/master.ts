@@ -253,6 +253,8 @@ function makeAsk(project: Project): Ask {
     around: () => [],
     linkedBy: () => [],
     data: () => null,
+    storyOf: () => null,
+    viewOf: () => null,
     part: () => null,
     clearRun: () => null,
     holes: () => [],

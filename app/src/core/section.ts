@@ -5,6 +5,8 @@
  */
 import type { Box, DeriveApi, ElementRecord, Id, MaterialRecord, Mm, ModuleHost, Piece, PlanItem, Pt, Region, Solid, Store, StoryRecord, Vec } from '../contracts';
 import type { Looks } from '../abilities/looks';
+import type { Room } from '../abilities/room';
+import { formatCeiling, formatElev, sectionLevelSign } from '../draw/level-sign';
 import { combine } from './geo/combine';
 import { boxOf, region } from './geo/region';
 import { looksOf } from './looks';
@@ -22,6 +24,7 @@ export interface CutKind<S> {
 }
 const kinds = new Map(Object.values(import.meta.glob<CutKind<Solid>>('./cut/*.ts', { eager: true, import: 'default' })).map(k => [k.solid, k]));
 
+export interface RoomLabelHit { readonly id: Id; readonly at: Pt; readonly box: Box; readonly moved: boolean }
 export interface Picture {
   readonly items: readonly PlanItem[];
   /** Around the building, without the level marks. */
@@ -32,6 +35,7 @@ export interface Picture {
   at(p: Pt): Id | null;
   readonly points: readonly Pt[];
   readonly lines: readonly Piece[];
+  readonly roomLabels?: readonly RoomLabelHit[];
 }
 
 interface V { readonly x: number; readonly y: number; readonly d: number; readonly ink: 0 | 1 | 2 } // ink: of the edge that leaves this corner; 2 = soft
@@ -163,9 +167,93 @@ interface Cut { readonly id: Id; readonly mat: Id; readonly r: Region; readonly 
 const views = new WeakMap<readonly Solid[], { readonly from: string; readonly raw: readonly Cut[]; readonly faces: readonly Face[] }>();
 
 export interface Part { readonly id: Id; readonly solids: readonly Solid[] }
-export interface Around { readonly priority: (mat: Id) => number; readonly stories: readonly Pick<StoryRecord, 'name' | 'level'>[]; readonly ground: Mm }
+export interface RoomInput { readonly id: Id; readonly room: Room }
+export interface Around {
+  readonly priority: (mat: Id) => number;
+  readonly stories: readonly Pick<StoryRecord, 'name' | 'level'>[];
+  readonly ground: Mm;
+  readonly rooms?: readonly RoomInput[];
+  readonly roomLabelAt?: { readonly [id: Id]: Pt };
+  readonly showRoomLabels?: boolean;
+}
 
-export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Looks, 'line' | 'depth' | 'cropped'>, { priority, stories, ground }: Around): Picture {
+/** Room labels in a section/interior elevation: only where the line cuts the room, no outline, no area. */
+function placeRoomLabels(
+  line: Looks['line'], lo: number, hi: number,
+  done: readonly { readonly r: Region; readonly box: Box }[],
+  rooms: readonly RoomInput[],
+  labelAt: { readonly [id: Id]: Pt },
+): { readonly items: PlanItem[]; readonly hits: RoomLabelHit[] } {
+  const [ax, ay] = line.a, L = Math.hypot(line.b[0] - ax, line.b[1] - ay) || 1, ux = (line.b[0] - ax) / L, uy = (line.b[1] - ay) / L;
+  const items: PlanItem[] = [], hits: RoomLabelHit[] = [];
+  for (const { id, room } of rooms) {
+    const show = room.secShow;
+    if (!show || (!show.name && !show.floor && !show.ceiling && !show.clear)) continue;
+    const xs: number[] = [];
+    for (const loop of room.region) for (const p of loop) {
+      const da = (p.a[1] - ay) * ux - (p.a[0] - ax) * uy, db = (p.b[1] - ay) * ux - (p.b[0] - ax) * uy;
+      if ((da > 0) !== (db > 0)) {
+        const t = da / (da - db);
+        const ix = p.a[0] + (p.b[0] - p.a[0]) * t, iy = p.a[1] + (p.b[1] - p.a[1]) * t;
+        xs.push((ix - ax) * ux + (iy - ay) * uy);
+      }
+    }
+    xs.sort((a, b) => a - b);
+    // Pair into inside intervals, clip to [lo, hi], merge tiny gaps, drop slivers < 200 mm.
+    const raw: [number, number][] = [];
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const a = Math.max(lo, xs[i]!), b = Math.min(hi, xs[i + 1]!);
+      if (b - a < 200) continue;
+      const last = raw.at(-1);
+      if (last && a - last[1] < 150) last[1] = b; else raw.push([a, b]);
+    }
+    if (!raw.length) continue;
+    const floor = room.floor, ceilLow = room.ceiling ? room.ceiling[0] : floor + room.height, ceilHi = room.ceiling ? room.ceiling[1] : ceilLow;
+    const yEye = floor + Math.min(1550, Math.max(400, (ceilLow - floor) * 0.55));
+    const movedPos = labelAt[id];
+    const emitAt = (pos: Pt, W: number, moved: boolean) => {
+      const sz = show.textSize;
+      // Narrow room fallback: full name -> smaller step -> number -> nothing.
+      const fits = (t: string, s: number) => t.length * s * 0.58 * 50 <= W;
+      let labelText = '', labelSize = sz;
+      if (show.name && room.name) {
+        if (moved || fits(room.name, sz)) labelText = room.name;
+        else if (fits(room.name, Math.max(1.6, sz * 0.75))) { labelText = room.name; labelSize = Math.max(1.6, sz * 0.75); }
+        else if (room.number && fits(room.number, sz)) labelText = room.number;
+      }
+      if (labelText) items.push({ t: 'text', at: pos, text: labelText, size: labelSize, angle: 0, align: 'centre', paper: pos, bold: true });
+      if (show.clear && room.ceiling) {
+        const ch = formatCeiling([ceilLow, ceilHi], floor, 'ch');
+        items.push({ t: 'text', at: [pos[0], pos[1] - labelSize * 1.45], text: ch, size: Math.max(1.8, sz * 0.85), angle: 0, align: 'centre', paper: pos });
+      }
+      if (show.floor) {
+        const fo: Pt = [pos[0], moved ? pos[1] - 350 : floor], fsz = Math.max(1.8, sz * 0.85);
+        items.push(...sectionLevelSign(fo, false, fsz), { t: 'text', at: [fo[0] + fsz * 0.9, fo[1] + fsz * 0.35], text: formatElev(floor), size: fsz, angle: 0, align: 'left', paper: fo });
+      }
+      if (show.ceiling && room.ceiling) {
+        const co: Pt = [pos[0], moved ? pos[1] + 350 : ceilLow], csz = Math.max(1.8, sz * 0.85);
+        items.push(...sectionLevelSign(co, true, csz), { t: 'text', at: [co[0] + csz * 0.9, co[1] - csz * 0.9], text: formatCeiling([ceilLow, ceilHi], floor, show.ceilingFmt), size: csz, angle: 0, align: 'left', paper: co });
+      }
+      hits.push({ id, at: pos, box: [pos[0] - 600, pos[1] - 400, pos[0] + 600, pos[1] + 400], moved });
+    };
+    if (movedPos) { emitAt(movedPos, Infinity, true); continue; }
+    for (const [a, b] of raw) {
+      // Subtract cut solids overlapping [floor + 300, ceilLow - 300] so labels stay clear of cut walls/columns/stairs.
+      let clear: [number, number][] = [[a, b]];
+      for (const d of done) {
+        if (d.box[3] <= floor + 300 || d.box[1] >= ceilLow - 300) continue;
+        const x0 = d.box[0] - 100, x1 = d.box[2] + 100;
+        clear = clear.flatMap(([s, t]): [number, number][] => x1 <= s || x0 >= t ? [[s, t]] : [...(x0 > s ? [[s, x0] as [number, number]] : []), ...(x1 < t ? [[x1, t] as [number, number]] : [])]);
+      }
+      const best = clear.sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]))[0] ?? [a, b];
+      if (best[1] - best[0] < 150) continue;
+      emitAt([(best[0] + best[1]) / 2, yEye], best[1] - best[0], false);
+    }
+  }
+  return { items, hits };
+}
+
+export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Looks, 'line' | 'depth' | 'cropped'>, { priority, stories, ground, rooms, roomLabelAt, showRoomLabels }: Around): Picture {
   const [ax, ay] = line.a, L = Math.hypot(line.b[0] - ax, line.b[1] - ay) || 1, ux = (line.b[0] - ax) / L, uy = (line.b[1] - ay) / L, u: Vec = [ux, uy];
   const [lo, hi] = cropped ? [0, L] : [-1e7, 1e7];
   const strong = (mat: Id) => priority(mat) >= STRONG;
@@ -291,14 +379,24 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   }
   items.push({ t: 'line', pen: 'cut', pieces: rest(soil).map(([a, b]) => straight([from + (to - from) * a, ground], [from + (to - from) * b, ground])) });
   // Level marks in paper mm: a line, a triangle that stands on it, the height above and the name below.
+  let hasZero = false;
   for (const s of stories) {
+    if (Math.abs(s.level) < 1) hasZero = true;
     const o: Pt = [from, s.level], p = (dx: number, dy: number): Pt => [o[0] + dx, o[1] + dy];
+    points.push(o);
+    lines.push(straight([from - 1500, s.level], [from, s.level]));
     items.push({ t: 'line', pen: 'reference', paper: o, pieces: [straight(p(-24, 0), p(-1, 0))] }, { t: 'line', pen: 'edge', paper: o, pieces: loopOf([p(-20, 0), p(-18.5, 2.4), p(-21.5, 2.4)]) },
       { t: 'text', paper: o, at: p(-17, 0.9), text: metres(s.level), size: 2.5, angle: 0, align: 'left' }, { t: 'text', paper: o, at: p(-17, -2.9), text: s.name, size: 2, angle: 0, align: 'left' });
   }
+  if (!hasZero) {
+    points.push([from, 0]);
+    lines.push(straight([from - 1500, 0], [from, 0]));
+  }
+  const rl = showRoomLabels !== false && rooms?.length ? placeRoomLabels(line, lo, hi, done, rooms, roomLabelAt ?? {}) : null;
+  if (rl) items.push(...rl.items);
 
   return {
-    items, box, points, lines,
+    items, box, points, lines, ...(rl && { roomLabels: rl.hits }),
     of: id => [...raw.filter(c => c.id === id).map((c): PlanItem => ({ t: 'fill', region: c.r, fill: 'cut', mat: c.mat })), ...(seen.has(id) ? [{ t: 'line', pieces: seen.get(id)!, pen: 'edge' } as const] : [])],
     at([x, y]) {
       let best: { id: Id; size: number } | null = null;
@@ -315,27 +413,41 @@ const metres = (v: Mm) => `${Math.abs(v) < 5 ? '\u00b1' : v > 0 ? '+' : '\u2212'
 
 // ───────────── from the model
 
-const known = new WeakMap<DeriveApi, Map<Id, { rev: number; readonly input: readonly unknown[]; readonly picture: Picture }>>();
+const known = new WeakMap<DeriveApi, Map<Id, { rev: number; readonly key: string; readonly input: readonly unknown[]; readonly picture: Picture }>>();
 /** The picture as the model is now. Worked out again only when something in it changed. */
-export function pictureOf(store: Store, derive: DeriveApi, host: ModuleHost, id: Id): Picture | null {
+export function pictureOf(store: Store, derive: DeriveApi, host: ModuleHost, id: Id, opts?: { readonly roomLabels?: boolean; readonly labelAt?: { readonly [id: Id]: Pt } }): Picture | null {
   const looks = looksOf(store, host, id);
   if (!looks) return null;
+  const secEl = store.element(id);
+  const showRoomLabels = opts?.roomLabels ?? (secEl?.set?.roomLabels !== false);
+  const roomLabelAt = opts?.labelAt ?? ((secEl?.set?.labelAt as { readonly [id: Id]: Pt } | undefined) ?? {});
+  const key = `${showRoomLabels ? 1 : 0}:${JSON.stringify(roomLabelAt)}`;
   let all = known.get(derive);
   if (!all) known.set(derive, all = new Map());
   const old = all.get(id);
-  if (old?.rev === store.rev) return old.picture;
-  const parts: Part[] = [], stories: StoryRecord[] = [], input: unknown[] = [store.element(id)], records = store.project.records;
+  if (old?.rev === store.rev && old.key === key) return old.picture;
+  const parts: Part[] = [], rooms: RoomInput[] = [], stories: StoryRecord[] = [], input: unknown[] = [secEl, key], records = store.project.records;
   for (const r of records.values()) {
     if (r.k === 'story') { stories.push(r as StoryRecord); input.push(r); }
     else if (r.k === 'material' || r.k === 'scene') input.push(r);
-    if (!('shape' in r) || !host.modules.get(r.k)?.offers.includes('volume') || store.element((r as ElementRecord).story)) continue;
-    const solids = derive.of(r.id)?.built.offers.volume;
-    if (solids?.length) { parts.push({ id: r.id, solids }); input.push(solids); }
+    if (!('shape' in r) || store.element((r as ElementRecord).story)) continue;
+    const mod = host.modules.get(r.k);
+    if (mod?.offers.includes('volume')) {
+      const solids = derive.of(r.id)?.built.offers.volume;
+      if (solids?.length) { parts.push({ id: r.id, solids }); input.push(solids); }
+    }
+    if (showRoomLabels && mod?.offers.includes('room')) {
+      const l = store.get(r.layer ?? mod.defaultLayer) as { hidden?: boolean } | undefined;
+      if (!l?.hidden) {
+        const room = derive.of(r.id)?.built.offers.room;
+        if (room) { rooms.push({ id: r.id, room }); input.push(room); }
+      }
+    }
   }
-  if (old && old.input.length === input.length && old.input.every((x, i) => x === input[i])) { old.rev = store.rev; return old.picture; }
+  if (old && old.key === key && old.input.length === input.length && old.input.every((x, i) => x === input[i])) { old.rev = store.rev; return old.picture; }
   const scene = [...records.values()].find(r => r.k === 'scene') as { set?: Record<string, unknown> } | undefined;
   stories.sort((a, b) => a.level - b.level);
-  const picture = draw(parts, looks, { priority: mat => (store.get(mat) as MaterialRecord | undefined)?.priority ?? 0, stories, ground: Number(scene?.set?.['scene.groundLevel'] ?? -300) });
-  all.set(id, { rev: store.rev, input, picture });
+  const picture = draw(parts, looks, { priority: mat => (store.get(mat) as MaterialRecord | undefined)?.priority ?? 0, stories, ground: Number(scene?.set?.['scene.groundLevel'] ?? -300), rooms, roomLabelAt, showRoomLabels });
+  all.set(id, { rev: store.rev, key, input, picture });
   return picture;
 }

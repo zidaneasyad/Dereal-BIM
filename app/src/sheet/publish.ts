@@ -1,9 +1,10 @@
-/** Sheets to PDF, one page each. 3D views are pictures of 200 dpi. */
+/** Sheets to PDF, one page each. 3D and isometric views are vector lines and fills, zero images. */
 import type { App } from '../app-types';
 import type { Id, Project, PublisherRecord, SheetRecord, ViewRecord } from '../contracts';
+import { hiddenDocOps } from './hidden-doc';
 import { paperSize, type Op } from './paper';
 import { pdf, type Page } from './pdf';
-import { centreOf, centreZOf, isFlat, scaleOf, sheetOps, shot } from './view';
+import { isFlat, sheetOps } from './view';
 
 /** The grey with the same lightness. */
 export const grey = (colour: string): string => {
@@ -12,17 +13,6 @@ export const grey = (colour: string): string => {
 };
 export const greyOps = (ops: readonly Op[]): Op[] => ops.map(op =>
   op.t === 'clip' ? { ...op, ops: greyOps(op.ops) } : op.t === 'image' ? op : { ...op, colour: grey(op.colour) });
-
-async function greyPicture(jpeg: Blob, [w, h]: readonly [number, number]): Promise<Blob> {
-  const canvas = new OffscreenCanvas(w, h), g = canvas.getContext('2d', { willReadFrequently: true })!;
-  const bitmap = await createImageBitmap(jpeg);
-  g.drawImage(bitmap, 0, 0);
-  bitmap.close();
-  const img = g.getImageData(0, 0, w, h), d = img.data;
-  for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!;
-  g.putImageData(img, 0, 0);
-  return canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
-}
 
 /** Rasterizes a PNG logo image onto white background to JPEG bytes so PDF embedding always succeeds. */
 async function pngLogoToJpeg(img: HTMLImageElement | ImageBitmap, px: readonly [number, number]): Promise<Uint8Array | undefined> {
@@ -64,16 +54,13 @@ export async function publish(app: App, sheetIds: readonly Id[], colour: Publish
   for (const id of sheetIds) {
     const sheet = app.store.get(id) as SheetRecord | undefined;
     if (!sheet) continue;
-    const pictures = new Map<string, Op>();
+    const vectors = new Map<string, Op[]>();
     for (const p of sheet.placed) {
       const v = app.store.get(p.view) as ViewRecord | undefined;
       if (!v || isFlat(v)) continue;
-      const k = Math.min(200 / 25.4, 6000 / Math.max(...p.size)), px = [Math.round(p.size[0] * k), Math.round(p.size[1] * k)] as const;
-      let jpeg = await shot(app, v, centreOf(app, p, v), scaleOf(app, p), p.size, px, centreZOf(app, p, v));
-      if (colour === 'grey') jpeg = await greyPicture(jpeg, px);
-      pictures.set(p.key, { t: 'image', at: p.at, size: p.size, px, jpeg: new Uint8Array(await jpeg.arrayBuffer()) });
+      vectors.set(p.key, hiddenDocOps(app, v, p));
     }
-    const ops = await resolveLogoJpegs(sheetOps(app, sheet, p => pictures.get(p.key) ?? null), app, sheet);
+    const ops = await resolveLogoJpegs(sheetOps(app, sheet, p => vectors.get(p.key) ?? null), app, sheet);
     pages.push({ size: paperSize(sheet), ops: colour === 'grey' ? greyOps(ops) : ops });
   }
   return pdf(pages);

@@ -75,6 +75,7 @@ Three joined buttons at the left end of the bottom dock. One click each, and the
 | **Iso** | Parallel projection, turned freely | `F4` gives a true isometric corner from above; `Shift+F4` from below; again for the next corner |
 
 - **The buttons say how I look. The story control beside them says what I look at.** So 3D is no longer in the story list. When a section, sheet or schedule is open, none of the three is marked, and clicking one goes back to the building.
+- **On a layout, 3D and Isometric views are vector lines and fills** (no raster image): the Navigator View settings offer **Looks** (Lines, White, Colour, Shaded cubes), **Pattern** (material hatch on/off), and **Cut** (Off, Storey, Line, Height). Isometric keeps true scale and scale bar; perspective shows size only.
 - Switching keeps the selection, the zoom and the middle of the screen. If the whole building was fitted, it's fitted again.
 - **3D and Isometric work like the plan**, with the same clicks, tools, palette and tracker. Greyed there: tools whose result 3D doesn't show (grid, zone, dimension, text, line, fill), and the scale. Box selection is only in the plan.
 
@@ -577,7 +578,7 @@ Sheets is `F6`. It was `F4`, which now belongs to Isometric. `F5` stays free bec
 | Stair | by hand, `stair` | Plan flight with treads and arrow |
 | Railing | by hand, `railing` | Elevation: heavy rail and posts, light balusters |
 | Gate | by hand, `gate` | Plan: thin fence lines, two solid posts, open leaf, light swing arc |
-| Zone | by hand, `zone` | Room outline with a gap, two lines of text inside |
+| Zone | by hand, `zone` | Room outline with a gap, two lines of text inside (toggleable plan & section labels) |
 | Object | Tabler `armchair` | |
 | Dimension | by hand, `dim` | Dimension line with two slashes |
 | Level mark | by hand, `level` | Half-solid triangle on a level line |
@@ -587,6 +588,7 @@ Sheets is `F6`. It was `F4`, which now belongs to Isometric. `F5` stays free bec
 | Fill | by hand, `fill` | Square with light hatch |
 | Section | by hand, `section` | Cut line with two arrows |
 | Elevation | by hand, `elevation` | Circle with solid pointer |
+| Four elevations | by hand, `elevations4` | Square surrounded by four inward pointers |
 | Ceiling, later | by hand | Dashed room outline with panel grid |
 | Foundation, later | by hand | Section: stepped footing under a wall |
 | Rebar, later | by hand | Square stirrup with four solid dots |

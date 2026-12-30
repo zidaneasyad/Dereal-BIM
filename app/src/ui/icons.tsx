@@ -26,6 +26,7 @@ const PATHS: Record<string, string> = {
   fill: '<path class="l" d="M4 10l6-6M4 16l12-12M5.5 20L20 5.5M11 20l9-9M17 20l3-3"/><rect x="3.5" y="3.5" width="17" height="17" rx="2"/>',
   section: '<path class="l" d="M4.5 17v-7M19.5 17v-7M9 17h2.5M13.8 17h.1M16 17"/><path class="h" d="M2.5 17h4.5M17 17h4.5"/><path class="x" d="M4.5 5l3 5.2h-6zM19.5 5l3 5.2h-6z"/>',
   elevation: '<circle cx="12" cy="14.5" r="5.5"/><path class="x" d="M12 3l6.5 7.5a7.5 7.5 0 0 0-13 0z"/>',
+  elevations4: '<rect class="l" x="8" y="8" width="8" height="8" rx="1"/><path class="x" d="M12 2.5l2.5 3.5h-5zM12 21.5l2.5-3.5h-5zM2.5 12l3.5-2.5v5zM21.5 12l-3.5-2.5v5z"/>',
   move: '<path d="M18 9l3 3-3 3M15 12h6M6 9l-3 3 3 3M3 12h6M9 18l3 3 3-3M12 15v6M15 6l-3-3-3 3M12 3v6"/>',
   rotate: '<path d="M19.95 11a8 8 0 1 0-.5 4m.5 5v-5h-5"/>',
   mirror: '<path class="l" d="M12 3v3M12 9v1.5M12 13.5V15M12 18v3"/><path d="M16 7v10h5zM8 7v10H3z"/>',

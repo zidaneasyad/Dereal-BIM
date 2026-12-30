@@ -1,6 +1,8 @@
 /** Slab: a floor with a thickness. Its top is at `level` above the story. */
 import { cutsFor } from '../../abilities/pierces';
+import '../../abilities/floorTop';
 import '../../abilities/section';
+import '../../abilities/underside';
 import type { AreaShape, Ask, CompositeRecord, ElementRecord, Id, LayerRecord, Loop, ModelView, ModuleSpec, PartRef, Piece, PlanItem, Pt, Region, Ring, StoryRecord, ToolInput, ToolSpec, ZRange } from '../../contracts';
 import { checkSet, checkType, model } from '../../core/command/list';
 import { cutOfStory } from '../../core/stories';
@@ -121,7 +123,7 @@ const tools: readonly ToolSpec[] = [
 ];
 const spec: ModuleSpec = {
   kind: KIND, name: 'Slab', version: 1, api: 1, base: 'area', shapeRule: { curved: true }, idPrefix: 'sl', labelPrefix: 'SL', defaultLayer: 'l-pelat',
-  typeFrom: { library: 'composite', first: 'c-lantai-120' }, offers: ['volume', 'faces', 'section'],
+  typeFrom: { library: 'composite', first: 'c-lantai-120' }, offers: ['volume', 'faces', 'section', 'floorTop', 'underside'],
   settings: [
     { key: 'level', type: 'mm', initial: 0, min: -30000, max: 30000, group: 'position', rises: true },
     FOLLOW,
@@ -131,8 +133,14 @@ const spec: ModuleSpec = {
     { key: 'pattern', type: 'choice', choices: ['none', '600', '400', '300'], initial: 'none', group: 'look' },
   ],
   place(el, ask) {
-    const top = ask.story.level + (el.set.level as number), z = [top - thickness(el.set, el.type ? ask.composite(el.type) : null), top] as const;
-    return { box: boxOf(regionOf(el.shape)[0]!), z, offers: {} };
+    const r = regionOf(el.shape), top = ask.story.level + (el.set.level as number), z = [top - thickness(el.set, el.type ? ask.composite(el.type) : null), top] as const;
+    return {
+      box: boxOf(r[0]!), z,
+      offers: {
+        floorTop: [{ region: r, plane: { at: [0, 0], z: top, rise: [0, 0] } }],
+        underside: [{ region: r, plane: { at: [0, 0], z: z[0], rise: [0, 0] } }],
+      },
+    };
   },
   build(el, placed, _joined, ask) {
     const region = regionOf(el.shape), open = openAt(region, placed.z, ask), c = el.type ? ask.composite(el.type) : null, [bottom, top] = placed.z, t = top - bottom;

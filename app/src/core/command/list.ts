@@ -124,7 +124,9 @@ function viewFrom(tx: Tx, look: ModelView, s: Args, name: string, old?: ViewReco
   const orbit = s.orbit ?? old?.orbit, crop = s.crop === null ? undefined : s.crop ?? old?.crop;
   const centreZ = typeof s.centreZ === 'number' && Number.isFinite(s.centreZ) ? s.centreZ : s.centreZ === null ? undefined : old?.centreZ;
   const stories3d = s.stories3d ?? old?.stories3d, showAbove = s.showAbove ?? old?.showAbove;
-  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, ...(view !== 'plan' && !section && centreZ !== undefined && { centreZ }), mmPerPixel, ...(view !== 'plan' && !section && orbit && { orbit }), ...(crop && { crop }), ...(section && { section }), ...(stories3d && { stories3d }), ...(showAbove !== undefined && { showAbove }) };
+  const roomLabels = s.roomLabels ?? old?.roomLabels, labelAt = s.labelAt === null ? undefined : s.labelAt ?? old?.labelAt;
+  const look3d = s.look3d ?? old?.look3d, pattern3d = s.pattern3d ?? old?.pattern3d, cut3d = s.cut3d === null ? undefined : s.cut3d ?? old?.cut3d;
+  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, ...(view !== 'plan' && !section && centreZ !== undefined && { centreZ }), mmPerPixel, ...(view !== 'plan' && !section && orbit && { orbit }), ...(crop && { crop }), ...(section && { section }), ...(stories3d && { stories3d }), ...(showAbove !== undefined && { showAbove }), ...(roomLabels !== undefined && { roomLabels }), ...(labelAt && { labelAt }), ...(look3d && { look3d }), ...(pattern3d !== undefined && { pattern3d }), ...(cut3d && { cut3d }) };
 }
 /** Puts one record at a place in its list and numbers all of them again. */
 function reorder(tx: Tx, list: readonly (ViewRecord | SheetRecord)[], r: ViewRecord | SheetRecord, to: number): void {

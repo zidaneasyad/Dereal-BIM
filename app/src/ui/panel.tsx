@@ -7,18 +7,21 @@ import { region } from '../core/geo/region';
 import { compositeUi } from './later';
 import { Field, Num, Option, Pick, Row, Seg, Switch, type Choice } from './fields';
 import { Icon } from './icons';
-import { app, call, fold, group, has, human, labelOf, layers, live, menu, onSheet, palette, parseDeg, rev, run, selected, session, setting, show, showDeg, stories, storyId, toggleMenu, toolId } from './state';
+import { app, call, fold, group, has, human, inSection, labelOf, layers, live, menu, onSheet, palette, parseDeg, rev, run, selected, session, setting, show, showDeg, stories, storyId, toggleMenu, toolId } from './state';
 import { iconOfKind, itemOf, nameOfKind, pickSettings, use } from './tools';
 
 type Group = SettingDef['group'];
-const GROUPS: readonly (readonly [Group, string])[] = [['position', 'Position'], ['shape', 'Shape'], ['build-up', 'Build-up'], ['look', 'Look'], ['info', 'Info']];
+const GROUPS: readonly (readonly [Group, string])[] = [['position', 'Position'], ['shape', 'Shape'], ['build-up', 'Build-up'], ['label', 'Label'], ['look', 'Look'], ['info', 'Info']];
 
 /** Words for keys and choices that would read badly as they are. Everything else is made readable by human(). */
 const WORDS: Record<string, string> = {
   refLine: 'Reference', ref: 'Reference', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
   outside: 'Outside face', inside: 'Inside face', core: 'Core face',
   wrap: 'Plaster wraps', flush: 'Stops flush', bare: 'Bare core', auto: 'Automatic', apart: 'Not joined',
-  toTop: 'To the top of the wall', roomEdge: 'Up to', followWalls: 'Follows walls', side: 'Opens to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', mark: 'Type mark', across: 'Spacing across', up: 'Spacing up', ledge: 'Sill outside', nearer: 'Nearer wall',
+  toTop: 'To the top of the wall', roomEdge: 'Up to', followWalls: 'Follows walls', followStory: 'Follows storey', side: 'Opens to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', mark: 'Type mark', across: 'Spacing across', up: 'Spacing up', ledge: 'Sill outside', nearer: 'Nearer wall',
+  showName: 'Plan: Name', showNumber: 'Plan: Number', showFloor: 'Plan: Floor level', showCeiling: 'Plan: Ceiling level', showClear: 'Plan: Clear height', showArea: 'Plan: Area', showPerimeter: 'Plan: Perimeter', showFinish: 'Plan: Finish',
+  ceilingFmt: 'Ceiling style', plafon: 'Plafon +2.80', ch: 'CH 2800', floorLevel: 'Floor override', ceilingLevel: 'Ceiling override',
+  secName: 'Section: Name', secFloor: 'Section: Floor level', secCeiling: 'Section: Ceiling level', secClear: 'Section: Clear height', roomLabels: 'Room labels',
 };
 const word = (t: string) => WORDS[t] ?? human(t);
 
@@ -94,7 +97,9 @@ function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null
   const label = word(def.key) + (tag ? `, ${tag}` : '');
   const n = typeof value === 'number' ? value : null, t = value === null ? null : String(value);
   switch (def.type) {
-    case 'mm': return <Num label={label} value={n} set={set} min={def.min} max={def.max} {...(def.zero && { show: (v: number) => (v ? show(v) : def.zero!) })} />;
+    case 'mm':
+      if (def.initial === null) return <span class="g2">{n !== null && <span class="cap" title="Manual override">own</span>}<Num label={label} value={n} set={set} min={def.min} max={def.max} />{n !== null && <button class="act g2" onClick={() => set(null)}>Auto</button>}</span>;
+      return <Num label={label} value={n} set={set} min={def.min} max={def.max} {...(def.zero && { show: (v: number) => (v ? show(v) : def.zero!) })} />;
     case 'deg': return <Num label={label} value={n} set={set} min={def.min} max={def.max} show={showDeg} parse={parseDeg} step={1} unit="°" />;
     case 'number': return <Num label={label} value={n} set={set} min={def.min} max={def.max} show={showDeg} parse={parseDeg} step={1} />;
     case 'count': return <Num label={label} value={n} set={(v) => set(Math.round(v))} min={def.min} max={def.max} show={(v) => String(Math.round(v))} parse={parseDeg} step={1} />;
@@ -102,6 +107,9 @@ function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null
     case 'text': return <Field label={label} text={t} take={(v) => (set(v) ? v : null)} />;
     case 'material': case 'composite': case 'layer': case 'story': {
       const list = [...app.store.project.records.values()].flatMap((r): Choice<string>[] => (r.k === def.type ? [{ v: r.id, name: (r as { name: string }).name }] : []));
+      if (def.type === 'story' && def.initial === null) {
+        return <Pick label={label} value={t ?? ''} list={[{ v: '', name: 'Off' }, ...list]} set={(v) => set(v || null)} />;
+      }
       return <Pick label={label} value={t} list={list} set={set} />;
     }
   }
@@ -230,7 +238,7 @@ function Body({ t }: { t: Target }) {
   return <>
     {issues.slice(0, 3).map((i) => <div class="notice g2" key={i.code + i.els}>{i.say}</div>)}
     {GROUPS.map(([g, title]) => {
-      const defs = t.spec.settings.filter((d) => d.group === g && !d.quiet && (!d.tool || d.tool === toolId.value) && (!d.placed || t.els.length > 0) && EDITABLE.has(d.type));
+      const defs = t.spec.settings.filter((d) => d.group === g && !d.quiet && (!d.tool || d.tool === toolId.value) && (!d.placed || t.els.length > 0) && EDITABLE.has(d.type) && (d.key !== 'followStory' || !!inSection.value || t.els.some((e) => !!app.store.element(e.story))));
       const place = g === 'position' && t.els.length > 0, comp = g === 'build-up' && drawn;
       if (!defs.length && !place && !comp && g !== 'info') return null;
       const short = g === 'info' ? layers.value.find((l) => l.id === t.layer)?.name ?? 'Various' : defs.map((d) => brief(t, d)).filter(Boolean).slice(0, 2).join(', ');

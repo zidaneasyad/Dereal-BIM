@@ -5,11 +5,16 @@ import { checkSet, model } from '../../core/command/list';
 import { autoAnchor, gap, masterPaperOf, no, piecesOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
 import { boxOf } from '../../core/geo/region';
+import { storyShift, syncFollowStory } from '../../core/stories';
 import { ensureDefaults } from '../../library/start';
 
 const KIND = 'line';
 const PENS = { thin: 'below', medium: 'edge', dashed: 'above', 'dash-dot': 'reference' } as const;
-const piecesIn = (shape: unknown) => piecesOf(shape as { pts: readonly Pt[]; turns?: readonly number[] }, false);
+const ptsIn = (shape: unknown, dy = 0): Pt[] => {
+  const pts = (shape as { pts: readonly Pt[] }).pts;
+  return dy ? pts.map(([x, y]): Pt => [x, y + dy]) : [...pts];
+};
+const piecesIn = (shape: unknown, dy = 0) => piecesOf({ pts: ptsIn(shape, dy), turns: (shape as { turns?: readonly number[] }).turns }, false);
 
 const start: ToolStep = { key: 'start', ask: 'point', prompt: 'Start of the line' };
 const end: ToolStep = { key: 'end', ask: 'point', from: 'start', fields: ['length', 'angle'], prompt: 'End of the line' };
@@ -25,17 +30,19 @@ const spec: ModuleSpec = {
   settings: [
     { key: 'pen', type: 'choice', choices: Object.keys(PENS), initial: 'thin', group: 'look' },
     { key: 'divides', type: 'yes-no', initial: false, group: 'shape' },
+    { key: 'followStory', type: 'story', initial: null, group: 'position' },
+    { key: 'followBase', type: 'mm', initial: null, group: 'position', quiet: true },
     { key: 'width', type: 'mm', initial: null, min: 0.05, max: 10, group: 'look', quiet: true },
     { key: 'colour', type: 'text', initial: null, group: 'look', quiet: true },
     { key: 'anchor', type: 'object', initial: null, group: 'shape', quiet: true },
     { key: 'anchors', type: 'object', initial: null, group: 'shape', quiet: true },
   ],
-  place(el) {
-    const p = piecesIn(el.shape);
+  place(el, ask) {
+    const p = piecesIn(el.shape, storyShift(el.set, ask));
     return { box: boxOf(p), z: [0, 0], offers: el.set.divides ? { divides: p } : {} };
   },
-  build(el, placed) {
-    const p = piecesIn(el.shape), pts = (el.shape as { pts: readonly Pt[] }).pts;
+  build(el, placed, _joined, ask) {
+    const dy = storyShift(el.set, ask), p = piecesIn(el.shape, dy), pts = ptsIn(el.shape, dy);
     return {
       offers: placed.offers, issues: [],
       parts: p.map((at, i) => ({ name: p.length > 1 ? `edge.${i}` : 'ref', at })),
@@ -43,7 +50,10 @@ const spec: ModuleSpec = {
       quantities: [{ key: 'length', unit: 'mm', value: p.reduce((n, x) => n + band.length(x), 0) }],
     };
   },
-  plan(el) { return [{ t: 'line', pieces: piecesIn(el.shape), pen: PENS[el.set.pen as keyof typeof PENS] }]; },
+  plan(el, _placed, _joined, _cut, ask) { return [{ t: 'line', pieces: piecesIn(el.shape, storyShift(el.set, ask)), pen: PENS[el.set.pen as keyof typeof PENS] }]; },
+  follow(tx, look, changed) {
+    syncFollowStory(KIND, tx, look, changed, (el, dy) => ({ pts: ptsIn(el.shape, dy) }));
+  },
   commands: [
     model('line.draw', 'path:points turns?:object layer?:layer story?:story set?:settings', (tx, a, look) => {
       const set = (a.set ?? {}) as Record<string, string>, bad = checkSet(spec, set);
