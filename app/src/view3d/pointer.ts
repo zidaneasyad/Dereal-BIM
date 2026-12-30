@@ -4,7 +4,7 @@ import type { Id, Mm, Pt } from '../contracts';
 import type { Body } from './scene';
 
 export type P3 = readonly [x: Mm, y: Mm, z: Mm];
-export interface Hit3 { readonly id: Id; readonly at: P3; readonly normal: P3; readonly side: 'top' | 'bottom' | 'upright' }
+export interface Hit3 { readonly id: Id; readonly at: P3; readonly normal: P3; readonly side: 'top' | 'bottom' | 'upright'; /** The face of the cut that opens the view. */ readonly cut?: true }
 /** The camera, and where its picture lies in client pixels. */
 export interface Lens { readonly camera: Camera; readonly at: { readonly left: number; readonly top: number; readonly width: number; readonly height: number } }
 
@@ -37,7 +37,7 @@ export function meetUpright({ ray: { origin: o, direction: d }, reach }: Aim, [x
 }
 
 /** The first face the ray meets from its front, as the picture shows it. Nothing below `floor` counts. */
-export function nearest({ ray }: Aim, shown: Iterable<readonly [Id, { readonly bodies: readonly Body[]; readonly box: Box3 }]>, floor = -Infinity): Hit3 | null {
+export function nearest({ ray }: Aim, shown: Iterable<readonly [Id, { readonly bodies: readonly Body[]; readonly box: Box3 }]>, floor = -Infinity, seen?: (x: Mm, y: Mm, z: Mm) => boolean): Hit3 | null {
   const { x: ox, y: oy, z: oz } = ray.origin, { x: dx, y: dy, z: dz } = ray.direction;
   let best = Infinity, hit: Hit3 | null = null;
   for (const [id, { bodies, box }] of shown) {
@@ -52,7 +52,7 @@ export function nearest({ ray }: Aim, shown: Iterable<readonly [Id, { readonly b
       const qx = ty * uz - tz * uy, qy = tz * ux - tx * uz, qz = tx * uy - ty * ux, c = (dx * qx + dy * qy + dz * qz) / det;
       if (c < -SEAM || b + c > 1 + SEAM) continue;
       const t = (wx * qx + wy * qy + wz * qz) / det, z = oz + t * dz;
-      if (t < 0 || t >= best || z < floor) continue;
+      if (t < 0 || t >= best || z < floor || (seen && !seen(ox + t * dx, oy + t * dy, z))) continue;
       best = t;
       // Between the corners, so a curved face gives its true direction at this place.
       const n = (k: number) => nor[i + k]! * (1 - b - c) + nor[i + 3 + k]! * b + nor[i + 6 + k]! * c, l = Math.hypot(n(0), n(1), n(2));

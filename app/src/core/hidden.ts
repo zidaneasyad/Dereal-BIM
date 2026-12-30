@@ -35,6 +35,10 @@ export interface HiddenOptions {
   readonly faces?: boolean;
   /** Small scales: an element is one body, without the lines between its layers. */
   readonly solid?: boolean;
+  /** Faces also say where they are in space, for patterns that lie on them. */
+  readonly space?: boolean;
+  /** Materials to look through, such as glass: they hide only what belongs to the same element. */
+  readonly clear?: readonly Id[];
   readonly tol?: Mm;
 }
 
@@ -71,6 +75,7 @@ export interface HiddenFace {
   readonly convex: boolean;
   /** Goes on in another face of the same surface. */
   readonly flush: boolean;
+  readonly rings3?: readonly (readonly P3[])[];
 }
 
 export interface HiddenDrawing {
@@ -413,7 +418,7 @@ interface Projector {
   planeOf(n: P3, p0: P3): { A: number; B: number; C: number } | null;
 }
 
-function makeProjector(cam: HiddenCamera): Projector {
+export function makeProjector(cam: HiddenCamera): Projector {
   const { r, up, back } = axes(cam.orbit);
   const C: P3 = [cam.centre[0], cam.centre[1], cam.centreZ];
   const scale = cam.scale || 100;
@@ -1137,6 +1142,7 @@ export function computeHidden(
   const stamp = new Int32Array(frontFaces.length);
   const hitBuf: number[] = [];
   let mark = 1;
+  const through = (f: ProjFace, el: Id) => f.el !== el && !!options.clear?.includes(f.mat);
 
   // Where bodies run through each other.
   if (grid) {
@@ -1177,7 +1183,7 @@ export function computeHidden(
       for (let k = 0; k < hitBuf.length; k++) {
         const f = frontFaces[hitBuf[k]!]!;
         if (f.solidIdx === e.solidIdx && (f.planeKey === e.planeKey || f.planeKey === e.planeKey2)) continue;
-        if (f.plane.near >= maxD) continue;
+        if (f.plane.near >= maxD || through(f, e.el)) continue;
         if (!boxesOverlap(eBox, f.box, tol)) continue;
         const iv = hiddenIntervals(f, e.p.x, e.p.y, e.p.d, e.q.x, e.q.y, e.q.d, 1e-4, iso);
         for (const seg of iv) gone.push(seg);
@@ -1231,7 +1237,7 @@ export function computeHidden(
         const j = hitBuf[k]!;
         if (j === fi) continue;
         const g = frontFaces[j]!;
-        if (g.plane.near >= f.plane.far) continue;
+        if (g.plane.near >= f.plane.far || through(g, f.el)) continue;
         if (g.box[0] > f.box[0] + tol || g.box[2] < f.box[2] - tol || g.box[1] > f.box[1] + tol || g.box[3] < f.box[3] - tol) continue;
         if (cd - (g.plane.A * cx + g.plane.B * cy + g.plane.C) <= slack(iso, cd)) continue;
         if (!pointInFace(g.rings, cx, cy, tol)) continue;
@@ -1242,7 +1248,7 @@ export function computeHidden(
       }
       return true;
     });
-    for (const f of paintOrder(alive, iso)) {
+    for (const f of paintOrder(alive.filter(f => !options.clear?.includes(f.mat)), iso)) {
       outFaces.push({
         el: f.el,
         ...(f.layer && { layer: f.layer }),
@@ -1256,6 +1262,7 @@ export function computeHidden(
         box: f.box,
         convex: f.convex,
         flush: flush.get(f.planeKey)!.length > 1,
+        ...(options.space && { rings3: f.rings.map(r => r.map(v => v.p3)) }),
       });
     }
   }
@@ -1275,6 +1282,9 @@ export function computeHidden(
   return { lines, faces: outFaces, box };
 }
 
+/** Asked for one face after the other, always against the same faces. */
+const grids = new WeakMap<readonly HiddenFace[], { readonly grid: Grid | null; readonly flat: readonly { rings: { x: number; y: number }[][]; plane: HiddenPlane; convex: boolean }[]; readonly stamp: Int32Array; mark: number }>();
+
 /** Clips 2D segments lying on a given face plane against closer faces in the drawing (used for material hatch patterns). */
 export function clipLinesAgainstFaces(
   segments: readonly (readonly [Pt, Pt])[],
@@ -1284,10 +1294,9 @@ export function clipLinesAgainstFaces(
   tol = DEFAULT_TOL,
 ): [Pt, Pt][] {
   if (!segments.length) return [];
-  const grid = buildGrid(faces.map(f => f.box));
-  const stamp = new Int32Array(faces.length);
-  const hitBuf: number[] = [];
-  let mark = 1;
+  let known = grids.get(faces);
+  if (!known) grids.set(faces, known = { grid: buildGrid(faces.map(f => f.box)), flat: faces.map(f => ({ rings: f.rings.map(r => r.map(p => ({ x: p[0], y: p[1] }))), plane: f.plane, convex: f.convex })), stamp: new Int32Array(faces.length), mark: 0 });
+  const { grid, flat, stamp } = known, hitBuf: number[] = [];
   const dAt = (p: Pt) => ownerPlane.A * p[0] + ownerPlane.B * p[1] + ownerPlane.C;
   const out: [Pt, Pt][] = [];
   for (const [a, b] of segments) {
@@ -1297,13 +1306,12 @@ export function clipLinesAgainstFaces(
     const sBox: Box = [Math.min(a[0], b[0]) - tol, Math.min(a[1], b[1]) - tol, Math.max(a[0], b[0]) + tol, Math.max(a[1], b[1]) + tol];
     const gone: (readonly [number, number])[] = [];
     if (grid) {
-      queryGrid(grid, sBox, stamp, ++mark, hitBuf);
+      queryGrid(grid, sBox, stamp, ++known.mark, hitBuf);
       for (let k = 0; k < hitBuf.length; k++) {
         const f = faces[hitBuf[k]!]!;
         if (f.plane === ownerPlane || f.plane.near >= maxD) continue;
         if (!boxesOverlap(sBox, f.box, tol)) continue;
-        const face2 = { rings: f.rings.map(r => r.map(p => ({ x: p[0], y: p[1] }))), plane: f.plane, convex: f.convex };
-        const iv = hiddenIntervals(face2, a[0], a[1], da, b[0], b[1], db, 1e-4, mode === 'iso');
+        const iv = hiddenIntervals(flat[hitBuf[k]!]!, a[0], a[1], da, b[0], b[1], db, 1e-4, mode === 'iso');
         for (const seg of iv) gone.push(seg);
       }
     }

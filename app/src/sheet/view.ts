@@ -9,11 +9,11 @@ import { axes, EYE, FOV } from '../view3d/orbit';
 import { masterOps, resolveMaster } from './master';
 import { drawingArea, rectCmds, textWidth, type Op, type Rect } from './paper';
 
-/** Plan drawing to paper: the plan point `centre` lands on the paper point `mid`. */
-export function planOps(entries: readonly Sheet[], style: DrawStyle, scale: number, centre: Pt, mid: Pt, frame?: Rect): Op[] {
+/** Plan drawing to paper: the plan point `centre` lands on the paper point `mid`. place: another way there, for straight lines only. */
+export function planOps(entries: readonly Sheet[], style: DrawStyle, scale: number, centre: Pt, mid: Pt, frame?: Rect, place?: (x: number, y: number) => Pt): Op[] {
   const X = (x: number) => mid[0] + (x - centre[0]) / scale, Y = (y: number) => mid[1] + (y - centre[1]) / scale;
   const move = (cmds: readonly Cmd[], out: Cmd[] = []) => {
-    for (const c of cmds) out.push(c[0] === 'Z' ? c : c[0] === 'A' ? ['A', X(c[1]), Y(c[2]), c[3] / scale, c[4], c[5]] : [c[0], X(c[1]), Y(c[2])]);
+    for (const c of cmds) out.push(c[0] === 'Z' ? c : place && c[0] !== 'A' ? [c[0], ...place(c[1], c[2])] : c[0] === 'A' ? ['A', X(c[1]), Y(c[2]), c[3] / scale, c[4], c[5]] : [c[0], X(c[1]), Y(c[2])]);
     return out;
   };
   const list = frame ? entries.filter(e => X(e.box[0]) <= frame[0] + frame[2] && X(e.box[2]) >= frame[0] && Y(e.box[1]) <= frame[1] + frame[3] && Y(e.box[3]) >= frame[1]) : entries;

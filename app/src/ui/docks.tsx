@@ -4,7 +4,7 @@ import type { GroundLook, Orbit, SaveState, ViewName, ViewState } from '../contr
 import { outer, units } from '../core/group';
 import { Option } from './fields';
 import { Icon } from './icons';
-import { measureUi, projectMenuUi, sheet as sheetPart, toLayout } from './later';
+import { measureUi, navSettings, projectMenuUi, sheet as sheetPart, toLayout } from './later';
 import { LayerList, ScaleList, StyleList, styleName } from './lists';
 import { turnView } from './stage';
 import { activePublisher, app, call, combo, fold, fromSheet, goHome, has, isOpen, inPlan, leave, live, menu, modelView, onMaster, onSheet, openSaved, openView, redoable, rev, run, say, scale, selected, session, setting, sheets, size, step, stories, storyId, toggleMenu, toolId, undoable, viewName } from './state';
@@ -177,6 +177,10 @@ export function ViewDock() {
             {opt('ground', `Ground: ${groundNow}`, 'Ground', {}, (e) => toggleMenu({
               id: 'ground', by: e.currentTarget, place: 'up', width: 152,
               body: () => GROUNDS.map(([m, label]) => <Option key={m} name={label} on={groundNow === m} run={() => { menu.value = null; session.settings.set('scene.ground', m); }} />),
+            }))}
+            {opt('cut3d', live(session.view).value.cut3d && live(session.view).value.cut3d!.kind !== 'off' ? 'Cut open' : 'Cut', 'Cut open and distance', { icon: 'cutopen' }, (e) => toggleMenu({
+              id: 'cut3d', by: e.currentTarget, place: 'up', width: 264, keys: false,
+              body: () => { const m = navSettings.value; return m ? <m.CutMenu /> : <div class="cap">Loading…</div>; },
             }))}
           </>;
         })()}

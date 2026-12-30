@@ -4,36 +4,24 @@
  */
 import type { App } from '../app-types';
 import type { DrawStyle, ElementRecord, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, Piece, PlacedView, PlanItem, Pt, StoryRecord, ViewRecord } from '../contracts';
-import { clipLinesAgainstFaces, computeHidden, pointInFace, type HiddenCamera, type HiddenCut, type HiddenDrawing, type HiddenFace, type HiddenOptions, type HiddenSolid } from '../core/hidden';
+import { clipLinesAgainstFaces, computeHidden, makeProjector, pointInFace, type HiddenCamera, type HiddenDrawing, type HiddenFace, type HiddenOptions, type HiddenSolid, type P3 } from '../core/hidden';
 import type { HiddenResponse } from '../core/hidden.worker';
-import { looksOf } from '../core/looks';
+import { inSpace, joined, loopOf, patchesOf, planeOf, sliceItems } from '../core/slice';
 import type { Picture } from '../core/section';
+import { inkAt, onWhite, STEPS, widthAt } from '../draw/fade';
 import { hatch } from '../draw/hatch';
-import { merged, type Cmd } from '../draw/paths';
-import { cutOfStory } from '../core/stories';
+import { flatten, merged, prepare, type Cmd } from '../draw/paths';
 import { styles } from '../library/start';
 import { EYE } from '../view3d/orbit';
 import type { Op } from './paper';
-import { centreOf, centreZOf, scaleOf } from './view';
+import { centreOf, centreZOf, planOps, scaleOf } from './view';
 
 const styleOf = (app: App, v: ViewRecord): DrawStyle => styles.find(x => x.id === v.style) ?? app.style.value;
 const orbitOf = (v: ViewRecord) => v.orbit ?? (v.view === 'iso' ? { around: 225, up: 35.264 } : { around: 238, up: 32 });
 
-function cutOf(app: App, v: ViewRecord): HiddenCut | undefined {
-  const c = v.cut3d;
-  if (!c || c.kind === 'off') return undefined;
-  if (c.kind === 'z') return { kind: 'z', z: c.z };
-  if (c.kind === 'story') {
-    const st = app.store.get(c.story) as StoryRecord | undefined;
-    return st ? { kind: 'z', z: cutOfStory(st).z } : undefined;
-  }
-  const lk = looksOf(app.store, app.host, c.section);
-  if (!lk) return undefined;
-  const { a, b } = lk.line, dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
-  // Looks to the left of lk.line (normal points into the kept half-space).
-  const n: readonly [number, number, number] = [-dy / len, dx / len, 0];
-  return { kind: 'plane', at: [a[0], a[1], 0], normal: n };
-}
+/** What the 3D view shows see-through as well. */
+const GLASS = 'm-kaca';
+const planeIn = (app: App, v: ViewRecord) => planeOf(app.store, app.host, v.cut3d);
 
 function collectSolids(app: App, v: ViewRecord): HiddenSolid[] {
   const combo = app.store.get(v.combo) as LayerComboRecord | undefined;
@@ -72,7 +60,7 @@ export function hiddenDocCacheKey(app: App, v: ViewRecord, p: PlacedView): strin
   const cam = cameraOf(app, v, p);
   return JSON.stringify([
     app.store.rev, v.id, v.view, v.combo, v.style, v.stories3d ?? 'all',
-    v.look3d ?? 'shaded', !!v.pattern3d, v.cut3d ?? null,
+    v.look3d ?? 'shaded', !!v.pattern3d, v.cut3d ?? null, v.fade ?? 'off',
     cam.orbit.around, cam.orbit.up, cam.centre[0], cam.centre[1], cam.centreZ,
     cam.scale, cam.size[0], cam.size[1],
   ]);
@@ -99,95 +87,119 @@ function faceCmds(face: HiddenFace, mid: Pt): Cmd[] {
   return cmds;
 }
 
-function hatchOpsForFace(
-  app: App,
-  face: HiddenFace,
-  allFaces: readonly HiddenFace[],
-  mode: 'iso' | '3d',
-  mid: Pt,
-  style: DrawStyle,
-  scale: number,
-): Cmd[] {
-  const mat = app.store.get(face.mat) as MaterialRecord | undefined;
-  const hid = mat?.hatch ?? 'none';
-  if (!hid || hid === 'none' || hid === 'solid') return [];
-  const rec = hid.startsWith('h-') ? (app.store.get(hid) as HatchRecord | undefined) : undefined;
-  const reg = face.rings.map(r => r.map((pt, i) => ({ a: pt, b: r[(i + 1) % r.length]!, turn: 0 })));
-  // Scale pattern spacing to paper mm
-  const h = hatch(reg, hid, Math.max(1, scale / 100), rec, 1 / scale);
-  if (!h.lines.length) return [];
-  const segs: [Pt, Pt][] = h.lines.map(l => [[l[0], l[1]], [l[2], l[3]]]);
-  const clipped = clipLinesAgainstFaces(segs, face.plane, allFaces, mode);
-  const cmds: Cmd[] = [];
-  for (const [a, b] of clipped) cmds.push(['M', mid[0] + a[0], mid[1] + a[1]], ['L', mid[0] + b[0], mid[1] + b[1]]);
-  return cmds;
+const hatchIn = (app: App, id: Id) => id.startsWith('h-') ? app.store.get(id) as HatchRecord | undefined : undefined;
+const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** Lines of a pattern keep at least this distance on paper. */
+const CLOSE = 0.45;
+/** The pattern of the material, lying on its face in real size: joints run on over the corner of two faces in one plane. */
+function patternOn(app: App, face: HiddenFace, all: readonly HiddenFace[], mode: 'iso' | '3d', to: (p: P3) => Pt, scale: number): (readonly [Pt, Pt])[] {
+  const mat = app.store.get(face.mat) as MaterialRecord | undefined, id = mat?.surface ?? (mat?.hatch.startsWith('f-') || mat?.hatch.startsWith('h-') ? mat.hatch : undefined), n = face.normal;
+  if (!id || id === 'none' || !face.rings3) return [];
+  const flat = Math.hypot(n[0], n[1]), u: P3 = flat > 1e-3 ? [-n[1] / flat, n[0] / flat, 0] : [1, 0, 0], v: P3 = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+  const w = dot(face.rings3[0]![0]!, n), back = (x: number, y: number) => to([u[0] * x + v[0] * y + n[0] * w, u[1] * x + v[1] * y + n[1] * w, u[2] * x + v[2] * y + n[2] * w]);
+  const { lines, gap } = hatch(face.rings3.map(r => loopOf(r.map((p): Pt => [dot(p, u), dot(p, v)]))), id, scale, hatchIn(app, id));
+  // Seen at a sharp angle or from afar the lines would run together into black: then only every second, fourth ... one stays.
+  const kept = lines.flatMap((l): (readonly [Pt, Pt])[] => {
+    const long = Math.hypot(l[2] - l[0], l[3] - l[1]) || 1, x = -(l[3] - l[1]) / long, y = (l[2] - l[0]) / long, mx = (l[0] + l[2]) / 2, my = (l[1] + l[3]) / 2;
+    const a = back(l[0], l[1]), b = back(l[2], l[3]), m = back(mx, my), o = back(mx + x * gap, my + y * gap), wide = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const apart = Math.abs((o[0] - m[0]) * (b[1] - a[1]) - (o[1] - m[1]) * (b[0] - a[0])) / wide, every = 2 ** Math.ceil(Math.log2(Math.max(1, CLOSE / Math.max(apart, 1e-3))));
+    // A joint shorter than that would only be a dot.
+    return wide < CLOSE || every > 1 && Math.round((mx * x + my * y) / gap) % every ? [] : [[a, b]];
+  });
+  return clipLinesAgainstFaces(kept, face.plane, all, mode);
 }
 
 /** Turns a computed HiddenDrawing into vector paint Ops centered inside frame p. */
-export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDrawing): Op[] {
+export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDrawing, solids = collectSolids(app, v)): Op[] {
   const mid: Pt = [p.at[0] + p.size[0] / 2, p.at[1] + p.size[1] / 2];
   const style = styleOf(app, v);
-  const look = v.look3d ?? 'shaded';
+  const look = v.look3d ?? 'shaded', fade = v.fade ?? 'off';
   const mono = v.style === 'st-ded';
   const mode: 'iso' | '3d' = v.view === 'iso' ? 'iso' : '3d';
   const scale = scaleOf(app, p);
   const ops: Op[] = [];
+  const proj = makeProjector(cameraOf(app, v, p)), onPaper = (q: P3): Pt => { const o = proj.projectPoint(q); return [mid[0] + o.x, mid[1] + o.y]; };
 
-  if (look !== 'lines') {
-    for (const f of d.faces) {
-      const cmds = faceCmds(f, mid);
-      if (!cmds.length) continue;
-      let colour: string;
-      if (f.cut) colour = mono ? '#4a4a4e' : '#3a3a40';
-      else if (look === 'white') colour = '#ffffff';
-      else {
-        const base = (app.store.get(f.mat) as MaterialRecord | undefined)?.colour ?? '#e4e4e7';
-        colour = look === 'colour'
-          ? (mono ? '#ededf0' : base)
-          : (mono ? SHADED_MONO[f.tone]! : tintHex(base, f.tone));
-      }
-      ops.push({ t: 'fill', cmds, colour });
-      // Two fills that touch leave a hair of light between them.
-      if (f.flush) ops.push({ t: 'stroke', cmds, colour, width: 0.15, cap: 1 });
+  // How far away something is, from 0 to 1, over everything that is seen.
+  let near = Infinity, far = -Infinity;
+  const away = (q: P3) => -dot(q, proj.back), eye = -dot(proj.eye, proj.back);
+  if (fade !== 'off') for (const l of d.lines) for (const q of [l.a3, l.b3]) { const k = away(q); if (k < near) near = k; if (k > far) far = k; }
+  const depth = (k: number) => far > near ? Math.max(0, Math.min(1, (k - near) / (far - near))) : 0, faceDepth = (k: number) => depth(mode === 'iso' ? eye + k : eye - 1 / k);
+  const steps = fade === 'off' ? 1 : STEPS, step = (t: number) => Math.min(steps - 1, Math.floor(t * steps));
+  const inks = <T,>(make: () => T) => Array.from({ length: steps }, make);
+  /** One pen in every step of distance, the farthest first. */
+  const strokes = (list: readonly Cmd[][], colour: string, width: number) => {
+    for (let i = steps - 1; i >= 0; i--) if (list[i]!.length) { const t = steps > 1 ? i / (steps - 1) : 0; ops.push({ t: 'stroke', cmds: list[i]!, colour: onWhite(colour, inkAt(fade, t)), width: widthAt(fade, width, t), cap: 1 }); }
+  };
+
+  const plane = planeIn(app, v), open = !!plane && proj.frontFacing([-plane.normal[0], -plane.normal[1], -plane.normal[2]], plane.at);
+  for (const f of d.faces) {
+    // Seen from the open side, the cut itself is drawn over everything at the end.
+    if (f.cut ? open : look === 'lines') continue;
+    const cmds = faceCmds(f, mid);
+    if (!cmds.length) continue;
+    let colour: string;
+    if (f.cut) colour = mono ? '#4a4a4e' : '#3a3a40';
+    else if (look === 'white') colour = '#ffffff';
+    else {
+      const base = (app.store.get(f.mat) as MaterialRecord | undefined)?.colour ?? '#e4e4e7';
+      colour = onWhite(look === 'colour'
+        ? (mono ? '#ededf0' : base)
+        : (mono ? SHADED_MONO[f.tone]! : tintHex(base, f.tone)), fade === 'off' ? 1 : inkAt(fade, faceDepth(f.depth)));
     }
-  } else {
-    // Lines-only still fills cut faces cleanly so cuts read unambiguously.
-    for (const f of d.faces) if (f.cut) {
-      const cmds = faceCmds(f, mid);
-      if (cmds.length) ops.push({ t: 'fill', cmds, colour: '#4a4a4e' });
-    }
+    ops.push({ t: 'fill', cmds, colour });
+    // Two fills that touch leave a hair of light between them.
+    if (f.flush) ops.push({ t: 'stroke', cmds, colour, width: 0.15, cap: 1 });
   }
 
   if (v.pattern3d && look !== 'lines') {
-    const hCmds: Cmd[] = [];
-    for (const f of d.faces) if (!f.cut) hCmds.push(...hatchOpsForFace(app, f, d.faces, mode, mid, style, scale));
-    if (hCmds.length) ops.push({ t: 'stroke', cmds: hCmds, colour: style.pens.hatch.colour, width: style.pens.hatch.width, cap: 1 });
+    const lines = inks((): Cmd[] => []);
+    for (const f of d.faces) if (!f.cut) for (const [a, b] of patternOn(app, f, d.faces, mode, q => { const o = proj.projectPoint(q); return [o.x, o.y]; }, scale)) {
+      const k = f.plane.A * (a[0] + b[0]) / 2 + f.plane.B * (a[1] + b[1]) / 2 + f.plane.C;
+      lines[step(faceDepth(k))]!.push(['M', mid[0] + a[0], mid[1] + a[1]], ['L', mid[0] + b[0], mid[1] + b[1]]);
+    }
+    strokes(lines, style.pens.hatch.colour, style.pens.hatch.width);
   }
 
-  const byKind = { edge: [] as Cmd[], step: [] as Cmd[], silhouette: [] as Cmd[], cut: [] as Cmd[] };
+  const byKind = { edge: inks((): Cmd[] => []), step: inks((): Cmd[] => []), silhouette: inks((): Cmd[] => []), cut: inks((): Cmd[] => []) };
   for (const l of d.lines) {
-    byKind[l.kind].push(['M', mid[0] + l.a[0], mid[1] + l.a[1]], ['L', mid[0] + l.b[0], mid[1] + l.b[1]]);
+    if (l.kind === 'cut' && open) continue;
+    const a = depth(away(l.a3)), b = depth(away(l.b3)), from = step(Math.min(a, b)), to = l.kind === 'cut' ? from : step(Math.max(a, b)), put = (i: number, p0: Pt, p1: Pt) => byKind[l.kind][i]!.push(['M', ...p0], ['L', ...p1]);
+    if (from === to) { put(from, [mid[0] + l.a[0], mid[1] + l.a[1]], [mid[0] + l.b[0], mid[1] + l.b[1]]); continue; }
+    // A line that runs away from me gets lighter on its way.
+    const at = (t: number) => { const k = Math.max(0, Math.min(1, (t - a) / (b - a))); return onPaper([0, 1, 2].map(i => l.a3[i]! + (l.b3[i]! - l.a3[i]!) * k) as unknown as P3); };
+    for (let i = from; i <= to; i++) put(i, at(Math.max(Math.min(a, b), i / steps)), at(Math.min(Math.max(a, b), (i + 1) / steps)));
   }
-  // Only the outline against the paper is heavy; what stands before something else is one step finer, folds are finest.
-  const silW = style.pens.cut.width * 1.2;
-  if (byKind.edge.length) ops.push({ t: 'stroke', cmds: byKind.edge, colour: style.pens.edge.colour, width: style.pens.skin.width, cap: 1 });
-  if (byKind.step.length) ops.push({ t: 'stroke', cmds: byKind.step, colour: style.pens.edge.colour, width: style.pens.edge.width, cap: 1 });
-  if (byKind.silhouette.length) ops.push({ t: 'stroke', cmds: byKind.silhouette, colour: style.pens.cut.colour, width: silW, cap: 1 });
-  if (byKind.cut.length) ops.push({ t: 'stroke', cmds: byKind.cut, colour: style.pens.cut.colour, width: style.pens.cut.width, cap: 1 });
+  // Only the outline against the paper is heavy; what stands before something else is one step finer, folds are finest. Beside a cut only the cut is heavy.
+  const { cut, edge, skin } = style.pens;
+  strokes(byKind.edge, edge.colour, skin.width);
+  strokes(byKind.step, edge.colour, edge.width);
+  strokes(byKind.silhouette, plane ? edge.colour : cut.colour, plane ? edge.width * 1.2 : cut.width * 1.2);
+  strokes(byKind.cut, cut.colour, cut.width);
+
+  if (plane && open) {
+    // The same drawing as a section makes of it, laid on the plane.
+    const priority = (id: Id) => (app.store.get(id) as MaterialRecord | undefined)?.priority ?? 0;
+    const level = (l: readonly Piece[]) => l.flatMap(x => x.turn ? loopOf(flatten([x, { a: x.b, b: x.a, turn: 0 }])).slice(0, -1) : [x]);
+    const items = sliceItems(joined(patchesOf(solids, plane), priority).map(j => ({ ...j, r: j.r.map(level) })), priority);
+    const sheet = prepare(items, { scale, style, hatchOf: id => { const h = (app.store.get(id) as MaterialRecord | undefined)?.hatch ?? 'diagonal'; return { id: h, record: hatchIn(app, h) }; } });
+    ops.push(...planOps([sheet], style, scale, [0, 0], mid, undefined, (x, y) => onPaper(inSpace(plane, x, y))));
+  }
   return ops;
 }
 
 /** Layers show or don't at the same scale as in a section. */
 function optionsOf(app: App, v: ViewRecord, p: PlacedView): HiddenOptions {
-  const cut = cutOf(app, v);
-  return { ...(cut && { cut }), faces: (v.look3d ?? 'shaded') !== 'lines' || !!cut, solid: merged(scaleOf(app, p), styleOf(app, v)) };
+  const plane = planeIn(app, v);
+  return { ...(plane && { cut: { kind: 'plane' as const, at: plane.at, normal: plane.normal } }), faces: (v.look3d ?? 'shaded') !== 'lines' || !!plane, ...(v.pattern3d && { space: true }), clear: [GLASS], solid: merged(scaleOf(app, p), styleOf(app, v)) };
 }
 
 const flat = new WeakMap<App['store'], { readonly input: readonly unknown[]; readonly picture: Picture }>();
 /** An isometric as a flat picture to work on, in millimetres of its own plane around its centre: what dimensions, texts and lines on it count in.
  *  Lines only, as what is hidden is gone already. */
 export function documentPicture(app: Pick<App, 'store' | 'derive' | 'host'>, v: ViewRecord): Picture {
-  const own = app as App, solids = collectSolids(own, v), input = [v, JSON.stringify(cutOf(own, v)), ...solids.map(s => s.solids)], old = flat.get(app.store);
+  const own = app as App, solids = collectSolids(own, v), input = [v, JSON.stringify(planeIn(own, v)), ...solids.map(s => s.solids)], old = flat.get(app.store);
   if (old && old.input.length === input.length && old.input.every((x, i) => x === input[i])) return old.picture;
   const p: PlacedView = { key: '', view: v.id, at: [0, 0], size: [140, 100], scale: v.scale, centre: v.centre, centreZ: v.centreZ ?? EYE };
   const d = computeHidden(solids, cameraOf(own, v, p), { ...optionsOf(own, v, p), faces: true }), k = v.scale;
@@ -211,7 +223,7 @@ export function hiddenDocOps(app: App, v: ViewRecord, p: PlacedView): Op[] {
   const solids = collectSolids(app, v);
   const camera = cameraOf(app, v, p);
   const d = computeHidden(solids, camera, optionsOf(app, v, p));
-  return drawingToOps(app, v, p, d);
+  return drawingToOps(app, v, p, d, solids);
 }
 
 // ───────────── lazy worker cache for screen layout rendering

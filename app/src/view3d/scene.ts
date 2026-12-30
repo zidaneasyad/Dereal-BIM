@@ -1,10 +1,12 @@
 // One hidden scene. Edits only list ids; show() rebuilds what is listed and paints one frame. No loop.
 import {
-  Box3, BufferAttribute, BufferGeometry, Color, ColorManagement, DynamicDrawUsage, Float32BufferAttribute, LinearSRGBColorSpace, LineBasicMaterial, LineSegments, Mesh,
-  MeshLambertMaterial, PCFShadowMap, Scene, Sphere, Vector2, Vector3, WebGLRenderer,
+  Box3, BufferAttribute, BufferGeometry, Color, ColorManagement, DynamicDrawUsage, Float32BufferAttribute, Fog, LinearSRGBColorSpace, LineBasicMaterial, LineSegments, Mesh,
+  MeshLambertMaterial, PCFShadowMap, Plane as Side, Scene, Sphere, Vector2, Vector3, WebGLRenderer,
 } from 'three';
-import type { Id, Mm, Pt, SceneApi, SceneLook, Solid, SolidInput, ViewState } from '../contracts';
+import type { Fade, Id, Mm, Pt, SceneApi, SceneCut, SceneLook, Solid, SolidInput, ViewState } from '../contracts';
+import { behind } from '../core/slice';
 import { cameraFor } from './cameras';
+import { capsIn } from './caps';
 import type { Size } from './orbit';
 import { meetPlane, meetUpright, nearest, project, rayAt, snapSolidEdge, type Hit3, type Lens, type P3, type Snap3 } from './pointer';
 import { groundMode, sky, surroundings, THEME, type Theme } from './surroundings';
@@ -151,6 +153,7 @@ const solid = new MeshLambertMaterial({ vertexColors: true, polygonOffset: true,
 const glass = new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.38, depthWrite: false });
 const pen = new LineBasicMaterial({ vertexColors: true });
 const environment = surroundings(world);
+const caps = capsIn(world, THEME.top, THEME['sel-top']);
 
 // Materials stand in a list, because three then draws only the stretches that mask() names.
 function newGroup(): Group {
@@ -173,6 +176,9 @@ const items = new Map<Id, Item>(), planes = new Map<string, Plane>(), groups: Gr
 const drafts = new Map<Id, Shape>();
 let renderer: WebGLRenderer | null = null, canvas: HTMLCanvasElement | null = null, failed = false;
 let selected: ReadonlySet<Id> = new Set(), look: SceneLook | null = null, colours: Theme = THEME, view: ViewState | null = null, visible = false, lines = true, moved = true, masked = false;
+/** capped: the cut faces are as the model is now. */
+let cut: SceneCut | null = null, fade: Fade = 'off', capped = true;
+const side = new Side(), mist = new Fog('#ffffff');
 
 function make(id: Id, solids: readonly Solid[]): Shape {
   const bodies = solids.flatMap((s) => kinds.get(s.solid)?.build(s) ?? []), box = new Box3(), v = new Vector3();
@@ -293,6 +299,7 @@ function mask(o: Mesh | LineSegments, spans: readonly Span[], hidden?: (key: str
 /** What is being edited is drawn from its own small buffers; what it was, and the lines of every plane it touches, are masked. */
 function sift() {
   if (masked) return;
+  capped = false;
   const bent = new Set<string>();
   for (const [id, d] of drafts) for (const key of [...(items.get(id)?.planes ?? []), ...d.planes]) bent.add(key);
   draftGroup.ids = new Set(drafts.keys());
@@ -360,9 +367,34 @@ function frame() {
     renderer.setViewport(0, 0, canvas!.width / ratio, canvas!.height / ratio);
   }
   sift();
+  if (!capped) { caps.set([...items].filter(([id]) => !drafts.has(id)).concat([...drafts] as [Id, Item][]).map(([id, { solids }]) => ({ id, solids })), cut, selected); capped = true; }
+  caps.forScale(view.mmPerPixel);
   const camera = cameraFor(view, [w, h]);
   environment.forCamera(camera.position.z);
+  setMist(camera);
   renderer.render(world, camera);
+}
+
+/** From the nearest thing that is shown to the farthest. */
+function setMist(camera: ReturnType<typeof cameraFor>) {
+  world.fog = null;
+  const box = new Box3();
+  if (fade === 'off') return;
+  for (const it of items.values()) box.union(it.box);
+  if (box.isEmpty()) return;
+  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i): P3 => [i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z]), out: P3[] = [];
+  corners.forEach((a, i) => {
+    const d = cut ? behind(cut, a) : 0;
+    if (d >= 0) out.push(a);
+    for (const k of [1, 2, 4]) if (cut && !(i & k)) { const b = corners[i | k]!, e = behind(cut, b), t = d / (d - e); if (d * e < 0) out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]); }
+  });
+  const far = out.map((p) => -new Vector3(...p).applyMatrix4(camera.matrixWorldInverse).z), n = Math.min(...far), m = Math.max(...far);
+  if (!(m > n)) return;
+  // Half gone at the far end, or four fifths.
+  mist.near = n;
+  mist.far = n + (m - n) / (fade === 'soft' ? 0.5 : 0.71);
+  mist.color.set(sky(look!, colours)[1]);
+  world.fog = mist;
 }
 
 function open(el: HTMLCanvasElement) {
@@ -378,6 +410,7 @@ function open(el: HTMLCanvasElement) {
   failed = false;
   renderer.outputColorSpace = LinearSRGBColorSpace;
   renderer.setClearColor(0, 0);
+  renderer.localClippingEnabled = true;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
@@ -442,6 +475,18 @@ export const scene: SceneApi = {
     frame();
   },
   pick: (x, y) => pickAt(x, y)?.id ?? null,
+  open(next, how) {
+    fade = how;
+    if (JSON.stringify(next) === JSON.stringify(cut) && !next) return;
+    if (next?.at.join() !== cut?.at.join() || next?.normal.join() !== cut?.normal.join()) {
+      if (next) side.setFromNormalAndCoplanarPoint(new Vector3(...next.normal), new Vector3(...next.at));
+      const planes = next ? [side] : null;
+      for (const m of [solid, glass, pen, environment.material]) { m.clippingPlanes = planes; m.clipShadows = true; }
+      if (renderer) renderer.shadowMap.needsUpdate = true;
+    }
+    cut = next;
+    capped = false;
+  },
   get ready() { return !!renderer; },
 };
 
@@ -455,8 +500,36 @@ export function pickAt(clientX: number, clientY: number, among?: readonly Id[]):
   const l = lens();
   if (!l) return null;
   const shown = [...(among ?? new Set([...items.keys(), ...drafts.keys()]))].flatMap((id) => { const s = drafts.get(id) ?? items.get(id); return s ? [[id, s] as const] : []; });
-  // Solid ground covers what lies under it when viewed from above; see-through, off, or below-ground views pick through it.
-  return nearest(rayAt(l, clientX, clientY), shown, !among && groundMode(look?.ground) === 'solid' && l.camera.position.z > look!.groundLevel ? look!.groundLevel - 0.1 : undefined);
+  const aim = rayAt(l, clientX, clientY), open = cut && caps.meet(aim.ray);
+  if (open?.hit && (!among || among.includes(open.hit.id))) return open.hit;
+  // Solid ground covers what lies under it when viewed from above; see-through, off, or below-ground views pick through it. A cut lets me look in under it.
+  return nearest(aim, shown, !among && groundMode(look?.ground) === 'solid' && l.camera.position.z > look!.groundLevel && !(open && open.enters < look!.groundLevel) ? look!.groundLevel - 0.1 : undefined, cut ? (x, y, z) => behind(cut!, [x, y, z]) >= 0 : undefined);
+}
+/** The part of a line in the half that stays. */
+function kept(s: readonly number[]): readonly number[] | null {
+  if (!cut) return s;
+  const a: P3 = [s[0]!, s[1]!, s[2]!], b: P3 = [s[3]!, s[4]!, s[5]!], d = behind(cut, a), e = behind(cut, b);
+  if (d >= 0 && e >= 0) return s;
+  if (d < 0 && e < 0) return null;
+  const t = d / (d - e), m = [0, 1, 2].map((i) => a[i]! + (b[i]! - a[i]!) * t);
+  return d < 0 ? [...m, ...b] : [...a, ...m];
+}
+/** False for a place that the cut has taken away. */
+export const isKept = (p: P3) => !cut || behind(cut, p) > -1;
+/** The outline of the cut, in the heavy line it has on paper. It lies in front of everything, as nothing stays before it. */
+export function paintCut(ctx: CanvasRenderingContext2D, ink: string, soft: string) {
+  const l = cut && caps.plane && lens();
+  if (!l) return;
+  const eye = l.camera.position, back = new Vector3(0, 0, 1).applyQuaternion(l.camera.quaternion), n = cut!.normal;
+  if (view!.name === 'iso' ? back.x * n[0] + back.y * n[1] + back.z * n[2] > -0.01 : behind(cut!, [eye.x, eye.y, eye.z]) > -1) return;
+  const { heavy, fine } = caps.lines();
+  for (const [list, width, colour] of [[fine, 0.75, soft], [heavy, Math.max(1.25, Math.min(3, 0.35 * cut!.scale / view!.mmPerPixel)), ink]] as const) {
+    ctx.beginPath();
+    for (const path of list) { let on = false; for (const p of path) { const s = project(l, p); if (s) { if (on) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]); } on = !!s; } }
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
 }
 /** The nearest visible corner or edge of a body that stands still: what is being edited goes with the pointer. skip: not this one. level: no upright edges, for a height. */
 export function snapSolid(clientX: number, clientY: number, { hit, skip, level }: { readonly hit?: Hit3 | null; readonly skip?: Id; readonly level?: boolean } = {}): Snap3 | null {
@@ -465,8 +538,10 @@ export function snapSolid(clientX: number, clientY: number, { hit, skip, level }
   const segs: (readonly [number, number, number, number, number, number])[] = [], ids = new Map<object, Id>();
   for (const p of planes.values()) for (const { id, at } of linesOf(p)) {
     if (drafts.has(id) || id === skip || (level && Math.abs(at[5]! - at[2]!) > Math.hypot(at[3]! - at[0]!, at[4]! - at[1]!))) continue;
-    segs.push(at as unknown as typeof segs[number]);
-    ids.set(at, id);
+    const s = kept(at);
+    if (!s) continue;
+    segs.push(s as unknown as typeof segs[number]);
+    ids.set(s, id);
   }
   const still = () => pickAt(clientX, clientY, [...items.keys()].filter((id) => id !== skip && !drafts.has(id)));
   return snapSolidEdge(rayAt(l, clientX, clientY), l, segs, clientX, clientY, hit !== undefined ? hit : skip || drafts.size ? still() : pickAt(clientX, clientY), (s) => ids.get(s));

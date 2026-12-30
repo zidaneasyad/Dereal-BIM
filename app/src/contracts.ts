@@ -175,6 +175,8 @@ export interface MaterialRecord {
   readonly hatch: HatchId;
   /** Surface colour, "#rrggbb". */
   readonly colour: string;
+  /** What its faces show in 3D documents, in real size, such as boards or tiles. Left out = nothing. */
+  readonly surface?: HatchId;
   /** Picture of the surface, for 3D. Missing file = the colour is used. */
   readonly picture?: AssetRef;
   readonly product?: ProductInfo;
@@ -214,7 +216,11 @@ export type View3dCut =
   | { readonly kind: 'off' }
   | { readonly kind: 'story'; readonly story: Id }
   | { readonly kind: 'section'; readonly section: Id }
-  | { readonly kind: 'z'; readonly z: Mm };
+  | { readonly kind: 'z'; readonly z: Mm }
+  /** Upright, through a plan point. around: the compass direction it is opened from; what lies on that side is taken away. */
+  | { readonly kind: 'free'; readonly at: Pt; readonly around: Deg };
+/** What is further away gets thinner and lighter. */
+export type Fade = 'off' | 'soft' | 'strong';
 export interface ViewRecord {
   readonly k: 'view';
   readonly id: Id;
@@ -250,6 +256,8 @@ export interface ViewRecord {
   readonly pattern3d?: boolean;
   /** 3D/isometric cut plane. Left out = off. */
   readonly cut3d?: View3dCut;
+  /** Left out = off. */
+  readonly fade?: Fade;
 }
 export interface SheetRecord {
   readonly k: 'sheet';
@@ -1430,6 +1438,9 @@ export interface ViewState {
   /** Moved section/view room label positions by element id. */
   readonly labelAt?: { readonly [id: Id]: Pt };
   readonly stories3d?: 'all' | 'up-to';
+  /** Cuts the live 3D and isometric view open. Left out = off. */
+  readonly cut3d?: View3dCut;
+  readonly fade?: Fade;
 }
 export interface Orbit {
   /** Compass direction the camera stands in, 0 = east, turning left. */
@@ -1502,7 +1513,7 @@ export type PlanItem = PlanShape & {
 };
 export type PlanShape =
   | { readonly t: 'line'; readonly pieces: readonly Piece[]; readonly pen: PenRole; readonly part?: PartName }
-  | { readonly t: 'fill'; readonly region: Region; readonly fill: 'cut' | 'surface' | 'white'; readonly mat: Id; /** Instead of the usual colour. */ readonly colour?: string; /** Lines at paper size over the fill. */ readonly hatch?: HatchId }
+  | { readonly t: 'fill'; readonly region: Region; readonly fill: 'cut' | 'surface' | 'white'; readonly mat: Id; /** With fill "cut": the hatch of the material on white, for what isn't structure. */ readonly bare?: true; /** Instead of the usual colour. */ readonly colour?: string; /** Lines at paper size over the fill. */ readonly hatch?: HatchId }
   | { readonly t: 'text'; readonly at: Pt; readonly text: string; /** Height on paper. */ readonly size: Mm; readonly angle: Deg; readonly align: 'left' | 'centre' | 'right'; readonly bold?: true; /** Keeps the lines behind it away. For centred, level text. */ readonly clear?: true };
 
 export interface DrawStyle {
@@ -1662,6 +1673,8 @@ export interface SceneApi {
   /** One frame, after a camera move or a new selection. There is no running loop. */
   repaint(view: ViewState, selection: readonly Id[]): void;
   pick(xPixel: number, yPixel: number): Id | null;
+  /** Opens the model along a plane, and lets what is far away fade. For the next frame. */
+  open(cut: SceneCut | null, fade: Fade): void;
   readonly ready: boolean;
 }
 export interface SceneLook {
@@ -1674,4 +1687,14 @@ export interface SceneLook {
   /** Where the sun stands. Left out = a fixed pleasant light. Later worked out from the location, date and time. */
   readonly sun?: Orbit;
   colourOf(mat: Id): string;
+}
+/** A plane that opens the live 3D view. */
+export interface SceneCut {
+  readonly at: readonly [Mm, Mm, Mm];
+  /** Into the half that stays. */
+  readonly normal: readonly [number, number, number];
+  readonly scale: number;
+  priority(mat: Id): number;
+  /** Null: filled solid. */
+  hatchOf(mat: Id): { readonly id: HatchId; readonly record?: HatchRecord } | null;
 }

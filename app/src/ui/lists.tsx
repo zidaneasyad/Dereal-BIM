@@ -32,7 +32,7 @@ export const lookNow = (): { readonly [k: string]: ArgValue } => {
   const v = session.view.value;
   return {
     view: v.name, story: v.story, combo: combo.value.is?.id ?? '', style: app.style.value.id, scale: v.scale, centre: v.centre, mmPerPixel: v.mmPerPixel,
-    ...(v.name === 'section' ? { section: v.section! } : v.name !== 'plan' && { orbit: { ...(v.name === '3d' ? v.turn3d : v.turnIso) }, ...(v.centreZ !== undefined && { centreZ: v.centreZ }) }),
+    ...(v.name === 'section' ? { section: v.section! } : v.name !== 'plan' && { orbit: { ...(v.name === '3d' ? v.turn3d : v.turnIso) }, ...(v.centreZ !== undefined && { centreZ: v.centreZ }), cut3d: (v.cut3d ?? { kind: 'off' }) as unknown as ArgValue, fade: v.fade ?? 'off' }),
     ...(v.stories3d && { stories3d: v.stories3d }), ...(v.showAbove !== undefined && { showAbove: v.showAbove }),
   };
 };

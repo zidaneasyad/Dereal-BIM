@@ -18,8 +18,10 @@ You build BIM Studio, Claude Code reviews and merges. Gemini in the cloud built 
 **Package D: drawings of the best quality.** The user wants it before package 3. Read `design/drawing-quality.md` first, once, and look at the pictures in `handoff/refs/` (only on this PC, never commit them).
 
 1. **[P2-review.md](P2-review.md):** read what Claude changed and added since. Nothing left to build in it.
-2. **T50, true cut and surface, crisp hatches** ([T50.md](T50.md)).
-3. **T51, the look: distance, tone, shadow, colour** ([T51.md](T51.md)). **Then stop,** and tell the user in one line that Claude can review.
+2. **T50, parts B, D and E** ([T50.md](T50.md)). A and C are done. Begin with E.
+3. **T51, the look: distance, tone, shadow, colour** ([T51.md](T51.md)). Distance is half done, the file says what is left. **Then stop,** and tell the user in one line that Claude can review.
+
+**Claude works at the same time on the cut plane in 3D.** Until a commit "Cut planes" is in `cloud`, leave these alone: `ui/space.ts`, `ui/stage.tsx`, `ui/nav-settings.tsx`, `ui/docks.tsx`, `ui/context.tsx`, `view3d/`, `core/slice.ts`, `core/command/list.ts`. In `core/hidden.ts` and `sheet/hidden-doc.ts` Claude changes only how the cut is handed over. Merge `github/cloud` after every part, not only before a task.
 4. After that review: **T52** ([T52.md](T52.md)), **T53** ([T53.md](T53.md)), **T54** ([T54.md](T54.md)). In T54 the first people and trees go to Claude before you draw more.
 
 Then package 3: T47, T46, T48, T7, T10.

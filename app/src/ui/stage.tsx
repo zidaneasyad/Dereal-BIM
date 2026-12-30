@@ -1,6 +1,6 @@
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { Box, Derived, Grip, Id, LayerRecord, MaterialRecord, ModelView, Orbit, Pt, SceneApi, SceneLook, TrackerField, ViewState } from '../contracts';
+import type { Box, Derived, Grip, Id, LayerRecord, MaterialRecord, ModelView, Orbit, Pt, SceneApi, SceneLook, TrackerField, View3dCut, ViewState } from '../contracts';
 import { paperSize } from '../core/command/list';
 import { band } from '../core/geo/band';
 import { region } from '../core/geo/region';
@@ -15,7 +15,7 @@ import { bands, sizes } from './docks';
 import { compositeUi, context, isVersionError, library, measureUi, reportNewVersion, settings, sheet, toLayout } from './later';
 import { begin, clearWay, extras } from './palette';
 import { panelShown } from './panel';
-import { app, boxFrom, call, gear, human, inPlan, inSection, isOpen, layers, leave, live, masters, onMaster, onSheet, openSection, palette, registerFit, rev, run, say, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
+import { app, boxFrom, call, cutting, gear, human, inPlan, inSection, isOpen, layers, leave, live, masters, onMaster, onSheet, openSection, palette, registerFit, rev, run, say, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
 import { applyTo, itemOf, pickUp, focusWords, stop } from './tools';
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -146,6 +146,8 @@ const hits = (p: Pt, among: 'all' | readonly Id[] = 'all') => {
 export const pointAt = (px: number, py: number): Pt | null => ground(px, py);
 export const hitsAt = (p: Pt) => hits(p);
 export const highlight = (id: Id | null) => { canvas?.hover(id); };
+/** The cut of the 3D view. */
+export const cut3d = { start: (cut?: View3dCut) => space?.startCut(cut), square: () => space?.squareCut() };
 export const over3d = (x: number, y: number) => space?.over(x, y, false) ?? null;
 
 /** Tab: the next element under the pointer. False when there is nothing to choose between. */
@@ -200,6 +202,7 @@ function press(e: PointerEvent) {
     return;
   }
   if (e.button || swallow) { swallow = false; return; }
+  if (cutting.value) { space?.endCut(true); return; }
   // What was typed in the panel counts for this click too.
   if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
   const p = ground(e.clientX, e.clientY), twice = e.timeStamp - last.t < 380 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 6;
@@ -269,6 +272,7 @@ function move(e: PointerEvent) {
     if (turns(e)) { const v = session.view.value; orbit(dx, dy, held.pivot ?? [v.centre[0], v.centre[1], v.centreZ ?? EYE]); } else pan(dx, dy);
     return;
   }
+  if (cutting.value) { space?.moveCut(e.clientX, e.clientY); return; }
   if (onSheet.value) {
     const p = ground(e.clientX, e.clientY);
     if (p) sheetCanvas?.move(p);
@@ -289,7 +293,7 @@ function move(e: PointerEvent) {
 }
 /** Shows what a click would do: which element it takes, or which node, side or body of the selection it acts on. */
 function hover(shift: boolean) {
-  const flat = inPlan.value, free = mouse.over && !toolId.value && !boxFrom.value && !onSheet.value && !held, p = free && flat && ground(mouse.x, mouse.y), label = !!movingRoomLabel || !!(p && roomLabelAt(p));
+  const flat = inPlan.value, free = mouse.over && !toolId.value && !boxFrom.value && !onSheet.value && !held && !cutting.value, p = free && flat && ground(mouse.x, mouse.y), label = !!movingRoomLabel || !!(p && roomLabelAt(p));
   const { grip = null, other = null } = (p ? (label ? null : aimAt(p, shift)) : free && !flat && space?.over(mouse.x, mouse.y, shift)) || {};
   canvas?.hover(flat ? other : null);
   canvas?.grip(flat ? grip : null);
@@ -454,4 +458,4 @@ function dropLabel(): boolean {
   return true;
 }
 /** Esc: a box that was started, or a label that was picked up, is dropped. */
-export const dropBox = () => { const on = !!boxFrom.value; boxFrom.value = null; return dropLabel() || on; };
+export const dropBox = () => { if (cutting.value) { space?.endCut(false); return true; } const on = !!boxFrom.value; boxFrom.value = null; return dropLabel() || on; };

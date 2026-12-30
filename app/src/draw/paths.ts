@@ -1,5 +1,6 @@
 /** PlanItem to plain path commands. No browser here, except toPath2D. Everything is in plan mm, y up. */
 import type { DrawStyle, HatchId, HatchRecord, Id, PenRole, Piece, PlanItem, Pt, Box, Loop } from '../contracts';
+import { loopArea } from '../core/geo/region';
 import { GREYS, hatch, type Seg } from './hatch';
 
 /** A: centre, radius, start and end angle in radians; end < start runs clockwise. */
@@ -128,7 +129,19 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
       colour = h.grey ?? colour;
       if (h.lines.length) hatches.push({ gap: h.gap, count: h.lines.length, cmds: segCommands(h.lines) });
     }
-    if (item.fill === 'cut' && item.over) solid = true;
+    if (item.fill === 'cut' && item.bare) {
+      const m = look.hatchOf(item.mat), around = item.region.flat().reduce((sum, p) => sum + Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]), 0);
+      empty = true;
+      // A thin layer of plaster or tiles stays white: marks that size would only be dirt.
+      if (look.style.poche !== 'white' && item.region.reduce((sum, l) => sum + loopArea(l), 0) * 2 > around * look.scale) {
+        const h = hatch(item.region, m.id, look.scale, m.record);
+        colour = GREYS[m.id] ?? colour;
+        solid = h.solid;
+        if (h.solid) empty = false;
+        if (h.lines.length) hatches.push({ gap: h.gap, count: h.lines.length, cmds: segCommands(h.lines) });
+      }
+    }
+    else if (item.fill === 'cut' && item.over) solid = true;
     else if (item.fill === 'cut') {
       const loops = item.region.map(l => flatten(l));
       core.push(...loops);

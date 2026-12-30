@@ -1,6 +1,6 @@
 import type { Loop, Prism, Pt, SlopePlane } from '../../contracts';
 import { at, track } from '../geo/band';
-import { loopArea } from '../geo/region';
+import { clipRegion, loopArea } from '../geo/region';
 import type { Corner, CutKind, Flat } from '../section';
 
 /** A loop as points, arcs within tol mm. soft: the outline runs on smoothly through this point. */
@@ -42,6 +42,18 @@ const prism: CutKind<Prism> = {
     if (s.top) out.push(cap(s.top, top, 1));
     if (s.bottom) out.push(cap(s.bottom, bottom, -1));
     return out;
+  },
+  level(s, z) {
+    let left = [s.region];
+    for (const [plane, flat, up] of [[s.top, s.z[1], 1], [s.bottom, s.z[0], -1]] as const) {
+      const [rx, ry] = plane?.rise ?? [0, 0], L = Math.hypot(rx, ry);
+      if (L < 1e-9) { if (((plane?.z ?? flat) - z) * up <= 0) return []; continue; }
+      // From the line where this side stands at the height of the cut, along the slope, into the material.
+      const gone = (z - plane!.z) / L / L, p: Pt = [plane!.at[0] + rx * gone, plane!.at[1] + ry * gone], far = 1e6 * up / L;
+      const way = track({ a: p, b: [p[0] + rx * far, p[1] + ry * far], turn: 0 });
+      left = left.flatMap(r => clipRegion(r, way, 0, way.L, 'inside').regions);
+    }
+    return left;
   },
   cut(s, a, u) {
     const top = height(s.top, s.z[1]), bottom = height(s.bottom, s.z[0]), hits: number[] = [];

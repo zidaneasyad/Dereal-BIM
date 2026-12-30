@@ -112,6 +112,8 @@ function comboFor(tx: Tx, look: ModelView, name: string, wanted: unknown, old?: 
   put(tx, { k: 'combo', id, name: own?.name ?? freeName(name, list.map(x => x.name)), ...now });
   return id;
 }
+const CUT = 'A cut is {kind: "off"}, {kind: "story", story}, {kind: "section", section}, {kind: "z", z} or {kind: "free", at: [x, y], around}, with around the compass direction it is opened from.';
+const isCut = (c: Args) => c.kind === 'off' || (c.kind === 'story' && !!c.story) || (c.kind === 'section' && !!c.section) || (c.kind === 'z' && Number.isFinite(c.z)) || (c.kind === 'free' && isPt(c.at) && Number.isFinite(c.around));
 function viewFrom(tx: Tx, look: ModelView, s: Args, name: string, old?: ViewRecord): Partial<ViewRecord> | Refusal {
   const view: ViewName = s.view ?? old?.view ?? 'plan', story = s.story || old?.story || all<StoryRecord>(look, 'story')[0]?.id;
   const centre = s.centre ?? old?.centre ?? [0, 0], scale = s.scale ?? old?.scale ?? 50, mmPerPixel = s.mmPerPixel ?? old?.mmPerPixel ?? 13;
@@ -125,8 +127,10 @@ function viewFrom(tx: Tx, look: ModelView, s: Args, name: string, old?: ViewReco
   const centreZ = typeof s.centreZ === 'number' && Number.isFinite(s.centreZ) ? s.centreZ : s.centreZ === null ? undefined : old?.centreZ;
   const stories3d = s.stories3d ?? old?.stories3d, showAbove = s.showAbove ?? old?.showAbove;
   const roomLabels = s.roomLabels ?? old?.roomLabels, labelAt = s.labelAt === null ? undefined : s.labelAt ?? old?.labelAt;
-  const look3d = s.look3d ?? old?.look3d, pattern3d = s.pattern3d ?? old?.pattern3d, cut3d = s.cut3d === null ? undefined : s.cut3d ?? old?.cut3d;
-  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, ...(view !== 'plan' && !section && centreZ !== undefined && { centreZ }), mmPerPixel, ...(view !== 'plan' && !section && orbit && { orbit }), ...(crop && { crop }), ...(section && { section }), ...(stories3d && { stories3d }), ...(showAbove !== undefined && { showAbove }), ...(roomLabels !== undefined && { roomLabels }), ...(labelAt && { labelAt }), ...(look3d && { look3d }), ...(pattern3d !== undefined && { pattern3d }), ...(cut3d && { cut3d }) };
+  const look3d = s.look3d ?? old?.look3d, pattern3d = s.pattern3d ?? old?.pattern3d, cut3d = s.cut3d === null ? undefined : s.cut3d ?? old?.cut3d, fade = s.fade ?? old?.fade;
+  if (cut3d && !isCut(cut3d)) return no('bad-argument', CUT);
+  if (fade && !['off', 'soft', 'strong'].includes(fade)) return no('bad-argument', 'fade is off, soft or strong.');
+  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, ...(view !== 'plan' && !section && centreZ !== undefined && { centreZ }), mmPerPixel, ...(view !== 'plan' && !section && orbit && { orbit }), ...(crop && { crop }), ...(section && { section }), ...(stories3d && { stories3d }), ...(showAbove !== undefined && { showAbove }), ...(roomLabels !== undefined && { roomLabels }), ...(labelAt && { labelAt }), ...(look3d && { look3d }), ...(pattern3d !== undefined && { pattern3d }), ...(cut3d && { cut3d }), ...(fade && { fade }) };
 }
 /** Puts one record at a place in its list and numbers all of them again. */
 function reorder(tx: Tx, list: readonly (ViewRecord | SheetRecord)[], r: ViewRecord | SheetRecord, to: number): void {
@@ -300,11 +304,13 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
   const onSheet = (go: (tx: Tx, sheet: SheetRecord, a: Args, look: ModelView) => Refusal | void): Run => (tx, a, look) => { const s = find<SheetRecord>(look, 'sheet', a.sheet); return failed(s) ? s : go(tx, s, a, look); };
   const onView = (go: (tx: Tx, view: ViewRecord, a: Args, look: ModelView) => Refusal | void): Run => (tx, a, look) => { const v = find<ViewRecord>(look, 'view', a.view); return failed(v) ? v : go(tx, v, a, look); };
   const placedIn = (s: SheetRecord, key: unknown) => s.placed.find(p => p.key === key) ?? no('not-found', `Sheet ${s.number} has no placed view ${JSON.stringify(key)}.`);
-  const camera = (name: ViewName) => inWindow('session', `view.${name}`, `centre?:point mmPerPixel?:number story?:story${name === 'plan' ? '' : ' around?:deg up?:deg stories3d?:choice=all|up-to'}`, (a, app) => {
+  const camera = (name: ViewName) => inWindow('session', `view.${name}`, `centre?:point mmPerPixel?:number story?:story${name === 'plan' ? '' : ' around?:deg up?:deg stories3d?:choice=all|up-to cut3d?:object fade?:choice=off|soft|strong centreZ?:number'}`, (a, app) => {
+    if (a.cut3d && !isCut(a.cut3d)) return no('bad-argument', CUT);
     const v = app.view.value, turn = name === '3d' ? 'turn3d' : 'turnIso';
     app.setStage({ at: 'model' });
     app.setView({ name, ...(a.centre && { centre: a.centre }), ...(a.mmPerPixel > 0 && { mmPerPixel: a.mmPerPixel }), ...(a.story && { story: a.story }), ...(a.stories3d && { stories3d: a.stories3d }),
-      ...((a.around !== undefined || a.up !== undefined) && { [turn]: { around: a.around ?? v[turn].around, up: Math.min(90, Math.max(1, a.up ?? v[turn].up)) } }) });
+      ...(a.cut3d && { cut3d: a.cut3d }), ...(a.fade && { fade: a.fade }), ...(a.centreZ !== undefined && { centreZ: a.centreZ }),
+      ...((a.around !== undefined || a.up !== undefined) && { [turn]: { around: a.around ?? v[turn].around, up: Math.min(88, Math.max(-88, a.up ?? v[turn].up)) } }) });
   });
 
   return [
@@ -625,7 +631,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       if (failed(v)) return v;
       if (v.section && !base.store.element(v.section)) return no('not-found', `The section or elevation that ${v.name} shows was deleted. Undo that, or delete this view.`);
       app.setStage({ at: 'model' });
-      app.setView({ name: v.view, story: v.story, section: v.section, scale: v.scale, centre: v.centre, centreZ: v.centreZ, mmPerPixel: v.mmPerPixel, ...(v.orbit && { [v.view === '3d' ? 'turn3d' : 'turnIso']: v.orbit }), ...(v.stories3d && { stories3d: v.stories3d }), ...(v.showAbove !== undefined && { showAbove: v.showAbove }) });
+      app.setView({ name: v.view, story: v.story, section: v.section, scale: v.scale, centre: v.centre, centreZ: v.centreZ, mmPerPixel: v.mmPerPixel, ...(v.orbit && { [v.view === '3d' ? 'turn3d' : 'turnIso']: v.orbit }), ...(v.stories3d && { stories3d: v.stories3d }), ...(v.orbit && { cut3d: v.cut3d, fade: v.fade }), ...(v.showAbove !== undefined && { showAbove: v.showAbove }) });
       setStyle(v.style);
       const r = base.store.get(v.combo) ? run([{ cmd: 'layer.combination', args: { do: 'apply', name: v.combo } }], { by: 'user', title: `Layers of ${v.name}` }) : null;
       return r && !r.ok ? r : undefined;

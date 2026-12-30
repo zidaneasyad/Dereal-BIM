@@ -270,7 +270,7 @@ const wall: ModuleSpec = {
     }
     for (const skin of s.skins) {
       const c = clip(skin.region), core = strip.layers[skin.layer]!.core;
-      for (const r of c.regions) out.push({ t: 'fill', region: r, fill: core ? 'cut' : 'white', mat: skin.mat, when: 'fine' });
+      for (const r of c.regions) out.push({ t: 'fill', region: r, fill: 'cut', mat: skin.mat, ...(!core && { bare: true as const }), when: 'fine' });
       line(c.ends, core ? 'cut' : 'edge', 'fine');
     }
     line(pieces('core', true), 'cut');

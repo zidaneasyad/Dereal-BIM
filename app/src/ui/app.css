@@ -230,3 +230,4 @@ input.bad{color:var(--warn);background:var(--warn-soft)}
 .ver div{flex:1}.ver small{display:block;font-size:var(--text-m);color:var(--ink-2)}
 
 [hidden]{display:none!important}
+.cutmenu{padding:3px 5px}.cutmenu .mi{margin:0 -5px;width:calc(100% + 10px)}

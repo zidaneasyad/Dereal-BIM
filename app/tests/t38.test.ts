@@ -225,7 +225,7 @@ test('T38 B: room with door/window/stair/roof, PDF has zero images, cache key ig
   const opsBefore = hiddenDocOps(appLike, vIso, pIso);
   expect(opsBefore.length).toBeGreaterThan(2);
   const opsCut = hiddenDocOps(appLike, vCut, pCut);
-  expect(opsCut.some(o => o.t === 'fill' && o.colour === '#4a4a4e')).toBe(true);
+  expect(opsCut.some(o => o.t === 'fill' && o.colour === '#161617')).toBe(true);
   const ops3d = hiddenDocOps(appLike, v3d, p3d);
   expect(ops3d.length).toBeGreaterThan(2);
 

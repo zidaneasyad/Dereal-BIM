@@ -33,6 +33,7 @@ export function surroundings(scene: Scene) {
   let underStrength = 0;
 
   return {
+    material: mat,
     update(look: SceneLook, t: Theme, box: Box3) {
       const empty = box.isEmpty(), mid = empty ? new Vector3() : box.getCenter(new Vector3()), size = empty ? new Vector3() : box.getSize(new Vector3());
       const r = Math.max(5000, size.length() / 2);
