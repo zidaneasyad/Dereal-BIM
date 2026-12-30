@@ -1,0 +1,1216 @@
+/**
+ * Pure hidden-line engine for isometric and perspective views.
+ * Zero three.js, zero DOM, zero element names. Coordinates come out in paper mm around the camera target.
+ */
+import type { Box, Id, Loop, Mm, Orbit, Piece, Prism, Pt, SlopePlane, Solid } from '../contracts';
+import { at as bandAt, track } from './geo/band';
+import { loopArea } from './geo/region';
+import { axes } from '../view3d/orbit';
+
+export type P3 = readonly [number, number, number];
+
+export interface HiddenSolid {
+  readonly id: Id;
+  readonly solids: readonly Solid[];
+  readonly layer?: Id;
+}
+
+export interface HiddenCamera {
+  readonly mode: 'iso' | '3d';
+  readonly orbit: Orbit;
+  readonly centre: Pt;
+  readonly centreZ: Mm;
+  readonly scale: number;
+  readonly size: readonly [Mm, Mm];
+  readonly fov?: number;
+  readonly near?: Mm;
+}
+
+export type HiddenCut =
+  | { readonly kind: 'z'; readonly z: Mm }
+  | { readonly kind: 'plane'; readonly at: P3; readonly normal: P3 };
+
+export interface HiddenOptions {
+  readonly cut?: HiddenCut;
+  readonly faces?: boolean;
+  readonly tol?: Mm;
+}
+
+export interface HiddenLine {
+  readonly el: Id;
+  readonly layer?: Id;
+  readonly a: Pt;
+  readonly b: Pt;
+  readonly kind: 'silhouette' | 'edge' | 'cut';
+  readonly a3: P3;
+  readonly b3: P3;
+}
+
+export interface HiddenPlane {
+  readonly A: number;
+  readonly B: number;
+  readonly C: number;
+  readonly near: number;
+  readonly far: number;
+}
+
+export interface HiddenFace {
+  readonly el: Id;
+  readonly layer?: Id;
+  readonly mat: Id;
+  readonly rings: readonly (readonly Pt[])[];
+  readonly cut: boolean;
+  readonly tone: 0 | 1 | 2;
+  readonly normal: P3;
+  readonly depth: number;
+  readonly plane: HiddenPlane;
+  readonly box: Box;
+  readonly convex: boolean;
+}
+
+export interface HiddenDrawing {
+  readonly lines: readonly HiddenLine[];
+  readonly faces: readonly HiddenFace[];
+  readonly box: Box;
+}
+
+// ───────────── vector helpers
+
+const dot3 = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const sub3 = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross3 = (a: P3, b: P3): P3 => [
+  a[1] * b[2] - a[2] * b[1],
+  a[2] * b[0] - a[0] * b[2],
+  a[0] * b[1] - a[1] * b[0],
+];
+const len3 = (a: P3) => Math.hypot(a[0], a[1], a[2]);
+const norm3 = (a: P3): P3 => {
+  const l = len3(a) || 1;
+  return [a[0] / l, a[1] / l, a[2] / l];
+};
+const lerp3 = (a: P3, b: P3, t: number): P3 => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+];
+
+const SUN: P3 = norm3([0.45, -0.55, 0.7]);
+const DEFAULT_TOL = 0.02;
+
+// ───────────── solid -> 3D faces
+
+interface V3 {
+  readonly p: P3;
+  /** True when the edge leaving this vertex lies along a smooth curve. */
+  readonly soft?: boolean;
+  /** True when the edge leaving this vertex was created by the cut plane. */
+  readonly cut?: boolean;
+}
+
+interface RawFace {
+  readonly el: Id;
+  readonly layer?: Id;
+  readonly mat: Id;
+  readonly n: P3;
+  readonly rings: readonly (readonly V3[])[];
+  readonly cut?: boolean;
+  readonly solidIdx: number;
+}
+
+function sampleLoop(loop: Loop, tol: number): { p: Pt; soft: boolean }[] {
+  const out: { p: Pt; soft: boolean }[] = [];
+  let end: readonly [number, number] | null = null;
+  const first = loop[0] && track(loop[0]);
+  const last = loop.length && track(loop.at(-1)!);
+  if (last) end = [last.ex, last.ey];
+  for (const piece of loop) {
+    const T = piece === loop[0] ? first! : track(piece);
+    if (T.L < 0.01) continue;
+    const curve = T.arc || (out.at(-1)?.soft ?? false);
+    out.push({ p: piece.a, soft: !!end && curve && end[0] * T.dx + end[1] * T.dy > 0.999 });
+    end = [T.ex, T.ey];
+    if (!T.arc) continue;
+    const n = Math.max(1, Math.ceil(Math.abs(T.f) / Math.min(Math.PI / 12, 2 * Math.acos(Math.max(0, 1 - tol / T.R)))));
+    for (let i = 1; i < n; i++) out.push({ p: bandAt(T, T.L * i / n, 0), soft: true });
+  }
+  return out;
+}
+
+const planeZ = (pl: SlopePlane | undefined, flat: number) => (p: Pt) =>
+  pl ? pl.z + pl.rise[0] * (p[0] - pl.at[0]) + pl.rise[1] * (p[1] - pl.at[1]) : flat;
+
+function prismFaces(s: Prism, el: Id, layer: Id | undefined, solidIdx: number): RawFace[] {
+  const top = planeZ(s.top, s.z[1]);
+  const bottom = planeZ(s.bottom, s.z[0]);
+  const out: RawFace[] = [];
+  const rings = s.region
+    .map((l, i) => {
+      const r = sampleLoop(l, 2);
+      const flip = (loopArea(l) > 0) === (i > 0);
+      if (!flip) return r;
+      return r.map((_, k) => {
+        const idx = r.length - 1 - k;
+        const prev = (idx - 1 + r.length) % r.length;
+        return { p: r[idx]!.p, soft: r[prev]!.soft };
+      });
+    })
+    .filter(r => r.length > 2);
+  if (!rings.length) return out;
+
+  for (const r of rings) {
+    for (let i = 0; i < r.length; i++) {
+      const c = r[i]!, d = r[(i + 1) % r.length]!;
+      const [x, y] = c.p, [u, w] = d.p;
+      const dx = u - x, dy = w - y;
+      if (dx * dx + dy * dy < 1e-4) continue;
+      const b0 = bottom(c.p), t0 = top(c.p), b1 = bottom(d.p), t1 = top(d.p);
+      if (t0 - b0 < 0.05 && t1 - b1 < 0.05) continue;
+      const n = norm3([dy, -dx, 0]);
+      // Edge 0: bottom c->d (not soft), Edge 1: upright d bottom->top (soft if d.soft),
+      // Edge 2: top d->c (not soft), Edge 3: upright c top->bottom (soft if c.soft).
+      const quad: V3[] = [];
+      quad.push({ p: [x, y, b0] });
+      quad.push({ p: [u, w, b1], ...(d.soft && { soft: true }) });
+      if (t1 - b1 > 0.05) quad.push({ p: [u, w, t1] });
+      if (t0 - b0 > 0.05) quad.push({ p: [x, y, t0], ...(c.soft && { soft: true }) });
+      if (quad.length >= 3) out.push({ el, layer, mat: s.mat, n, rings: [quad], solidIdx });
+    }
+  }
+
+  const cap = (pl: SlopePlane | undefined, zFn: (p: Pt) => number, up: 1 | -1): RawFace => {
+    const rx = pl?.rise[0] ?? 0, ry = pl?.rise[1] ?? 0;
+    const n = norm3([-rx * up, -ry * up, up]);
+    return {
+      el, layer, mat: s.mat, n, solidIdx,
+      rings: rings.map(r => (up > 0 ? r : [...r].reverse()).map(c => ({ p: [c.p[0], c.p[1], zFn(c.p)] as P3 }))),
+    };
+  };
+  out.push(cap(s.top, top, 1));
+  out.push(cap(s.bottom, bottom, -1));
+  return out;
+}
+
+const SOLID_BUILDERS: Record<string, (s: Solid, el: Id, layer: Id | undefined, idx: number) => RawFace[]> = {
+  prism: (s, el, layer, idx) => prismFaces(s, el, layer, idx),
+};
+
+// ───────────── 3D plane clipping & cut cap loops
+
+const ptKey = (p: P3) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)},${Math.round(p[2] * 10)}`;
+
+function clipRingByPlane(ring: readonly V3[], at: P3, normal: P3): { ring: V3[]; cutSegs: [P3, P3][] } {
+  const n = ring.length;
+  if (n < 3) return { ring: [], cutSegs: [] };
+  const ds = ring.map(v => dot3(sub3(v.p, at), normal));
+  if (ds.every(d => d >= -1e-4)) return { ring: [...ring], cutSegs: [] };
+  if (ds.every(d => d <= 1e-4)) return { ring: [], cutSegs: [] };
+
+  const out: V3[] = [];
+  const enters: P3[] = [];
+  const exits: P3[] = [];
+  for (let i = 0; i < n; i++) {
+    const v = ring[i]!, w = ring[(i + 1) % n]!;
+    const a = ds[i]!, b = ds[(i + 1) % n]!;
+    const aIn = a >= 0, bIn = b >= 0;
+    if (aIn) out.push(v);
+    if (aIn !== bIn) {
+      const t = a / (a - b);
+      const q = lerp3(v.p, w.p, t);
+      if (aIn) {
+        out.push({ p: q, cut: true });
+        exits.push(q);
+      } else {
+        out.push({ p: q, ...(v.soft && { soft: true }) });
+        enters.push(q);
+      }
+    }
+  }
+  const cutSegs: [P3, P3][] = [];
+  const count = Math.min(exits.length, enters.length);
+  for (let i = 0; i < count; i++) cutSegs.push([exits[i]!, enters[i]!]);
+  return { ring: out.length >= 3 ? out : [], cutSegs };
+}
+
+function chainCutLoops(segs: readonly [P3, P3][], capNormal: P3): V3[][] {
+  if (!segs.length) return [];
+  // Build undirected adjacency with endpoint welding
+  const pts: P3[] = [];
+  const keyMap = new Map<string, number>();
+  const getIdx = (p: P3) => {
+    const k = ptKey(p);
+    const hit = keyMap.get(k);
+    if (hit !== undefined) return hit;
+    const i = pts.length;
+    pts.push(p);
+    keyMap.set(k, i);
+    return i;
+  };
+  const adj = new Map<number, number[]>();
+  const edges: [number, number][] = [];
+  for (const [a, b] of segs) {
+    const ia = getIdx(a), ib = getIdx(b);
+    if (ia === ib) continue;
+    if (edges.some(([x, y]) => (x === ia && y === ib) || (x === ib && y === ia))) continue;
+    edges.push([ia, ib]);
+    const la = adj.get(ia); if (la) la.push(ib); else adj.set(ia, [ib]);
+    const lb = adj.get(ib); if (lb) lb.push(ia); else adj.set(ib, [ia]);
+  }
+
+  const used = new Set<string>();
+  const eKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
+  const loops: P3[][] = [];
+  for (const [s0, s1] of edges) {
+    if (used.has(eKey(s0, s1))) continue;
+    const loop: P3[] = [pts[s0]!];
+    let prev = s0, cur = s1;
+    used.add(eKey(s0, s1));
+    let guard = 0;
+    while (cur !== s0 && guard++ < edges.length + 2) {
+      loop.push(pts[cur]!);
+      const next = (adj.get(cur) ?? []).find(x => x !== prev && !used.has(eKey(cur, x)));
+      if (next === undefined) break;
+      used.add(eKey(cur, next));
+      prev = cur;
+      cur = next;
+    }
+    if (loop.length >= 3 && cur === s0) loops.push(loop);
+  }
+  if (!loops.length) return [];
+
+  // Orient loops on the cut plane using basis (u, v) where u x v = capNormal
+  const ref: P3 = Math.abs(capNormal[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  const u = norm3(cross3(ref, capNormal));
+  const v = cross3(capNormal, u);
+  const signedArea = (lp: readonly P3[]) => {
+    let a = 0;
+    for (let i = 0; i < lp.length; i++) {
+      const p = lp[i]!, q = lp[(i + 1) % lp.length]!;
+      a += dot3(p, u) * dot3(q, v) - dot3(q, u) * dot3(p, v);
+    }
+    return a / 2;
+  };
+  return loops
+    .filter(lp => Math.abs(signedArea(lp)) > 1)
+    .map(lp => {
+      const oriented = signedArea(lp) < 0 ? [...lp].reverse() : lp;
+      return oriented.map(p => ({ p, cut: true }));
+    });
+}
+
+function clipSolidByPlane(faces: readonly RawFace[], cut: HiddenCut, el: Id, layer: Id | undefined, solidIdx: number): RawFace[] {
+  const at: P3 = cut.kind === 'z' ? [0, 0, cut.z] : cut.at;
+  const normal: P3 = cut.kind === 'z' ? [0, 0, -1] : norm3(cut.normal);
+  const capN: P3 = [-normal[0], -normal[1], -normal[2]];
+
+  const out: RawFace[] = [];
+  const segs: [P3, P3][] = [];
+  let mat = '';
+  for (const f of faces) {
+    mat = f.mat;
+    const rings: V3[][] = [];
+    for (const r of f.rings) {
+      const res = clipRingByPlane(r, at, normal);
+      if (res.ring.length >= 3) rings.push(res.ring);
+      if (res.cutSegs.length) segs.push(...res.cutSegs);
+    }
+    if (rings.length) out.push({ ...f, rings });
+  }
+  if (segs.length) {
+    const capLoops = chainCutLoops(segs, capN);
+    if (capLoops.length) {
+      // Group outer vs holes by signed area magnitude (largest first as outer; small ones inside become holes)
+      const ref: P3 = Math.abs(capN[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+      const u = norm3(cross3(ref, capN)), v = cross3(capN, u);
+      const areaOf = (lp: readonly V3[]) => {
+        let a = 0;
+        for (let i = 0; i < lp.length; i++) {
+          const p = lp[i]!.p, q = lp[(i + 1) % lp.length]!.p;
+          a += dot3(p, u) * dot3(q, v) - dot3(q, u) * dot3(p, v);
+        }
+        return Math.abs(a / 2);
+      };
+      const sorted = [...capLoops].sort((a, b) => areaOf(b) - areaOf(a));
+      const inCap = (lp: readonly V3[], pt: P3) => {
+        const px = dot3(pt, u), py = dot3(pt, v);
+        let ins = false;
+        for (let i = 0; i < lp.length; i++) {
+          const a = lp[i]!.p, b = lp[(i + 1) % lp.length]!.p;
+          const ax = dot3(a, u), ay = dot3(a, v), bx = dot3(b, u), by = dot3(b, v);
+          if ((ay > py) !== (by > py) && px < ax + (py - ay) / (by - ay) * (bx - ax)) ins = !ins;
+        }
+        return ins;
+      };
+      const groups: V3[][][] = [];
+      for (const lp of sorted) {
+        const host = groups.find(g => inCap(g[0]!, lp[0]!.p));
+        if (host) host.push([...lp].reverse());
+        else groups.push([lp]);
+      }
+      for (const g of groups) {
+        out.push({ el, layer, mat, n: capN, rings: g, cut: true, solidIdx });
+      }
+    }
+  }
+  return out;
+}
+
+// ───────────── projection
+
+interface ProjV {
+  readonly x: number;
+  readonly y: number;
+  /** Smaller d means closer to the eye. Iso: -cb (mm). Perspective: -1/depth (exact linear). */
+  readonly d: number;
+  readonly p3: P3;
+  readonly soft?: boolean;
+  readonly cut?: boolean;
+}
+
+interface ProjFace {
+  readonly el: Id;
+  readonly layer?: Id;
+  readonly mat: Id;
+  readonly n: P3;
+  readonly cut: boolean;
+  readonly solidIdx: number;
+  readonly rings: readonly (readonly ProjV[])[];
+  readonly plane: HiddenPlane;
+  readonly box: Box;
+  readonly box3: readonly [number, number, number, number, number, number];
+  readonly convex: boolean;
+  readonly eps: number;
+  readonly planeKey: string;
+  readonly centroidD: number;
+}
+
+interface Projector {
+  readonly mode: 'iso' | '3d';
+  readonly r: P3;
+  readonly up: P3;
+  readonly back: P3;
+  readonly eye: P3;
+  readonly near: number;
+  readonly far: number;
+  readonly fScale: number;
+  readonly eps: number;
+  frontFacing(n: P3, p0: P3): boolean;
+  projectPoint(p: P3): ProjV;
+  clipNear(ring: readonly V3[]): V3[];
+  planeOf(n: P3, p0: P3): { A: number; B: number; C: number } | null;
+}
+
+function makeProjector(cam: HiddenCamera): Projector {
+  const { r, up, back } = axes(cam.orbit);
+  const C: P3 = [cam.centre[0], cam.centre[1], cam.centreZ];
+  const scale = cam.scale || 100;
+  if (cam.mode === 'iso') {
+    return {
+      mode: 'iso', r, up, back, eye: C, near: -Infinity, far: Infinity, fScale: 1 / scale, eps: 1.0,
+      frontFacing: (n) => dot3(n, back) > 1e-5,
+      projectPoint(p) {
+        const d = sub3(p, C);
+        return { x: dot3(d, r) / scale, y: dot3(d, up) / scale, d: -dot3(d, back), p3: p };
+      },
+      clipNear: ring => [...ring],
+      planeOf(n, p0) {
+        const nb = dot3(n, back);
+        if (Math.abs(nb) < 1e-6) return null;
+        const nr = dot3(n, r), nu = dot3(n, up);
+        const k = dot3(n, sub3(p0, C));
+        return { A: (nr * scale) / nb, B: (nu * scale) / nb, C: -k / nb };
+      },
+    };
+  }
+  const fovRad = ((cam.fov ?? 40) * Math.PI) / 180;
+  const far = (cam.size[1] * scale) / (2 * Math.tan(fovRad / 2));
+  const near = cam.near ?? Math.max(10, far / 38);
+  const eye: P3 = [C[0] + far * back[0], C[1] + far * back[1], C[2] + far * back[2]];
+  const fScale = far / scale;
+  return {
+    mode: '3d', r, up, back, eye, near, far, fScale, eps: 1e-6,
+    frontFacing: (n, p0) => dot3(n, sub3(eye, p0)) > 1e-3,
+    projectPoint(p) {
+      const rel = sub3(p, C);
+      const cx = dot3(rel, r), cy = dot3(rel, up), cb = dot3(rel, back);
+      const depth = Math.max(near * 0.5, far - cb);
+      return { x: (cx / depth) * fScale, y: (cy / depth) * fScale, d: -1 / depth, p3: p };
+    },
+    clipNear(ring) {
+      const n = ring.length;
+      if (n < 3) return [];
+      const depths = ring.map(v => far - dot3(sub3(v.p, C), back));
+      if (depths.every(dp => dp >= near)) return [...ring];
+      if (depths.every(dp => dp <= near)) return [];
+      const out: V3[] = [];
+      for (let i = 0; i < n; i++) {
+        const v = ring[i]!, w = ring[(i + 1) % n]!;
+        const a = depths[i]! - near, b = depths[(i + 1) % n]! - near;
+        if (a >= 0) out.push(v);
+        if ((a >= 0) !== (b >= 0)) {
+          const t = a / (a - b);
+          const q = lerp3(v.p, w.p, t);
+          out.push({ p: q, ...(a < 0 && v.soft && { soft: true }), cut: false });
+        }
+      }
+      return out.length >= 3 ? out : [];
+    },
+    planeOf(n, p0) {
+      const m = dot3(n, sub3(p0, eye));
+      if (Math.abs(m) < 1e-4) return null;
+      const nr = dot3(n, r), nu = dot3(n, up), nb = dot3(n, back);
+      return { A: -nr / (m * fScale), B: -nu / (m * fScale), C: nb / m };
+    },
+  };
+}
+
+// ───────────── 2D geometry & clipping
+
+const boxOfProj = (rings: readonly (readonly ProjV[])[]): Box => {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const r of rings) for (const v of r) {
+    if (v.x < x0) x0 = v.x; if (v.x > x1) x1 = v.x;
+    if (v.y < y0) y0 = v.y; if (v.y > y1) y1 = v.y;
+  }
+  return [x0, y0, x1, y1];
+};
+
+const box3Of = (rings: readonly (readonly V3[])[]): readonly [number, number, number, number, number, number] => {
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (const r of rings) for (const { p } of r) {
+    if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+    if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+    if (p[2] < z0) z0 = p[2]; if (p[2] > z1) z1 = p[2];
+  }
+  return [x0, y0, z0, x1, y1, z1];
+};
+
+const isConvex2 = (r: readonly { x: number; y: number }[]) => {
+  if (r.length < 3) return false;
+  if (r.length === 3) return true;
+  let sign = 0;
+  for (let i = 0; i < r.length; i++) {
+    const a = r[i]!, b = r[(i + 1) % r.length]!, c = r[(i + 2) % r.length]!;
+    const cr = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+    if (Math.abs(cr) > 1e-5) {
+      const s = cr > 0 ? 1 : -1;
+      if (sign === 0) sign = s;
+      else if (sign !== s) return false;
+    }
+  }
+  return true;
+};
+
+const orient2 = (r: readonly { x: number; y: number }[]) => {
+  let a = 0;
+  for (let i = 0; i < r.length; i++) {
+    const p = r[i]!, q = r[(i + 1) % r.length]!;
+    a += p.x * q.y - q.x * p.y;
+  }
+  return a;
+};
+
+function pointInFace(rings: readonly (readonly { x: number; y: number }[])[], x: number, y: number, tol = 0): boolean {
+  let inside = false;
+  for (const r of rings) {
+    for (let i = 0; i < r.length; i++) {
+      const a = r[i]!, b = r[(i + 1) % r.length]!;
+      const ex = b.x - a.x, ey = b.y - a.y;
+      if (tol > 0) {
+        const l2 = ex * ex + ey * ey || 1;
+        const k = Math.max(0, Math.min(1, ((x - a.x) * ex + (y - a.y) * ey) / l2));
+        if (Math.hypot(a.x + ex * k - x, a.y + ey * k - y) < tol) return true;
+      }
+      if ((a.y > y) !== (b.y > y) && x < a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x)) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/**
+ * Parameter intervals [t0, t1] in [0, 1] where segment p -> q lies strictly inside face AND behind its plane.
+ * Works uniformly for isometric (d = -cb) and perspective (d = -1/depth).
+ */
+function hiddenIntervals(
+  face: { rings: readonly (readonly { x: number; y: number }[])[]; plane: HiddenPlane; convex: boolean },
+  px: number, py: number, pd: number,
+  qx: number, qy: number, qd: number,
+  tol: number,
+  epsBase: number,
+): readonly (readonly [number, number])[] {
+  const { A, B, C } = face.plane;
+  const maxAbsD = Math.max(Math.abs(pd), Math.abs(qd), 1);
+  const eps = epsBase >= 0.1 ? epsBase : epsBase * maxAbsD + 1e-7;
+  // g > 0 means segment point is behind face plane (edge.d > face.d + eps)
+  const g0 = pd - (A * px + B * py + C) - eps;
+  const g1 = qd - (A * qx + B * qy + C) - eps;
+  if (g0 <= 0 && g1 <= 0) return [];
+  let lo = 0, hi = 1;
+  if (g0 <= 0) lo = g0 / (g0 - g1);
+  else if (g1 <= 0) hi = g0 / (g0 - g1);
+  if (lo >= hi - 1e-9) return [];
+
+  const dx = qx - px, dy = qy - py;
+  if (face.convex && face.rings.length === 1) {
+    const r = face.rings[0]!;
+    for (let i = 0; i < r.length; i++) {
+      const a = r[i]!, b = r[(i + 1) % r.length]!;
+      const ex = b.x - a.x, ey = b.y - a.y, L = Math.hypot(ex, ey);
+      if (L < 1e-6) continue;
+      // r is CCW in screen coords; s0 >= 0 means point is on the left (inside).
+      const s0 = (ex * (py - a.y) - ey * (px - a.x)) / L + tol;
+      const k = (ex * dy - ey * dx) / L;
+      if (Math.abs(k) < 1e-9) {
+        if (s0 < 0) return [];
+        continue;
+      }
+      const t = -s0 / k;
+      if (k > 0) { if (t > lo) lo = t; }
+      else if (t < hi) hi = t;
+      if (lo >= hi - 1e-9) return [];
+    }
+    return [[lo, hi]];
+  }
+
+  const L = Math.hypot(dx, dy) || 1;
+  const ts = [lo, hi];
+  for (const r of face.rings) {
+    for (let i = 0; i < r.length; i++) {
+      const a = r[i]!, b = r[(i + 1) % r.length]!;
+      const sa = (dx * (a.y - py) - dy * (a.x - px)) / L;
+      const sb = (dx * (b.y - py) - dy * (b.x - px)) / L;
+      if (Math.abs(sa) < tol) ts.push(((a.x - px) * dx + (a.y - py) * dy) / (L * L));
+      if (Math.abs(sb) < tol) ts.push(((b.x - px) * dx + (b.y - py) * dy) / (L * L));
+      if ((sa > 0) !== (sb > 0)) {
+        const s = sa / (sa - sb);
+        const ix = a.x + (b.x - a.x) * s, iy = a.y + (b.y - a.y) * s;
+        ts.push(((ix - px) * dx + (iy - py) * dy) / (L * L));
+      }
+    }
+  }
+  const all = ts.filter(t => t >= lo - 1e-9 && t <= hi + 1e-9).sort((a, b) => a - b);
+  const out: [number, number][] = [];
+  for (let i = 0; i + 1 < all.length; i++) {
+    const a = all[i]!, b = all[i + 1]!;
+    if (b - a < 1e-7) continue;
+    const m = (a + b) / 2;
+    if (!pointInFace(face.rings, px + dx * m, py + dy * m, tol)) continue;
+    const last = out.at(-1);
+    if (last && a - last[1] < 1e-7) last[1] = b;
+    else out.push([a, b]);
+  }
+  return out;
+}
+
+function subtractIntervals(gone: readonly (readonly [number, number])[]): [number, number][] {
+  if (!gone.length) return [[0, 1]];
+  const sorted = [...gone].sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  let cur = 0;
+  for (const [a, b] of sorted) {
+    if (a > cur + 1e-7) out.push([cur, a]);
+    if (b > cur) cur = b;
+  }
+  if (cur < 1 - 1e-7) out.push([cur, 1]);
+  return out;
+}
+
+// ───────────── uniform 2D grid
+
+interface Grid {
+  readonly x0: number;
+  readonly y0: number;
+  readonly invW: number;
+  readonly invH: number;
+  readonly cols: number;
+  readonly rows: number;
+  readonly cells: number[][];
+}
+
+function buildGrid(boxes: readonly Box[]): Grid | null {
+  if (!boxes.length) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const b of boxes) {
+    if (b[0] < x0) x0 = b[0]; if (b[1] < y0) y0 = b[1];
+    if (b[2] > x1) x1 = b[2]; if (b[3] > y1) y1 = b[3];
+  }
+  const w = Math.max(1e-3, x1 - x0), h = Math.max(1e-3, y1 - y0);
+  const dim = Math.max(8, Math.min(48, Math.ceil(Math.sqrt(boxes.length / 3))));
+  const cells: number[][] = Array.from({ length: dim * dim }, () => []);
+  const invW = dim / w, invH = dim / h;
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i]!;
+    const cx0 = Math.max(0, Math.min(dim - 1, Math.floor((b[0] - x0) * invW)));
+    const cx1 = Math.max(0, Math.min(dim - 1, Math.floor((b[2] - x0) * invW)));
+    const cy0 = Math.max(0, Math.min(dim - 1, Math.floor((b[1] - y0) * invH)));
+    const cy1 = Math.max(0, Math.min(dim - 1, Math.floor((b[3] - y0) * invH)));
+    for (let cy = cy0; cy <= cy1; cy++) {
+      const row = cy * dim;
+      for (let cx = cx0; cx <= cx1; cx++) cells[row + cx]!.push(i);
+    }
+  }
+  return { x0, y0, invW, invH, cols: dim, rows: dim, cells };
+}
+
+function queryGrid(grid: Grid, box: Box, stamp: Int32Array, mark: number, out: number[]): void {
+  out.length = 0;
+  const cx0 = Math.max(0, Math.min(grid.cols - 1, Math.floor((box[0] - grid.x0) * grid.invW)));
+  const cx1 = Math.max(0, Math.min(grid.cols - 1, Math.floor((box[2] - grid.x0) * grid.invW)));
+  const cy0 = Math.max(0, Math.min(grid.rows - 1, Math.floor((box[1] - grid.y0) * grid.invH)));
+  const cy1 = Math.max(0, Math.min(grid.rows - 1, Math.floor((box[3] - grid.y0) * grid.invH)));
+  for (let cy = cy0; cy <= cy1; cy++) {
+    const row = cy * grid.cols;
+    for (let cx = cx0; cx <= cx1; cx++) {
+      const cell = grid.cells[row + cx]!;
+      for (let i = 0; i < cell.length; i++) {
+        const idx = cell[i]!;
+        if (stamp[idx] !== mark) {
+          stamp[idx] = mark;
+          out.push(idx);
+        }
+      }
+    }
+  }
+}
+
+// ───────────── edge extraction, intersection & deduplication
+
+interface CandEdge {
+  readonly el: Id;
+  readonly layer?: Id;
+  readonly mat: Id;
+  readonly kind: 'silhouette' | 'edge' | 'cut';
+  readonly p: ProjV;
+  readonly q: ProjV;
+  readonly solidIdx?: number;
+  readonly planeKey?: string;
+  readonly planeKey2?: string;
+}
+
+const KIND_RANK: Record<HiddenLine['kind'], number> = { edge: 1, silhouette: 2, cut: 3 };
+
+function boxesOverlap(a: Box, b: Box, tol = 0): boolean {
+  return a[0] <= b[2] + tol && a[2] >= b[0] - tol && a[1] <= b[3] + tol && a[3] >= b[1] - tol;
+}
+
+function boxes3Overlap(
+  a: readonly [number, number, number, number, number, number],
+  b: readonly [number, number, number, number, number, number],
+): boolean {
+  return a[0] <= b[3] + 0.5 && a[3] >= b[0] - 0.5
+    && a[1] <= b[4] + 0.5 && a[4] >= b[1] - 0.5
+    && a[2] <= b[5] + 0.5 && a[5] >= b[2] - 0.5;
+}
+
+/** Clips a 3D line segment (p0 + t * dir) against a projected face's 2D rings in 3D space (via screen coords). */
+function faceClipSeg(
+  face: ProjFace,
+  p: ProjV,
+  q: ProjV,
+): [number, number] | null {
+  const px = p.x, py = p.y, qx = q.x, qy = q.y;
+  const dx = qx - px, dy = qy - py;
+  const L = Math.hypot(dx, dy);
+  if (L < 1e-6) return null;
+  const ts = [0, 1];
+  for (const r of face.rings) {
+    for (let i = 0; i < r.length; i++) {
+      const a = r[i]!, b = r[(i + 1) % r.length]!;
+      const sa = (dx * (a.y - py) - dy * (a.x - px)) / L;
+      const sb = (dx * (b.y - py) - dy * (b.x - px)) / L;
+      if ((sa > 0) !== (sb > 0)) {
+        const s = sa / (sa - sb);
+        const ix = a.x + (b.x - a.x) * s, iy = a.y + (b.y - a.y) * s;
+        ts.push(((ix - px) * dx + (iy - py) * dy) / (L * L));
+      }
+    }
+  }
+  const all = ts.filter(t => t >= 0 && t <= 1).sort((a, b) => a - b);
+  let best: [number, number] | null = null;
+  for (let i = 0; i + 1 < all.length; i++) {
+    const a = all[i]!, b = all[i + 1]!;
+    if (b - a < 1e-4) continue;
+    const m = (a + b) / 2;
+    if (pointInFace(face.rings, px + dx * m, py + dy * m, 0)) {
+      if (!best || b - a > best[1] - best[0]) best = [a, b];
+    }
+  }
+  return best;
+}
+
+function planeIntersectionEdge(a: ProjFace, b: ProjFace, proj: Projector): CandEdge | null {
+  if (a.solidIdx === b.solidIdx) return null;
+  if (Math.abs(dot3(a.n, b.n)) > 0.999) return null;
+  const dir = norm3(cross3(a.n, b.n));
+  if (len3(dir) < 0.01) return null;
+  const pa = a.rings[0]![0]!.p3, pb = b.rings[0]![0]!.p3;
+  const da = dot3(a.n, pa), db = dot3(b.n, pb);
+  const nn = dot3(a.n, b.n), det = 1 - nn * nn;
+  if (Math.abs(det) < 1e-5) return null;
+  const c1 = (da - db * nn) / det;
+  const c2 = (db - da * nn) / det;
+  const o: P3 = [
+    c1 * a.n[0] + c2 * b.n[0],
+    c1 * a.n[1] + c2 * b.n[1],
+    c1 * a.n[2] + c2 * b.n[2],
+  ];
+  // Compute rough t range spanning both 3D boxes
+  const span = (bx: readonly [number, number, number, number, number, number]): [number, number] => {
+    let t0 = Infinity, t1 = -Infinity;
+    for (const x of [bx[0], bx[3]]) for (const y of [bx[1], bx[4]]) for (const z of [bx[2], bx[5]]) {
+      const t = (x - o[0]) * dir[0] + (y - o[1]) * dir[1] + (z - o[2]) * dir[2];
+      if (t < t0) t0 = t; if (t > t1) t1 = t;
+    }
+    return [t0, t1];
+  };
+  const sa = span(a.box3), sb = span(b.box3);
+  const t0 = Math.max(sa[0], sb[0]), t1 = Math.min(sa[1], sb[1]);
+  if (t1 - t0 < 1) return null;
+  const p0: P3 = [o[0] + dir[0] * t0, o[1] + dir[1] * t0, o[2] + dir[2] * t0];
+  const p1: P3 = [o[0] + dir[0] * t1, o[1] + dir[1] * t1, o[2] + dir[2] * t1];
+  const v0 = proj.projectPoint(p0), v1 = proj.projectPoint(p1);
+  const ia = faceClipSeg(a, v0, v1), ib = faceClipSeg(b, v0, v1);
+  if (!ia || !ib) return null;
+  const lo = Math.max(ia[0], ib[0]), hi = Math.min(ia[1], ib[1]);
+  if (hi - lo < 1e-4) return null;
+  const q0 = lerp3(p0, p1, lo), q1 = lerp3(p0, p1, hi);
+  return { el: a.el, layer: a.layer, mat: a.mat, kind: 'edge', p: proj.projectPoint(q0), q: proj.projectPoint(q1) };
+}
+
+/** Suppresses flush coplanar same-material seams between adjacent solids (two solids touching across an opposite-normal interface). */
+function suppressFlushSeams(edges: readonly CandEdge[], tol: number, matingEdges: ReadonlySet<string>): CandEdge[] {
+  const out: CandEdge[] = [];
+  for (const e of edges) {
+    if (e.kind !== 'cut' && e.planeKey) {
+      const mk = `${e.mat}|${e.planeKey}|${ptKey(e.p.p3)}|${ptKey(e.q.p3)}`;
+      const mkRev = `${e.mat}|${e.planeKey}|${ptKey(e.q.p3)}|${ptKey(e.p.p3)}`;
+      if (matingEdges.has(mk) || matingEdges.has(mkRev)) continue;
+    }
+    out.push(e);
+  }
+  void tol;
+  return out;
+}
+
+/** Joins collinear touching segments of same (el, kind, layer) and drops duplicates within tol (higher priority wins). */
+function mergeAndDedupeLines(raw: readonly HiddenLine[], tol: number): HiddenLine[] {
+  if (!raw.length) return [];
+  // Bucket by angle (0..180 deg) and normal offset
+  const buckets = new Map<string, HiddenLine[]>();
+  const keyOf = (l: HiddenLine) => {
+    let dx = l.b[0] - l.a[0], dy = l.b[1] - l.a[1];
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len; dy /= len;
+    if (dx < -1e-6 || (Math.abs(dx) <= 1e-6 && dy < 0)) { dx = -dx; dy = -dy; }
+    const ang = Math.round(Math.atan2(dy, dx) / 0.005);
+    const nx = -dy, ny = dx;
+    const off = Math.round((l.a[0] * nx + l.a[1] * ny) / Math.max(tol * 1.5, 0.02));
+    return `${ang}|${off}`;
+  };
+  for (const l of raw) {
+    if (Math.hypot(l.b[0] - l.a[0], l.b[1] - l.a[1]) < tol) continue;
+    const k = keyOf(l);
+    const list = buckets.get(k);
+    if (list) list.push(l); else buckets.set(k, [l]);
+  }
+  const out: HiddenLine[] = [];
+  for (const list of buckets.values()) {
+    // Higher priority first: cut > silhouette > edge
+    const sorted = [...list].sort((a, b) => KIND_RANK[b.kind] - KIND_RANK[a.kind]);
+    const kept: { line: HiddenLine; ux: number; uy: number; ox: number; oy: number; s0: number; s1: number }[] = [];
+    for (const l of sorted) {
+      let dx = l.b[0] - l.a[0], dy = l.b[1] - l.a[1];
+      const len = Math.hypot(dx, dy);
+      if (len < tol) continue;
+      let ux = dx / len, uy = dy / len;
+      let a = l.a, b = l.b, a3 = l.a3, b3 = l.b3;
+      if (ux < -1e-6 || (Math.abs(ux) <= 1e-6 && uy < 0)) {
+        ux = -ux; uy = -uy;
+        a = l.b; b = l.a; a3 = l.b3; b3 = l.a3;
+      }
+      const nx = -uy, ny = ux;
+      // Check against already-kept collinear lines
+      let remaining: [number, number][] = [[0, len]];
+      for (const k of kept) {
+        if (Math.abs(k.ux * ux + k.uy * uy) < 0.9999) continue;
+        const perp = Math.abs((k.ox - a[0]) * nx + (k.oy - a[1]) * ny);
+        if (perp > tol * 1.5) continue;
+        const ks0 = (k.ox - a[0]) * ux + (k.oy - a[1]) * uy + k.s0;
+        const ks1 = (k.ox - a[0]) * ux + (k.oy - a[1]) * uy + k.s1;
+        const lo = Math.min(ks0, ks1), hi = Math.max(ks0, ks1);
+        const next: [number, number][] = [];
+        for (const [r0, r1] of remaining) {
+          if (hi <= r0 + tol || lo >= r1 - tol) { next.push([r0, r1]); continue; }
+          if (lo > r0 + tol) next.push([r0, lo]);
+          if (hi < r1 - tol) next.push([hi, r1]);
+        }
+        remaining = next;
+        if (!remaining.length) break;
+      }
+      for (const [r0, r1] of remaining) {
+        if (r1 - r0 < tol) continue;
+        const t0 = r0 / len, t1 = r1 / len;
+        const na: Pt = [a[0] + ux * r0, a[1] + uy * r0];
+        const nb: Pt = [a[0] + ux * r1, a[1] + uy * r1];
+        const na3 = lerp3(a3, b3, t0), nb3 = lerp3(a3, b3, t1);
+        // Merge with an existing kept segment of same el/kind/layer if endpoints touch
+        const touch = kept.find(k =>
+          k.line.el === l.el && k.line.kind === l.kind && k.line.layer === l.layer
+          && Math.abs(k.ux * ux + k.uy * uy) >= 0.9999
+          && Math.abs((k.ox - na[0]) * nx + (k.oy - na[1]) * ny) <= tol * 1.5
+          && (Math.hypot(k.line.b[0] - na[0], k.line.b[1] - na[1]) <= tol * 2 || Math.hypot(nb[0] - k.line.a[0], nb[1] - k.line.a[1]) <= tol * 2),
+        );
+        if (touch) {
+          if (Math.hypot(touch.line.b[0] - na[0], touch.line.b[1] - na[1]) <= tol * 2) {
+            touch.line = { ...touch.line, b: nb, b3: nb3 };
+            touch.s1 = Math.hypot(nb[0] - touch.ox, nb[1] - touch.oy);
+          } else {
+            touch.line = { ...touch.line, a: na, a3: na3 };
+            touch.ox = na[0]; touch.oy = na[1];
+            touch.s1 = Math.hypot(touch.line.b[0] - na[0], touch.line.b[1] - na[1]);
+          }
+        } else {
+          kept.push({
+            line: { el: l.el, ...(l.layer && { layer: l.layer }), a: na, b: nb, kind: l.kind, a3: na3, b3: nb3 },
+            ux, uy, ox: na[0], oy: na[1], s0: 0, s1: r1 - r0,
+          });
+        }
+      }
+    }
+    for (const k of kept) out.push(k.line);
+  }
+  return out;
+}
+
+// ───────────── main entry
+
+function toneOf(n: P3): 0 | 1 | 2 {
+  const s = dot3(n, SUN);
+  return s >= 0.55 ? 2 : s >= 0.12 ? 1 : 0;
+}
+
+const planeKeyOf = (n: P3, p0: P3) => {
+  let nx = n[0], ny = n[1], nz = n[2];
+  if (nx < -1e-4 || (Math.abs(nx) <= 1e-4 && (ny < -1e-4 || (Math.abs(ny) <= 1e-4 && nz < 0)))) {
+    nx = -nx; ny = -ny; nz = -nz;
+  }
+  const d = nx * p0[0] + ny * p0[1] + nz * p0[2];
+  return `${Math.round(nx * 100)},${Math.round(ny * 100)},${Math.round(nz * 100)},${Math.round(d)}`;
+};
+
+export function computeHidden(
+  solids: readonly HiddenSolid[],
+  camera: HiddenCamera,
+  options: HiddenOptions = {},
+): HiddenDrawing {
+  const tol = options.tol ?? DEFAULT_TOL;
+  const proj = makeProjector(camera);
+  const frontFaces: ProjFace[] = [];
+  const rawEdges: CandEdge[] = [];
+
+  interface EdgeRec {
+    readonly a3: P3;
+    readonly b3: P3;
+    front: number;
+    back: number;
+    soft: boolean;
+    cut: boolean;
+    n1?: P3;
+    n2?: P3;
+    pk1?: string;
+    pk2?: string;
+    el: Id;
+    layer?: Id;
+    mat: Id;
+    planeKey: string;
+  }
+
+  // Track coplanar same-material directed edge ownership across solids to detect flush seams.
+  const coplanarOwners = new Map<string, Set<number>>();
+  const recordCoplanar = (mat: Id, pk: string, a: P3, b: P3, sIdx: number) => {
+    const ka = ptKey(a), kb = ptKey(b);
+    if (ka === kb) return;
+    const ek = ka < kb ? `${mat}|${pk}|${ka}|${kb}` : `${mat}|${pk}|${kb}|${ka}`;
+    let set = coplanarOwners.get(ek);
+    if (!set) coplanarOwners.set(ek, set = new Set());
+    set.add(sIdx);
+  };
+
+  let solidIdx = 0;
+  for (const item of solids) {
+    for (const s of item.solids) {
+      const idx = solidIdx++;
+      const builder = SOLID_BUILDERS[s.solid];
+      if (!builder) continue;
+      let faces = builder(s, item.id, item.layer, idx);
+      if (options.cut) faces = clipSolidByPlane(faces, options.cut, item.id, item.layer, idx);
+      if (!faces.length) continue;
+
+      const edgeMap = new Map<string, EdgeRec>();
+      for (const f of faces) {
+        const p0 = f.rings[0]?.[0]?.p;
+        if (!p0) continue;
+        const isFront = proj.frontFacing(f.n, p0);
+        const pk = planeKeyOf(f.n, p0);
+
+        for (const r of f.rings) {
+          for (let i = 0; i < r.length; i++) {
+            const v = r[i]!, w = r[(i + 1) % r.length]!;
+            const ka = ptKey(v.p), kb = ptKey(w.p);
+            if (ka === kb) continue;
+            const ek = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+            let rec = edgeMap.get(ek);
+            if (!rec) {
+              rec = { a3: v.p, b3: w.p, front: 0, back: 0, soft: !!v.soft, cut: !!(f.cut || v.cut), el: f.el, layer: f.layer, mat: f.mat, planeKey: pk };
+              edgeMap.set(ek, rec);
+            } else {
+              if (v.soft) rec.soft = true;
+              if (f.cut || v.cut) rec.cut = true;
+            }
+            if (isFront) {
+              rec.front++;
+              if (!rec.n1) { rec.n1 = f.n; rec.pk1 = pk; }
+              else if (!rec.n2) { rec.n2 = f.n; rec.pk2 = pk; }
+              recordCoplanar(f.mat, pk, v.p, w.p, idx);
+            } else {
+              rec.back++;
+            }
+          }
+        }
+
+        if (!isFront) continue;
+        const clippedRings: ProjV[][] = [];
+        for (const r of f.rings) {
+          const cr = proj.clipNear(r);
+          if (cr.length < 3) continue;
+          const pr = cr.map(v => ({ ...proj.projectPoint(v.p), ...(v.soft && { soft: true }), ...(v.cut && { cut: true }) }));
+          clippedRings.push(pr);
+        }
+        if (!clippedRings.length) continue;
+        // Keep outer ring CCW in screen coordinates for convex edge clipper
+        const mainArea = orient2(clippedRings[0]!);
+        if (Math.abs(mainArea) < 1e-4) continue;
+        const oriented = clippedRings.map((r, ri) => ((orient2(r) > 0) === (ri > 0) ? [...r].reverse() : r));
+        const plEq = proj.planeOf(f.n, p0);
+        if (!plEq) continue;
+        let near = Infinity, far = -Infinity, sumD = 0, cntD = 0;
+        for (const r of oriented) for (const v of r) {
+          if (v.d < near) near = v.d; if (v.d > far) far = v.d;
+          sumD += v.d; cntD++;
+        }
+        frontFaces.push({
+          el: f.el, layer: f.layer, mat: f.mat, n: f.n, cut: !!f.cut, solidIdx: idx,
+          rings: oriented,
+          plane: { ...plEq, near, far },
+          box: boxOfProj(oriented),
+          box3: box3Of(f.rings),
+          convex: oriented.length === 1 && isConvex2(oriented[0]!),
+          eps: proj.eps,
+          planeKey: pk,
+          centroidD: sumD / (cntD || 1),
+        });
+      }
+
+      // Classify solid edges into silhouette / edge / cut
+      for (const rec of edgeMap.values()) {
+        if (rec.front === 0) continue;
+        let kind: HiddenLine['kind'] | null = null;
+        if (rec.cut && rec.front >= 1) kind = 'cut';
+        else if (rec.front >= 1 && rec.back >= 1) kind = 'silhouette';
+        else if (rec.front >= 2 && !rec.soft && (!rec.n1 || !rec.n2 || dot3(rec.n1, rec.n2) < 0.999)) kind = 'edge';
+        if (!kind) continue;
+        const clipped = proj.clipNear([{ p: rec.a3 }, { p: rec.b3 }, { p: rec.b3 }]);
+        void clipped;
+        let a3 = rec.a3, b3 = rec.b3;
+        if (proj.mode === '3d') {
+          const C: P3 = [camera.centre[0], camera.centre[1], camera.centreZ];
+          const da = proj.far - dot3(sub3(a3, C), proj.back) - proj.near;
+          const db = proj.far - dot3(sub3(b3, C), proj.back) - proj.near;
+          if (da < 0 && db < 0) continue;
+          if (da < 0) a3 = lerp3(a3, b3, da / (da - db));
+          else if (db < 0) b3 = lerp3(a3, b3, da / (da - db));
+        }
+        rawEdges.push({
+          el: rec.el, layer: rec.layer, mat: rec.mat, kind,
+          p: proj.projectPoint(a3), q: proj.projectPoint(b3),
+          solidIdx: idx,
+          planeKey: rec.pk1 ?? rec.planeKey,
+          planeKey2: rec.pk2,
+        });
+      }
+    }
+  }
+
+  // Spatial grid over front-facing faces
+  const fBoxes = frontFaces.map(f => f.box);
+  const grid = buildGrid(fBoxes);
+  const stamp = new Int32Array(frontFaces.length);
+  const hitBuf: number[] = [];
+  let mark = 1;
+
+  // Detect 3D intersections between non-coplanar faces from different solids (capped to stay fast on big models)
+  if (grid && frontFaces.length <= 2000) {
+    const seenPairs = new Set<number>();
+    for (let i = 0; i < frontFaces.length; i++) {
+      const a = frontFaces[i]!;
+      queryGrid(grid, a.box, stamp, ++mark, hitBuf);
+      for (let k = 0; k < hitBuf.length; k++) {
+        const j = hitBuf[k]!;
+        if (j <= i) continue;
+        const b = frontFaces[j]!;
+        if (a.solidIdx === b.solidIdx) continue;
+        const pk = i * 4096 + j;
+        if (seenPairs.has(pk)) continue;
+        seenPairs.add(pk);
+        if (!boxesOverlap(a.box, b.box, tol) || !boxes3Overlap(a.box3, b.box3)) continue;
+        const ie = planeIntersectionEdge(a, b, proj);
+        if (ie) rawEdges.push(ie);
+      }
+    }
+  }
+
+  const matingEdges = new Set<string>();
+  for (const [ek, owners] of coplanarOwners) if (owners.size >= 2) matingEdges.add(ek);
+  const edges = suppressFlushSeams(rawEdges, tol, matingEdges);
+  const visible: HiddenLine[] = [];
+
+  for (const e of edges) {
+    const len = Math.hypot(e.q.x - e.p.x, e.q.y - e.p.y);
+    if (len < tol) continue;
+    const eBox: Box = [
+      Math.min(e.p.x, e.q.x) - tol, Math.min(e.p.y, e.q.y) - tol,
+      Math.max(e.p.x, e.q.x) + tol, Math.max(e.p.y, e.q.y) + tol,
+    ];
+    const maxD = Math.max(e.p.d, e.q.d);
+    const gone: (readonly [number, number])[] = [];
+    if (grid) {
+      queryGrid(grid, eBox, stamp, ++mark, hitBuf);
+      for (let k = 0; k < hitBuf.length; k++) {
+        const f = frontFaces[hitBuf[k]!]!;
+        if (f.solidIdx === e.solidIdx && (f.planeKey === e.planeKey || f.planeKey === e.planeKey2)) continue;
+        if (f.plane.near >= maxD) continue;
+        if (!boxesOverlap(eBox, f.box, tol)) continue;
+        const iv = hiddenIntervals(f, e.p.x, e.p.y, e.p.d, e.q.x, e.q.y, e.q.d, 1e-4, proj.eps);
+        for (const seg of iv) gone.push(seg);
+      }
+    }
+    for (const [t0, t1] of subtractIntervals(gone)) {
+      if ((t1 - t0) * len < tol) continue;
+      visible.push({
+        el: e.el,
+        ...(e.layer && { layer: e.layer }),
+        a: [e.p.x + (e.q.x - e.p.x) * t0, e.p.y + (e.q.y - e.p.y) * t0],
+        b: [e.p.x + (e.q.x - e.p.x) * t1, e.p.y + (e.q.y - e.p.y) * t1],
+        kind: e.kind,
+        a3: lerp3(e.p.p3, e.q.p3, t0),
+        b3: lerp3(e.p.p3, e.q.p3, t1),
+      });
+    }
+  }
+
+  const lines = mergeAndDedupeLines(visible, tol);
+
+  // Build visible faces sorted back-to-front
+  const outFaces: HiddenFace[] = [];
+  if (options.faces !== false) {
+    const alive = frontFaces.filter((f, fi) => {
+      if (!grid) return true;
+      // Only cull if completely covered by a single nearer face
+      queryGrid(grid, f.box, stamp, ++mark, hitBuf);
+      const outer = f.rings[0]!;
+      let cx = 0, cy = 0, cd = 0;
+      for (const v of outer) { cx += v.x; cy += v.y; cd += v.d; }
+      cx /= outer.length; cy /= outer.length; cd /= outer.length;
+      for (let k = 0; k < hitBuf.length; k++) {
+        const j = hitBuf[k]!;
+        if (j === fi) continue;
+        const g = frontFaces[j]!;
+        if (g.plane.near >= f.plane.far) continue;
+        if (g.box[0] > f.box[0] + tol || g.box[2] < f.box[2] - tol || g.box[1] > f.box[1] + tol || g.box[3] < f.box[3] - tol) continue;
+        const eps = proj.eps >= 0.1 ? proj.eps : proj.eps * Math.max(Math.abs(cd), 1) + 1e-7;
+        if (cd - (g.plane.A * cx + g.plane.B * cy + g.plane.C) <= eps) continue;
+        if (!pointInFace(g.rings, cx, cy, tol)) continue;
+        const allHidden = outer.every(v => {
+          const e = proj.eps >= 0.1 ? proj.eps : proj.eps * Math.max(Math.abs(v.d), 1) + 1e-7;
+          return v.d - (g.plane.A * v.x + g.plane.B * v.y + g.plane.C) > e && pointInFace(g.rings, v.x, v.y, tol);
+        });
+        if (allHidden) return false;
+      }
+      return true;
+    });
+    // Back-to-front: larger depth first
+    alive.sort((a, b) => b.centroidD - a.centroidD);
+    for (const f of alive) {
+      outFaces.push({
+        el: f.el,
+        ...(f.layer && { layer: f.layer }),
+        mat: f.mat,
+        rings: f.rings.map(r => r.map(v => [v.x, v.y] as Pt)),
+        cut: f.cut,
+        tone: toneOf(f.n),
+        normal: f.n,
+        depth: f.centroidD,
+        plane: f.plane,
+        box: f.box,
+        convex: f.convex,
+      });
+    }
+  }
+
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const l of lines) {
+    for (const p of [l.a, l.b]) {
+      if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+      if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+    }
+  }
+  for (const f of outFaces) {
+    if (f.box[0] < x0) x0 = f.box[0]; if (f.box[2] > x1) x1 = f.box[2];
+    if (f.box[1] < y0) y0 = f.box[1]; if (f.box[3] > y1) y1 = f.box[3];
+  }
+  const box: Box = x0 <= x1 ? [x0, y0, x1, y1] : [0, 0, 0, 0];
+  return { lines, faces: outFaces, box };
+}
+
+/** Clips 2D segments lying on a given face plane against closer faces in the drawing (used for material hatch patterns). */
+export function clipLinesAgainstFaces(
+  segments: readonly (readonly [Pt, Pt])[],
+  ownerPlane: HiddenPlane,
+  faces: readonly HiddenFace[],
+  mode: 'iso' | '3d',
+  tol = DEFAULT_TOL,
+): [Pt, Pt][] {
+  if (!segments.length) return [];
+  const epsBase = mode === 'iso' ? 1.0 : 1e-6;
+  const grid = buildGrid(faces.map(f => f.box));
+  const stamp = new Int32Array(faces.length);
+  const hitBuf: number[] = [];
+  let mark = 1;
+  const dAt = (p: Pt) => ownerPlane.A * p[0] + ownerPlane.B * p[1] + ownerPlane.C;
+  const out: [Pt, Pt][] = [];
+  for (const [a, b] of segments) {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < tol) continue;
+    const da = dAt(a), db = dAt(b), maxD = Math.max(da, db);
+    const sBox: Box = [Math.min(a[0], b[0]) - tol, Math.min(a[1], b[1]) - tol, Math.max(a[0], b[0]) + tol, Math.max(a[1], b[1]) + tol];
+    const gone: (readonly [number, number])[] = [];
+    if (grid) {
+      queryGrid(grid, sBox, stamp, ++mark, hitBuf);
+      for (let k = 0; k < hitBuf.length; k++) {
+        const f = faces[hitBuf[k]!]!;
+        if (f.plane === ownerPlane || f.plane.near >= maxD) continue;
+        if (!boxesOverlap(sBox, f.box, tol)) continue;
+        const face2 = { rings: f.rings.map(r => r.map(p => ({ x: p[0], y: p[1] }))), plane: f.plane, convex: f.convex };
+        const iv = hiddenIntervals(face2, a[0], a[1], da, b[0], b[1], db, 1e-4, epsBase);
+        for (const seg of iv) gone.push(seg);
+      }
+    }
+    for (const [t0, t1] of subtractIntervals(gone)) {
+      if ((t1 - t0) * len < tol) continue;
+      out.push([
+        [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0],
+        [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1],
+      ]);
+    }
+  }
+  return out;
+}
