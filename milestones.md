@@ -86,3 +86,44 @@ Open this folder and say what to change, or: **"M1 to M5 approved, continue with
 **Personal project**
 - The code, the packages and the running app stay on this PC, on drive `C:`. Never in storage or an account of an employer.
 - Only my drawings go to Google Drive. That is my personal account.
+
+# Moved from the plan on 30 December, all built
+
+## The new screen
+
+| Left | Middle | Right |
+|---|---|---|
+| **Element properties.** Appears when something is selected or a tool is active | The drawing | **Navigator.** Everything I can open |
+
+**Navigator, from top to bottom**
+1. Storeys: click to go there. Shows its type and height
+2. Sections
+3. Elevations
+4. Saved views, for plan, 3D and sections
+5. Layouts
+6. Publisher sets
+
+One click opens. The item I'm in is lit. Settings of a view or storey open right there, below it. The panel folds away to a thin strip, and stays the way I left it. It replaces the View Map list in the bottom dock.
+
+**On a small laptop** both panels together take about 540 of 1440 pixels. So the drawing never jumps, and each side folds separately.
+
+## Measuring tape: `M`
+
+- `M`, click, click: the distance. More clicks: each part and the total. Closed shape: also the area and perimeter.
+- Shows straight distance, horizontal and vertical part, and angle. Snaps like drawing does.
+- Works in plan, sections and 3D, where it also shows the height difference.
+- Leaves nothing in the drawing. `Enter` turns the measurement into a real dimension. `Esc` clears it.
+- **The Dimension tool moves from `M` to `J`**, because `M` can only do one thing.
+
+## Storeys with a type
+
+Every storey has a type, which I can change at any time. The type only sets sensible starting values and what the plan shows.
+
+| Type | What is special |
+|---|---|
+| **Foundation** (Pondasi) | Below ±0.00. Plan looks down on footings, sloof and columns; ground hatch. New walls get their base from the foundation. Ready for my foundation tool |
+| **Normal floor** (Lantai) | As now: cut at 1100, ceiling height, linked to the storey above |
+| **Mezzanine** | Belongs to a floor, own cut-out in the plan |
+| **Roof** (Atap) | Roof plan seen from above without a cut: roof shown solid with arrows and pitch, walls below hidden or thin. Ready for gutters |
+
+Each storey also has: name, level, height, cut height, which storey shows through as trace, and its usual layer combination.
