@@ -272,8 +272,10 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   function look(id: Id, solids: readonly Solid[]) {
     const raw: Patch[] = [], faces: Face[] = [], thin: [V, V][] = [];
     const place = ([x, y, z]: Corner['p']): V => ({ x: (x - ax) * ux + (y - ay) * uy, y: z, d: (y - ay) * ux - (x - ax) * uy, ink: 2 });
+    const first = solids[0], whole = first?.solid === 'mesh' ? first.whole : undefined;
+    if (whole) { const { d } = place([...whole, 0]); if (d < 0 || (depth && d > depth)) return { raw, faces, thin }; }
     for (const s of solids) {
-      for (const loop of kinds.get(s.solid)?.cut(s, line.a, u) ?? []) {
+      for (const loop of whole ? [] : kinds.get(s.solid)?.cut(s, line.a, u) ?? []) {
         const kept = clip(clip(loop.map(([x, y]): V => ({ x, y, d: 0, ink: 1 })), v => v.x - lo), v => hi - v.x);
         if (kept.length > 2) { const r = [loopOf(kept.map((v): Pt => [v.x, v.y]))]; raw.push({ id, mat: s.mat, r, box: boxOf(r[0]!) }); }
       }
@@ -287,8 +289,8 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
         }
         const seen = rings.map(ring => {
           let c: readonly V[] = ring.map(({ p: [x, y, z], soft }) => ({ x: (x - ax) * ux + (y - ay) * uy, y: z, d: (y - ay) * ux - (x - ax) * uy, ink: soft ? 2 : 1 }));
-          c = clip(c, w => w.d);
-          if (depth) c = clip(c, w => depth - w.d);
+          if (!whole) c = clip(c, w => w.d);
+          if (depth && !whole) c = clip(c, w => depth - w.d);
           return clip(clip(c, w => w.x - lo), w => hi - w.x);
         }).filter(c => c.length > 2);
         if (!seen.length || !rings.length) continue;

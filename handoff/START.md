@@ -27,11 +27,12 @@ You build BIM Studio. Claude Code reviews and merges. The user is an architect, 
 | 3 | [T50.md](T50.md), part 2 | Choosing the surface of a material, seen in every drawing |
 | 4 | [T50.md](T50.md), part 3 | Curves without lines in between |
 | 5 | [T51.md](T51.md) | The look: distance, tone, shadow, colour, five ready-made looks |
+| 6 | [T56.md](T56.md), part 1 | Planting: eight famous trees and plants, grown from rules |
 | | **Stop** | Tell the user in one line that Claude can review |
 
-T52, T53 and T54 come after that review. Don't begin them.
+T52, T53, T54 and the other parts of T56 come after that review. Don't begin them.
 
-New since your last work, all by Claude: hatches, roofs with nodes, cut faces and several cut planes in 3D, fading with distance. What changed in your own work is in [P2-review.md](P2-review.md). The cut planes are described under "Cut planes" in `design/ui.md`. Use these, don't build them again.
+New since your last work, all by Claude: the Plant tool with its first tree (how to merge it with your T50 is in [T56.md](T56.md), under "Now"), hatches, roofs with nodes, cut faces and several cut planes in 3D, fading with distance. What changed in your own work is in [P2-review.md](P2-review.md). The cut planes are described under "Cut planes" in `design/ui.md`. Use these, don't build them again.
 
 ## 4. How each part goes
 1. A plan of at most ten lines. Then build it whole.

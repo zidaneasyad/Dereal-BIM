@@ -21,7 +21,7 @@ Eleven ingredients. All ten pictures are mixtures of these.
 | 8 | **The view itself**: section perspective, building cut open, storeys lifted apart, round details | all | Perspective and isometric with one cut plane | T52 |
 | 9 | **Earth**: layers, stones growing with the depth, foundation in it | 6, 8, 14 | One plain field under a line | T53 |
 | 10 | **Sky, water, surroundings**, very light | 6, 8, 9, 10 | Nothing | T53 |
-| 11 | **Life**: people, trees, plants, cars, cups and books | 6, 7, 8, 13, 14, 15 | 17 pieces of furniture | T54 |
+| 11 | **Life**: people, trees, plants, cars, cups and books | 6, 7, 8, 13, 14, 15 | 17 pieces of furniture, one tree | T54, T56 |
 
 ## The one idea that keeps it simple: a look
 Everything above is set in **one look** of a view, not in separate layers. A look is a saved recipe: pens, cut, surface pattern, distance, tone, shadow, colours, earth, sky, life. It is what `DrawStyle` is today, with more fields, all optional: a field that is missing means "as before", so old projects open unchanged.

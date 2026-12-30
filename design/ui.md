@@ -488,6 +488,7 @@ In the mock this is a small painter written in the page. It draws one picture wh
 | `curtainwall.draw` | Top dock, Wall group | `U` |
 | `curtainwall.gridLine` | Handle and palette on a grid line | |
 | `curtainwall.panel` | Palette on a panel | |
+| `plant.place` | Top dock, Plant | |
 | `object.place` | Top dock, Object; blocks as pictures in the panel | `I` |
 | `object.swap` | Palette; panel, Shape | |
 | `measure` | Top dock, Measure | `M` |
@@ -582,6 +583,7 @@ Sheets is `F6`. It was `F4`, which now belongs to Isometric. `F5` stays free bec
 | Gate | by hand, `gate` | Plan: thin fence lines, two solid posts, open leaf, light swing arc |
 | Zone | by hand, `zone` | Room outline with a gap, two lines of text inside (toggleable plan & section labels) |
 | Object | Tabler `armchair` | |
+| Plant | by hand, `plant` | Plan: loose crown outline, light branches, solid trunk |
 | Dimension | by hand, `dim` | Dimension line with two slashes |
 | Level mark | by hand, `level` | Half-solid triangle on a level line |
 | Text | Tabler `typography` | |

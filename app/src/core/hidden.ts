@@ -1063,7 +1063,10 @@ export function computeHidden(
       const builder = SOLID_BUILDERS[s.solid];
       if (!builder) continue;
       let faces = builder(s, item.id, item.layer, idx);
-      for (const cut of cuts) faces = clipSolidByPlane(faces, cut, item.id, item.layer, idx);
+      const whole = s.solid === 'mesh' ? s.whole : undefined;
+      // What is never cut stays whole on the side of its foot. A level cut leaves it standing.
+      for (const cut of cuts) if (!whole) faces = clipSolidByPlane(faces, cut, item.id, item.layer, idx);
+        else if (cut.kind !== 'z' && dot3(sub3([whole[0], whole[1], cut.at[2]], cut.at), cut.normal) < 0) faces = [];
       if (!faces.length) continue;
 
       const edgeMap = new Map<string, EdgeRec>();

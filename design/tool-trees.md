@@ -1174,6 +1174,22 @@ Curtain wall
     └── Secondary skin / roster patterns
 ```
 
+### Plant
+
+```text
+Plant
+├── Base shape
+│   └── Foot of the trunk, a point
+├── Ways to draw it
+│   └── Click to place; every one grows differently
+├── Settings
+│   ├── Position: level above floor (0)
+│   ├── Shape: species, height and crown (0 = usual), seed (its own number)
+│   └── Look: leaves, fallen leaves, shadow (none, grey, hatched)
+├── In sections: whole when its foot is behind the line, never cut
+└── Commands: plant.place, plant.another ("Grow another one")
+```
+
 ### Object
 
 ```text

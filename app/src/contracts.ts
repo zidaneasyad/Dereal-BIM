@@ -670,6 +670,8 @@ export interface Mesh {
   readonly sheet?: true;
   /** In sections and 3D documents its outline is never heavy. */
   readonly fine?: true;
+  /** Never cut, such as a tree: a section shows the element whole when this point lies behind its line, else not at all. */
+  readonly whole?: Pt;
 }
 /** Height z at point at, rising by rise[0] per mm of x and rise[1] per mm of y. */
 export interface SlopePlane {

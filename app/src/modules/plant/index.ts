@@ -113,6 +113,7 @@ const spec: ModuleSpec = {
     { key: 'seed', type: 'count', initial: 1, min: 1, max: 9999, group: 'shape' },
     { key: 'leaves', type: 'yes-no', initial: true, group: 'look' },
     { key: 'fallen', type: 'yes-no', initial: true, group: 'look' },
+    { key: 'shade', type: 'choice', choices: ['no shade', 'grey shade', 'hatched shade'], initial: 'grey shade', group: 'look' },
     { key: 'offset', type: 'mm', initial: 0, min: -30000, max: 30000, group: 'position' },
   ],
   place(el, ask) {
@@ -124,7 +125,7 @@ const spec: ModuleSpec = {
     const volume = plant.bodies.filter((b) => b.mesh.faces.length && (b.what === 'wood' || el.set[b.what === 'leaf' ? 'leaves' : 'fallen'])).map(({ mesh }): Solid => {
       const pts = new Array<number>(mesh.at.length);
       for (let i = 0; i < pts.length; i += 3) { const x = mesh.at[i]!, y = mesh.at[i + 1]!; pts[i] = at[0] + x * c - y * n; pts[i + 1] = at[1] + x * n + y * c; pts[i + 2] = z0 + mesh.at[i + 2]!; }
-      return { solid: 'mesh', ...mesh, at: pts };
+      return { solid: 'mesh', ...mesh, at: pts, whole: at };
     });
     return {
       offers: { ...placed.offers, volume },
@@ -138,11 +139,13 @@ const spec: ModuleSpec = {
     const edge = plant.crown.map(([x, y]) => put(x, y)), n = edge.length, over = true as const;
     const bump = (i: number): Piece => { const a = edge[i]!, b = edge[(i + 1) % n]!; return { a, b, turn: Math.hypot(b[0] - a[0], b[1] - a[1]) > 180 ? 95 + (i * 37) % 45 : 40 }; };
     const loop = edge.map((_, i) => bump(i));
+    // White paper under the crown: a click anywhere in it is the tree.
+    out.push({ t: 'fill', fill: 'white', region: [loop], mat: LEAF });
     // The side away from the light: the crown once more, moved a little, without the crown itself. It is the same wherever the tree stands.
     const turn = (el.shape as { angle?: number }).angle ?? 0, away = (l: Loop, x: number, y: number): Loop => l.map((p) => ({ ...p, a: [p.a[0] + x, p.a[1] + y] as Pt, b: [p.b[0] + x, p.b[1] + y] as Pt }));
-    let shade = plant.shade.get(turn);
+    let shade = el.set.shade === 'no shade' ? [] : plant.shade.get(turn);
     if (!shade) { const home = away(loop, -at[0], -at[1]); plant.shade.clear(); plant.shade.set(turn, shade = combine([away(home, R * 0.075, -R * 0.075)], [home], 'cut')); }
-    for (const region of shade) out.push({ t: 'fill', fill: 'surface', region: region.map((l) => away(l, at[0], at[1])), mat: LEAF, colour: '#b9b9bc' });
+    for (const region of shade) out.push({ t: 'fill', fill: 'surface', region: region.map((l) => away(l, at[0], at[1])), mat: LEAF, ...(el.set.shade === 'hatched shade' ? { hatch: 'diagonal' as const } : { colour: '#b9b9bc' }) });
     // In the light the edge has openings.
     let open = 0;
     const seen = loop.filter(({ a }, i) => { const l = lit(a[0] - at[0], a[1] - at[1], R); if (open > 0) { open--; return false; } if (l > 0.55 && (i * 7919 + n * 31) % 100 < 13 + l * 12) { open = 1; return false; } return true; });
