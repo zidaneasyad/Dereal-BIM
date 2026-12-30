@@ -1,7 +1,7 @@
 // One hidden scene. Edits only list ids; show() rebuilds what is listed and paints one frame. No loop.
 import {
   Box3, BufferAttribute, BufferGeometry, Color, ColorManagement, DynamicDrawUsage, Float32BufferAttribute, LinearSRGBColorSpace, LineBasicMaterial, LineSegments, Mesh,
-  MeshLambertMaterial, PCFShadowMap, Scene, Sphere, Vector2, Vector3, WebGLRenderer, WebGLRenderTarget,
+  MeshLambertMaterial, PCFShadowMap, Scene, Sphere, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import type { Id, Mm, Pt, SceneApi, SceneLook, Solid, SolidInput, ViewState } from '../contracts';
 import { cameraFor } from './cameras';
@@ -24,7 +24,6 @@ const kinds = new Map(Object.values(import.meta.glob<SolidKind<Solid>>('./solids
 const GLASS = 'm-kaca';
 const DARK_FROM = 2400; // mm: a top this high is cut under the roof and drawn solid dark
 const GROUP = 50; // elements per draw buffer
-const TILE = 2048;
 const NO_GL = "3D needs WebGL, which this browser or graphics card doesn't offer.";
 
 // ───────────── edge lines
@@ -173,7 +172,6 @@ const items = new Map<Id, Item>(), planes = new Map<string, Plane>(), groups: Gr
 /** Elements as they are being edited. They stand in `planes` instead of their item, whose stretches are masked. */
 const drafts = new Map<Id, Shape>();
 let renderer: WebGLRenderer | null = null, canvas: HTMLCanvasElement | null = null, failed = false;
-const off = new Set<Id>(); // left out of a snapshot
 let selected: ReadonlySet<Id> = new Set(), look: SceneLook | null = null, colours: Theme = THEME, view: ViewState | null = null, visible = false, lines = true, moved = true, masked = false;
 
 function make(id: Id, solids: readonly Solid[]): Shape {
@@ -262,7 +260,7 @@ function fill(g: Group, from: ReadonlyMap<Id, Shape>) {
   masked = false;
 }
 function drawLines(to: typeof edges, keys: Iterable<string>) {
-  const list = [...keys].map((key) => { const p = planes.get(key); return { key, lines: p ? linesOf(p).filter((l) => !off.has(l.id)) : [] }; });
+  const list = [...keys].map((key) => { const p = planes.get(key); return { key, lines: p ? linesOf(p) : [] }; });
   const [pos, col] = room(to.o, list.reduce((n, p) => n + 2 * p.lines.length, 0), ['position', 'color']), plain = new Color(colours.edge), on = new Color(colours['sel-edge']);
   let at = 0;
   to.spans = list.map(({ key, lines }) => {
@@ -300,7 +298,7 @@ function sift() {
   draftGroup.ids = new Set(drafts.keys());
   fill(draftGroup, drafts);
   drawLines(draftEdges, bent);
-  for (const g of groups) for (const k of [0, 1] as const) mask(g.meshes[k], g.spans[k], (id) => off.has(id) || drafts.has(id));
+  for (const g of groups) for (const k of [0, 1] as const) mask(g.meshes[k], g.spans[k], (id) => drafts.has(id));
   mask(edges.o, edges.spans, (key) => bent.has(key));
   for (const k of [0, 1] as const) mask(draftGroup.meshes[k], draftGroup.spans[k]);
   mask(draftEdges.o, draftEdges.spans);
@@ -466,11 +464,11 @@ export function snapSolid(clientX: number, clientY: number, { hit, skip, level }
   if (!l) return null;
   const segs: (readonly [number, number, number, number, number, number])[] = [], ids = new Map<object, Id>();
   for (const p of planes.values()) for (const { id, at } of linesOf(p)) {
-    if (off.has(id) || drafts.has(id) || id === skip || (level && Math.abs(at[5]! - at[2]!) > Math.hypot(at[3]! - at[0]!, at[4]! - at[1]!))) continue;
+    if (drafts.has(id) || id === skip || (level && Math.abs(at[5]! - at[2]!) > Math.hypot(at[3]! - at[0]!, at[4]! - at[1]!))) continue;
     segs.push(at as unknown as typeof segs[number]);
     ids.set(at, id);
   }
-  const still = () => pickAt(clientX, clientY, [...items.keys()].filter((id) => id !== skip && !drafts.has(id) && !off.has(id)));
+  const still = () => pickAt(clientX, clientY, [...items.keys()].filter((id) => id !== skip && !drafts.has(id)));
   return snapSolidEdge(rayAt(l, clientX, clientY), l, segs, clientX, clientY, hit !== undefined ? hit : skip || drafts.size ? still() : pickAt(clientX, clientY), (s) => ids.get(s));
 }
 /** Client pixels of a point in the model. Null behind the camera. */
@@ -525,60 +523,4 @@ export function centreOf(ids: readonly Id[]): P3 | undefined {
   if (box.isEmpty()) return undefined;
   const c = box.getCenter(new Vector3());
   return [c.x, c.y, c.z];
-}
-
-/**
- * A JPEG of a view, width x height pixels, painted beside the screen. view.mmPerPixel is per pixel of this picture.
- * It shows the ids already given to stale(), except those for which source returns null.
- */
-export async function snapshot(v: ViewState, width: number, height: number, source: (id: Id) => SolidInput | null, next: SceneLook): Promise<Blob> {
-  if (!renderer) open(document.createElement('canvas'));
-  if (!renderer) throw new Error(NO_GL);
-  const w = Math.max(1, Math.round(width)), h = Math.max(1, Math.round(height));
-  const out = new OffscreenCanvas(w, h), g = out.getContext('2d', { willReadFrequently: true })!;
-  const before = { look, selected: [...selected] };
-  select([]);
-  setLook(next);
-  update(source);
-  // What the source doesn't give is left out, such as layers that this saved view hides.
-  const leaveOut = (ids: readonly Id[]) => {
-    off.clear();
-    for (const id of ids) off.add(id);
-    lines = true;
-    if (renderer) renderer.shadowMap.needsUpdate = true;
-    update(null);
-    sift();
-  };
-  leaveOut([...items.keys()].filter((id) => !source(id)));
-  surround();
-  const [top, low] = sky(next, colours), grad = g.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, top);
-  grad.addColorStop(0.62, low);
-  g.fillStyle = grad;
-  g.fillRect(0, 0, w, h);
-  const camera = cameraFor(v, [w, h]), target = new WebGLRenderTarget(Math.min(w, TILE), Math.min(h, TILE), { samples: 4 });
-  environment.forCamera(camera.position.z);
-  const pixels = new Uint8Array(target.width * target.height * 4);
-  renderer.setRenderTarget(target);
-  // In tiles, so any size works within little memory.
-  for (let y = 0; y < h; y += target.height) for (let x = 0; x < w; x += target.width) {
-    camera.setViewOffset(w, h, x, y, target.width, target.height);
-    renderer.render(world, camera);
-    renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, pixels);
-    const tw = Math.min(target.width, w - x), th = Math.min(target.height, h - y), img = g.getImageData(x, y, tw, th);
-    for (let row = 0; row < th; row++) for (let col = 0; col < tw; col++) {
-      const to = (row * tw + col) * 4, from = ((target.height - 1 - row) * target.width + col) * 4, rest = 1 - pixels[from + 3]! / 255;
-      for (let c = 0; c < 3; c++) img.data[to + c] = pixels[from + c]! + img.data[to + c]! * rest;
-    }
-    g.putImageData(img, x, y);
-  }
-  camera.clearViewOffset();
-  renderer.setRenderTarget(null);
-  target.dispose();
-  // Back to what the screen shows; the screen itself was never painted over.
-  select(before.selected);
-  if (before.look) setLook(before.look);
-  leaveOut([]);
-  surround();
-  return out.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
 }

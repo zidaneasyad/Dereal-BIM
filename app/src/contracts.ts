@@ -209,6 +209,12 @@ export interface HatchRecord {
  * A saved view in the View Map. It always names its layer combination and drawing style, so a view is never "custom".
  * Opening it sets all of this at once. A sheet shows it live: change the drawing and every sheet follows.
  */
+export type View3dLook = 'lines' | 'white' | 'colour' | 'shaded';
+export type View3dCut =
+  | { readonly kind: 'off' }
+  | { readonly kind: 'story'; readonly story: Id }
+  | { readonly kind: 'section'; readonly section: Id }
+  | { readonly kind: 'z'; readonly z: Mm };
 export interface ViewRecord {
   readonly k: 'view';
   readonly id: Id;
@@ -238,6 +244,12 @@ export interface ViewRecord {
   readonly roomLabels?: boolean;
   /** Moved section/view room label positions by element id. */
   readonly labelAt?: { readonly [id: Id]: Pt };
+  /** 3D/isometric drawing look on paper. Left out = 'shaded'. */
+  readonly look3d?: View3dLook;
+  /** Material hatch patterns on 3D/isometric faces. Left out = false. */
+  readonly pattern3d?: boolean;
+  /** 3D/isometric cut plane. Left out = off. */
+  readonly cut3d?: View3dCut;
 }
 export interface SheetRecord {
   readonly k: 'sheet';
@@ -650,6 +662,8 @@ export interface Ask {
   data(id: Id): DataRecord | null;
   /** Another story, by id. Null when gone. */
   storyOf(id: Id): StoryRecord | null;
+  /** A saved view, by id. Null when gone. */
+  viewOf(id: Id): ViewRecord | null;
   /** A named place on another element, for example what a dimension measures to. */
   part(ref: PartRef): Part | null;
   /** The free stretch of a joined path around s, between the faces of the neighbours on that side. Known after joints, before holes. */

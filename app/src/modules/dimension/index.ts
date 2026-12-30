@@ -1,6 +1,6 @@
 /** Dimension: a chain of points on parts of other elements, measured along one direction. It follows what it is linked to. */
 import type { Looks } from '../../abilities/looks';
-import type { Ask, ElementRecord, Id, Issue, LayerRecord, ModelView, ModuleSpec, Part, PartRef, Piece, PlanItem, Pt, ResolvedElement, Solid, StoryRecord, Vec, ZRange } from '../../contracts';
+import type { Ask, ElementRecord, Id, Issue, LayerRecord, ModelView, ModuleSpec, Part, PartRef, Piece, PlanItem, Pt, ResolvedElement, Solid, StoryRecord, Vec, ViewRecord, ZRange } from '../../contracts';
 import { checkSet, model } from '../../core/command/list';
 import { gap, no, valueOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
@@ -8,6 +8,13 @@ import { boxOf, growBox } from '../../core/geo/region';
 import { looksOf } from '../../core/looks';
 import { units } from '../../core/units';
 import { ensureDefaults } from '../../library/start';
+
+const EYE = 1200, FOV = 40;
+const axes3 = (o: { readonly around: number; readonly up: number }) => {
+  const a = o.around * Math.PI / 180, u = o.up * Math.PI / 180;
+  const ca = Math.cos(a), sa = Math.sin(a), cu = Math.cos(u), su = Math.sin(u);
+  return { r: [-sa, ca, 0] as const, up: [-su * ca, -su * sa, cu] as const, back: [cu * ca, cu * sa, su] as const };
+};
 
 const KIND = 'dimension';
 const NEAR = 0.5;
@@ -20,9 +27,53 @@ type SectionOn =
   | { readonly s: 'seen'; readonly end?: 'a' | 'b' | null; readonly z: 'low' | 'high'; readonly dx?: number; readonly dz?: number }
   | { readonly s: 'story'; readonly id: Id }
   | { readonly s: 'zero' };
-/** Where on the part: its own point, an end of its line, the distance along it, or a section link. */
-type On = 'a' | 'b' | number | SectionOn | null;
+/** Where on a 3D/isometric saved view the dimension holds on (stores 3D endpoint for true-length readout). */
+type View3dOn = { readonly v3: 'end'; readonly end?: 'a' | 'b' | null; readonly z: 'low' | 'high' };
+/** Where on the part: its own point, an end of its line, the distance along it, a section link, or a 3D view link. */
+type On = 'a' | 'b' | number | SectionOn | View3dOn | null;
 const isSectionOn = (v: On | undefined): v is SectionOn => !!v && typeof v === 'object' && 's' in v;
+const isView3dOn = (v: On | undefined): v is View3dOn => !!v && typeof v === 'object' && 'v3' in v;
+
+const v3Orbit = (v: ViewRecord) => v.orbit ?? (v.view === 'iso' ? { around: 225, up: 35.264 } : { around: 238, up: 32 });
+function projectV3(p3: readonly [number, number, number], v: ViewRecord): Pt {
+  const { r, up, back } = axes3(v3Orbit(v));
+  const dx = p3[0] - v.centre[0], dy = p3[1] - v.centre[1], dz = p3[2] - (v.centreZ ?? EYE);
+  const cx = dx * r[0] + dy * r[1] + dz * r[2], cy = dx * up[0] + dy * up[1] + dz * up[2];
+  if (v.view === 'iso') return [cx, cy];
+  const far = Math.max(1000, (100 * v.scale) / (2 * Math.tan((FOV * Math.PI) / 360)));
+  const depth = Math.max(10, far - (dx * back[0] + dy * back[1] + dz * back[2]));
+  return [(cx / depth) * far, (cy / depth) * far];
+}
+function partPoint3d(part: Part, on: View3dOn): readonly [number, number, number] {
+  const z = on.z === 'high' ? (part.z?.[1] ?? 0) : (part.z?.[0] ?? 0);
+  if (!('turn' in part.at)) return [part.at[0], part.at[1], z];
+  const p = on.end === 'b' ? part.at.b : part.at.a;
+  return [p[0], p[1], z];
+}
+function v3PartAt(p: Pt, v: ViewRecord, look: ModelView): { readonly ref: PartRef; readonly on: View3dOn; readonly p3: readonly [number, number, number] } | null {
+  let best: { ref: PartRef; on: View3dOn; p3: readonly [number, number, number]; d: number } | null = null;
+  const test = (el: Id, part: Part, end: 'a' | 'b' | null, z: 'low' | 'high') => {
+    const on: View3dOn = { v3: 'end', ...(end && { end }), z };
+    const p3 = partPoint3d(part, on), proj = projectV3(p3, v), d = gap(proj, p);
+    const score = d + (part.name === 'ref' ? 5 : 0);
+    if (d < REACH && (!best || score < best.d)) best = { ref: { el, part: part.name }, on, p3, d: score };
+  };
+  for (const r of look.store.project.records.values()) {
+    if (!('shape' in r) || r.k === KIND || look.store.element(r.story) || ['view', 'master'].includes(look.store.get(r.story)?.k ?? '')) continue;
+    const d = look.derive.of(r.id);
+    if (!d) continue;
+    for (const part of d.built.parts) {
+      const full: Part = { ...part, z: part.z ?? d.placed.z };
+      if ('turn' in full.at) {
+        test(r.id, full, 'a', 'low'); test(r.id, full, 'b', 'low');
+        test(r.id, full, 'a', 'high'); test(r.id, full, 'b', 'high');
+      } else {
+        test(r.id, full, null, 'low'); test(r.id, full, null, 'high');
+      }
+    }
+  }
+  return best;
+}
 
 const dot = (p: Pt, v: Vec) => p[0] * v[0] + p[1] * v[1];
 const mean = (pts: readonly Pt[], v: Vec) => pts.reduce((n, p) => n + dot(p, v), 0) / pts.length;
@@ -138,6 +189,11 @@ function resolveSectionPoint(
 function partAt(p: Pt, u: Vec, story: Id, look: ModelView): { ref?: PartRef; on: On } | null {
   const looks = looksOf(look.store, { modules: look.modules } as never, story);
   if (looks) return sectionPartAt(p, u, looks, look);
+  const vRec = look.store.get(story) as ViewRecord | undefined;
+  if (vRec?.k === 'view' && (vRec.view === 'iso' || vRec.view === '3d')) {
+    const f = v3PartAt(p, vRec, look);
+    return f ? { ref: f.ref, on: f.on } : null;
+  }
   let best: { ref: PartRef; on: On; score: number } | null = null;
   const offer = (el: Id, part: string, on: On, score: number) => { if (!best || score < best.score) best = { ref: { el, part }, on, score }; };
   for (const r of look.store.project.records.values()) {
@@ -205,6 +261,22 @@ const pointsNow = (
 /** The measured points as they are now, and where the line runs. */
 function measure(el: ResolvedElement, ask: Ask) {
   const stored = (el.shape as { pts: readonly Pt[] }).pts, on = el.set.on as readonly On[];
+  const vRec = on.some(isView3dOn) ? ask.viewOf(ask.story.id) : null;
+  if (vRec && (vRec.view === 'iso' || vRec.view === '3d')) {
+    const items = stored.map((p, i) => {
+      const link = el.links?.[`to.${i}`], where = on[i];
+      const part = link && isView3dOn(where) ? ask.part(link) : null;
+      const p3 = part && isView3dOn(where) ? partPoint3d(part, where) : null;
+      return { p: p3 ? projectV3(p3, vRec) : p, p3 };
+    });
+    const u = direction(el.set.along, stored), n: Vec = [-u[1], u[0]], level = mean(stored, n) + (el.set.offset as number);
+    const marks = items.map(it => ({ p: it.p, p3: it.p3, q: [it.p[0] + n[0] * (level - dot(it.p, n)), it.p[1] + n[1] * (level - dot(it.p, n))] as Pt })).sort((a, b) => dot(a.q, u) - dot(b.q, u));
+    const lengths = marks.slice(1).map((m, i) => {
+      const a = marks[i]!;
+      return a.p3 && m.p3 ? Math.hypot(m.p3[0] - a.p3[0], m.p3[1] - a.p3[1], m.p3[2] - a.p3[2]) : dot(m.q, u) - dot(a.q, u);
+    });
+    return { u, n, marks, lost: false, lengths };
+  }
   const looks = on.some(isSectionOn) ? ask.of(ask.story.id, 'looks') : null;
   const { pts, lost } = pointsNow(
     stored, on, el.links, ask.part, looks,
@@ -213,18 +285,18 @@ function measure(el: ResolvedElement, ask: Ask) {
   );
   const u = direction(el.set.along, stored), n: Vec = [-u[1], u[0]], level = mean(stored, n) + (el.set.offset as number);
   const marks = pts.map(p => { const q: Pt = [p[0] + n[0] * (level - dot(p, n)), p[1] + n[1] * (level - dot(p, n))]; return { p, q }; }).sort((a, b) => dot(a.q, u) - dot(b.q, u));
-  return { u, n, marks, lost };
+  return { u, n, marks, lost, lengths: undefined as readonly number[] | undefined };
 }
 const line = (a: Pt, b: Pt): Piece => ({ a, b, turn: 0 });
 
-function chain(marks: readonly { q: Pt }[], u: Vec, n: Vec, el: ResolvedElement, lost = false): PlanItem[] {
+function chain(marks: readonly { q: Pt }[], u: Vec, n: Vec, el: ResolvedElement, lost = false, lengths?: readonly number[]): PlanItem[] {
   const out: PlanItem[] = [], size = el.set.textSize as number, angle = Math.atan2(u[1], u[0]) * 180 / Math.PI;
   out.push({ t: 'line', pieces: [line(marks[0]!.q, marks.at(-1)!.q)], pen: lost ? 'above' : 'below' });
   // A 45 degree stroke, 2.4 paper mm, at every point.
   const d: Vec = [(u[0] + n[0]) * 0.85, (u[1] + n[1]) * 0.85];
   for (const { q } of marks) out.push({ t: 'line', pieces: [line([q[0] - d[0], q[1] - d[1]], [q[0] + d[0], q[1] + d[1]])], pen: 'edge', paper: q });
   marks.slice(1).forEach((m, i) => {
-    const a = marks[i]!.q, mid: Pt = [(a[0] + m.q[0]) / 2, (a[1] + m.q[1]) / 2], length = dot(m.q, u) - dot(a, u);
+    const a = marks[i]!.q, mid: Pt = [(a[0] + m.q[0]) / 2, (a[1] + m.q[1]) / 2], length = lengths?.[i] ?? (dot(m.q, u) - dot(a, u));
     if (length < 0.5) return;
     out.push({ t: 'text', at: [mid[0] + n[0] * 0.8, mid[1] + n[1] * 0.8], text: units.show(length, el.set.unit as 'mm', el.set.unit === 'm' ? 2 : 0), size, angle, align: 'centre', paper: mid });
   });
@@ -257,7 +329,7 @@ const spec: ModuleSpec = {
     };
   },
   plan(el, _placed, _joined, _cut, ask) {
-    const { u, n, marks, lost } = measure(el, ask), out = chain(marks, u, n, el, lost);
+    const { u, n, marks, lost, lengths } = measure(el, ask), out = chain(marks, u, n, el, lost, lengths);
     const legPen = lost ? 'above' : 'below';
     for (const { p, q } of marks) {
       if (gap(p, q) < 1) continue;

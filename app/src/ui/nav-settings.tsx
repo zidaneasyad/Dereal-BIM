@@ -1,12 +1,12 @@
 /** Inline settings for navigator items: storeys, sections, elevations, saved views and layouts. Loaded when opened. */
 import { signal } from '@preact/signals';
-import type { ArgValue, Id, Json, SheetRecord, StoryRecord, StoryType, ViewRecord } from '../contracts';
+import type { ArgValue, Id, Json, SheetRecord, StoryRecord, StoryType, View3dCut, View3dLook, ViewRecord } from '../contracts';
 import { storyComboOf, storyTypeOf } from '../core/stories';
 import { STORY_DEFAULTS, STORY_TYPES, styles } from '../library/start';
 import { Field, Num, Option, Row, Seg, Switch } from './fields';
 import { Icon } from './icons';
 import { SCALES, lookNow, styleName } from './lists';
-import { app, call, combos, has, onSheet, openView, rev, run, session, show, stories } from './state';
+import { app, call, combos, has, onSheet, openView, rev, run, sections, session, show, stories } from './state';
 
 const openPick = signal<string | null>(null);
 const confirmDelete = signal<Id | null>(null);
@@ -78,9 +78,24 @@ export function SectionSettings({ id, close }: { id: Id; close(): void }) {
   </div>;
 }
 
+const LOOK3D_LIST: readonly { v: View3dLook; name: string; top: string; left: string; right: string }[] = [
+  { v: 'lines', name: 'Lines', top: 'none', left: 'none', right: 'none' },
+  { v: 'white', name: 'White', top: '#ffffff', left: '#ffffff', right: '#ffffff' },
+  { v: 'colour', name: 'Colour', top: '#e4ddd2', left: '#e4ddd2', right: '#e4ddd2' },
+  { v: 'shaded', name: 'Shaded', top: '#f5f2ed', left: '#ded9d0', right: '#b8b2a8' },
+];
+const LookCube = ({ top, left, right }: { top: string; left: string; right: string }) =>
+  <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+    <polygon points="8,1.5 14,4.8 8,8.1 2,4.8" fill={top} stroke="currentColor" stroke-width="1" />
+    <polygon points="2,4.8 8,8.1 8,14.5 2,11.2" fill={left} stroke="currentColor" stroke-width="1" />
+    <polygon points="8,8.1 14,4.8 14,11.2 8,14.5" fill={right} stroke="currentColor" stroke-width="1" />
+  </svg>;
+
 export function ViewSettings({ view, close }: { view: ViewRecord; close(): void }) {
   const ref = { view: view.id };
   const patch = (state: { readonly [k: string]: ArgValue }) => !!run(call('view.update', { ...ref, state: state as unknown as Json }))?.ok;
+  const is3d = view.view === '3d' || view.view === 'iso';
+  const cut = view.cut3d ?? { kind: 'off' as const };
   return <div class="more">
     {has('view.rename') && <Row label="Name"><Field label="View name" text={view.name} take={(name) => (name.trim() && run(call('view.rename', { ...ref, name: name.trim() }))?.ok ? name.trim() : null)} /></Row>}
     {has('view.rename') && <TextRow label="Folder" value={view.folder ?? ''} placeholder="None" set={(folder) => run(call('view.rename', { ...ref, folder }))} />}
@@ -95,7 +110,21 @@ export function ViewSettings({ view, close }: { view: ViewRecord; close(): void 
       <InlinePick id={`${view.id}.st`} label="Style" value={view.style} list={styles.map((s) => ({ v: s.id, name: styleName(s.id) }))} set={(style) => {
         if (patch({ style }) && openView.value === view.id && has('view.style')) run(call('view.style', { style }));
       }} />
-      {view.view !== '3d' && view.view !== 'iso' && <Row label="Room labels"><Switch label="Room labels" on={view.roomLabels !== false} set={(roomLabels) => patch({ roomLabels })} /></Row>}
+      {is3d && <>
+        <Row label="Looks"><Seg label="3D drawing look" value={view.look3d ?? 'shaded'} list={LOOK3D_LIST.map((l) => ({ v: l.v, name: l.name, draw: <LookCube top={l.top} left={l.left} right={l.right} /> }))} set={(look3d) => patch({ look3d })} /></Row>
+        <Row label="Pattern"><Switch label="Material pattern" on={!!view.pattern3d} set={(pattern3d) => patch({ pattern3d })} /></Row>
+        <Row label="Cut"><Seg label="Cut open" value={cut.kind} list={[{ v: 'off', name: 'Off' }, { v: 'story', name: 'Storey' }, { v: 'section', name: 'Line' }, { v: 'z', name: 'Height' }]} set={(k) => {
+          const next: View3dCut = k === 'off' ? { kind: 'off' }
+            : k === 'story' ? { kind: 'story', story: stories.value[0]?.id ?? view.story }
+              : k === 'section' ? { kind: 'section', section: sections.value[0]?.id ?? '' }
+                : { kind: 'z', z: 1200 };
+          patch({ cut3d: next as unknown as Json });
+        }} /></Row>
+        {cut.kind === 'story' && <InlinePick id={`${view.id}.cs`} label="Storey" value={cut.story} list={stories.value.map((s) => ({ v: s.id, name: s.name }))} set={(story) => patch({ cut3d: { kind: 'story', story } as unknown as Json })} />}
+        {cut.kind === 'section' && <InlinePick id={`${view.id}.cx`} label="Section" value={cut.section} list={sections.value.map((s) => ({ v: s.id, name: s.name }))} set={(section) => patch({ cut3d: { kind: 'section', section } as unknown as Json })} />}
+        {cut.kind === 'z' && <Row label="Height"><Num label="Cut height" value={cut.z} min={-30000} max={60000} set={(z) => patch({ cut3d: { kind: 'z', z } as unknown as Json })} /></Row>}
+      </>}
+      {!is3d && <Row label="Room labels"><Switch label="Room labels" on={view.roomLabels !== false} set={(roomLabels) => patch({ roomLabels })} /></Row>}
     </>}
     <div>
       {has('view.update') && !onSheet.value && <button class="act g2" onClick={() => { openView.value = view.id; patch(lookNow()); }}>Update to what I see</button>}

@@ -1,6 +1,6 @@
 /** A saved view placed on a sheet, as paint operations in paper mm. Views are live: worked out again after every change. */
 import type { App } from '../app-types';
-import type { Box, Derived, DeriveApi, ElementRecord, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, DrawStyle, Mm, Orbit, PlacedView, Pt, SheetRecord, SolidInput, Store, StoryRecord, ViewRecord, ViewState } from '../contracts';
+import type { Box, Derived, DeriveApi, ElementRecord, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, DrawStyle, Mm, Orbit, PlacedView, Pt, SheetRecord, Store, StoryRecord, ViewRecord } from '../contracts';
 import { prepare, type Cmd, type Look, type Sheet } from '../draw/paths';
 import { fillColour, penColour, penOrder, fillOrder, fillPass } from '../draw/style';
 import { pictureOf } from '../core/section';
@@ -335,23 +335,6 @@ export function extent(app: App, v: ViewRecord, scale = v.scale): { readonly cen
   return { centre: [cx, cy], ...(!flat && { centreZ: cz }), w: r1 - r0, h: u1 - u0 };
 }
 
-/** A 3D or isometric view as a JPEG of px pixels that fills a frame of `size` paper mm. White paper, light colours. */
-export async function shot(app: App, v: ViewRecord, centre: Pt, scale: number, size: readonly [Mm, Mm], px: readonly [number, number], centreZ?: Mm): Promise<Blob> {
-  const three = await import('../view3d/index');
-  const s = seen(app, v), ids = shapes(app.store).map(e => e.id), g = app.session.settings.get.bind(app.session.settings);
-  const state: ViewState = { name: v.view, centre, ...(centreZ !== undefined && { centreZ }), mmPerPixel: size[0] * scale / px[0], story: v.story, scale, turn3d: orbit(v), turnIso: orbit(v) };
-  const source = (id: Id): SolidInput | null => { const e = s.store.element(id), d = e && in3dView(s, v, e) ? visible(app, s, id) : null; return d ? { id, solids: d.built.offers.volume ?? [] } : null; };
-  const stale = () => { three.scene.stale(null); three.scene.stale(ids); };
-  stale();
-  const picture = three.snapshot(state, px[0], px[1], source, {
-    sky: 'colour', skyColour: '#ffffff', ground: g('scene.ground'), groundColour: '#ffffff', groundLevel: g('scene.groundLevel'), shadows: g('scene.shadows'),
-    colourOf: mat => (app.store.get(mat) as MaterialRecord | undefined)?.colour ?? '#dddddd',
-  });
-  // The screen's 3D builds these again with its own layers.
-  stale();
-  return picture;
-}
-
 export const scaleOf = (app: App, p: PlacedView) => p.scale ?? (app.store.get(p.view) as ViewRecord | undefined)?.scale ?? 100;
 
 /** The plan point in the middle of a frame. */
@@ -436,11 +419,11 @@ export function problemsOn(app: App, sheets: readonly SheetRecord[]): ElementRec
   return [...out.values()];
 }
 
-/** Everything on a sheet, on white paper. picture: what stands in the frame of a 3D view. */
+/** Everything on a sheet, on white paper. picture: vector ops (or logo) for a non-flat view frame. */
 export function sheetOps(
   app: App,
   sheet: SheetRecord,
-  picture: (p: PlacedView, v: ViewRecord) => Op | null,
+  picture: (p: PlacedView, v: ViewRecord) => Op | readonly Op[] | null,
   logoImage?: (logo: import('../contracts').MasterLogo) => ImageBitmap | HTMLImageElement | undefined,
 ): Op[] {
   const scales = new Set<number>(), body: Op[] = [];
@@ -450,8 +433,9 @@ export function sheetOps(
     const scale = scaleOf(app, p), [w, h] = p.size, frame: Rect = [p.at[0], p.at[1], w, h];
     if (v.view !== '3d') scales.add(scale);
     let ops: Op[];
+    const mid: Pt = [p.at[0] + w / 2, p.at[1] + h / 2];
     if (isFlat(v)) {
-      const mid: Pt = [p.at[0] + w / 2, p.at[1] + h / 2], centre = centreOf(app, p, v);
+      const centre = centreOf(app, p, v);
       const all = plan(app, v, scale), put = (list: readonly Sheet[]) => planOps(list, styleOf(app, v), scale, centre, mid, frame);
       ops = v.view === 'section' ? [...put(all.slice(0, 1)), ...put(all.slice(1))] : put(all);
       if (v.crop) {
@@ -459,12 +443,25 @@ export function sheetOps(
         ops = [{ t: 'clip', cmds: rectCmds([mid[0] + (x0 - centre[0]) / scale, mid[1] + (y0 - centre[1]) / scale, (x1 - x0) / scale, (y1 - y0) / scale]), ops }];
       }
     } else {
-      const image = picture(p, v);
-      ops = image ? [image] : [];
+      const raw = picture(p, v);
+      ops = raw ? (Array.isArray(raw) ? [...raw] : [raw as Op]) : [];
+      // Render any 2D annotations (dimensions, texts, lines) stored on this saved 3D/iso view.
+      const s = seen(app, v), notes = shapes(s.store).filter(e => e.story === v.id && !hidden(app, s.store, e));
+      if (notes.length) {
+        const look: Look = {
+          scale, style: styleOf(app, v),
+          hatchOf(mat) {
+            const id = (s.store.get(mat) as MaterialRecord | undefined)?.hatch ?? 'diagonal';
+            return { id, record: id.startsWith('h-') ? s.store.get(id) as HatchRecord | undefined : undefined };
+          },
+        };
+        const sheets = notes.flatMap(e => { const d = s.derive.of(e.id); return d ? [prepare(d.plans.flatMap(pl => pl.items), look)] : []; });
+        ops.push(...planOps(sheets, styleOf(app, v), scale, [0, 0], mid, frame));
+      }
     }
     body.push({ t: 'clip', cmds: rectCmds(frame), ops });
-    // Both are on until the sheet says otherwise.
-    if (isFlat(v)) body.push(...marks(scale, frame, v.view === 'plan' && sheet.title?.north !== false, sheet.title?.scaleBar !== false));
+    // Scale bar on plan, section and isometric; north arrow on plan only; nothing on perspective.
+    if (v.view !== '3d') body.push(...marks(scale, frame, v.view === 'plan' && sheet.title?.north !== false, sheet.title?.scaleBar !== false));
     const name = p.caption ?? v.name;
     if (!name) continue;
     body.push({ t: 'text', at: [p.at[0], p.at[1] - 4.5], text: name, size: 3.2, bold: true, colour: '#161617' });

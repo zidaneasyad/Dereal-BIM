@@ -8,10 +8,11 @@ import type { Id, Mm, PlacedView, Pt, SheetRecord, ViewRecord } from '../contrac
 import { palettes, type Theme } from '../draw/style';
 import { context } from '../ui/later';
 import { call, gear, menu, modelView, openSaved, pendingFrame, run, setting } from '../ui/state';
+import { requestHiddenDoc } from './hidden-doc';
 import { placedAt } from './layout';
 import { logoSource } from './master';
 import { drawingArea, frameRect, paintOps, paperSize, type Op, type Rect } from './paper';
-import { centreOf, centreZOf, defaultFrame, isFlat, panned, scaleOf, sheetOps, shot } from './view';
+import { centreOf, defaultFrame, isFlat, panned, sheetOps } from './view';
 
 /** The key of the selected frame, and the view waiting to be placed. */
 export const chosen = signal<string | null>(null);
@@ -21,7 +22,6 @@ export const panning = signal(false);
 
 /** Moving (no side) or resizing (hx, hy: the side that follows the pointer). */
 interface Drag { readonly key: string; readonly from: Pt; readonly start: Rect; readonly hx: -1 | 0 | 1; readonly hy: -1 | 0 | 1 }
-interface Picture { key: string; bitmap?: ImageBitmap; busy?: boolean; wait?: ReturnType<typeof setTimeout> }
 
 export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLCanvasElement) {
   const session = app.session;
@@ -31,7 +31,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     const s = session.stage.value;
     return s.at === 'sheet' ? (app.store.get(s.sheet) as SheetRecord | undefined) ?? null : null;
   };
-  const pictures = new Map<string, Picture>();
+  const pendingFrames = new Set<string>();
   /** Where the drawing was taken hold of, and the sheet as it would be after letting go here. */
   let grip: Pt | null = null, preview: SheetRecord | null = null;
   let drag: Drag | null = null, ghost: Rect | null = null, lines: { x?: Mm; y?: Mm } = {}, pointer: Pt | null = null, shiftHeld = false;
@@ -58,32 +58,12 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
 
   const ask = (all = true) => { baseDue ||= all; if (!frame) frame = requestAnimationFrame(render); };
 
-  /** A 3D view's picture at screen size. It is kept until the model or the frame changes, or the zoom outgrows it. */
-  function picture(p: PlacedView, v: ViewRecord): Op {
-    const mmpp = session.view.value.mmPerPixel, k = Math.min((devicePixelRatio || 1) / mmpp, 2048 / Math.max(...p.size));
-    const step = Math.pow(1.5, Math.ceil(Math.log(Math.max(k, 0.5)) / Math.log(1.5)));
-    const key = `${app.store.rev} ${v.view} ${p.size} ${scaleOf(app, p)} ${p.centre} ${p.centreZ} ${step.toFixed(3)}`;
-    let kept = pictures.get(p.key);
-    if (!kept) pictures.set(p.key, kept = { key: '' });
-    if (kept.key !== key && !kept.busy) {
-      const it = kept;
-      clearTimeout(it.wait);
-      it.wait = setTimeout(async () => {
-        it.busy = true;
-        try {
-          const px = [Math.max(1, Math.round(p.size[0] * step)), Math.max(1, Math.round(p.size[1] * step))] as const;
-          const bitmap = await createImageBitmap(await shot(app, v, centreOf(app, p, v), scaleOf(app, p), p.size, px, centreZOf(app, p, v)));
-          it.bitmap?.close();
-          it.bitmap = bitmap;
-        } catch (e) { console.error(e); }
-        // Also after a failure, so it isn't tried again and again.
-        it.key = key;
-        it.busy = false;
-        ops = null;
-        ask();
-      }, it.bitmap ? 150 : 0);
-    }
-    return { t: 'image', at: p.at, size: p.size, bitmap: kept.bitmap };
+  /** Vector 3D/isometric drawing from the hidden-line worker. Keeps the last drawing while recalculating. */
+  function vector3d(p: PlacedView, v: ViewRecord): Op[] {
+    const res = requestHiddenDoc(app, v, p, () => { ops = null; ask(true); });
+    if (res.pending) pendingFrames.add(p.key);
+    else pendingFrames.delete(p.key);
+    return res.ops;
   }
 
   const rectOf = (p: PlacedView): Rect => [p.at[0], p.at[1], p.size[0], p.size[1]];
@@ -111,14 +91,18 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, w, h);
       ctx.shadowColor = 'transparent';
-      // Asked on every paint, so that zoom can sharpen 3D pictures.
-      const images = new Map<string, Op>();
-      for (const x of s.placed) { const view = app.store.get(x.view) as ViewRecord | undefined; if (view && !isFlat(view)) images.set(x.key, picture(x, view)); }
-      const of = `${s.id} ${app.store.rev}`;
+      const vectors = new Map<string, Op[]>();
+      pendingFrames.clear();
+      for (const x of s.placed) { const view = app.store.get(x.view) as ViewRecord | undefined; if (view && !isFlat(view)) vectors.set(x.key, vector3d(x, view)); }
+      const of = `${s.id} ${app.store.rev} ${pendingFrames.size}`;
       const onLogoLoad = () => { ops = null; ask(true); };
       const getLogo = (lg: import('../contracts').MasterLogo) => logoSource(lg, onLogoLoad);
-      if (!preview && ops?.of !== of) ops = { of, list: sheetOps(app, s, x => images.get(x.key) ?? null, getLogo) };
-      paintOps(ctx, preview ? sheetOps(app, preview, x => images.get(x.key) ?? null, getLogo) : ops!.list, mmpp);
+      if (!preview && ops?.of !== of) ops = { of, list: sheetOps(app, s, x => vectors.get(x.key) ?? null, getLogo) };
+      paintOps(ctx, preview ? sheetOps(app, preview, x => vectors.get(x.key) ?? null, getLogo) : ops!.list, mmpp);
+      for (const x of s.placed) if (pendingFrames.has(x.key)) {
+        ctx.fillStyle = p.accent;
+        ctx.fillRect(x.at[0], x.at[1] + x.size[1] - 0.9, x.size[0], 0.9);
+      }
       ctx.restore();
     }
 
@@ -315,8 +299,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
       drag = ghost = ops = grip = preview = null;
       lines = {};
       flash(want);
-      for (const p of pictures.values()) { clearTimeout(p.wait); p.bitmap?.close(); }
-      pictures.clear();
+      pendingFrames.clear();
     } else if (pendingFrame.value) {
       const want = pendingFrame.peek();
       pendingFrame.value = null;

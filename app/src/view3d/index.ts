@@ -23,6 +23,6 @@
  *   nextCorner(view, 1 | -1, centreOf(selection))             isometric, F4 again
  *   groundAt(view, px, py, [width, height])           plan point under a pixel, null on the sky
  */
-export { centreOf, onPlane, onUpright, pickAt, preview, scene, snapSolid, snapshot, toScreen } from './scene';
+export { centreOf, onPlane, onUpright, pickAt, preview, scene, snapSolid, toScreen } from './scene';
 export type { Hit3, P3, Snap3 } from './pointer';
 export { groundAt, nextCorner, orbit, pan, turnTo, zoomAt } from './orbit';

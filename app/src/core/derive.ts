@@ -3,7 +3,7 @@
  * After a change each of those questions is asked again; only an element that gets another answer is calculated again.
  * Results are never changed in place, so a draft starts from the same ones.
  */
-import type { AbilityName, AnyRecord, Box, Built, CompositeRecord, Cut, DataRecord, Derived, DeriveApi, ElementRecord, HoleCut, Id, Issue, Joined, MaterialRecord, ModuleHost, Part, PartRef, Placed, PlanItem, ResolvedElement, Side, Store, StoryRecord, Strip } from '../contracts';
+import type { AbilityName, AnyRecord, Box, Built, CompositeRecord, Cut, DataRecord, Derived, DeriveApi, ElementRecord, HoleCut, Id, Issue, Joined, MaterialRecord, ModuleHost, Part, PartRef, Placed, PlanItem, ResolvedElement, Side, Store, StoryRecord, Strip, ViewRecord } from '../contracts';
 import { band, loc, locate, track } from './geo/band';
 import { boxOf, boxesTouch } from './geo/region';
 import { dist } from './geo/vec';
@@ -15,7 +15,7 @@ import { cutOfStory, storyAbove } from './stories';
 /** A question and the answer that was used. */
 interface Asked { readonly q: Question; readonly a: unknown }
 type Question =
-  | readonly ['story', Id] | readonly ['storyAbove', Id] | readonly ['storyOf', Id] | readonly ['material', Id] | readonly ['composite', Id] | readonly ['data', Id]
+  | readonly ['story', Id] | readonly ['storyAbove', Id] | readonly ['storyOf', Id] | readonly ['viewOf', Id] | readonly ['material', Id] | readonly ['composite', Id] | readonly ['data', Id]
   | readonly ['of', Id, AbilityName] | readonly ['around', Box, AbilityName] | readonly ['linkedBy', Id, string | undefined]
   | readonly ['part', PartRef] | readonly ['clearRun', Id, Side, number] | readonly ['holes'] | readonly ['settled'];
 /** calm: it only asked about the library, so it needs no second look while the library stays the same. */
@@ -66,6 +66,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       case 'story': { const r = store.get(q[1]); return r?.k === 'story' ? r : noStory(q[1]); }
       case 'storyAbove': return storyAbove(store, q[1]);
       case 'storyOf': { const r = store.get(q[1]); return r?.k === 'story' ? r as StoryRecord : null; }
+      case 'viewOf': { const r = store.get(q[1]); return r?.k === 'view' ? r as ViewRecord : null; }
       case 'material': { const r = store.get(q[1]); return r?.k === 'material' ? r : neutral(q[1]); }
       case 'composite': { const r = store.get(q[1]); return r?.k === 'composite' ? r as CompositeRecord : null; }
       case 'data': { const r = store.get(q[1]); return r?.k === 'data' && (r as DataRecord).for === entries.get(me)?.rec.k ? r : null; }
@@ -151,12 +152,13 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       linkedBy: (id: Id, link?: string) => ask<readonly { id: Id; link: string }[]>(['linkedBy', id, link]),
       data: (id: Id) => ask<any>(['data', id]),
       storyOf: (id: Id) => ask<StoryRecord | null>(['storyOf', id]),
+      viewOf: (id: Id) => ask<ViewRecord | null>(['viewOf', id]),
       part: (ref: PartRef) => ask<Part | null>(['part', ref]),
       clearRun: (id: Id, side: Side, s: number) => ask<readonly [number, number] | null>(['clearRun', id, side, s]),
       holes: () => stage === 'build' ? ask<readonly HoleCut[]>(['holes']) : empty,
     };
   }
-  const LIBRARY = new Set(['story', 'storyAbove', 'storyOf', 'material', 'composite', 'data']);
+  const LIBRARY = new Set(['story', 'storyAbove', 'storyOf', 'viewOf', 'material', 'composite', 'data']);
   const isCalm = (asked: readonly Asked[]) => asked.every(({ q, a }) => LIBRARY.has(q[0]) || (q[0] === 'holes' && !(a as readonly HoleCut[]).length));
   const fresh = (c: Cell<unknown>, me: Id) => (c.calm && sameLibrary && !hosted.has(me)) || c.asked.every(({ q, a }) => same(answer(q, me), a));
 
