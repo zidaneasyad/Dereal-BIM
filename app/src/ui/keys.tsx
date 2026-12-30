@@ -127,7 +127,6 @@ export function listen() {
           measureUi.call((m) => m.commitMeasureAsDimensions());
           return;
         }
-        if (toolId.value === 'measure' && k === 'Backspace' && !typing) measureUi.call((m) => m.popZ());
         return app.tools.key(e.key);
       }
     }

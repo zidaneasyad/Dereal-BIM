@@ -60,3 +60,37 @@ export function measure3d(a: Pt3, b: Pt3): { readonly trueLen: Mm; readonly flat
   const flat = Math.hypot(dx, dy);
   return { trueLen: Math.hypot(flat, dz), flat, height: Math.abs(dz) };
 }
+
+/** Keeps recorded Z values aligned with the tool's mark count across clicks, typed lengths, Backspace, and Esc. */
+export function syncZMarks(zMarks: number[], count: number, hoverZ: number): void {
+  if (count <= 0) { zMarks.length = 0; return; }
+  if (zMarks.length > count) { zMarks.length = count; return; }
+  while (zMarks.length < count) zMarks.push(hoverZ);
+}
+
+/** Computes outward-offset dimension line anchors for a measuring chain or closed polygon. */
+export function measureDimLines(
+  pts: readonly Pt[],
+  closed: boolean,
+  offset = 350,
+): { readonly a: Pt; readonly b: Pt; readonly line: Pt }[] {
+  let sign = 1;
+  if (closed && pts.length > 2) {
+    let signed = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i]!, q = pts[(i + 1) % pts.length]!;
+      signed += (p[0] * q[1] - q[0] * p[1]) / 2;
+    }
+    sign = signed > 0 ? -1 : 1;
+  }
+  const out: { a: Pt; b: Pt; line: Pt }[] = [];
+  const count = closed ? pts.length : pts.length - 1;
+  for (let i = 0; i < count; i++) {
+    const a = pts[i]!, b = pts[(i + 1) % pts.length]!;
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
+    if (len < 1) continue;
+    const nx = (-dy / len) * sign, ny = (dx / len) * sign;
+    out.push({ a, b, line: [(a[0] + b[0]) / 2 + nx * offset, (a[1] + b[1]) / 2 + ny * offset] });
+  }
+  return out;
+}

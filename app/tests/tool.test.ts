@@ -253,3 +253,66 @@ test('measuring tape: 3-4-5 triangle, 3D diagonal, zero store edits, Backspace/E
   expect(store.element(dimId)).toBeUndefined();
   void tools;
 });
+
+test('P1 measure fixes: outward dims (CCW & CW), Z sync, 3D solid snap, and no 2D ref-line override', async () => {
+  const { OrthographicCamera } = await import('three');
+  const { measureDimLines, measureTool, syncZMarks } = await import('../src/core/tool/measure');
+  const { project, rayAt, snapSolidEdge } = await import('../src/view3d/pointer');
+
+  // Outward dimensions for both CCW and CW closed rectangles [0,0]-[4000,3000]
+  const outside = (p: Pt) => p[0] < 0 || p[0] > 4000 || p[1] < 0 || p[1] > 3000;
+  const ccw = measureDimLines([[0, 0], [4000, 0], [4000, 3000], [0, 3000]], true, 350);
+  const cw = measureDimLines([[0, 0], [0, 3000], [4000, 3000], [4000, 0]], true, 350);
+  expect(ccw).toHaveLength(4);
+  expect(cw).toHaveLength(4);
+  for (const d of [...ccw, ...cw]) expect(outside(d.line)).toBe(true);
+
+  // Z sync across clicks, typed length, Backspace, and clear
+  const z: number[] = [];
+  syncZMarks(z, 1, 3500); // click at 3500
+  syncZMarks(z, 2, 3500); // typed length + Enter at active plane 3500
+  syncZMarks(z, 3, 0); // click at 0
+  expect(z).toEqual([3500, 3500, 0]);
+  syncZMarks(z, 2, 999); // Backspace pops last without changing earlier heights
+  expect(z).toEqual([3500, 3500]);
+  syncZMarks(z, 0, 123); // Esc clears
+  expect(z).toEqual([]);
+
+  // 3D solid corner & edge snap: visible outer corner wins over occluded back corner
+  const cam = new OrthographicCamera(-5000, 5000, 5000, -5000, 1, 20000);
+  cam.position.set(2000, -4000, 2000);
+  cam.lookAt(2000, 0, 1000);
+  cam.updateMatrixWorld(true);
+  cam.updateProjectionMatrix();
+  const lens = { camera: cam, at: { left: 0, top: 0, width: 1000, height: 1000 } };
+  const front: readonly [number, number, number, number, number, number] = [4260, -130, 0, 4260, -130, 3000];
+  const back: readonly [number, number, number, number, number, number] = [4260, 130, 0, 4260, 130, 3000];
+  const sf = project(lens, [4260, -130, 3000])!;
+  const sb = project(lens, [4260, 130, 3000])!;
+  const hitOnFront = { id: 'w1', at: [4260, -130, 2900] as const, normal: [0, -1, 0] as const, side: 'upright' as const };
+  const nearFront = snapSolidEdge(rayAt(lens, sf[0] + 2, sf[1] + 2), lens, [back, front], sf[0] + 2, sf[1] + 2, hitOnFront);
+  expect(nearFront).toEqual({ p: [4260, -130, 3000], kind: 'corner' });
+  const occludedBack = snapSolidEdge(rayAt(lens, sb[0], sb[1]), lens, [back], sb[0], sb[1], hitOnFront);
+  expect(occludedBack).toBeNull();
+  const mid = project(lens, [4260, -130, 1500])!;
+  const hitOnMid = { id: 'w1', at: [4260, -130, 1500] as const, normal: [0, -1, 0] as const, side: 'upright' as const };
+  const onEdge = snapSolidEdge(rayAt(lens, mid[0] + 3, mid[1]), lens, [front], mid[0] + 3, mid[1], hitOnMid);
+  expect(onEdge?.kind).toBe('edge');
+  expect(onEdge?.p[0]).toBeCloseTo(4260, 1);
+  expect(onEdge?.p[1]).toBeCloseTo(-130, 1);
+
+  // Runner in 3D view does not snap outer wall corner [4260, -130] back to wall reference end [4000, 0]
+  const { store, derive, commands, session } = open();
+  commands.run([{ cmd: 'wall.draw', args: { path: [[0, 0], [4000, 0]] } }], { by: 'user' });
+  session.setView({ name: '3d', mmPerPixel: 20 });
+  const r3 = createRunner({ store, derive, host: createHost(findModules()), commands, session: () => session, specs: [measureTool] });
+  r3.start('measure');
+  r3.move([4260, -130], { shift: false });
+  expect(r3.state.value.snap).toBeNull();
+  r3.click();
+  expect(r3.state.value.marks?.[0]).toEqual([4260, -130]);
+  r3.move([5260, -130], { shift: false });
+  '2000'.split('').forEach((ch) => r3.key(ch));
+  r3.key('Enter');
+  expect(r3.state.value.marks).toEqual([[4260, -130], [6260, -130]]);
+});

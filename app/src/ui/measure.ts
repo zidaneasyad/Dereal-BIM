@@ -1,8 +1,9 @@
 /** Measuring tape overlay, 3D corner/edge Z tracking, and Enter-to-linked-dimensions conversion. Never modifies the store while measuring. */
+import { effect } from '@preact/signals';
 import type { Pt } from '../contracts';
-import { measure3d, measureSummary, type Pt3 } from '../core/tool/measure';
+import { measure3d, measureDimLines, measureSummary, syncZMarks, type Pt3 } from '../core/tool/measure';
 import { setMeasurePainter } from '../draw/canvas';
-import { app, call, inPlan, inSection, onMaster, onSheet, run, say, session, show, showDeg, storyId } from './state';
+import { app, call, inPlan, inSection, live, onMaster, onSheet, run, say, session, show, showDeg, storyId } from './state';
 import { promptOpenPlan, stop } from './tools';
 
 /** Recorded Z coordinates per clicked mark when measuring in 3D/Iso. */
@@ -10,9 +11,14 @@ const zMarks: number[] = [];
 let hoverZ = 0;
 
 export const setHoverZ = (z: number) => { hoverZ = z; };
-export const pushZ = (z: number) => { zMarks.push(z); };
-export const popZ = () => { zMarks.pop(); };
 export const clearZ = () => { zMarks.length = 0; };
+export const lastMarkZ = (): number | null => (zMarks.length ? zMarks.at(-1)! : null);
+
+effect(() => {
+  const st = live(app.tools.state).value;
+  if (st.tool !== 'measure') { zMarks.length = 0; return; }
+  syncZMarks(zMarks, st.marks?.length ?? 0, hoverZ);
+});
 export const points3d = (pts: readonly Pt[], cursor: Pt | null): Pt3[] => {
   const out = pts.map((p, i): Pt3 => [p[0], p[1], zMarks[i] ?? 0]);
   if (cursor) out.push([cursor[0], cursor[1], hoverZ]);
@@ -165,16 +171,9 @@ export function commitMeasureAsDimensions(): boolean {
     return false;
   }
   const story = inSection.value ?? storyId.value;
-  const calls = [];
-  const count = closed ? pts.length : pts.length - 1;
-  for (let i = 0; i < count; i++) {
-    const a = pts[i]!, b = pts[(i + 1) % pts.length]!;
-    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
-    if (len < 1) continue;
-    const nx = -dy / len, ny = dx / len;
-    const mid: Pt = [(a[0] + b[0]) / 2 + nx * 350, (a[1] + b[1]) / 2 + ny * 350];
-    calls.push(call('dimension.draw', { points: [a, b], line: mid, along: 'aligned', story }));
-  }
+  const calls = measureDimLines(pts, closed, 350).map(({ a, b, line }) =>
+    call('dimension.draw', { points: [a, b], line, along: 'aligned', story }),
+  );
   if (!calls.length) return false;
   const res = run(...calls);
   if (res?.ok) { clearZ(); stop(); return true; }
