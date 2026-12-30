@@ -17,7 +17,7 @@ button{cursor:default;text-align:left}
 /* the drawing */
 #stage{position:fixed;inset:0;overflow:hidden;touch-action:none;contain:strict}
 #stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-#stage[data-grip=node]{cursor:move}#stage[data-grip=body]{cursor:grab}#stage[data-grip=ew]{cursor:ew-resize}#stage[data-grip=ns]{cursor:ns-resize}#stage[data-grip=nesw]{cursor:nesw-resize}#stage[data-grip=nwse]{cursor:nwse-resize}
+#stage[data-grip=node]{cursor:move}#stage[data-grip=body]{cursor:grab}#stage[data-grip=cut],#stage[data-grip=turn]{cursor:pointer}#stage[data-grip=ew]{cursor:ew-resize}#stage[data-grip=ns]{cursor:ns-resize}#stage[data-grip=nesw]{cursor:nesw-resize}#stage[data-grip=nwse]{cursor:nwse-resize}
 #stage.drawing{cursor:crosshair}#stage.drag{cursor:grabbing}#stage.turn{cursor:move}
 #c3{visibility:hidden}.v3 #c3{visibility:visible}.v3 #stage canvas:first-child{visibility:hidden}.v3 #stage canvas:nth-child(2){z-index:1}
 
@@ -51,6 +51,7 @@ button{cursor:default;text-align:left}
 .opt .i{color:var(--ink-2)}
 .opt:hover,.opt.open{background:var(--hover)}
 .opt[disabled],.opt[disabled] .i,.opt.on[disabled] .i{color:var(--ink-off)}.opt[disabled],.opt.ic.on[disabled]{background:none}
+.pair{display:flex;flex:none}.pair .opt{padding-right:5px}.pair .opt.ic{width:20px;padding:0}
 .opt.ic{width:30px;flex:none;padding:0;justify-content:center;color:var(--ink-2)}
 .opt.ic.on{background:var(--pressed)}.opt.ic.on .i{color:var(--ink)}
 .opt.ic.lit{background:var(--accent)}.opt.ic.lit .i{color:var(--on-accent)}

@@ -29,6 +29,8 @@ export const menu = signal<Menu | null>(null);
 export const gear = signal(false);
 /** The cut of the 3D view goes with the pointer until the next click. */
 export const cutting = signal(false);
+/** The selected cut of the 3D view. */
+export const cutChosen = signal<number | null>(null);
 /** The page of the library that is open, after the pages that led to it. It shares the seat of the settings, so everything that closes those closes it. */
 export type Page = 'composites' | 'materials' | Id;
 export const pages = signal<readonly Page[]>([]);

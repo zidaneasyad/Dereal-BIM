@@ -31,7 +31,8 @@ export type HiddenCut =
   | { readonly kind: 'plane'; readonly at: P3; readonly normal: P3 };
 
 export interface HiddenOptions {
-  readonly cut?: HiddenCut;
+  /** What lies behind all of them stays. */
+  readonly cut?: HiddenCut | readonly HiddenCut[];
   readonly faces?: boolean;
   /** Small scales: an element is one body, without the lines between its layers. */
   readonly solid?: boolean;
@@ -326,12 +327,17 @@ function clipSolidByPlane(faces: readonly RawFace[], cut: HiddenCut, el: Id, lay
       if (res.ring.length >= 3) rings.push(res.ring);
       crossings.push(...res.crossings);
     }
+    const older = (f.cutSegs ?? []).flatMap(([a, b]): [P3, P3][] => {
+      const d = dot3(sub3(a, at), normal), e = dot3(sub3(b, at), normal);
+      if (d < 1e-4 && e < 1e-4) return [];
+      return d >= 0 && e >= 0 ? [[a, b]] : d >= 0 ? [[a, lerp3(a, b, d / (d - e))]] : [[lerp3(a, b, d / (d - e)), b]];
+    });
     // Along the cut the face starts, stops, starts again: in the order of the line, over all its rings.
     const along = cross3(f.n, normal), cutSegs: [P3, P3][] = [];
     crossings.sort((a, b) => dot3(a, along) - dot3(b, along));
     for (let i = 0; i + 1 < crossings.length; i += 2) cutSegs.push([crossings[i]!, crossings[i + 1]!]);
     segs.push(...cutSegs);
-    if (rings.length) out.push({ ...f, rings, cutSegs });
+    if (rings.length) out.push({ ...f, rings, cutSegs: [...older, ...cutSegs] });
   }
   if (segs.length) {
     const capLoops = chainCutLoops(segs, capN);
@@ -1045,6 +1051,7 @@ export function computeHidden(
     planeKey: string;
   }
 
+  const cuts: readonly HiddenCut[] = !options.cut ? [] : 'kind' in options.cut ? [options.cut] : options.cut;
   let solidIdx = 0;
   for (const item of solids) {
     for (const s of item.solids) {
@@ -1052,7 +1059,7 @@ export function computeHidden(
       const builder = SOLID_BUILDERS[s.solid];
       if (!builder) continue;
       let faces = builder(s, item.id, item.layer, idx);
-      if (options.cut) faces = clipSolidByPlane(faces, options.cut, item.id, item.layer, idx);
+      for (const cut of cuts) faces = clipSolidByPlane(faces, cut, item.id, item.layer, idx);
       if (!faces.length) continue;
 
       const edgeMap = new Map<string, EdgeRec>();

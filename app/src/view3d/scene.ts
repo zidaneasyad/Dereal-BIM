@@ -153,7 +153,8 @@ const solid = new MeshLambertMaterial({ vertexColors: true, polygonOffset: true,
 const glass = new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.38, depthWrite: false });
 const pen = new LineBasicMaterial({ vertexColors: true });
 const environment = surroundings(world);
-const caps = capsIn(world, THEME.top, THEME['sel-top']);
+/** One for every plane that was ever cut with. */
+const caps: ReturnType<typeof capsIn>[] = [];
 
 // Materials stand in a list, because three then draws only the stretches that mask() names.
 function newGroup(): Group {
@@ -177,8 +178,8 @@ const drafts = new Map<Id, Shape>();
 let renderer: WebGLRenderer | null = null, canvas: HTMLCanvasElement | null = null, failed = false;
 let selected: ReadonlySet<Id> = new Set(), look: SceneLook | null = null, colours: Theme = THEME, view: ViewState | null = null, visible = false, lines = true, moved = true, masked = false;
 /** capped: the cut faces are as the model is now. */
-let cut: SceneCut | null = null, fade: Fade = 'off', capped = true;
-const side = new Side(), mist = new Fog('#ffffff');
+let cuts: readonly SceneCut[] = [], fade: Fade = 'off', capped = true;
+const mist = new Fog('#ffffff');
 
 function make(id: Id, solids: readonly Solid[]): Shape {
   const bodies = solids.flatMap((s) => kinds.get(s.solid)?.build(s) ?? []), box = new Box3(), v = new Vector3();
@@ -249,9 +250,9 @@ function fill(g: Group, from: ReadonlyMap<Id, Shape>) {
     g.spans[glassy] = list.map(({ id, bodies }) => {
       const start = at / 3, on = selected.has(id);
       for (const b of bodies) {
-        let low = Infinity; // only level tops are dark: a slope is a roof
-        for (let i = 2; i < b.pos.length; i += 3) if (b.nor[i]! > 0.5) low = Math.min(low, b.pos[i]!);
-        const dark = !glassy && low >= DARK_FROM;
+        let low = Infinity, foot = Infinity; // only level tops of something tall are dark: a slope is a roof, and something flat a floor
+        for (let i = 2; i < b.pos.length; i += 3) { foot = Math.min(foot, b.pos[i]!); if (b.nor[i]! > 0.5) low = Math.min(low, b.pos[i]!); }
+        const dark = !glassy && low >= DARK_FROM && low - foot >= 1000;
         face.set(on ? colours.sel : look!.colourOf(b.mat));
         top.set(on ? colours['sel-top'] : colours.top);
         pos.set(b.pos, at);
@@ -367,8 +368,13 @@ function frame() {
     renderer.setViewport(0, 0, canvas!.width / ratio, canvas!.height / ratio);
   }
   sift();
-  if (!capped) { caps.set([...items].filter(([id]) => !drafts.has(id)).concat([...drafts] as [Id, Item][]).map(([id, { solids }]) => ({ id, solids })), cut, selected); capped = true; }
-  caps.forScale(view.mmPerPixel);
+  if (!capped) {
+    const parts = [...items].filter(([id]) => !drafts.has(id)).concat([...drafts] as [Id, Item][]).map(([id, { solids }]) => ({ id, solids }));
+    while (caps.length < cuts.length) caps.push(capsIn(world, THEME.top, THEME['sel-top']));
+    caps.forEach((c, i) => c.set(parts, cuts[i] ?? null, cuts.filter((_, k) => k !== i), selected, view!.mmPerPixel));
+    capped = true;
+  }
+  for (const c of caps) c.forScale(view.mmPerPixel);
   const camera = cameraFor(view, [w, h]);
   environment.forCamera(camera.position.z);
   setMist(camera);
@@ -384,9 +390,11 @@ function setMist(camera: ReturnType<typeof cameraFor>) {
   if (box.isEmpty()) return;
   const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((i): P3 => [i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z]), out: P3[] = [];
   corners.forEach((a, i) => {
-    const d = cut ? behind(cut, a) : 0;
-    if (d >= 0) out.push(a);
-    for (const k of [1, 2, 4]) if (cut && !(i & k)) { const b = corners[i | k]!, e = behind(cut, b), t = d / (d - e); if (d * e < 0) out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]); }
+    if (isKept(a)) out.push(a);
+    for (const k of [1, 2, 4]) if (!(i & k)) for (const c of cuts) {
+      const b = corners[i | k]!, d = behind(c, a), e = behind(c, b), t = d / (d - e);
+      if (d * e < 0) { const q: P3 = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; if (isKept(q)) out.push(q); }
+    }
   });
   const far = out.map((p) => -new Vector3(...p).applyMatrix4(camera.matrixWorldInverse).z), n = Math.min(...far), m = Math.max(...far);
   if (!(m > n)) return;
@@ -477,14 +485,16 @@ export const scene: SceneApi = {
   pick: (x, y) => pickAt(x, y)?.id ?? null,
   open(next, how) {
     fade = how;
-    if (JSON.stringify(next) === JSON.stringify(cut) && !next) return;
-    if (next?.at.join() !== cut?.at.join() || next?.normal.join() !== cut?.normal.join()) {
-      if (next) side.setFromNormalAndCoplanarPoint(new Vector3(...next.normal), new Vector3(...next.at));
-      const planes = next ? [side] : null;
+    if (!next.length && !cuts.length && solid.clippingPlanes) return;
+    const where = (l: readonly SceneCut[]) => l.map((c) => [c.at, c.normal].join()).join(' ');
+    if (where(next) !== where(cuts) || !solid.clippingPlanes) {
+      const planes = next.map((c) => new Side().setFromNormalAndCoplanarPoint(new Vector3(...c.normal), new Vector3(...c.at)));
+      // The graphics card stops for a second when their number changes, so there are always three; the spare ones cut nothing.
+      while (planes.length < 3) planes.push(new Side(new Vector3(0, 0, 1), 1e8));
       for (const m of [solid, glass, pen, environment.material]) { m.clippingPlanes = planes; m.clipShadows = true; }
       if (renderer) renderer.shadowMap.needsUpdate = true;
     }
-    cut = next;
+    cuts = next;
     capped = false;
   },
   get ready() { return !!renderer; },
@@ -500,36 +510,48 @@ export function pickAt(clientX: number, clientY: number, among?: readonly Id[]):
   const l = lens();
   if (!l) return null;
   const shown = [...(among ?? new Set([...items.keys(), ...drafts.keys()]))].flatMap((id) => { const s = drafts.get(id) ?? items.get(id); return s ? [[id, s] as const] : []; });
-  const aim = rayAt(l, clientX, clientY), open = cut && caps.meet(aim.ray);
+  const aim = rayAt(l, clientX, clientY), met = cuts.flatMap((_, i) => caps[i]?.meet(aim.ray) ?? []), open = met.find((m) => m.hit) ?? met.sort((a, b) => b.t - a.t)[0];
   if (open?.hit && (!among || among.includes(open.hit.id))) return open.hit;
   // Solid ground covers what lies under it when viewed from above; see-through, off, or below-ground views pick through it. A cut lets me look in under it.
-  return nearest(aim, shown, !among && groundMode(look?.ground) === 'solid' && l.camera.position.z > look!.groundLevel && !(open && open.enters < look!.groundLevel) ? look!.groundLevel - 0.1 : undefined, cut ? (x, y, z) => behind(cut!, [x, y, z]) >= 0 : undefined);
+  return nearest(aim, shown, !among && groundMode(look?.ground) === 'solid' && l.camera.position.z > look!.groundLevel && !(open && open.enters < look!.groundLevel) ? look!.groundLevel - 0.1 : undefined, cuts.length ? (x, y, z) => cuts.every((c) => behind(c, [x, y, z]) >= 0) : undefined);
 }
 /** The part of a line in the half that stays. */
 function kept(s: readonly number[]): readonly number[] | null {
-  if (!cut) return s;
-  const a: P3 = [s[0]!, s[1]!, s[2]!], b: P3 = [s[3]!, s[4]!, s[5]!], d = behind(cut, a), e = behind(cut, b);
-  if (d >= 0 && e >= 0) return s;
-  if (d < 0 && e < 0) return null;
-  const t = d / (d - e), m = [0, 1, 2].map((i) => a[i]! + (b[i]! - a[i]!) * t);
-  return d < 0 ? [...m, ...b] : [...a, ...m];
+  for (const c of cuts) {
+    const a: P3 = [s[0]!, s[1]!, s[2]!], b: P3 = [s[3]!, s[4]!, s[5]!], d = behind(c, a), e = behind(c, b);
+    if (d >= 0 && e >= 0) continue;
+    if (d < 0 && e < 0) return null;
+    const t = d / (d - e), m = [0, 1, 2].map((i) => a[i]! + (b[i]! - a[i]!) * t);
+    s = d < 0 ? [...m, ...b] : [...a, ...m];
+  }
+  return s;
 }
 /** False for a place that the cut has taken away. */
-export const isKept = (p: P3) => !cut || behind(cut, p) > -1;
+export const isKept = (p: P3) => cuts.every((c) => behind(c, p) > -1);
 /** The outline of the cut, in the heavy line it has on paper. It lies in front of everything, as nothing stays before it. */
 export function paintCut(ctx: CanvasRenderingContext2D, ink: string, soft: string) {
-  const l = cut && caps.plane && lens();
+  const l = cuts.length ? lens() : null;
   if (!l) return;
-  const eye = l.camera.position, back = new Vector3(0, 0, 1).applyQuaternion(l.camera.quaternion), n = cut!.normal;
-  if (view!.name === 'iso' ? back.x * n[0] + back.y * n[1] + back.z * n[2] > -0.01 : behind(cut!, [eye.x, eye.y, eye.z]) > -1) return;
-  const { heavy, fine } = caps.lines();
-  for (const [list, width, colour] of [[fine, 0.75, soft], [heavy, Math.max(1.25, Math.min(3, 0.35 * cut!.scale / view!.mmPerPixel)), ink]] as const) {
-    ctx.beginPath();
-    for (const path of list) { let on = false; for (const p of path) { const s = project(l, p); if (s) { if (on) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]); } on = !!s; } }
-    ctx.strokeStyle = colour;
-    ctx.lineWidth = width;
-    ctx.stroke();
-  }
+  const eye = l.camera.position, back = new Vector3(0, 0, 1).applyQuaternion(l.camera.quaternion);
+  cuts.forEach((cut, i) => {
+    const n = cut.normal, from = caps[i];
+    if (!from?.plane || (view!.name === 'iso' ? back.x * n[0] + back.y * n[1] + back.z * n[2] > -0.01 : behind(cut, [eye.x, eye.y, eye.z]) > -1)) return;
+    const { heavy, fine } = from.lines();
+    for (const [list, width, colour] of [[fine, 0.75, soft], [heavy, Math.max(1.25, Math.min(3, 0.35 * cut.scale / view!.mmPerPixel)), ink]] as const) {
+      ctx.beginPath();
+      for (const path of list) { let on = false; for (const p of path) { const s = project(l, p); if (s) { if (on) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]); } on = !!s; } }
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+  });
+}
+/** Where the pointer meets a plane, from either side. */
+export function onFace(clientX: number, clientY: number, at: P3, normal: P3): P3 | null {
+  const l = lens();
+  if (!l) return null;
+  const { ray: { origin: o, direction: d }, reach } = rayAt(l, clientX, clientY), k = d.x * normal[0] + d.y * normal[1] + d.z * normal[2], t = -behind({ at, normal }, [o.x, o.y, o.z]) / k;
+  return Math.abs(k) > 1e-6 && t > 0 && t < reach ? [o.x + d.x * t, o.y + d.y * t, o.z + d.z * t] : null;
 }
 /** The nearest visible corner or edge of a body that stands still: what is being edited goes with the pointer. skip: not this one. level: no upright edges, for a height. */
 export function snapSolid(clientX: number, clientY: number, { hit, skip, level }: { readonly hit?: Hit3 | null; readonly skip?: Id; readonly level?: boolean } = {}): Snap3 | null {

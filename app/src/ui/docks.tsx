@@ -1,12 +1,13 @@
 import type { TargetedMouseEvent } from 'preact';
 import { computed, signal } from '@preact/signals';
 import type { GroundLook, Orbit, SaveState, ViewName, ViewState } from '../contracts';
+import { isOpen as isCutOpen } from '../core/slice';
 import { outer, units } from '../core/group';
 import { Option } from './fields';
 import { Icon } from './icons';
 import { measureUi, navSettings, projectMenuUi, sheet as sheetPart, toLayout } from './later';
 import { LayerList, ScaleList, StyleList, styleName } from './lists';
-import { turnView } from './stage';
+import { turnView, cut3d } from './stage';
 import { activePublisher, app, call, combo, fold, fromSheet, goHome, has, isOpen, inPlan, leave, live, menu, modelView, onMaster, onSheet, openSaved, openView, redoable, rev, run, say, scale, selected, session, setting, sheets, size, step, stories, storyId, toggleMenu, toolId, undoable, viewName } from './state';
 import { allItems, dockSlots, itemOf, lastShown, remove, stop, toggle, regroup, explains, usable, use, type Item } from './tools';
 
@@ -170,7 +171,7 @@ export function ViewDock() {
     })}</div>
     {flat ? opt('scale', `1:${scale.value}`, 'Scale', {}, (e) => toggleMenu({ id: 'scale', by: e.currentTarget, place: 'up', width: 120, body: () => <ScaleList /> }))
       : !onSheet.value && (() => {
-          const upTo = live(session.view).value.stories3d === 'up-to', name = stories.value.find((s) => s.id === storyId.value)?.name ?? 'Storey';
+          const cut = isCutOpen(live(session.view).value.cut3d), upTo = live(session.view).value.stories3d === 'up-to', name = stories.value.find((s) => s.id === storyId.value)?.name ?? 'Storey';
           return <>
             <button class={`opt g2 ${upTo ? 'open' : ''}`} id="opt-stories3d" aria-pressed={upTo} aria-label="Storeys shown in 3D" data-tip={upTo ? 'Show all storeys' : `Only ${name} and below`}
               onClick={() => session.setView({ stories3d: upTo ? 'all' : 'up-to' })}><span class="nm">{upTo ? `Up to ${name}` : 'All storeys'}</span></button>
@@ -178,10 +179,13 @@ export function ViewDock() {
               id: 'ground', by: e.currentTarget, place: 'up', width: 152,
               body: () => GROUNDS.map(([m, label]) => <Option key={m} name={label} on={groundNow === m} run={() => { menu.value = null; session.settings.set('scene.ground', m); }} />),
             }))}
-            {opt('cut3d', live(session.view).value.cut3d && live(session.view).value.cut3d!.kind !== 'off' ? 'Cut open' : 'Cut', 'Cut open and distance', { icon: 'cutopen' }, (e) => toggleMenu({
-              id: 'cut3d', by: e.currentTarget, place: 'up', width: 264, keys: false,
-              body: () => { const m = navSettings.value; return m ? <m.CutMenu /> : <div class="cap">Loading…</div>; },
-            }))}
+            <span class="pair">
+              <button class={`opt g2 ${cut ? 'open' : ''}`} id="opt-cut" aria-pressed={cut} aria-label="Cut" data-tip={cut ? 'Close the cut' : 'Cut open'} onClick={() => cut3d()?.toggleCut()}><Icon name="cutopen" small /><span class="nm">Cut</span></button>
+              <button class={`opt ic g2 ${now === 'cut3d' ? 'open' : ''}`} id="opt-cut3d" aria-haspopup="menu" aria-expanded={now === 'cut3d'} aria-label="Kind of cut and distance" data-tip="Kind of cut, fade" onClick={(e) => toggleMenu({
+                id: 'cut3d', by: e.currentTarget, place: 'up', width: 264, keys: false,
+                body: () => { const m = navSettings.value; return m ? <m.CutMenu /> : <div class="cap">Loading…</div>; },
+              })}><Icon name="down" small /></button>
+            </span>
           </>;
         })()}
     {open && <>

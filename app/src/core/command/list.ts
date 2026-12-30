@@ -112,8 +112,8 @@ function comboFor(tx: Tx, look: ModelView, name: string, wanted: unknown, old?: 
   put(tx, { k: 'combo', id, name: own?.name ?? freeName(name, list.map(x => x.name)), ...now });
   return id;
 }
-const CUT = 'A cut is {kind: "off"}, {kind: "story", story}, {kind: "section", section}, {kind: "z", z} or {kind: "free", at: [x, y], around}, with around the compass direction it is opened from.';
-const isCut = (c: Args) => c.kind === 'off' || (c.kind === 'story' && !!c.story) || (c.kind === 'section' && !!c.section) || (c.kind === 'z' && Number.isFinite(c.z)) || (c.kind === 'free' && isPt(c.at) && Number.isFinite(c.around));
+const CUT = 'A cut is {kind: "off"}, {kind: "story", story}, {kind: "section", section}, {kind: "z", z} or {kind: "free", at: [x, y], around}, with around the compass direction it is opened from. Each may have off: true and turned: true. Several: {kind: "many", cuts: [...], off?: true}, and what lies behind all of them stays.';
+const isCut = (c: Args): boolean => c.kind === 'off' || (c.kind === 'many' && Array.isArray(c.cuts) && c.cuts.every((x: Args) => x?.kind !== 'many' && x?.kind !== 'off' && !!x && isCut(x))) || (c.kind === 'story' && !!c.story) || (c.kind === 'section' && !!c.section) || (c.kind === 'z' && Number.isFinite(c.z)) || (c.kind === 'free' && isPt(c.at) && Number.isFinite(c.around));
 function viewFrom(tx: Tx, look: ModelView, s: Args, name: string, old?: ViewRecord): Partial<ViewRecord> | Refusal {
   const view: ViewName = s.view ?? old?.view ?? 'plan', story = s.story || old?.story || all<StoryRecord>(look, 'story')[0]?.id;
   const centre = s.centre ?? old?.centre ?? [0, 0], scale = s.scale ?? old?.scale ?? 50, mmPerPixel = s.mmPerPixel ?? old?.mmPerPixel ?? 13;

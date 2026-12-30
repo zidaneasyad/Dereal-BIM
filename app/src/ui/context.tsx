@@ -12,8 +12,8 @@ import { look } from './docks';
 import { Icon } from './icons';
 import { goToStory, toggleTrace } from './navigator';
 import { actionsAt, runAction } from './palette';
-import { fit, highlight, hitsAt, model, mouse, over3d, pointAt, roomLabelAt } from './stage';
-import { app, applyCombo, BUILTIN_MASTER_ID, call, combo, combos, fold, gear, group, has, human, inPlan, inSection, isOpen, labelOf, layers, leave, live, menu, onSheet, openMaster, openSaved, openSection, rev, run, sections, selected, session, sheets, stories, toolId, views } from './state';
+import { cut3d, fit, highlight, hitsAt, model, mouse, over3d, pointAt, roomLabelAt } from './stage';
+import { app, applyCombo, BUILTIN_MASTER_ID, call, combo, combos, cutChosen, fold, gear, group, has, human, inPlan, inSection, isOpen, labelOf, layers, leave, live, menu, onSheet, openMaster, openSaved, openSection, rev, run, sections, selected, session, sheets, stories, toolId, views } from './state';
 import { addViewToOpenSheet, sendToLayout, type LayoutItem } from './to-layout';
 import { allItems, itemOf, lastDrawTool, lastSettings, nameOfKind, pickUp, regroup, remove, runQuick, stop, usable, use } from './tools';
 import './context.css';
@@ -652,7 +652,23 @@ export function openStageContext(x: number, y: number) {
   }
 
   // 3D / isometric view.
-  const hit3 = over3d(x, y);
+  const hit3 = over3d(x, y), space = cut3d(), cut = hit3 && !hit3.grip ? space?.overCut(x, y, !!hit3.other || session.selection.value.length > 0) : null;
+  if (space && cut) {
+    const { i } = cut, plane = space.cutAt(i)!;
+    session.select([], 'replace');
+    cutChosen.value = i;
+    const items: CtxItem[] = [
+      { label: 'Open from the other side', key: 'Space', run: () => space.turnCut(i) },
+      { label: 'Move', run: () => space.startCut('move', i) },
+      ...(plane.kind === 'z' || plane.kind === 'story' ? [] : [{ label: 'Rotate', run: () => space.startCut('turn', i) }]),
+      { label: 'Look straight at it', run: () => space.squareCut(i) },
+      { sep: true },
+      { label: plane.off ? 'Turn on' : 'Turn off', run: () => space.hideCut(i) },
+      { label: 'Delete', key: 'Delete', run: () => space.removeCut(i) },
+    ];
+    batch(() => { ctx.value = { x, y, items }; subPath.value = []; });
+    return;
+  }
   const topId = hit3?.grip?.id ?? hit3?.other ?? null;
   if (!topId) {
     const items = emptyDrawingMenu(pointAt(x, y));

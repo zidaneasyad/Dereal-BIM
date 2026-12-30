@@ -1,9 +1,9 @@
 import { look, lookBelow, newProject, openFile, openLayers, saveFile } from './docks';
 import { context, measureUi, navigator as nav } from './later';
 import { masterHooks } from '../draw/hooks';
-import { app, atHome, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId } from './state';
+import { cutChosen, app, atHome, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId } from './state';
 import { nextAction } from './palette';
-import { dropBox, fit, mouse, nextUnder, pan } from './stage';
+import { cut3d, dropBox, fit, mouse, nextUnder, pan } from './stage';
 import { allItems, flip, regroup, remove, use } from './tools';
 
 interface Key { readonly key: string; readonly does: string; readonly run: () => void }
@@ -25,7 +25,7 @@ function table(): Key[] {
     ...k('Shift+F10', 'Menu', openContextAtKey),
     ...k('ContextMenu', 'Menu', openContextAtKey),
     ...k('M', 'Measure', () => measureUi.call((m) => m.startMeasure())),
-    ...k('Delete', 'Delete', remove),
+    ...k('Delete', 'Delete', () => { if (cutChosen.value !== null) cut3d()?.removeCut(cutChosen.value); else remove(); }),
     ...k('Ctrl+G', 'Group', () => regroup('group.make')),
     ...k('Ctrl+Shift+G', 'Ungroup', () => regroup('group.release')),
     ...k('Alt+G', 'Suspend groups', () => session.suspendGroups(!live(session.suspended).value)),
@@ -130,6 +130,7 @@ export function listen() {
       }
     }
     if (!control && k === 'Enter' && selected.value.length) { no(); return focusPanel(); }
+    if (k === 'Space' && cutChosen.value !== null) { no(); return cut3d()?.turnCut(cutChosen.value); }
     if (!control && k === 'Space' && selected.value.length) { no(); return flip(); }
     if (name === 'Tab' && !toolId.value && (!document.activeElement || document.activeElement === document.body)) { if (nextUnder()) no(); return; }
     if (k === 'Backspace' && !selected.value.length) { no(); return goBack(); }

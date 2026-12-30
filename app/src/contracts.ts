@@ -212,13 +212,15 @@ export interface HatchRecord {
  * Opening it sets all of this at once. A sheet shows it live: change the drawing and every sheet follows.
  */
 export type View3dLook = 'lines' | 'white' | 'colour' | 'shaded';
-export type View3dCut =
-  | { readonly kind: 'off' }
+/** One plane. off: it stays, but takes nothing away. turned: opened from its other side. */
+export type CutPlane = { readonly off?: true; readonly turned?: true } & (
   | { readonly kind: 'story'; readonly story: Id }
   | { readonly kind: 'section'; readonly section: Id }
   | { readonly kind: 'z'; readonly z: Mm }
   /** Upright, through a plan point. around: the compass direction it is opened from; what lies on that side is taken away. */
-  | { readonly kind: 'free'; readonly at: Pt; readonly around: Deg };
+  | { readonly kind: 'free'; readonly at: Pt; readonly around: Deg });
+/** many: what lies behind all of its planes stays. off: none of them cuts, and they are kept. */
+export type View3dCut = { readonly kind: 'off' } | CutPlane | { readonly kind: 'many'; readonly cuts: readonly CutPlane[]; readonly off?: true };
 /** What is further away gets thinner and lighter. */
 export type Fade = 'off' | 'soft' | 'strong';
 export interface ViewRecord {
@@ -1673,8 +1675,8 @@ export interface SceneApi {
   /** One frame, after a camera move or a new selection. There is no running loop. */
   repaint(view: ViewState, selection: readonly Id[]): void;
   pick(xPixel: number, yPixel: number): Id | null;
-  /** Opens the model along a plane, and lets what is far away fade. For the next frame. */
-  open(cut: SceneCut | null, fade: Fade): void;
+  /** Opens the model along planes, and lets what is far away fade. For the next frame. */
+  open(cuts: readonly SceneCut[], fade: Fade): void;
   readonly ready: boolean;
 }
 export interface SceneLook {
@@ -1694,6 +1696,8 @@ export interface SceneCut {
   /** Into the half that stays. */
   readonly normal: readonly [number, number, number];
   readonly scale: number;
+  /** It is in the hand: quick before complete. */
+  readonly moving?: boolean;
   priority(mat: Id): number;
   /** Null: filled solid. */
   hatchOf(mat: Id): { readonly id: HatchId; readonly record?: HatchRecord } | null;

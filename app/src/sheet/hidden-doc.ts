@@ -6,7 +6,7 @@ import type { App } from '../app-types';
 import type { DrawStyle, ElementRecord, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, Piece, PlacedView, PlanItem, Pt, StoryRecord, ViewRecord } from '../contracts';
 import { clipLinesAgainstFaces, computeHidden, makeProjector, pointInFace, type HiddenCamera, type HiddenDrawing, type HiddenFace, type HiddenOptions, type HiddenSolid, type P3 } from '../core/hidden';
 import type { HiddenResponse } from '../core/hidden.worker';
-import { inSpace, joined, loopOf, patchesOf, planeOf, sliceItems } from '../core/slice';
+import { behind, inSpace, joined, loopOf, patchesOf, planesOf, sliceItems, type Plane } from '../core/slice';
 import type { Picture } from '../core/section';
 import { inkAt, onWhite, STEPS, widthAt } from '../draw/fade';
 import { hatch } from '../draw/hatch';
@@ -21,7 +21,7 @@ const orbitOf = (v: ViewRecord) => v.orbit ?? (v.view === 'iso' ? { around: 225,
 
 /** What the 3D view shows see-through as well. */
 const GLASS = 'm-kaca';
-const planeIn = (app: App, v: ViewRecord) => planeOf(app.store, app.host, v.cut3d);
+const planesIn = (app: App, v: ViewRecord) => planesOf(app.store, app.host, v.cut3d);
 
 function collectSolids(app: App, v: ViewRecord): HiddenSolid[] {
   const combo = app.store.get(v.combo) as LayerComboRecord | undefined;
@@ -133,10 +133,12 @@ export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDr
     for (let i = steps - 1; i >= 0; i--) if (list[i]!.length) { const t = steps > 1 ? i / (steps - 1) : 0; ops.push({ t: 'stroke', cmds: list[i]!, colour: onWhite(colour, inkAt(fade, t)), width: widthAt(fade, width, t), cap: 1 }); }
   };
 
-  const plane = planeIn(app, v), open = !!plane && proj.frontFacing([-plane.normal[0], -plane.normal[1], -plane.normal[2]], plane.at);
+  const planes = planesIn(app, v), open = planes.filter(p => proj.frontFacing([-p.normal[0], -p.normal[1], -p.normal[2]], p.at));
+  /** Whether it lies on a cut that is seen from its open side. */
+  const shown = (q: P3) => open.some(p => Math.abs(behind(p, q)) < 0.5);
   for (const f of d.faces) {
     // Seen from the open side, the cut itself is drawn over everything at the end.
-    if (f.cut ? open : look === 'lines') continue;
+    if (f.cut ? open.some(p => dot(p.normal, f.normal) < -0.9999) : look === 'lines') continue;
     const cmds = faceCmds(f, mid);
     if (!cmds.length) continue;
     let colour: string;
@@ -164,7 +166,7 @@ export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDr
 
   const byKind = { edge: inks((): Cmd[] => []), step: inks((): Cmd[] => []), silhouette: inks((): Cmd[] => []), cut: inks((): Cmd[] => []) };
   for (const l of d.lines) {
-    if (l.kind === 'cut' && open) continue;
+    if (l.kind === 'cut' && shown(l.a3) && shown(l.b3)) continue;
     const a = depth(away(l.a3)), b = depth(away(l.b3)), from = step(Math.min(a, b)), to = l.kind === 'cut' ? from : step(Math.max(a, b)), put = (i: number, p0: Pt, p1: Pt) => byKind[l.kind][i]!.push(['M', ...p0], ['L', ...p1]);
     if (from === to) { put(from, [mid[0] + l.a[0], mid[1] + l.a[1]], [mid[0] + l.b[0], mid[1] + l.b[1]]); continue; }
     // A line that runs away from me gets lighter on its way.
@@ -175,14 +177,15 @@ export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDr
   const { cut, edge, skin } = style.pens;
   strokes(byKind.edge, edge.colour, skin.width);
   strokes(byKind.step, edge.colour, edge.width);
-  strokes(byKind.silhouette, plane ? edge.colour : cut.colour, plane ? edge.width * 1.2 : cut.width * 1.2);
+  strokes(byKind.silhouette, planes.length ? edge.colour : cut.colour, planes.length ? edge.width * 1.2 : cut.width * 1.2);
   strokes(byKind.cut, cut.colour, cut.width);
 
-  if (plane && open) {
+  // Nothing that stays lies before a cut, so their order doesn't matter.
+  for (const plane of open) {
     // The same drawing as a section makes of it, laid on the plane.
     const priority = (id: Id) => (app.store.get(id) as MaterialRecord | undefined)?.priority ?? 0;
     const level = (l: readonly Piece[]) => l.flatMap(x => x.turn ? loopOf(flatten([x, { a: x.b, b: x.a, turn: 0 }])).slice(0, -1) : [x]);
-    const items = sliceItems(joined(patchesOf(solids, plane), priority).map(j => ({ ...j, r: j.r.map(level) })), priority);
+    const items = sliceItems(joined(patchesOf(solids, plane, planes.filter(p => p !== plane)), priority).map(j => ({ ...j, r: j.r.map(level) })), priority);
     const sheet = prepare(items, { scale, style, hatchOf: id => { const h = (app.store.get(id) as MaterialRecord | undefined)?.hatch ?? 'diagonal'; return { id: h, record: hatchIn(app, h) }; } });
     ops.push(...planOps([sheet], style, scale, [0, 0], mid, undefined, (x, y) => onPaper(inSpace(plane, x, y))));
   }
@@ -191,15 +194,15 @@ export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDr
 
 /** Layers show or don't at the same scale as in a section. */
 function optionsOf(app: App, v: ViewRecord, p: PlacedView): HiddenOptions {
-  const plane = planeIn(app, v);
-  return { ...(plane && { cut: { kind: 'plane' as const, at: plane.at, normal: plane.normal } }), faces: (v.look3d ?? 'shaded') !== 'lines' || !!plane, ...(v.pattern3d && { space: true }), clear: [GLASS], solid: merged(scaleOf(app, p), styleOf(app, v)) };
+  const planes = planesIn(app, v);
+  return { ...(planes.length && { cut: planes.map(({ at, normal }: Plane) => ({ kind: 'plane' as const, at, normal })) }), faces: (v.look3d ?? 'shaded') !== 'lines' || planes.length > 0, ...(v.pattern3d && { space: true }), clear: [GLASS], solid: merged(scaleOf(app, p), styleOf(app, v)) };
 }
 
 const flat = new WeakMap<App['store'], { readonly input: readonly unknown[]; readonly picture: Picture }>();
 /** An isometric as a flat picture to work on, in millimetres of its own plane around its centre: what dimensions, texts and lines on it count in.
  *  Lines only, as what is hidden is gone already. */
 export function documentPicture(app: Pick<App, 'store' | 'derive' | 'host'>, v: ViewRecord): Picture {
-  const own = app as App, solids = collectSolids(own, v), input = [v, JSON.stringify(planeIn(own, v)), ...solids.map(s => s.solids)], old = flat.get(app.store);
+  const own = app as App, solids = collectSolids(own, v), input = [v, JSON.stringify(planesIn(own, v)), ...solids.map(s => s.solids)], old = flat.get(app.store);
   if (old && old.input.length === input.length && old.input.every((x, i) => x === input[i])) return old.picture;
   const p: PlacedView = { key: '', view: v.id, at: [0, 0], size: [140, 100], scale: v.scale, centre: v.centre, centreZ: v.centreZ ?? EYE };
   const d = computeHidden(solids, cameraOf(own, v, p), { ...optionsOf(own, v, p), faces: true }), k = v.scale;

@@ -1,12 +1,12 @@
 /** Working in 3D and isometric: what is under the pointer, heights, the live picture and what is drawn over it. Comes with the 3D part, after the plan is on screen. */
 import { effect, untracked } from '@preact/signals';
-import type { Attached, Box, CommandCall, DeriveApi, Derived, ElementRecord, Grip, HatchRecord, Id, LayerRecord, MaterialRecord, Mm, Piece, Pt, SceneLook, StoryRecord, ToolSpec, View3dCut } from '../contracts';
+import type { Attached, Box, CommandCall, DeriveApi, Derived, ElementRecord, Grip, HatchRecord, Id, LayerRecord, MaterialRecord, Mm, Piece, Pt, SceneLook, StoryRecord, ToolSpec } from '../contracts';
 import { heightsOf } from '../core/edit/height';
 import { attachedFor, followersOf, spotOf } from '../core/edit/stretch';
 import { gap, valueOf } from '../core/edit/transform';
 import { band } from '../core/geo/band';
 import { whole as wholeGroup } from '../core/group';
-import { GROUND, inSpace, patchesOf, planeOf } from '../core/slice';
+import { GROUND, planesOf } from '../core/slice';
 import { footOn, sidesOf } from '../core/tool/grip';
 import { distTo } from '../core/tool/hit';
 import { marker, node, plusBadge } from '../draw/canvas';
@@ -15,13 +15,15 @@ import { palettes } from '../draw/style';
 import { isKept, onPlane, onUpright, paintCut, pickAt, preview, scene, snapSolid, toScreen, type Hit3, type P3, type Snap3 } from '../view3d/index';
 import { angles, axes } from '../view3d/orbit';
 export { groundAt, nextCorner, orbit, pan, turnTo, zoomAt } from '../view3d/orbit';
+import { endCut, inHand, lightCut, paintFrames, resting, type CutGrip } from './cuts';
+export * from './cuts';
 import { extras, type Action } from './palette';
 import { measureUi } from './later';
 import { hoverAgain, model, mouse } from './stage';
-import { app, call, cutting, inPlan, labelOf, live, onSheet, palette, rev, say, session, setting, show, size, toolId } from './state';
+import { app, call, cutChosen, cutting, inPlan, labelOf, live, onSheet, palette, rev, say, session, setting, show, size, toolId } from './state';
 import { itemOf } from './tools';
 
-const visibleBoxes = (ids?: readonly Id[]): (readonly [Box, number, number])[] => {
+export const visibleBoxes = (ids?: readonly Id[]): (readonly [Box, number, number])[] => {
   const boxes: (readonly [Box, number, number])[] = [];
   for (const e of elements()) {
     if (ids?.length && !ids.includes(e.id)) continue;
@@ -78,12 +80,12 @@ const inRange3d = (e: ElementRecord): boolean => {
   if (v.stories3d !== 'up-to' || app.store.element(e.story)) return false;
   return storyLevel(e.story) <= storyLevel(v.story);
 };
-const visible = (id: Id): Derived | null => {
+export const visible = (id: Id): Derived | null => {
   const e = app.store.element(id), l = e && app.store.get(e.layer ?? app.host.modules.get(e.k)?.defaultLayer ?? '') as LayerRecord | undefined;
   const okStory = e && (session.view.value.stories3d === 'up-to' ? inRange3d(e) : !app.store.element(e.story));
   return e && okStory && !l?.hidden ? app.derive.of(id) : null;
 };
-const elements = () => [...app.store.project.records.values()].filter((r): r is ElementRecord => 'shape' in r);
+export const elements = () => [...app.store.project.records.values()].filter((r): r is ElementRecord => 'shape' in r);
 const risers = (el: Pick<ElementRecord, 'k'>) => app.host.modules.get(el.k)?.settings.filter((d) => d.rises) ?? [];
 
 // ───────────── nodes, sides and faces
@@ -353,59 +355,15 @@ extras.at = (g) => toScreen(at3(g.at, g.z!));
 
 // ───────────── the cut that opens the view
 
-const planeNow = () => planeOf(app.store, app.host, session.view.value.cut3d);
-let opened = '';
-/** Hands the cut to the scene when it, or how it is drawn, has changed. */
+let opened = '', again = false;
+/** Hands the cuts to the scene when they, or how they are drawn, have changed. */
 function openCut(always: boolean) {
-  const v = session.view.value, style = app.style.value, key = JSON.stringify([v.cut3d, v.fade, v.scale, style.id]);
+  const v = session.view.value, style = app.style.value, moving = inHand(), key = JSON.stringify([v.cut3d, v.fade, v.scale, style.id, moving]);
   if (key === opened && !always) return;
   opened = key;
-  const plane = planeNow(), mat = (id: Id) => app.store.get(id) as MaterialRecord | undefined, solid = merged(v.scale, style) || style.poche === 'solid';
-  scene.open(plane && { at: plane.at, normal: plane.normal, scale: v.scale, priority: (id) => mat(id)?.priority ?? 0,
-    hatchOf: (id) => { const h = mat(id)?.hatch ?? 'diagonal'; return solid && (mat(id)?.priority ?? 0) >= GROUND ? null : { id: style.poche === 'white' ? 'none' : h, record: h.startsWith('h-') ? app.store.get(h) as HatchRecord | undefined : undefined }; } }, v.fade ?? 'off');
-}
-/** way: towards what is taken away. s: how far along it the cut stands. */
-let move: { readonly was: View3dCut | undefined; readonly way: P3; readonly put: (s: Mm) => View3dCut; s: Mm; x: number; y: number } | null = null;
-/** The cut goes with the pointer from where it is, or this new one from the middle of the model. */
-export function startCut(cut: View3dCut | undefined) {
-  const v = session.view.value, was = v.cut3d, mid = cut?.kind === 'free' && middle3(visibleBoxes());
-  const plane = planeOf(app.store, app.host, cut?.kind === 'free' && mid ? { ...cut, at: [mid[0], mid[1]] } : cut ?? was);
-  if (!plane) return;
-  const [nx, ny, nz] = plane.normal, way: P3 = [-nx, -ny, -nz], at = plane.at, around = (Math.atan2(-ny, -nx) * 180 / Math.PI + 360) % 360;
-  move = { was, way, s: at[0] * way[0] + at[1] * way[1] + at[2] * way[2], x: NaN, y: NaN,
-    put: (s) => { const by = s - (at[0] * way[0] + at[1] * way[1]); return nz ? { kind: 'z', z: s } : { kind: 'free', at: [at[0] + way[0] * by, at[1] + way[1] * by], around }; } };
-  session.setView({ cut3d: move.put(move.s) });
-  cutting.value = true;
-  say.value = 'Click where the cut goes. Esc cancels.';
-}
-export function moveCut(x: number, y: number) {
-  if (!move) return;
-  const v = session.view.value, dx = x - move.x, dy = y - move.y, c: P3 = [v.centre[0], v.centre[1], v.centreZ ?? 1200], { way } = move;
-  move.x = x; move.y = y;
-  // It begins where the pointer enters the drawing, so nothing jumps.
-  if (!Number.isFinite(dx)) return;
-  const a = toScreen(c), b = toScreen([c[0] + way[0] * 1000, c[1] + way[1] * 1000, c[2] + way[2] * 1000]), sx = a && b ? (b[0] - a[0]) / 1000 : 0, sy = a && b ? (b[1] - a[1]) / 1000 : 0, l2 = sx * sx + sy * sy;
-  // Seen almost along its way, it goes back and forth with the pointer up and down.
-  const { back } = axes(angles(v)), flat = Math.sqrt(l2) * v.mmPerPixel < 0.25;
-  move.s += flat ? dy * v.mmPerPixel * (back[0] * way[0] + back[1] * way[1] + back[2] * way[2] < 0 ? -1 : 1) : (dx * sx + dy * sy) / l2;
-  const step = [1, 10, 50, 100].find((n) => n >= v.mmPerPixel) ?? 100;
-  session.setView({ cut3d: move.put(Math.round(move.s / step) * step) });
-}
-export function endCut(keep: boolean) {
-  if (move && !keep) session.setView({ cut3d: move.was });
-  move = null;
-  cutting.value = false;
-  say.value = '';
-}
-/** Looks straight at an upright cut, in one-point perspective with the cut itself to scale; at a level one from above. */
-export function squareCut() {
-  const v = session.view.value, plane = planeNow();
-  if (!plane) return;
-  const parts = elements().flatMap((e) => { const solids = visible(e.id)?.built.offers.volume; return solids ? [{ id: e.id, solids }] : []; }), found = patchesOf(parts, plane).map((c) => c.box);
-  const box = found.length ? [Math.min(...found.map((b) => b[0])), Math.min(...found.map((b) => b[1])), Math.max(...found.map((b) => b[2])), Math.max(...found.map((b) => b[3]))] as const : [0, 0, 12000, 6000] as const;
-  const [x, y, z] = inSpace(plane, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2), [nx, ny, nz] = plane.normal, [w, h] = size.value;
-  session.setView({ [v.name === 'iso' ? 'turnIso' : 'turn3d']: nz ? { around: 270, up: 88 } : { around: (Math.atan2(-ny, -nx) * 180 / Math.PI + 360) % 360, up: 0 }, centre: [x, y], centreZ: z,
-    mmPerPixel: Math.max((box[2] - box[0]) / (w * 0.5), (box[3] - box[1]) / (h * 0.66), 1) });
+  const mat = (id: Id) => app.store.get(id) as MaterialRecord | undefined, solid = merged(v.scale, style) || style.poche === 'solid';
+  scene.open(planesOf(app.store, app.host, v.cut3d).map(({ at, normal }) => ({ at, normal, moving, scale: v.scale, priority: (id: Id) => mat(id)?.priority ?? 0,
+    hatchOf: (id: Id) => { const h = mat(id)?.hatch ?? 'diagonal'; return solid && (mat(id)?.priority ?? 0) >= GROUND ? null : { id: style.poche === 'white' ? 'none' : h, record: h.startsWith('h-') ? app.store.get(h) as HatchRecord | undefined : undefined }; } })), v.fade ?? 'off');
 }
 
 // ───────────── the picture
@@ -433,7 +391,7 @@ function paint() {
   if (inPlan.value || onSheet.value) return;
   const solids = (id: Id, d: Derived | null | undefined) => (d ? { id, solids: d.built.offers.volume ?? [] } : null), now = (id: Id) => solids(id, seen.get(id));
   const stood = !shown || dirty;
-  if (stood || from.view !== view) openCut(stood);
+  if (stood || from.view !== view || !opened) openCut(stood);
   if (stood) {
     refresh();
     const g = session.settings.get.bind(session.settings);
@@ -444,7 +402,8 @@ function paint() {
     scene.show(view, ids, now, how);
     shown = true;
     dirty = false;
-  } else if (from.view !== view || (!draft && from.ids !== ids)) scene.repaint(view, ids);
+  } else if (from.view !== view || (!draft && from.ids !== ids) || again) scene.repaint(view, ids);
+  again = false;
   if (from.draft && !draft) preview(null, now, ids);
   // The faces are where they belong again, so the resting mouse looks once more.
   if (stood || (from.draft && !draft)) hoverAgain();
@@ -466,6 +425,7 @@ function paintOver() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.lineCap = ctx.lineJoin = 'round';
   paintCut(ctx, p.solid, p.fine);
+  paintFrames(ctx, p);
   const line = (width: number, colour: string, dash: number[], ...pts: readonly P3[]) => {
     ctx.beginPath();
     let on = false;
@@ -559,7 +519,8 @@ function paintOver() {
 }
 
 /** Shows what a click takes, over the picture. */
-export function hover(grip: Grip | null, other: Id | null) {
+export function hover(grip: Grip | null, other: Id | null, cut: CutGrip | null = null) {
+  if (lightCut(cut) && shown) ask(true);
   if (grip?.id === held?.id && grip?.part === held?.part && grip?.what === held?.what && grip?.z === held?.z && other === hovered) return;
   held = grip;
   hovered = other;
@@ -571,6 +532,9 @@ export async function open(el: HTMLCanvasElement, top: HTMLCanvasElement) {
   app.store.onCommit((c) => { if ([...c.changes.values()].some((x) => (x.after ?? x.before)?.k === 'material')) seen = new Map(); });
   effect(() => { rev.value; LOOK.forEach(setting); dirty = true; });
   effect(() => { if (!toolId.value) free = rising = snap3d = null; fixed = false; });
+  effect(() => { if (live(session.selection).value.length) cutChosen.value = null; });
+  effect(() => { cutChosen.value; if (shown) ask(true); });
+  effect(() => { resting.value; if (shown) { opened = ''; again = true; ask(); } });
   let last3dMode = '', last3dStory = '';
   effect(() => {
     const v = live(session.view).value;

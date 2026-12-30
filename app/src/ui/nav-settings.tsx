@@ -1,13 +1,14 @@
 /** Inline settings for navigator items: storeys, sections, elevations, saved views and layouts. Loaded when opened. */
 import { signal } from '@preact/signals';
-import type { ArgValue, Fade, Id, Json, SheetRecord, StoryRecord, StoryType, View3dCut, View3dLook, ViewRecord } from '../contracts';
+import type { ArgValue, Fade, Id, Json, SheetRecord, StoryRecord, StoryType, CutPlane, View3dCut, View3dLook, ViewRecord } from '../contracts';
+import { cutsOf, isOpen } from '../core/slice';
 import { storyComboOf, storyTypeOf } from '../core/stories';
 import { STORY_DEFAULTS, STORY_TYPES, styles } from '../library/start';
 import { Field, Num, Option, Row, Seg, Switch } from './fields';
 import { Icon } from './icons';
 import { cut3d } from './stage';
 import { SCALES, lookNow, styleName } from './lists';
-import { app, call, combos, has, inSection, live, menu, onSheet, openView, rev, run, say, sections, session, show, stories } from './state';
+import { app, call, combos, cutChosen, has, inSection, live, menu, onSheet, openView, rev, run, say, sections, session, show, stories } from './state';
 
 const openPick = signal<string | null>(null);
 const confirmDelete = signal<Id | null>(null);
@@ -93,7 +94,7 @@ const LookCube = ({ top, left, right }: { top: string; left: string; right: stri
   </svg>;
 
 /** A box with the part that is taken away left out. */
-const CUBE: readonly { v: View3dCut['kind']; name: string; d: string; face?: string }[] = [
+const CUBE: readonly { v: CutPlane['kind'] | 'off'; name: string; d: string; face?: string }[] = [
   { v: 'off', name: 'Whole', d: 'M8 1.5l6 3.3v6.4l-6 3.3-6-3.3V4.8zM2 4.8l6 3.3 6-3.3M8 8.1v6.4' },
   { v: 'free', name: 'Upright cut', d: 'M8 1.5l6 3.3v6.4l-3 1.6M8 1.5L5 3.2M5 3.2l6 3.3 3-1.7', face: 'M5 3.2l6 3.3v6.3L5 9.5z' },
   { v: 'z', name: 'Level cut', d: 'M2 8v3.2l6 3.3 6-3.3V8M8 11.3v3.2', face: 'M8 4.7L14 8l-6 3.3L2 8z' },
@@ -105,16 +106,17 @@ const CutCube = ({ d, face }: { d: string; face?: string }) =>
 const FADES = [{ v: 'off', name: 'Off' }, { v: 'soft', name: 'Soft' }, { v: 'strong', name: 'Strong' }] as const;
 
 /** Cut open and distance: the same for the live view and for a saved one. */
-function CutRows({ id, view, set }: { id: string; view: { readonly cut3d?: View3dCut; readonly fade?: Fade; readonly centre: readonly [number, number]; readonly story: Id; readonly around?: number }; set(state: { readonly cut3d?: View3dCut; readonly fade?: Fade }): boolean }) {
-  const cut = view.cut3d ?? { kind: 'off' as const }, put = (cut3d: View3dCut) => set({ cut3d }), a = cut.kind === 'free' ? cut.around * Math.PI / 180 : 0;
+function CutRows({ id, view, at = 0, set }: { id: string; view: { readonly cut3d?: View3dCut; readonly fade?: Fade; readonly centre: readonly [number, number]; readonly story: Id; readonly around?: number }; /** Which of several. */ at?: number; set(state: { readonly cut3d?: View3dCut; readonly fade?: Fade }): boolean }) {
+  const all = cutsOf(view.cut3d), i = Math.min(at, Math.max(0, all.length - 1)), cut: CutPlane | { readonly kind: 'off' } = (isOpen(view.cut3d) && all[i]) || { kind: 'off' }, a = cut.kind === 'free' ? cut.around * Math.PI / 180 : 0;
+  const put = (next: CutPlane | { readonly kind: 'off' }) => set({ cut3d: next.kind === 'off' ? { kind: 'many', cuts: all, off: true } : { kind: 'many', cuts: all.length ? all.map((c, k) => (k === i ? next : c)) : [next] } });
   // How far the cut stands from the start of the project, in the direction it is opened from.
   const along = cut.kind === 'free' ? cut.at[0] * Math.cos(a) + cut.at[1] * Math.sin(a) : 0;
-  const first = (k: View3dCut['kind']): View3dCut | null => k === 'off' ? { kind: k }
+  const first = (k: CutPlane['kind'] | 'off'): CutPlane | { readonly kind: 'off' } | null => k === 'off' ? { kind: k }
     : k === 'story' ? { kind: k, story: view.story }
       : k === 'section' ? (sections.value[0] ? { kind: k, section: sections.value[0].id } : null)
         : k === 'z' ? { kind: k, z: ((app.store.get(view.story) as StoryRecord | undefined)?.level ?? 0) + 1200 }
           // Opened from the side I look from, square to the building.
-          : { kind: 'free', at: [Math.round(view.centre[0]), Math.round(view.centre[1])], around: (Math.round((view.around ?? 270) / 90) * 90) % 360 };
+          : cut3d()?.freshCut() ?? { kind: 'free', at: [Math.round(view.centre[0]), Math.round(view.centre[1])], around: (Math.round((view.around ?? 270) / 90) * 90) % 360 };
   return <>
     <Row label="Cut"><Seg label="Cut open" value={cut.kind} list={CUBE.map(({ v, name, d, face }) => ({ v, name, draw: <CutCube d={d} face={face} /> }))} set={(k) => {
       const next = first(k);
@@ -122,7 +124,7 @@ function CutRows({ id, view, set }: { id: string; view: { readonly cut3d?: View3
     }} /></Row>
     {cut.kind === 'story' && <InlinePick id={`${id}.cs`} label="Storey" value={cut.story} list={stories.value.map((s) => ({ v: s.id, name: s.name }))} set={(story) => put({ kind: 'story', story })} />}
     {cut.kind === 'section' && <InlinePick id={`${id}.cx`} label="Section" value={cut.section} list={sections.value.map((s) => ({ v: s.id, name: s.name }))} set={(section) => put({ kind: 'section', section })} />}
-    {cut.kind === 'z' && <Row label="Height"><Num label="Cut height" value={cut.z} min={-30000} max={60000} set={(z) => put({ kind: 'z', z })} /></Row>}
+    {cut.kind === 'z' && <Row label="Height"><Num label="Cut height" value={cut.z} min={-30000} max={60000} set={(z) => put({ ...cut, z })} /></Row>}
     {cut.kind === 'free' && <>
       <Row label="Place"><Num label="Cut place" value={Math.round(along)} set={(v) => put({ ...cut, at: [cut.at[0] + Math.cos(a) * (v - along), cut.at[1] + Math.sin(a) * (v - along)] })} /></Row>
       <Row label="From"><Num label="Opened from" value={cut.around} show={(v) => String(Math.round(v * 10) / 10)} parse={(t) => (Number.isFinite(Number(t.replace(',', '.'))) ? Number(t.replace(',', '.')) : null)} step={15} unit="°" set={(v) => put({ ...cut, around: ((v % 360) + 360) % 360 })} /></Row>
@@ -131,21 +133,15 @@ function CutRows({ id, view, set }: { id: string; view: { readonly cut3d?: View3
   </>;
 }
 
-/** The cut of the live 3D view. */
+/** The cuts of the live 3D view. */
 export function CutMenu() {
-  const v = live(session.view).value, cut = v.cut3d, on = !!cut && cut.kind !== 'off', around = (v.name === 'iso' ? v.turnIso : v.turn3d).around;
-  const set = (state: { readonly cut3d?: View3dCut; readonly fade?: Fade }) => { session.setView(state); return true; };
+  const v = live(session.view).value, on = isOpen(v.cut3d), around = (v.name === 'iso' ? v.turnIso : v.turn3d).around;
   return <div class="cutmenu">
-    <CutRows id="live" view={{ ...v, around }} set={(state) => {
-      const next = state.cut3d;
-      // A new upright or level cut is in the hand at once.
-      if (next && (next.kind === 'free' || next.kind === 'z') && next.kind !== cut?.kind) { menu.value = null; cut3d.start(next); return true; }
-      return set(state);
-    }} />
-    {on && <div class="hr" />}
-    {on && <Option name={<><Icon name="move" />Move the cut</>} run={() => { menu.value = null; cut3d.start(); }} />}
-    {on && <Option name={<><Icon name="flip" />Open from the other side</>} off={cut.kind !== 'free'} run={() => { if (cut.kind === 'free') set({ cut3d: { ...cut, around: (cut.around + 180) % 360 } }); }} />}
-    {on && <Option name={<><Icon name="eye" />Look straight at it</>} run={() => { menu.value = null; cut3d.square(); }} />}
+    <CutRows id="live" view={{ ...v, around }} at={cutChosen.value ?? 0} set={(state) => { session.setView(state); return true; }} />
+    <div class="hr" />
+    <Option name={<><Icon name="plus" />Add an upright cut</>} run={() => { menu.value = null; cut3d()?.addCut('free'); }} />
+    <Option name={<><Icon name="plus" />Add a level cut</>} run={() => { menu.value = null; cut3d()?.addCut('z'); }} />
+    {on && <Option name={<><Icon name="eye" />Look straight at it</>} run={() => { menu.value = null; cut3d()?.squareCut(); }} />}
   </div>;
 }
 
