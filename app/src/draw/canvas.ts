@@ -10,6 +10,10 @@ import type { Picture } from '../core/section';
 import { commands, prepare, toPath2D, type Cmd, type Look, type Sheet } from './paths';
 import { fillColour, fillOrder, fillPass, palettes, penColour, penOrder, penPx, type Theme } from './style';
 
+export type MeasurePainter = (ctx: CanvasRenderingContext2D, pts: readonly import('../contracts').Pt[], cursor: import('../contracts').Pt | null, p: { readonly accent: string; readonly handle: string; readonly floor: string }, X: (x: number) => number, Y: (y: number) => number) => void;
+let measurePainter: MeasurePainter | null = null;
+export const setMeasurePainter = (fn: MeasurePainter) => { measurePainter = fn; };
+
 export interface Canvas extends CanvasApi {
   /** The element under the pointer, from hit(). */
   hover(id: Id | null): void;
@@ -512,6 +516,7 @@ export function createCanvas(app: App): Canvas {
     if (state.tool && state.copying) { const pt = state.snap?.at ?? state.cursor; if (pt) plusBadge(ctx, p, X(pt[0]) + 14, Y(pt[1]) + 14); }
     const am = activeMaster();
     if (am) masterHooks.paintLive?.(ctx, am, v, p, X, Y, !!state.tool);
+    if (state.tool === 'measure') measurePainter?.(ctx, state.marks ?? [], state.snap?.at ?? state.cursor ?? null, p, X, Y);
   }
 
   function sharpen(): void { sharpTimer = 0; still = null; dirty = 'all'; drawn = null; liveDue = true; ask(); }

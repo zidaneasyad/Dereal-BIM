@@ -78,6 +78,7 @@ const PATHS: Record<string, string> = {
   arcm: '<path class="h" d="M3.5 18C5 7 19 7 20.5 18"/>',
   onlines: '<path class="l" d="M2.5 17h19M17 2.5v19"/><path class="h" d="M5.5 17H17"/><circle class="x" cx="5.5" cy="17" r="2"/><circle class="x" cx="17" cy="17" r="2"/>',
   tolayout: '<path d="M5 18.5v2h15.5v-17H5v2"/><path class="l" d="M5 16.5h15.5M14.5 16.5v4"/><path class="h" d="M2.5 12h10.5M9.5 8.5L13 12l-3.5 3.5"/>',
+  measure: '<rect class="h" x="2.5" y="7.5" width="19" height="9" rx="1.5"/><path class="l" d="M6.5 7.5v4M10 7.5v2.5M13.5 7.5v4M17 7.5v2.5"/>',
 };
 export const hasIcon = (name: string) => name in PATHS;
 /** A name without a drawing shows its first two letters, so a new element is never without an icon. */

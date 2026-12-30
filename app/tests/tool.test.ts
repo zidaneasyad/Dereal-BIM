@@ -208,3 +208,48 @@ test('a floor in a room follows its walls, until it is changed by hand', () => {
   run('slab.attach', { els: [slab] });
   expect(follows(slab)).toBe('inner face');
 });
+
+test('measuring tape: 3-4-5 triangle, 3D diagonal, zero store edits, Backspace/Esc, and linked dimensions', async () => {
+  const { measure3d, measureSummary, measureTool } = await import('../src/core/tool/measure');
+  const tri = measureSummary([[0, 0], [3000, 0], [3000, 4000]], true);
+  expect(tri.segments.map((x) => Math.round(x.len))).toEqual([3000, 4000, 5000]);
+  expect(Math.round(tri.total)).toBe(12000);
+  expect(tri.area).toBeCloseTo(6.0, 5);
+  const d3 = measure3d([0, 0, 0], [4000, 3000, 2800]);
+  expect(d3.trueLen).toBeCloseTo(5730.62, 1);
+  expect(d3.flat).toBeCloseTo(5000, 3);
+  expect(d3.height).toBeCloseTo(2800, 3);
+
+  const { store, commands, derive, tools } = open();
+  const rev0 = store.rev;
+  const r2 = createRunner({ store, derive, host: createHost(findModules()), commands, session: () => null, specs: [measureTool] });
+  r2.start('measure');
+  r2.move([0, 0], { shift: false }); r2.click();
+  r2.move([3000, 0], { shift: false }); r2.click();
+  r2.move([3000, 4000], { shift: false }); r2.click();
+  expect(r2.state.value.marks).toHaveLength(3);
+  expect(store.rev).toBe(rev0);
+  r2.key('Backspace');
+  expect(r2.state.value.marks).toHaveLength(2);
+  r2.key('Escape');
+  expect(r2.state.value.tool).toBe('measure');
+  expect(r2.state.value.marks).toHaveLength(0);
+  r2.key('Escape');
+  expect(r2.state.value.tool).toBeNull();
+  expect(store.rev).toBe(rev0);
+
+  // Linked dimension follows moved wall and undoes cleanly
+  const w = commands.run([{ cmd: 'wall.draw', args: { path: [[0, 0], [4000, 0]] } }], { by: 'user' });
+  if (!w.ok) throw new Error(w.say);
+  const wallId = w.created[0]!.id;
+  const dm = commands.run([{ cmd: 'dimension.draw', args: { points: [[0, 0], [4000, 0]], line: [2000, 500], along: 'aligned', story: 's1' } }], { by: 'user' });
+  if (!dm.ok) throw new Error(dm.say);
+  const dimId = dm.created[0]!.id;
+  expect(store.element(dimId)?.links?.['to.0']?.el).toBe(wallId);
+  commands.run([{ cmd: 'edit.move', args: { els: [wallId], by: [1000, 0] } }], { by: 'user' });
+  const txt = derive.of(dimId)?.plans.flatMap((p) => p.items).find((i) => i.t === 'text');
+  expect(txt?.t === 'text' && txt.at[0]).toBeCloseTo(3000, 1);
+  store.undo(); store.undo();
+  expect(store.element(dimId)).toBeUndefined();
+  void tools;
+});

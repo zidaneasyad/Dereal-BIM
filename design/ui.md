@@ -404,7 +404,7 @@ In the mock this is a small painter written in the page. It draws one picture wh
 - Handles, palette and tracker keep their size and follow the drawing.
 - **Touchpad:** pinch zooms, and two fingers up or down zoom too. A browser can't reliably tell a touchpad from a mouse wheel, so panning is on the arrow keys. Try this on the real laptop.
 
-**Free letters** are `P`, `V` and `J`. Suggested: `P` ceiling (plafon), `V` foundation, `J` rebar. A letter for a tool can be the same as one that only works while an action runs, such as `F` and `V`.
+**Free letters** are `P` and `V`. `M` is Measure (measuring tape) and `J` is Dimension. Suggested: `P` ceiling (plafon), `V` foundation. A letter for a tool can be the same as one that only works while an action runs, such as `F` and `V`.
 
 **To test on the real computer:** `Ctrl+N` works only in the installed app. `Ctrl+M` may mute the tab in Edge.
 
@@ -486,7 +486,8 @@ In the mock this is a small painter written in the page. It draws one picture wh
 | `curtainwall.panel` | Palette on a panel | |
 | `object.place` | Top dock, Object; blocks as pictures in the panel | `I` |
 | `object.swap` | Palette; panel, Shape | |
-| `dimension.draw` | Top dock, Dimension | `M` |
+| `measure` | Top dock, Measure | `M` |
+| `dimension.draw` | Top dock, Dimension | `J` |
 | `dimension.editPoints` | Palette on the chain | |
 | `level.place` | Top dock, Dimension group | `E` |
 | `text.place` | Top dock, Text | `X` |

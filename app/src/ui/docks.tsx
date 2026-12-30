@@ -4,7 +4,7 @@ import type { GroundLook, Orbit, SaveState, ViewName, ViewState } from '../contr
 import { outer, units } from '../core/group';
 import { Option } from './fields';
 import { Icon } from './icons';
-import { projectMenuUi, sheet as sheetPart, toLayout } from './later';
+import { measureUi, projectMenuUi, sheet as sheetPart, toLayout } from './later';
 import { LayerList, ScaleList, StyleList, styleName } from './lists';
 import { turnView } from './stage';
 import { activePublisher, app, call, combo, fold, fromSheet, goHome, has, isOpen, inPlan, leave, live, menu, modelView, onMaster, onSheet, openSaved, openView, redoable, rev, run, say, scale, selected, session, setting, sheets, size, step, stories, storyId, toggleMenu, toolId, undoable, viewName } from './state';
@@ -31,7 +31,7 @@ const faces = computed(() => {
   const ids = selected.value.map((e) => e.id);
   const lay = (list: typeof s.draw) => list.map((i) => i && knob(i));
   return {
-    draw: [fixed('select', 'Select', 'Esc', 'select', stop), ...(s.draw.length ? [null] : []), ...lay(s.draw)],
+    draw: [fixed('select', 'Select', 'Esc', 'select', stop), fixed('measure', 'Measure', 'M', 'measure', () => measureUi.call((m) => m.startMeasure())), ...(s.draw.length ? [null] : []), ...lay(s.draw)],
     modify: [fixed('done', 'Done', 'Esc', 'select', () => { stop(); session.select([], 'replace'); }), ...(s.modify.length ? [null] : []), ...lay(s.modify), null,
       fixed('group', 'Group', 'Ctrl+G', 'group', () => regroup('group.make'), units(app.store, ids).length < 2),
       fixed('ungroup', 'Ungroup', 'Ctrl+Shift+G', 'ungroup', () => regroup('group.release'), !ids.some((id) => outer(app.store, id))),
@@ -71,7 +71,7 @@ export function TopDock() {
   const slot = (k: Knob) => {
     const on = activeSheet
       ? (k.id === 'addview' && (menu.value?.id === 'addview' || !!sm?.placing.value))
-      : (!!running && k.items.includes(running));
+      : (k.id === 'measure' ? toolId.value === 'measure' : !!running && k.items.includes(running));
     const off = k.tool ? !usable(k.tool) && !k.items.some(usable) : !!k.off;
     return <button key={k.id} class={`slot g2 ${k.items.length > 1 ? 'more' : ''} ${on ? 'run' : k.id === 'select' && !running && !sm?.placing.value ? 'idle' : ''}`} disabled={off} aria-label={k.face.name} aria-pressed={k.tool || k.id === 'addview' ? on : undefined}
       data-tip={k.face.name} data-key={k.face.key} onClick={(e) => {

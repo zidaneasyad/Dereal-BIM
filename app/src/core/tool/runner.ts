@@ -352,7 +352,10 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
 
   function finish(input: ToolInput): void {
     const calls = spec!.calls(input, null);
-    if (!calls?.length) { refusal = no('bad-argument', 'Something is still missing. Click or type it first.'); return show(); }
+    if (!calls?.length) {
+      if (!spec!.command) return;
+      refusal = no('bad-argument', 'Something is still missing. Click or type it first.'); return show();
+    }
     own = true;
     // One operation, one group. A chain keeps the same group while it grows.
     const together = owner() && session()?.settings.get('workspace.autoGroup');
@@ -415,6 +418,11 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     const { at } = aim();
     if (s.corners) {
       if (!at) return;
+      if (!spec.command) {
+        if (chain.length > 2 && gap(at, chain[0]!) < 1) { chain.push(chain[0]!); held = null; lock = null; rest = null; clearTyping(); return show(); }
+        if (chain.length && gap(at, chain.at(-1)!) < 1) return show();
+        chain.push(at); held = null; lock = null; rest = null; clearTyping(); return show();
+      }
       if (!closes(at)) { chain.push(at); held = null; lock = null; rest = null; clearTyping(); return show(); }
       return chain.length > 2 ? finish(known(null)) : show();
     }
@@ -456,7 +464,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (hoverMarks.length) { clearMarks(); return show(); }
     if (placed.length) { commitPlaced(); return stop(); }
     if (typing !== null || Object.keys(fixed).length) { clearTyping(); return show(); }
-    if ((spec!.then === 'chain' || now()?.many) && chain.length) return restart();
+    if ((spec!.then === 'chain' || now()?.many || (spec!.id === 'measure' && chain.length)) && chain.length) return restart();
     if (now()?.corners && chain.length > (grip ? 1 : 0)) { chain.pop(); return show(); }
     if (step <= first) return stop();
     step--;
@@ -552,6 +560,10 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       if (k === 'Escape') return back();
       if (k === 'Enter') {
         if (typing && read(fields[active]!, typing) === null) { refusal = no('bad-argument', `"${typing}" isn't a number. Type something like 3000 or 3000/2.`); return show(); }
+        if (!spec.command) {
+          if (typing !== null || Object.keys(fixed).length) return click();
+          return;
+        }
         if (typing !== null || Object.keys(fixed).length || s.ask === 'number') return click();
         if (s.many && enough()) return toNext();
         if (s.corners) return chain.length > 2 ? finish(known(null)) : undefined;
@@ -561,7 +573,10 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       if (k === 'Backspace') {
         if (typing) { typing = typing.slice(0, -1) || null; return show(); }
         if (placed.length) { placed.pop(); return show(); }
-        if (s.corners) return back();
+        if (s.corners) {
+          if (!spec.command) { if (chain.length > (grip ? 1 : 0)) { chain.pop(); return show(); } return; }
+          return back();
+        }
         if (s.many) { const p = chain.pop(); if (p) sides.delete(p); return show(); }
         const m = made.at(-1);
         if (m && m.rev === store.rev) return void store.undo();

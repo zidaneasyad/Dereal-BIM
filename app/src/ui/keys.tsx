@@ -1,5 +1,5 @@
 import { look, lookBelow, newProject, openFile, openLayers, saveFile } from './docks';
-import { context } from './later';
+import { context, measureUi } from './later';
 import { masterHooks } from '../draw/hooks';
 import { app, atHome, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId } from './state';
 import { stepStory, toggleTrace, walkNav } from './navigator';
@@ -25,6 +25,7 @@ function table(): Key[] {
     ...k('Ctrl+A', 'Select all', () => context.call((m) => m.selectAllVisible())),
     ...k('Shift+F10', 'Menu', openContextAtKey),
     ...k('ContextMenu', 'Menu', openContextAtKey),
+    ...k('M', 'Measure', () => measureUi.call((m) => m.startMeasure())),
     ...k('Delete', 'Delete', remove),
     ...k('Ctrl+G', 'Group', () => regroup('group.make')),
     ...k('Ctrl+Shift+G', 'Ungroup', () => regroup('group.release')),
@@ -69,7 +70,7 @@ function back() {
   else if (menu.value) menu.value = null;
   else if (dropBox()) return;
   else if (gear.value) gear.value = false;
-  else if (toolId.value) app.tools.key('Escape');
+  else if (toolId.value) { if (toolId.value === 'measure') measureUi.value?.clearZ(); app.tools.key('Escape'); }
   else session.select([], 'replace');
 }
 
@@ -122,6 +123,11 @@ export function listen() {
       // While a number is being typed, m and c are units, not tools.
       if (/^[\d.,+\-*/]$/.test(e.key) || (typing && /^[cm]$/i.test(e.key)) || k === 'Tab' || k === 'Backspace' || (!control && (k === 'Enter' || k === 'Space'))) {
         no();
+        if (toolId.value === 'measure' && k === 'Enter' && !typing && !app.tools.state.value.tracker.some((f) => f.fixed)) {
+          measureUi.call((m) => m.commitMeasureAsDimensions());
+          return;
+        }
+        if (toolId.value === 'measure' && k === 'Backspace' && !typing) measureUi.call((m) => m.popZ());
         return app.tools.key(e.key);
       }
     }

@@ -7,7 +7,7 @@ import { app, call, gear, has, human, inSection, menu, modelView, nextAct, onMas
 const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]> = {
   grid: ['Grid', 'G'], wall: ['Wall', 'W'], curtainwall: ['Curtain wall', 'U', 'curtain'], door: ['Door', 'D'], window: ['Window', 'N'],
   opening: ['Opening', 'O'], column: ['Column', 'C'], beam: ['Beam', 'B'], slab: ['Slab', 'S'], roof: ['Roof', 'R'], stair: ['Stair', 'T'],
-  railing: ['Railing', 'H'], gate: ['Gate'], zone: ['Zone', 'Z'], object: ['Object', 'I'], dimension: ['Dimension', 'M', 'dim'], level: ['Level mark', 'E'],
+  railing: ['Railing', 'H'], gate: ['Gate'], zone: ['Zone', 'Z'], object: ['Object', 'I'], dimension: ['Dimension', 'J', 'dim'], level: ['Level mark', 'E'],
   text: ['Text', 'X'], label: ['Label', 'A'], line: ['Line', 'L'], fill: ['Fill', 'F'], section: ['Section', 'K'], elevation: ['Elevation', 'Y'],
   'edit.move': ['Move', 'Ctrl+D'], 'edit.rotate': ['Rotate', 'Ctrl+E'], 'edit.mirror': ['Mirror', 'Ctrl+M'], 'edit.multiply': ['Multiply', 'Ctrl+U'],
   'edit.stretch': ['Stretch', 'Ctrl+H'], 'edit.split': ['Split', 'Ctrl+K'], 'edit.trim': ['Trim / extend', 'Ctrl+J'], 'edit.offset': ['Offset', 'Ctrl+I'],
@@ -37,7 +37,7 @@ export function dockSlots() {
     if (l) l.push(t); else { draw.set(id, [t]); kinds.set(id, k); }
   }
   const modify = new Map<string, ToolSpec[]>();
-  for (const t of app.toolSpecs) if (!own.has(t.id)) modify.set(t.command, [...(modify.get(t.command) ?? []), t]);
+  for (const t of app.toolSpecs) if (!own.has(t.id) && t.command) modify.set(t.command, [...(modify.get(t.command) ?? []), t]);
   const lay = (order: readonly (readonly string[] | null)[], have: ReadonlyMap<string, readonly ToolSpec[]>, draws: boolean) => {
     const item = (id: string): Item[] => {
       const specs = have.get(id), k = KNOWN[id];

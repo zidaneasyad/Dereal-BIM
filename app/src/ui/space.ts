@@ -14,6 +14,7 @@ import { onPlane, onUpright, pickAt, preview, scene, toScreen, type Hit3, type P
 import { angles, axes } from '../view3d/orbit';
 export { groundAt, nextCorner, orbit, pan, turnTo, zoomAt } from '../view3d/orbit';
 import { extras, type Action } from './palette';
+import { measureUi } from './later';
 import { hoverAgain, model, mouse } from './stage';
 import { app, call, inPlan, labelOf, live, onSheet, palette, rev, session, setting, show, size, toolId } from './state';
 import { itemOf } from './tools';
@@ -175,9 +176,35 @@ function drawnAt(kind: string): Mm {
 /** The level plane of the running tool, and where the pointer meets it. fixed: the first click has settled it. */
 let plane = 0, fixed = false, last: Pt | null = null;
 export const settle = () => { fixed = true; };
+let lastZ3 = 0;
+function snapCorner3d(x: number, y: number): { readonly p: Pt; readonly z: Mm } | null {
+  let best: { p: Pt; z: Mm; d: number } | null = null;
+  if (session.snapOn.value) for (const el of elements()) for (const n of nodesOf(el.id)) for (const z of shownAt(n)) {
+    const s = toScreen(at3(n.at, z));
+    if (!s) continue;
+    const d = Math.hypot(s[0] - x, s[1] - y);
+    if (d <= 12 && (!best || d < best.d)) best = { p: n.at, z, d };
+  }
+  return best ? { p: best.p, z: best.z } : null;
+}
+export function markMeasureZ(x: number, y: number): void {
+  const c = snapCorner3d(x, y);
+  const h = c ? null : pickAt(x, y);
+  const z = c ? c.z : h ? h.at[2] : lastZ3;
+  measureUi.call((m) => m.pushZ(z));
+}
 /** The pointer for the running tool. Null on the sky. */
 export function aim(x: number, y: number): { readonly p: Pt; readonly value?: number } | null {
   const state = app.tools.state.value, item = itemOf(state.tool), step = item?.specs.find((s) => s.id === state.tool)?.steps[state.step], g = palette.value?.grip;
+  if (state.tool === 'measure') {
+    const c = snapCorner3d(x, y);
+    const h = c ? null : pickAt(x, y);
+    plane = c ? c.z : h ? h.at[2] : story();
+    lastZ3 = plane;
+    last = c ? c.p : h ? [h.at[0], h.at[1]] : onPlane(x, y, plane);
+    measureUi.value?.setHoverZ(plane);
+    return last && { p: last };
+  }
   if (state.tool === HEIGHT) return rising && { p: rising.through, value: climb(x, y, rising) };
   const hole = g && app.store.element(g.id)?.shape.base === 'hole';
   if (step?.ask === 'point' && (step.only || hole)) { plane = story(); last = onHost(x, y) ?? onPlane(x, y, plane); }
@@ -425,6 +452,12 @@ function paintOver() {
     shadow(rising.through, height);
     const s = toScreen(at3(rising.through, height));
     if (s) marker(ctx, p, s[0], s[1], [show(height - level), ...(caught ? [caught] : [])].join('   '), true);
+    return;
+  }
+  if (state.tool === 'measure') {
+    measureUi.value?.paintMeasure3D(ctx, state.marks ?? [], state.snap?.at ?? state.cursor ?? last, p, toScreen);
+    const s = state.snap && toScreen(at3(state.snap.at, lastZ3));
+    if (s) marker(ctx, p, s[0], s[1], state.snap!.label ?? state.snap!.kind, false);
     return;
   }
   const at = state.snap?.at ?? last;

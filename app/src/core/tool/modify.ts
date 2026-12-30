@@ -1,5 +1,6 @@
 import type { ArgValue, CommandCall, Json, PartRef, Pt, ToolInput, ToolSpec, ToolStep } from '../../contracts';
 import { textOf } from '../where';
+import { measureTool } from './measure';
 
 const call = (cmd: string, args: { readonly [k: string]: ArgValue }): CommandCall[] => [{ cmd, args }];
 const point = (key: string, prompt: string, from?: string, ...fields: NonNullable<ToolStep['fields']>): ToolStep => ({ key, ask: 'point', prompt, ...(from && { from }), ...(fields.length && { fields }) });
@@ -122,6 +123,7 @@ export const modifyTools: readonly ToolSpec[] = [
     const p = k.parts.part;
     return p ? call('edit.heightChange', { part: heightPart(p), change: null }) : null;
   }, 'level'),
+  measureTool,
 ];
 
 /** On a line the whole top or bottom changes; on an outline one edge. */
