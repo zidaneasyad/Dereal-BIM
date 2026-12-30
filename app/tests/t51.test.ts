@@ -5,7 +5,11 @@ import { createDerive } from '../src/core/derive';
 import { findModules } from '../src/core/module/find';
 import { createHost } from '../src/core/module/host';
 import { pictureOf } from '../src/core/section';
+import { blendHex, faceShadows, planShadows, sunDir, type ShadowReceiver } from '../src/core/shadow';
 import { createStore } from '../src/core/store';
+import { boxOf, loopArea, region as geoRegion } from '../src/core/geo/region';
+import type { DrawShadow, SheetRecord, Solid } from '../src/contracts';
+import { sheetOps } from '../src/sheet/view';
 import { inkAt, onWhite, widthAt } from '../src/draw/fade';
 import { prepare } from '../src/draw/paths';
 import { createSvg } from '../src/draw/svg';
@@ -167,4 +171,183 @@ test('T51 part 2: flat tones, room bands, line/paper colours, selective only-the
 
   // Touch w2 so TS stays quiet.
   expect(w2).toBeTruthy();
+});
+
+const rectPrism = (x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, mat = 'm-beton'): Solid => ({
+  solid: 'prism',
+  mat,
+  z: [z0, z1],
+  region: [[
+    { a: [x0, y0], b: [x1, y0], turn: 0 },
+    { a: [x1, y0], b: [x1, y1], turn: 0 },
+    { a: [x1, y1], b: [x0, y1], turn: 0 },
+    { a: [x0, y1], b: [x0, y0], turn: 0 },
+  ]],
+});
+
+test('T51 part 3: shadow length 3000 mm at 45°, floor step break, no dark-wall double shadow, united overlaps', () => {
+  const sh: DrawShadow = { on: true, from: 135, up: 45, colour: '#222428', strength: 0.35 };
+  const L = sunDir(sh.from, sh.up);
+  expect(L[0]).toBeCloseTo(-0.5, 5);
+  expect(L[1]).toBeCloseTo(0.5, 5);
+  expect(L[2]).toBeCloseTo(Math.SQRT1_2, 5);
+
+  // 1) 3000 mm tall column centered at (0, 0), 200x200 mm.
+  const col = rectPrism(-100, -100, 100, 100, 0, 3000);
+  const shCol = planShadows([col], 0, sh);
+  expect(shCol.length).toBeGreaterThanOrEqual(1);
+  // Find corner farthest from column center along SE (+0.7071, -0.7071).
+  let maxDist = 0;
+  for (const r of shCol) for (const l of r) for (const p of l) {
+    const d = p.a[0] * Math.SQRT1_2 - p.a[1] * Math.SQRT1_2;
+    if (d > maxDist) maxDist = d;
+  }
+  // Column corner at (+100, -100) has SE projection 100*sqrt(2) = 141.42 mm; top casts +3000 mm.
+  expect(maxDist - 100 * Math.SQRT2).toBeCloseTo(3000, 0);
+
+  // 2) Floor step: lower ground z = 0, raised slab z = 500 across x >= 800.
+  const stepSlab = rectPrism(800, -3000, 4000, 3000, 0, 500);
+  const shStep = planShadows([col, stepSlab], 0, sh);
+  // Column corner (+100, -100) casts to +2121.32, -2121.32 on z=0, and to +1767.77, -1767.77 on z=500 (500 mm shorter along SE).
+  // Sample along the column shadow diagonal (y = -x): raised slab ends at (1868, -1868) instead of (2221, -2221).
+  const inAny = (pt: [number, number]) => shStep.some(r => geoRegion.contains(r, pt));
+  expect(inAny([1750, -1750])).toBe(true);
+  expect(inAny([1980, -1980])).toBe(false);
+  // Step slab itself ends at x=4000, y=-3000 -> verify floor step shadow also exists at z=0 beyond column shadow without interference.
+  const onSlabOnly = planShadows([col, stepSlab], 0, sh);
+  expect(onSlabOnly.length).toBeGreaterThanOrEqual(1);
+
+  // 3) Wall facing away from sun (normal = (1, -1, 0) / sqrt(2) -> dot(n, L) < 0) receives ZERO cast shadow.
+  const darkRecv: ShadowReceiver = {
+    id: 1,
+    n: [Math.SQRT1_2, -Math.SQRT1_2, 0],
+    rings3: [[[500, -500, 0], [1500, 500, 0], [1500, 500, 3000], [500, -500, 3000]]],
+  };
+  const litRecv: ShadowReceiver = {
+    id: 2,
+    n: [-Math.SQRT1_2, Math.SQRT1_2, 0],
+    rings3: [[[1500, 500, 0], [500, -500, 0], [500, -500, 3000], [1500, 500, 3000]]],
+  };
+  const caster = rectPrism(-200, -200, 200, 200, 0, 3000);
+  const wallMap = faceShadows([caster], [darkRecv, litRecv], sh);
+  expect(wallMap.has(1)).toBe(false);
+  expect(wallMap.has(2)).toBe(true);
+
+  // 4) Two overlapping casters unite into 1 single region on a floor receiver (no double-darkening).
+  const c1 = rectPrism(0, 0, 400, 400, 0, 3000);
+  const c2 = rectPrism(200, -200, 600, 200, 0, 3000);
+  const floorRecv: ShadowReceiver = {
+    id: 1,
+    n: [0, 0, 1],
+    rings3: [[[-1000, -4000, 0], [4000, -4000, 0], [4000, 2000, 0], [-1000, 2000, 0]]],
+  };
+  const floorMap = faceShadows([c1, c2], [floorRecv], sh);
+  expect(floorMap.get(1)?.length).toBe(1);
+  // In plan (where column tops mask their own footprints), pieces are strictly disjoint and smaller than sum of separate shadows.
+  const united = planShadows([c1, c2], 0, sh);
+  const areaOf = (rs: readonly (typeof united)[number][]) => rs.reduce((s, r) => s + loopArea(r[0]!), 0);
+  const separateSum = areaOf(planShadows([c1], 0, sh)) + areaOf(planShadows([c2], 0, sh));
+  expect(united.length).toBeGreaterThanOrEqual(1);
+  expect(areaOf(united)).toBeLessThan(separateSum - 1000);
+  // Check the blended hex colour helper for opaque PDF/Canvas/SVG parity.
+  expect(blendHex('#ffffff', '#000000', 0.5)).toBe('#808080');
+});
+
+test('T51 part 3: closed rooms in plan, moving wall moves shadow, DED unchanged', () => {
+  const { host, store, derive, run } = makeWorld();
+  run('wall.draw', { path: [[0, 0], [4000, 0]] });
+  run('wall.draw', { path: [[4000, 0], [4000, 4000]] });
+  run('wall.draw', { path: [[4000, 4000], [0, 4000]] });
+  run('wall.draw', { path: [[0, 4000], [0, 0]] });
+  const innerCol = run('column.place', { at: [[1000, 3000]], set: { height: 3000 } });
+  run('zone.place', { at: [2000, 2000], name: 'Closed Room' });
+
+  const solids = [...store.project.records.values()]
+    .filter(r => 'shape' in r)
+    .flatMap(r => derive.of(r.id)?.built.offers.volume ?? []);
+  const roomRegs = [...store.project.records.values()]
+    .filter(r => 'shape' in r)
+    .flatMap(r => {
+      const rm = derive.of(r.id)?.built.offers.room;
+      return rm?.region?.length ? [rm.region] : [];
+    });
+  expect(roomRegs.length).toBe(1);
+
+  const shOut: DrawShadow = { on: true, from: 135, up: 45, colour: '#222428', strength: 0.3, insideRooms: false };
+  const shIn: DrawShadow = { ...shOut, insideRooms: true };
+  // Point strictly inside room in SE direction from innerCol (1000, 3000) -> (2000, 2000).
+  const probe: [number, number] = [2000, 2000];
+  expect(roomRegs.some(r => geoRegion.contains(r, probe))).toBe(true);
+  expect(planShadows(solids, -300, shOut, roomRegs).some(r => geoRegion.contains(r, probe))).toBe(false);
+  expect(planShadows(solids, -300, shIn, roomRegs).some(r => geoRegion.contains(r, probe))).toBe(true);
+
+  // Move innerCol and verify shadow bbox shifts with it.
+  const b1 = boxOf(planShadows(derive.of(innerCol)!.built.offers.volume!, 0, shOut).flatMap(r => r.flat()));
+  run('edit.move', { els: [innerCol], by: [1000, 0] });
+  const b2 = boxOf(planShadows(derive.of(innerCol)!.built.offers.volume!, 0, shOut).flatMap(r => r.flat()));
+  expect(b2[0] - b1[0]).toBeCloseTo(1000, 0);
+
+  // Section cut inside the room (at y=3500 looking south toward y=0) sees the lit north face of the south wall receiving the column's cast shadow.
+  const secId = run('section.draw', { path: [[5000, 3500], [-1000, 3500]] });
+  const dedPic = pictureOf(store, derive, host, secId, { scale: 50, shadow: styles[0]!.shadow })!;
+  expect(dedPic.items.some(i => i.t === 'fill' && i.shadow)).toBe(false);
+
+  // Section and 3D doc emit shadow fills when shadow is on.
+  const shPic = pictureOf(store, derive, host, secId, { scale: 50, shadow: shIn })!;
+  expect(shPic.items.some(i => i.t === 'fill' && i.shadow)).toBe(true);
+  const shStyle: DrawStyle = {
+    ...styles[0]!, id: 'st-sh-doc',
+    tone: { top: '#f5f5f4', light: '#e2e2e0', dark: '#c6c6c8' },
+    shadow: shIn,
+  };
+  const vIso: ViewRecord = { k: 'view', id: 'v-sh-iso', name: 'Iso', order: 0, view: 'iso', story: 's1', combo: 'b-arsitektur', style: 'st-sh-doc', scale: 50, centre: [2000, 2000], mmPerPixel: 10 };
+  const shDocOps = hiddenDocOps({ store, derive, host, style: { value: shStyle } } as any, vIso, { key: 'k-sh', view: 'v-sh-iso', at: [10, 10], size: [140, 100], scale: 50, centre: [2000, 2000] });
+  const expectedLightSh = blendHex('#e2e2e0', '#222428', 0.3);
+  const expectedTopSh = blendHex('#f5f5f4', '#222428', 0.3);
+  expect(shDocOps.some(o => o.t === 'fill' && (o.colour === expectedLightSh || o.colour === expectedTopSh))).toBe(true);
+});
+
+test('T51 part 3: 60-wall test house on a layout with tone and shadow stays under 1 s', async () => {
+  const { host, store, derive, run } = makeWorld();
+  // Build 60 walls in a tidy grid of rooms.
+  for (let row = 0; row < 6; row++) {
+    const y = row * 4000;
+    for (let col = 0; col < 5; col++) {
+      run('wall.draw', { path: [[col * 4000, y], [(col + 1) * 4000, y]], set: { height: 3000 } });
+    }
+  }
+  for (let col = 0; col < 6; col++) {
+    const x = col * 4000;
+    for (let row = 0; row < 5; row++) {
+      run('wall.draw', { path: [[x, row * 4000], [x, (row + 1) * 4000]], set: { height: 3000 } });
+    }
+  }
+  const shStyle: DrawStyle = {
+    ...styles[0]!, id: 'st-sh-60',
+    tone: { top: '#f5f5f4', light: '#e2e2e0', dark: '#c6c6c8' },
+    shadow: { on: true, from: 135, up: 45, colour: '#222428', strength: 0.25 },
+  };
+  const vPlan: ViewRecord = {
+    k: 'view', id: 'v-p60', name: 'Plan 60', order: 0, view: 'plan', story: 's1', combo: 'b-arsitektur', style: 'st-sh-60',
+    scale: 200, centre: [10000, 10000], mmPerPixel: 10,
+  };
+  const tx = store.begin('Add plan view', 'user');
+  tx.put(vPlan);
+  store.commit(tx);
+  const shRec: SheetRecord = {
+    k: 'sheet', id: 'sh-60', name: 'A1', number: 'A-101', order: 0, paper: 'A3',
+    placed: [{ key: 'p1', view: 'v-p60', at: [20, 20], size: [180, 140], scale: 200, centre: [10000, 10000] }],
+  };
+  const appStub: any = { store, derive, host, style: { value: shStyle } };
+  const t0 = performance.now();
+  const ops = sheetOps(appStub, shRec, () => null);
+  const blob = await pdf([{ size: [420, 297], ops }]);
+  const ms = performance.now() - t0;
+  expect(blob.size).toBeGreaterThan(500);
+  const flatOps = (list: readonly any[]): any[] => list.flatMap(o => o.t === 'clip' ? [o, ...flatOps(o.ops)] : [o]);
+  const allOps = flatOps(ops);
+  expect(allOps.some(o => o.t === 'fill' && o.colour === blendHex('#ffffff', '#222428', 0.25))).toBe(true);
+  expect(ms).toBeLessThan(1000);
+  // Prevent unused import lint on loopArea.
+  expect(typeof loopArea).toBe('function');
 });

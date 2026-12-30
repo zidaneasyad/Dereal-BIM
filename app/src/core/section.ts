@@ -3,7 +3,7 @@
  * x runs to the right along the line, y is the height above zero, depth is the distance behind the plane.
  * Lines behind something nearer are left out here, so every way of painting shows the same picture.
  */
-import type { Box, DeriveApi, ElementRecord, Id, MaterialRecord, Mm, ModuleHost, Piece, PlanItem, Pt, Region, Solid, Store, StoryRecord, Vec } from '../contracts';
+import type { Box, DeriveApi, DrawShadow, ElementRecord, Id, MaterialRecord, Mm, ModuleHost, Piece, PlanItem, Pt, Region, Solid, Store, StoryRecord, Vec } from '../contracts';
 import type { Looks } from '../abilities/looks';
 import type { Room } from '../abilities/room';
 import { STEPS as FADE_STEPS } from '../draw/fade';
@@ -12,6 +12,7 @@ import { formatCeiling, formatElev, sectionLevelSign } from '../draw/level-sign'
 import type { SurfaceLook } from '../draw/paths';
 import { boxOf, region } from './geo/region';
 import { looksOf } from './looks';
+import { faceShadows, sunDir, type ShadowReceiver } from './shadow';
 import { joined, kinds, loopOf, sliceItems, straight, TOL, type Patch } from './slice';
 
 /** soft: the edge that leaves this corner lies in a curve, so it only shows as an outline. */
@@ -50,7 +51,10 @@ interface Edge { readonly p: V; readonly q: V; readonly id: Id }
 
 const SUN_LEN = Math.hypot(0.45, -0.55, 0.7);
 const SUN_DIR = [0.45 / SUN_LEN, -0.55 / SUN_LEN, 0.7 / SUN_LEN] as const;
-const faceTone = (nx: number, ny: number, nz: number): 0 | 1 | 2 => (nz > 0.7 ? 2 : nx * SUN_DIR[0] + ny * SUN_DIR[1] + nz * SUN_DIR[2] >= 0.15 ? 1 : 0);
+const faceTone = (nx: number, ny: number, nz: number, sun?: readonly [number, number, number]): 0 | 1 | 2 => {
+  if (sun) return nz > 0.7 ? 2 : nx * sun[0] + ny * sun[1] + nz * sun[2] > 0.05 ? 1 : 0;
+  return nz > 0.7 ? 2 : nx * SUN_DIR[0] + ny * SUN_DIR[1] + nz * SUN_DIR[2] >= 0.15 ? 1 : 0;
+};
 
 const BEHIND = 1;
 const boxAround = (pts: readonly { readonly x: number; readonly y: number }[]): Box => {
@@ -182,6 +186,7 @@ export interface Around {
   readonly showRoomLabels?: boolean;
   readonly scale?: number;
   readonly surfaceOf?: (mat: Id) => SurfaceLook | null;
+  readonly shadow?: DrawShadow;
 }
 
 /** Room labels in a section/interior elevation: only where the line cuts the room, no outline, no area. */
@@ -267,12 +272,14 @@ function placeRoomLabels(
   return { items, hits };
 }
 
-export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Looks, 'line' | 'depth' | 'cropped'>, { priority, stories, ground, rooms, roomLabelAt, showRoomLabels, scale = 100, surfaceOf }: Around): Picture {
+export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Looks, 'line' | 'depth' | 'cropped'>, { priority, stories, ground, rooms, roomLabelAt, showRoomLabels, scale = 100, surfaceOf, shadow }: Around): Picture {
   const [ax, ay] = line.a, L = Math.hypot(line.b[0] - ax, line.b[1] - ay) || 1, ux = (line.b[0] - ax) / L, uy = (line.b[1] - ay) / L, u: Vec = [ux, uy];
   const [lo, hi] = cropped ? [0, L] : [-1e7, 1e7];
+  const shadowOn = !!(shadow?.on && shadow.strength > 0);
+  const sun = shadowOn ? sunDir(shadow!.from, shadow!.up) : undefined;
 
   // ───────────── what the plane cuts
-  const raw: Patch[] = [], faces: Face[] = [], thin: (readonly [V, V])[] = [], from0 = [...line.a, ...line.b, depth, cropped].join();
+  const raw: Patch[] = [], faces: Face[] = [], thin: (readonly [V, V])[] = [], from0 = shadowOn ? `${line.a[0]},${line.a[1]},${line.b[0]},${line.b[1]},${depth},${cropped},${shadow!.from},${shadow!.up}` : `${line.a[0]},${line.a[1]},${line.b[0]},${line.b[1]},${depth},${cropped}`;
   for (const { id, solids } of parts) {
     let own = views.get(solids);
     if (own?.from !== from0) views.set(solids, own = { from: from0, ...look(id, solids) });
@@ -306,10 +313,11 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
         const o = seen[0]![0]!, A = -r / v, B = -nz / v, C = o.d - A * o.x - B * o.y, ds = seen.flat().map(w => w.d);
         const surf = surfaceOf?.(s.mat);
         const nUnit: readonly [number, number, number] = [nx / len, ny / len, nz / len];
-        const rings3 = surf && rings[0]?.[0] ? rings.map(rg => rg.map(c => c.p)) : undefined;
+        const need3 = !!(surf || shadowOn);
+        const rings3 = need3 && rings[0]?.[0] ? rings.map(rg => rg.map(c => c.p)) : undefined;
         const w3 = rings3 ? nUnit[0] * rings3[0]![0]![0] + nUnit[1] * rings3[0]![0]![1] + nUnit[2] * rings3[0]![0]![2] : undefined;
         faces.push({ id, mat: s.mat, rings: seen, box, A, B, C, near: Math.min(...ds), far: Math.max(...ds), convex: seen.length === 1 && isConvex(seen[0]!), slack: TOL * (Math.abs(A) + Math.abs(B)),
-          tone: faceTone(nUnit[0], nUnit[1], nUnit[2]),
+          tone: faceTone(nUnit[0], nUnit[1], nUnit[2], sun),
           plane: `${s.mat}/${Math.round(r / len * 2000 + 0.23)}/${Math.round(nz / len * 2000 + 0.23)}/${Math.round((r * o.x + nz * o.y + v * o.d) / len * 2 + 0.23)}`,
           ...(rings3 && { n: nUnit, w3, rings3 }) });
       }
@@ -352,12 +360,34 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   }
   for (const { r } of done) for (const p of r.flat()) { lines.push(p); points.push(p.a); }
 
+  // Skip faces completely hidden behind a single nearer convex cover (exact for planar convex covers).
+  const isOccluded = (f: Face): boolean => {
+    const outer = f.rings[0]!;
+    const fx0 = f.box[0], fy0 = f.box[1], fx1 = f.box[2], fy1 = f.box[3];
+    const list = slots[slot(fx0)]!;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i]!;
+      if (c === f || !c.convex) continue;
+      if (c.near >= f.far) break;
+      if (c.box[0] - TOL > fx0 || c.box[2] + TOL < fx1 || c.box[1] - TOL > fy0 || c.box[3] + TOL < fy1) continue;
+      const e = BEHIND + c.slack;
+      let all = true;
+      for (let j = 0; j < outer.length; j++) {
+        const v = outer[j]!;
+        if (v.d - (c.A * v.x + c.B * v.y + c.C) <= e || !within(c, v.x, v.y, TOL)) { all = false; break; }
+      }
+      if (all) return true;
+    }
+    return false;
+  };
+  const visibleFaces = faces.filter(f => !isOccluded(f));
+
   // Surface pattern lines on visible faces behind the cut, drawn in the finest pen.
   const depthSurface: { p: V; q: V }[] = [];
   if (surfaceOf) {
     const dot3 = (a: readonly [number, number, number], b: readonly [number, number, number]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     const toV = ([x, y, z]: readonly [number, number, number]): V => ({ x: (x - ax) * ux + (y - ay) * uy, y: z, d: (y - ay) * ux - (x - ax) * uy, ink: 1 });
-    for (const f of faces) {
+    for (const f of visibleFaces) {
       if (!f.rings3 || !f.n || f.w3 === undefined) continue;
       const surf = surfaceOf(f.mat);
       if (!surf || surf.id === 'none') continue;
@@ -455,10 +485,40 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   const items: PlanItem[] = [], x = [...faces.map(f => f.box), ...done.map(d => d.box)];
   const box: Box = x.length ? [Math.min(...x.map(b => b[0])), Math.min(ground, ...x.map(b => b[1])), Math.max(...x.map(b => b[2])), Math.max(...x.map(b => b[3]))] : [0, ground, L, ground + 3000];
   // Behind-cut faces ordered far-to-near so toned or selective-colour faces stack accurately.
-  if (faces.length) {
-    const ordered = [...faces].sort((a, b) => (b.far + b.near) - (a.far + a.near));
-    for (const f of ordered) {
-      items.push({ t: 'fill', fill: 'white', mat: f.mat, tone: f.tone, el: f.id, region: f.rings.map(r => loopOf(r.map((v): Pt => [v.x, v.y]))) });
+  if (visibleFaces.length) {
+    const ordered = [...visibleFaces].sort((a, b) => (b.far + b.near) - (a.far + a.near));
+    let shadowMap: Map<number, readonly (readonly (readonly [number, number, number][])[])[]> | null = null;
+    if (shadowOn) {
+      const receivers: ShadowReceiver[] = [];
+      ordered.forEach((f, idx) => {
+        if (f.n && f.rings3 && f.tone !== 0) receivers.push({ id: idx, n: f.n, rings3: f.rings3 });
+      });
+      if (receivers.length) {
+        const allSolids = parts.flatMap(p => p.solids);
+        shadowMap = faceShadows(allSolids, receivers, shadow!) as Map<number, readonly (readonly (readonly [number, number, number][])[])[]>;
+      }
+    }
+    for (let idx = 0; idx < ordered.length; idx++) {
+      const f = ordered[idx]!;
+      const reg: ReturnType<typeof loopOf>[] = new Array(f.rings.length);
+      for (let ri = 0; ri < f.rings.length; ri++) {
+        const rv = f.rings[ri]!, pts: Pt[] = new Array(rv.length);
+        for (let pi = 0; pi < rv.length; pi++) { const v = rv[pi]!; pts[pi] = [v.x, v.y]; }
+        reg[ri] = loopOf(pts);
+      }
+      items.push({ t: 'fill', fill: 'white', mat: f.mat, tone: f.tone, el: f.id, region: reg });
+      if (!shadowMap) continue;
+      const shRegs = shadowMap.get(idx);
+      if (!shRegs) continue;
+      for (const rings3 of shRegs) {
+        const region2 = rings3.map(rg => {
+          let c: readonly V[] = rg.map(([x, y, z]): V => ({ x: (x - ax) * ux + (y - ay) * uy, y: z, d: (y - ay) * ux - (x - ax) * uy, ink: 1 }));
+          c = clip(c, w => w.d);
+          if (depth) c = clip(c, w => depth - w.d);
+          return clip(clip(c, w => w.x - lo), w => hi - w.x);
+        }).filter(c => c.length > 2).map(c => loopOf(c.map((v): Pt => [v.x, v.y])));
+        if (region2.length) items.push({ t: 'fill', fill: 'white', mat: f.mat, tone: f.tone, shadow: true, el: f.id, region: region2 });
+      }
     }
   }
   // Subtle floor and ceiling tone bands for rooms cut by the section (shown only when DrawStyle.tone.roomBand is true).
@@ -530,14 +590,15 @@ const metres = (v: Mm) => `${Math.abs(v) < 5 ? '\u00b1' : v > 0 ? '+' : '\u2212'
 
 const known = new WeakMap<DeriveApi, Map<Id, { rev: number; readonly key: string; readonly input: readonly unknown[]; readonly picture: Picture }>>();
 /** The picture as the model is now. Worked out again only when something in it changed. */
-export function pictureOf(store: Store, derive: DeriveApi, host: ModuleHost, id: Id, opts?: { readonly roomLabels?: boolean; readonly labelAt?: { readonly [id: Id]: Pt }; readonly scale?: number }): Picture | null {
+export function pictureOf(store: Store, derive: DeriveApi, host: ModuleHost, id: Id, opts?: { readonly roomLabels?: boolean; readonly labelAt?: { readonly [id: Id]: Pt }; readonly scale?: number; readonly shadow?: DrawShadow }): Picture | null {
   const looks = looksOf(store, host, id);
   if (!looks) return null;
   const secEl = store.element(id);
   const scale = opts?.scale ?? 100;
   const showRoomLabels = opts?.roomLabels ?? (secEl?.set?.roomLabels !== false);
   const roomLabelAt = opts?.labelAt ?? ((secEl?.set?.labelAt as { readonly [id: Id]: Pt } | undefined) ?? {});
-  const key = `${showRoomLabels ? 1 : 0}:${scale}:${JSON.stringify(roomLabelAt)}`;
+  const shKey = opts?.shadow?.on ? `${opts.shadow.from},${opts.shadow.up},${opts.shadow.colour},${opts.shadow.strength}` : '';
+  const key = `${showRoomLabels ? 1 : 0}:${scale}:${shKey}:${JSON.stringify(roomLabelAt)}`;
   let all = known.get(derive);
   if (!all) known.set(derive, all = new Map());
   const old = all.get(id);
@@ -569,7 +630,7 @@ export function pictureOf(store: Store, derive: DeriveApi, host: ModuleHost, id:
     const record = m.surface.startsWith('h-') ? store.get(m.surface) as import('../contracts').HatchRecord | undefined : undefined;
     return { id: m.surface, record, size: m.surfaceSize, dir: m.surfaceDir };
   };
-  const picture = draw(parts, looks, { priority: mat => (store.get(mat) as MaterialRecord | undefined)?.priority ?? 0, stories, ground: Number(scene?.set?.['scene.groundLevel'] ?? -300), rooms, roomLabelAt, showRoomLabels, scale, surfaceOf });
+  const picture = draw(parts, looks, { priority: mat => (store.get(mat) as MaterialRecord | undefined)?.priority ?? 0, stories, ground: Number(scene?.set?.['scene.groundLevel'] ?? -300), rooms, roomLabelAt, showRoomLabels, scale, surfaceOf, shadow: opts?.shadow });
   all.set(id, { rev: store.rev, key, input, picture });
   return picture;
 }

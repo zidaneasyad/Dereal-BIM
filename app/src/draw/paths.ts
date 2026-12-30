@@ -3,6 +3,7 @@ import type { DrawStyle, Fade, HatchId, HatchRecord, Id, PenRole, Piece, PlanIte
 import { loopArea } from '../core/geo/region';
 import { GREYS, hatch, type Seg } from './hatch';
 import { onWhite } from './fade';
+import { blendHex } from '../core/shadow';
 
 /** A: centre, radius, start and end angle in radians; end < start runs clockwise. C: cubic Bezier cp1, cp2, end. */
 export type Cmd =
@@ -90,7 +91,7 @@ export function toPath2D(cmds: readonly Cmd[]): Path2D {
 
 export interface Sheet {
   /** hatch: of the material, only for fill 'cut'. 'none' when this scale shows no hatch. */
-  readonly fills: readonly { readonly fill: 'cut' | 'surface' | 'white'; readonly solid: boolean; readonly empty: boolean; readonly cmds: Cmd[]; readonly colour?: string; readonly over?: true }[];
+  readonly fills: readonly { readonly fill: 'cut' | 'surface' | 'white'; readonly solid: boolean; readonly empty: boolean; readonly cmds: Cmd[]; readonly colour?: string; readonly over?: true; readonly shadow?: true }[];
   readonly hatches: readonly { readonly gap: number; readonly count: number; readonly cmds: Cmd[] }[];
   readonly lines: readonly { readonly pen: PenRole; readonly cmds: Cmd[]; readonly over?: true; readonly depth?: number }[];
   /** Heavy lines on a core face: stroked twice as wide and clipped to the cut fills, so they stay inside the core. */
@@ -151,8 +152,21 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
   const paperCol = look.style.colour?.paper;
   for (const item of items) {
     if (item.t !== 'fill') continue;
-    if (item.roomBand && !look.style.tone?.roomBand) continue;
     let solid = false, empty = false, colour = item.colour;
+    if (item.shadow) {
+      if (!look.style.shadow?.on || look.style.shadow.strength <= 0) continue;
+      const sh = look.style.shadow;
+      const base = item.fill === 'white' && item.tone !== undefined && look.style.tone
+        ? (item.tone === 2 ? look.style.tone.top : item.tone === 1 ? look.style.tone.light : look.style.tone.dark)
+        : (item.colour ?? paperCol ?? '#ffffff');
+      colour = blendHex(base, sh.colour, sh.strength);
+      const cmds: Cmd[] = [];
+      for (const loop of item.region) commands(loop, true, cmds);
+      fills.push({ fill: item.fill, solid: false, empty: false, cmds, colour, over: item.over, shadow: true });
+      for (const loop of item.region) for (const p of flatten(loop, 1)) grow(p[0], p[1]);
+      continue;
+    }
+    if (item.roomBand && !look.style.tone?.roomBand) continue;
     const ownerId = item.el ?? look.elId;
     const onlyHit = hasOnly && ((ownerId !== undefined && only!.includes(ownerId)) || (look.elKind !== undefined && only!.includes(look.elKind)));
     if (hasOnly) {

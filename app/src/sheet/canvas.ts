@@ -8,11 +8,12 @@ import type { Id, Mm, PlacedView, Pt, SheetRecord, ViewRecord } from '../contrac
 import { palettes, type Theme } from '../draw/style';
 import { context } from '../ui/later';
 import { call, gear, menu, modelView, openSaved, openSection, pendingFrame, run, setting } from '../ui/state';
-import { requestHiddenDoc } from './hidden-doc';
+import { requestHiddenDoc, requestPlanShadow } from './hidden-doc';
 import { placedAt } from './layout';
 import { logoSource } from './master';
 import { drawingArea, frameRect, paintOps, paperSize, type Op, type Rect } from './paper';
-import { centreOf, defaultFrame, isFlat, panned, sheetOps } from './view';
+import { centreOf, defaultFrame, isFlat, panned, planShadowData, sheetOps } from './view';
+import { styles } from '../library/start';
 
 /** The key of the selected frame, and the view waiting to be placed. */
 export const chosen = signal<string | null>(null);
@@ -92,13 +93,26 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
       ctx.fillRect(0, 0, w, h);
       ctx.shadowColor = 'transparent';
       const vectors = new Map<string, Op[]>();
+      const planSh = new Map<string, readonly import('../contracts').Region[]>();
       pendingFrames.clear();
-      for (const x of s.placed) { const view = app.store.get(x.view) as ViewRecord | undefined; if (view && !isFlat(view)) vectors.set(x.key, vector3d(x, view)); }
+      for (const x of s.placed) {
+        const view = app.store.get(x.view) as ViewRecord | undefined;
+        if (!view) continue;
+        if (!isFlat(view)) { vectors.set(x.key, vector3d(x, view)); continue; }
+        const st = styles.find(st => st.id === view.style) ?? app.style.value;
+        if (view.view === 'plan' && st.shadow?.on && st.shadow.strength > 0) {
+          const data = planShadowData(app, view);
+          const res = requestPlanShadow(app, x.key, data.solids, data.groundZ, st.shadow, data.rooms, () => { ops = null; ask(true); });
+          if (res.pending) pendingFrames.add(x.key);
+          planSh.set(x.key, res.regions);
+        }
+      }
       const of = `${s.id} ${app.store.rev} ${pendingFrames.size}`;
       const onLogoLoad = () => { ops = null; ask(true); };
       const getLogo = (lg: import('../contracts').MasterLogo) => logoSource(lg, onLogoLoad);
-      if (!preview && ops?.of !== of) ops = { of, list: sheetOps(app, s, x => vectors.get(x.key) ?? null, getLogo) };
-      paintOps(ctx, preview ? sheetOps(app, preview, x => vectors.get(x.key) ?? null, getLogo) : ops!.list, mmpp);
+      const getPlanSh = (x: PlacedView) => planSh.has(x.key) ? planSh.get(x.key)! : null;
+      if (!preview && ops?.of !== of) ops = { of, list: sheetOps(app, s, x => vectors.get(x.key) ?? null, getLogo, getPlanSh) };
+      paintOps(ctx, preview ? sheetOps(app, preview, x => vectors.get(x.key) ?? null, getLogo, getPlanSh) : ops!.list, mmpp);
       for (const x of s.placed) if (pendingFrames.has(x.key)) {
         ctx.fillStyle = p.accent;
         ctx.fillRect(x.at[0], x.at[1] + x.size[1] - 0.9, x.size[0], 0.9);

@@ -1,6 +1,7 @@
 /** A saved view placed on a sheet, as paint operations in paper mm. Views are live: worked out again after every change. */
 import type { App } from '../app-types';
-import type { Box, Derived, DeriveApi, ElementRecord, Fade, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, DrawStyle, Mm, Orbit, PlacedView, Pt, SheetRecord, Store, StoryRecord, ViewRecord } from '../contracts';
+import type { Box, Derived, DeriveApi, ElementRecord, Fade, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, DrawStyle, Mm, Orbit, PlacedView, Pt, Region, SheetRecord, Solid, Store, StoryRecord, ViewRecord } from '../contracts';
+import { planShadows } from '../core/shadow';
 import { inkAt, onWhite, widthAt } from '../draw/fade';
 import { prepare, type Cmd, type Look, type Sheet } from '../draw/paths';
 import { fillColour, penColour, penOrder, fillOrder, fillPass } from '../draw/style';
@@ -112,6 +113,35 @@ function visible(app: App, s: Seen, id: Id): Derived | null {
 }
 const styleOf = (app: App, v: ViewRecord) => styles.find(x => x.id === v.style) ?? app.style.value;
 
+/** Collects solids, ground height, and room regions for casting plan shadows in a flat view. */
+export function planShadowData(app: App, v: ViewRecord): { readonly solids: readonly Solid[]; readonly groundZ: Mm; readonly rooms: readonly Region[] } {
+  const s = seen(app, v);
+  const storyRec = s.store.get(v.story) as StoryRecord | undefined;
+  const storyZ = storyRec?.level ?? 0;
+  const scene = [...s.store.project.records.values()].find(r => r.k === 'scene') as { set?: Record<string, unknown> } | undefined;
+  const groundCfg = Number(scene?.set?.['scene.groundLevel'] ?? -300);
+  const levels = [...s.store.project.records.values()].filter((r): r is StoryRecord => r.k === 'story').map(r => r.level);
+  const isLowest = !levels.length || storyZ <= Math.min(...levels) + 1;
+  const groundZ = isLowest ? Math.min(storyZ, groundCfg) : storyZ;
+  const solids: Solid[] = [], rooms: Region[] = [];
+  for (const e of shapes(s.store)) {
+    if (hidden(app, s.store, e) || s.store.element(e.story)) continue;
+    if (e.story !== v.story) continue;
+    const d = s.derive.of(e.id);
+    if (!d) continue;
+    if (d.built.offers.volume?.length) solids.push(...d.built.offers.volume);
+    if (d.built.offers.room?.region?.length) rooms.push(d.built.offers.room.region);
+  }
+  return { solids, groundZ, rooms };
+}
+
+function shadowSheet(app: App, v: ViewRecord, scale: number, regions: readonly Region[]): Sheet | null {
+  const style = styleOf(app, v);
+  if (!style.shadow?.on || style.shadow.strength <= 0 || !regions.length) return null;
+  const look: Look = { scale, style, hatchOf: () => ({ id: 'none' }) };
+  return prepare(regions.map(region => ({ t: 'fill' as const, fill: 'surface' as const, mat: '', shadow: true as const, region })), look);
+}
+
 /** Drawn in lines: a plan, a section or an elevation. Everything else is a picture. */
 export const isFlat = (v: Pick<ViewRecord, 'view'>) => v.view === 'plan' || v.view === 'section';
 /** Of a section the first one is its picture; what was drawn in it lies on top. */
@@ -119,8 +149,9 @@ function plan(app: App, v: ViewRecord, scale: number): readonly Sheet[] {
   const s = seen(app, v);
   let entries = s.plans.get(scale);
   if (entries) return entries;
+  const st = styleOf(app, v);
   const look: Look = {
-    scale, style: styleOf(app, v), fade: v.fade ?? styleOf(app, v).fade ?? 'off',
+    scale, style: st, fade: v.fade ?? st.fade ?? 'off',
     hatchOf(mat) {
       if (mat.startsWith('h-')) return { id: mat as `h-${string}`, record: s.store.get(mat) as HatchRecord | undefined };
       const id = (s.store.get(mat) as MaterialRecord | undefined)?.hatch ?? 'diagonal';
@@ -147,7 +178,7 @@ function plan(app: App, v: ViewRecord, scale: number): readonly Sheet[] {
     }
     return [];
   });
-  if (v.view === 'section') { const p = pictureOf(s.store, s.derive, app.host, v.section ?? '', { roomLabels: v.roomLabels, labelAt: v.labelAt, scale }); entries = p ? [prepare(p.items, look), ...entries] : []; }
+  if (v.view === 'section') { const p = pictureOf(s.store, s.derive, app.host, v.section ?? '', { roomLabels: v.roomLabels, labelAt: v.labelAt, scale, shadow: st.shadow }); entries = p ? [prepare(p.items, look), ...entries] : []; }
   s.plans.set(scale, entries);
   return entries;
 }
@@ -459,6 +490,7 @@ export function sheetOps(
   sheet: SheetRecord,
   picture: (p: PlacedView, v: ViewRecord) => Op | readonly Op[] | null,
   logoImage?: (logo: import('../contracts').MasterLogo) => ImageBitmap | HTMLImageElement | undefined,
+  planShadowRegions?: (p: PlacedView, v: ViewRecord) => readonly Region[] | null,
 ): Op[] {
   const scales = new Set<number>(), body: Op[] = [];
   for (const p of sheet.placed) {
@@ -469,8 +501,18 @@ export function sheetOps(
     let ops: Op[];
     const mid: Pt = [p.at[0] + w / 2, p.at[1] + h / 2];
     if (isFlat(v)) {
-      const centre = centreOf(app, p, v);
-      const all = plan(app, v, scale), put = (list: readonly Sheet[]) => planOps(list, styleOf(app, v), scale, centre, mid, frame, undefined, v.fade ?? styleOf(app, v).fade ?? 'off');
+      const centre = centreOf(app, p, v), st = styleOf(app, v);
+      let all = plan(app, v, scale);
+      if (v.view === 'plan' && st.shadow?.on && st.shadow.strength > 0) {
+        const provided = planShadowRegions?.(p, v);
+        const regs = provided !== undefined && provided !== null ? provided : (() => {
+          const data = planShadowData(app, v);
+          return planShadows(data.solids, data.groundZ, st.shadow!, data.rooms);
+        })();
+        const shSheet = shadowSheet(app, v, scale, regs);
+        if (shSheet) all = [shSheet, ...all];
+      }
+      const put = (list: readonly Sheet[]) => planOps(list, st, scale, centre, mid, frame, undefined, v.fade ?? st.fade ?? 'off');
       ops = v.view === 'section' ? [...put(all.slice(0, 1)), ...put(all.slice(1))] : put(all);
       if (v.crop) {
         const [x0, y0, x1, y1] = v.crop;

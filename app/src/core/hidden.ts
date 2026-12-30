@@ -40,6 +40,8 @@ export interface HiddenOptions {
   readonly space?: boolean;
   /** Materials to look through, such as glass: they hide only what belongs to the same element. */
   readonly clear?: readonly Id[];
+  /** Unit sun vector for tone bucketing so dark faces match shadow lit check (dot(n, sun) > 0.05). */
+  readonly sun?: P3;
   readonly tol?: Mm;
 }
 
@@ -1016,7 +1018,8 @@ function mergeAndDedupeLines(raw: readonly HiddenLine[], tol: number): HiddenLin
 
 // ───────────── main entry
 
-function toneOf(n: P3): 0 | 1 | 2 {
+function toneOf(n: P3, sun?: P3): 0 | 1 | 2 {
+  if (sun) return n[2] > 0.7 ? 2 : dot3(n, sun) > 0.05 ? 1 : 0;
   const s = dot3(n, SUN);
   return s >= 0.55 ? 2 : s >= 0.12 ? 1 : 0;
 }
@@ -1211,7 +1214,15 @@ export function computeHidden(
     ];
     const maxD = Math.max(e.p.d, e.q.d);
     const gone: (readonly [number, number])[] = [];
-    for (const pk of [e.planeKey, e.planeKey2]) if (pk) for (const k of [`${e.mat}|${pk}`, `:${e.el}|${pk}`]) gone.push(...bothSides(e, flush.get(k) ?? [], tol / 2, iso));
+    for (const pk of [e.planeKey, e.planeKey2]) {
+      if (!pk) continue;
+      const byMat = flush.get(`${e.mat}|${pk}`);
+      if (byMat) gone.push(...bothSides(e, byMat, tol / 2, iso));
+      if (options.solid) {
+        const byEl = flush.get(`:${e.el}|${pk}`);
+        if (byEl) gone.push(...bothSides(e, byEl, tol / 2, iso));
+      }
+    }
     let within: (readonly [number, number])[] = [], before: (readonly [number, number])[] = [];
     if (grid) {
       queryGrid(grid, eBox, stamp, ++mark, hitBuf);
@@ -1223,14 +1234,15 @@ export function computeHidden(
         const iv = hiddenIntervals(f, e.p.x, e.p.y, e.p.d, e.q.x, e.q.y, e.q.d, 1e-4, iso);
         for (const seg of iv) gone.push(seg);
       }
-      if (e.kind === 'silhouette') {
-        const all = hitBuf.map(k => frontFaces[k]!);
-        within = bothSides(e, all, tol * 2, iso, NEAR);
-        // Everything has something close behind it: no outline to look at twice.
-        if (all.length && subtractIntervals([...within, ...gone]).some(([a, b]) => (b - a) * len > 0.3)) before = bothSides(e, all, tol * 2, iso, ANYWHERE);
-      }
     }
     const open = subtractIntervals(gone);
+    if (!open.length) continue;
+    if (grid && e.kind === 'silhouette') {
+      const all = hitBuf.map(k => frontFaces[k]!);
+      within = bothSides(e, all, tol * 2, iso, NEAR);
+      // Everything has something close behind it: no outline to look at twice.
+      if (all.length && subtractIntervals([...within, ...gone]).some(([a, b]) => (b - a) * len > 0.3)) before = bothSides(e, all, tol * 2, iso, ANYWHERE);
+    }
     // A heavy bit of a third of a millimetre is only a dot at a corner.
     const outline = before.length || within.length ? subtractIntervals(within).filter(([a, b]) => (b - a) * len > 0.3) : null;
     const air = outline && subtractIntervals(before).filter(([a, b]) => (b - a) * len > 0.3);
@@ -1303,7 +1315,7 @@ export function computeHidden(
         mat: f.mat,
         rings: f.rings.map(r => r.map(v => [v.x, v.y] as Pt)),
         cut: f.cut,
-        tone: toneOf(f.n),
+        tone: toneOf(f.n, options.sun),
         normal: f.n,
         depth: f.centroidD,
         plane: f.plane,

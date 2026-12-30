@@ -50,8 +50,9 @@ export function fillColour(f: { fill: 'cut' | 'surface' | 'white'; solid: boolea
 }
 
 /** Fills from bottom to top. A surface with its own colour, such as a room, lies on plain floors whichever was drawn first. */
-export const fillOrder = ['floor', 'surface', 'white', 'cut'] as const;
-export const fillPass = (f: { fill: 'cut' | 'surface' | 'white'; colour?: string }): typeof fillOrder[number] => f.fill === 'surface' && !f.colour ? 'floor' : f.fill;
+export const fillOrder = ['floor', 'surface', 'shadow', 'white', 'cut'] as const;
+export const fillPass = (f: { fill: 'cut' | 'surface' | 'white'; colour?: string; shadow?: true }): typeof fillOrder[number] =>
+  f.shadow && f.fill === 'surface' ? 'shadow' : f.fill === 'surface' && !f.colour ? 'floor' : f.fill;
 
 /** Lines from bottom to top. */
 export const penOrder: readonly PenRole[] = ['below', 'hatch', 'skin', 'edge', 'above', 'cut', 'reference', 'placeholder', 'problem'];

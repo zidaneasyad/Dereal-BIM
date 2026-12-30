@@ -1,6 +1,7 @@
 /** Two stacked canvases. base: background, backdrop, drawing. live: guides, preview, selection, hover, snap marker. */
 import type { App } from '../app-types';
-import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, HatchRecord, Id, MasterRecord, MaterialRecord, LayerRecord, ModelView, PlanItem, Pt, SnapHit, ViewState } from '../contracts';
+import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, HatchRecord, Id, MasterRecord, MaterialRecord, LayerRecord, ModelView, PlanItem, Pt, Region, SnapHit, Solid, StoryRecord, ViewState } from '../contracts';
+import { planShadows } from '../core/shadow';
 import { looksOf } from '../core/looks';
 import { attachedFor, followersOf } from '../core/edit/stretch';
 import { outer, whole } from '../core/group';
@@ -125,6 +126,8 @@ export function createCanvas(app: App): Canvas {
   let carried: readonly PlanItem[] | null = null;
   /** The picture of the section on screen, and what it shows of the elements that were pointed at. */
   let picture: { readonly of: Picture; readonly entry: Entry; readonly parts: Map<Id, Entry> } | null = null;
+  let sectionMod: typeof import('../core/section') | null = null;
+  let shadowEntry: { readonly key: string; readonly entry: Entry | null } | null = null;
   /** What the next frame has to do. */
   let model = true, restyle = true, liveDue = true;
   let dirty: Box[] | 'all' = 'all';
@@ -203,7 +206,42 @@ export function createCanvas(app: App): Canvas {
     entries = next;
     traceEntries = nextTrace;
     extraEntries = nextExtra;
-    const now = app.sections.now();
+    const st = app.style.value;
+    if (inPlan && st.shadow?.on && st.shadow.strength > 0) {
+      const shKey = `${app.store.rev}:${story}:${st.shadow.from}:${st.shadow.up}:${st.shadow.colour}:${st.shadow.strength}:${st.shadow.insideRooms ? 1 : 0}`;
+      if (shadowEntry?.key !== shKey) {
+        const storyRec = app.store.get(story) as StoryRecord | undefined;
+        const storyZ = storyRec?.level ?? 0;
+        const scene = [...app.store.project.records.values()].find(r => r.k === 'scene') as { set?: Record<string, unknown> } | undefined;
+        const groundCfg = Number(scene?.set?.['scene.groundLevel'] ?? -300);
+        const levels = [...app.store.project.records.values()].filter((r): r is StoryRecord => r.k === 'story').map(r => r.level);
+        const groundZ = (!levels.length || storyZ <= Math.min(...levels) + 1) ? Math.min(storyZ, groundCfg) : storyZ;
+        const solids: Solid[] = [], rooms: Region[] = [];
+        for (const r of app.store.project.records.values()) {
+          if (!('shape' in r) || r.story !== story) continue;
+          const layer = r.layer ?? app.host.modules.get(r.k)?.defaultLayer;
+          if (layer && (app.store.get(layer) as LayerRecord | undefined)?.hidden) continue;
+          const d = app.derive.of(r.id);
+          if (!d) continue;
+          if (d.built.offers.volume?.length) solids.push(...d.built.offers.volume);
+          if (d.built.offers.room?.region?.length) rooms.push(d.built.offers.room.region);
+        }
+        const regs = planShadows(solids, groundZ, st.shadow, rooms);
+        shadowEntry = { key: shKey, entry: regs.length ? entry('', flat(regs.map(region => ({ t: 'fill' as const, fill: 'surface' as const, mat: '', shadow: true as const, region }))), l) : null };
+        dirty = 'all';
+      }
+    } else if (shadowEntry) {
+      shadowEntry = null;
+      dirty = 'all';
+    }
+    let now = app.sections.now();
+    if (!m && v.name === 'section' && v.section && st.shadow?.on && st.shadow.strength > 0) {
+      if (!sectionMod) import('../core/section').then(mod => { sectionMod = mod; model = true; dirty = 'all'; ask(); });
+      else {
+        const secRec = app.store.get(v.section);
+        if (secRec?.k !== 'view') now = sectionMod.pictureOf(app.store, app.derive, app.host, v.section, { scale: v.scale, shadow: st.shadow });
+      }
+    }
     if (now !== (picture?.of ?? null) || restyle) { dirty = 'all'; picture = now && { of: now, entry: entry('', flat(now.items), l), parts: new Map() }; }
     return areas;
   }
@@ -362,7 +400,10 @@ export function createCanvas(app: App): Canvas {
     const extra = extraEntries.filter(e => overlaps(e.box, box));
     // What is drawn on top of a section never goes under its faces.
     if (picture) { draw(ctx, [picture.entry], v, false); segments += picture.of.lines.length; }
-    draw(ctx, extra.length ? [...extra, ...list] : list, v, false);
+    const baseList = shadowEntry?.entry && overlaps(shadowEntry.entry.box, box)
+      ? [shadowEntry.entry, ...extra, ...list]
+      : (extra.length ? [...extra, ...list] : list);
+    draw(ctx, baseList, v, false);
     ctx.restore();
     if (areas === 'all') { cost = performance.now() - start; count = list.length; }
   }
