@@ -1,4 +1,4 @@
-import type { AnyRecord, ArgDef, Attached, Box, CommandApi, CommandSpec, CompositeRecord, DataRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, Id, Json, LayerComboRecord, LayerRecord, MasterRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingKey, Settings, SheetRecord, StoryRecord, StoryType, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
+import type { AnyRecord, ArgDef, Attached, Box, CommandApi, CommandSpec, CompositeRecord, DataRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, HatchRecord, Id, Json, LayerComboRecord, LayerRecord, MasterRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingKey, Settings, SheetRecord, StoryRecord, StoryType, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
 import { STORY_DEFAULTS, STORY_TYPES } from '../../library/start';
 import { band } from '../geo/band';
 import { copier, make, release } from '../group';
@@ -464,6 +464,20 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       const v = { ...m, ...a.values, k: 'material', id: m.id } as MaterialRecord;
       if (!v.name || !Number.isFinite(v.priority) || !/^#[0-9a-f]{6}$/i.test(v.colour)) return no('bad-argument', 'A material needs a name, a priority as a number and a colour like #c98a6b.');
       put(tx, v);
+    }),
+    // A hatch of my own. material: gets it at once, in the same step.
+    model('library.hatch', 'do:choice=add|edit|delete item:text values?:settings material?:material', (tx, a, look) => {
+      const h = a.do === 'add' ? { k: 'hatch', id: tx.newId('h-'), name: a.item, size: 'paper', lines: [] } as HatchRecord : find<HatchRecord>(look, 'hatch', a.item);
+      if (failed(h)) return h;
+      if (a.do === 'delete') {
+        const used = all<MaterialRecord>(look, 'material').filter(m => m.hatch === h.id);
+        return used.length ? no('in-use', `${used.map(m => m.name).join(', ')} still use${used.length === 1 ? 's' : ''} this hatch. Choose another one there first.`) : tx.remove(h.id);
+      }
+      const v = { ...h, ...a.values, k: 'hatch', id: h.id } as HatchRecord;
+      if (!v.name || !['real', 'paper'].includes(v.size) || !v.lines?.length || v.lines.some(l => !(l.spacing > 0) || !Number.isFinite(l.angle) || !isPt(l.from))) return no('bad-argument', 'A hatch needs a name, size "real" or "paper", and lines with angle, from and a spacing above 0.');
+      put(tx, v);
+      const m = a.material && look.store.get(a.material) as MaterialRecord | undefined;
+      if (m) put(tx, { ...m, hatch: h.id } as MaterialRecord);
     }),
     model('library.composite', 'do:choice=add|edit|delete item:text values?:settings replaceBy?:composite', (tx, a, look) => {
       const c = a.do === 'add' ? { k: 'composite', id: tx.newId('c'), name: a.item, for: [], skins: [] } as CompositeRecord : find<CompositeRecord>(look, 'composite', a.item);

@@ -1,8 +1,9 @@
 import { computed, effect, signal, untracked } from '@preact/signals';
 import { useLayoutEffect } from 'preact/hooks';
-import type { CompositeRecord, HatchId, Id, Json, Kind, MaterialRecord, ResolvedElement, Skin } from '../contracts';
+import type { CompositeRecord, HatchId, HatchRecord, Id, Json, Kind, MaterialRecord, ResolvedElement, Skin } from '../contracts';
 import { sum } from '../core/num';
 import { GREYS } from '../draw/hatch';
+import { readPat, type Loaded } from '../draw/pat';
 import { Section, add, composites, copyOf, free, hatchLines, thick } from './composite';
 import { Field, Num, Option, Row, Seg } from './fields';
 import { Icon } from './icons';
@@ -153,7 +154,26 @@ function Composite({ c }: { c: CompositeRecord }) {
 
 // ───────────── materials
 
-const HATCHES: readonly (readonly [HatchId, string])[] = [['none', 'Empty'], ['solid', 'Solid'], ['diagonal', 'Diagonal'], ['cross', 'Cross'], ['concrete', 'Concrete'], ['brick', 'Brick'], ['stone', 'Stone'], ['gravel', 'Gravel'], ['dots', 'Sand'], ['earth', 'Earth'], ['wood', 'Wood'], ['plywood', 'Plywood'], ['soft', 'Wool'], ['rigid', 'Rigid'], ['steel', 'Steel'], ['glass', 'Glass'], ['studs', 'Studs'], ['grey-25', '25 %'], ['grey-50', '50 %'], ['grey-75', '75 %']];
+const CUT: readonly (readonly [HatchId, string])[] = [['none', 'Empty'], ['solid', 'Solid'], ['diagonal', 'Diagonal'], ['cross', 'Cross'], ['concrete', 'Concrete'], ['reinforced', 'Reinforced'], ['brick', 'Brick'], ['lightblock', 'Light block'], ['stone', 'Stone'], ['screed', 'Screed'], ['dots', 'Sand'], ['gravel', 'Gravel'], ['pebbles', 'Pebbles'], ['fill', 'Rubble'], ['earth', 'Earth'], ['clay', 'Clay'], ['wood', 'Wood'], ['endgrain', 'End grain'], ['plywood', 'Plywood'], ['studs', 'Studs'], ['soft', 'Wool'], ['rigid', 'Rigid'], ['steel', 'Steel'], ['glass', 'Glass'], ['water', 'Water'], ['grass', 'Grass'], ['grey-25', '25 %'], ['grey-50', '50 %'], ['grey-75', '75 %']];
+/** Drawn in the size they have in the building. */
+const SEEN: typeof CUT = [['f-brick', 'Brickwork'], ['f-block', 'Blockwork'], ['f-subway', 'Half bond'], ['f-tile', 'Tile 600'], ['f-tile-small', 'Tile 200'], ['f-hexagon', 'Hexagon'], ['f-plank', 'Boards'], ['f-herringbone', 'Herringbone'], ['f-parquet', 'Parquet'], ['f-paving', 'Paving'], ['f-roof', 'Roof tiles'], ['f-corrugated', 'Corrugated'], ['f-slats', 'Slats'], ['f-mesh', 'Mesh']];
+const own = computed(() => { rev.value; return [...app.store.project.records.values()].filter((r): r is HatchRecord => r.k === 'hatch').sort((a, b) => a.name.localeCompare(b.name)); });
+const widest = (h: HatchRecord) => Math.max(...h.lines.map((l) => l.spacing));
+/** One pattern goes in at once. A file with many shows their names first. */
+async function loadPat(file: File, m: MaterialRecord, by: Element) {
+  const found = readPat(await file.text());
+  const take = (p: Loaded) => { menu.value = null; const name = free(p.name, own.value); run(call('library.hatch', { do: 'add', item: name, values: { ...p, name } as unknown as Json, material: m.id })); };
+  if (!found.length) say.value = `${file.name} has no hatch pattern in it. A .pat file from AutoCAD, Revit or Rhino works.`;
+  else if (found.length === 1) take(found[0]!);
+  else toggleMenu({ id: 'pat', by, place: 'field', width: 240, body: () => <>{found.map((p) => <Option key={p.name} name={p.name} run={() => take(p)} />)}</> });
+}
+/** Size of a hatch of my own, because a .pat file often doesn't say it. */
+function Own({ h }: { h: HatchRecord }) {
+  const set = (values: object) => run(call('library.hatch', { do: 'edit', item: h.id, values: values as Json }))?.ok ?? false;
+  const scale = (v: number) => { const k = v / widest(h); return set({ lines: h.lines.map((l) => ({ ...l, from: [l.from[0] * k, l.from[1] * k], spacing: l.spacing * k, ...(l.shift && { shift: l.shift * k }), ...(l.dash && { dash: l.dash.map((d) => d * k) }) })) }); };
+  return <><Row label="Measured"><Seg label="Measured" value={h.size} set={(size) => set({ size })} list={[{ v: 'paper', name: 'On paper' }, { v: 'real', name: 'In building' }] as const} /></Row>
+    <Row label="Widest spacing"><Num label="Widest spacing" value={widest(h)} min={0.1} max={5000} show={(v) => String(Math.round(v * 100) / 100)} parse={sum} set={scale} /></Row></>;
+}
 const COLOURS = ['#f7f6f2', '#eeeae2', '#d8c7a3', '#c98a6b', '#b5654a', '#b98d5f', '#7a5a3e', '#9c948a', '#d9dde2', '#b9bbbc', '#7d8894', '#4a4b4e', '#232325', '#a9c3d8', '#9fb09a', '#5f7560'];
 const STEPS = ['Gives way', 'Mostly gives way', 'In between', 'Mostly runs through', 'Runs through'].map((name, i) => ({
   v: i, name, draw: <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d={`M8 14V${12 - i * 2.5}`} stroke="currentColor" stroke-width="5" /></svg>,
@@ -180,6 +200,7 @@ function removeMaterial(m: MaterialRecord, by: Element) {
 
 function Material({ m }: { m: MaterialRecord }) {
   const inside = composites.value.filter((c) => holds(c, m.id)), ids = inside.map((c) => c.id);
+  const mine = own.value.find((h) => h.id === m.hatch);
   const els = elements.value.filter((e) => (e.type && ids.includes(e.type)) || Object.values(e.set).includes(m.id));
   return <div class="lib">
     <Name r={m} all={materials.value} />
@@ -191,8 +212,12 @@ function Material({ m }: { m: MaterialRecord }) {
     <Row label="Colour"><Sample hatch="none" colour={m.colour} /><Field label="Colour" text={m.colour} take={(t) => { const colour = `#${t.replace('#', '').toLowerCase()}`; return edit(m, { colour }) ? colour : null; }} /></Row>
     <div class="swt" role="group" aria-label="Colours">{COLOURS.map((c) => <button key={c} class={`g2 ${c === m.colour ? 'on' : ''}`} style={{ background: c }} aria-label={c} aria-pressed={c === m.colour} onClick={() => { if (c !== m.colour) edit(m, { colour: c }); }} />)}</div>
     <Row label="Hatch">{null}</Row>
-    <div class="hat" role="group" aria-label="Hatch">{HATCHES.map(([h, name]) => <button key={h} class={`g2 ${h === m.hatch ? 'on' : ''}`} aria-pressed={h === m.hatch} onClick={() => { if (h !== m.hatch) edit(m, { hatch: h }); }}>
-      <Sample hatch={h} w={48} h={28} />{name}</button>)}</div>
+    {([['Cut', CUT], ['Seen, in real size', SEEN], ['My own', own.value.map((h) => [h.id as HatchId, h.name] as const)]] as const).map(([title, list]) => list.length > 0 && <>
+      <div class="cap">{title}</div>
+      <div class="hat" role="group" aria-label={title}>{list.map(([h, name]) => <button key={h} class={`g2 ${h === m.hatch ? 'on' : ''}`} title={name} aria-pressed={h === m.hatch} onClick={() => { if (h !== m.hatch) edit(m, { hatch: h }); }}>
+        <Sample hatch={h} w={48} h={28} /><span class="nm">{name}</span></button>)}</div></>)}
+    {mine && <Own h={mine} />}
+    <label class="act g2 pat">Load .pat file<input type="file" accept=".pat,text/plain" hidden onChange={(e) => { const f = e.currentTarget.files?.[0], by = e.currentTarget.parentElement!; e.currentTarget.value = ''; if (f) void loadPat(f, m, by); }} /></label>
     <Row label="At a joint">{null}</Row>
     <div class="prio"><Seg label="At a joint" value={Math.min(4, Math.max(0, Math.floor(m.priority / 200)))} list={STEPS} set={(i) => edit(m, { priority: i * 200 + 100 })} />
       <Num label="Priority" value={m.priority} min={1} max={999} show={String} parse={sum} set={(v) => edit(m, { priority: Math.round(v) })} /></div>

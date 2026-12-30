@@ -114,7 +114,7 @@ function hatchOpsForFace(
   const rec = hid.startsWith('h-') ? (app.store.get(hid) as HatchRecord | undefined) : undefined;
   const reg = face.rings.map(r => r.map((pt, i) => ({ a: pt, b: r[(i + 1) % r.length]!, turn: 0 })));
   // Scale pattern spacing to paper mm
-  const h = hatch(reg, hid, Math.max(1, scale / 100), rec);
+  const h = hatch(reg, hid, Math.max(1, scale / 100), rec, 1 / scale);
   if (!h.lines.length) return [];
   const segs: [Pt, Pt][] = h.lines.map(l => [[l[0], l[1]], [l[2], l[3]]]);
   const clipped = clipLinesAgainstFaces(segs, face.plane, allFaces, mode);

@@ -427,7 +427,10 @@ export interface PartRef {
 export type PartName = string;
 
 /** A built-in hatch, or the id of a HatchRecord, which starts with "h-". */
-export type HatchId = 'none' | 'solid' | 'diagonal' | 'cross' | 'concrete' | 'brick' | 'studs' | 'dots' | 'stone' | 'gravel' | 'earth' | 'wood' | 'plywood' | 'soft' | 'rigid' | 'steel' | 'glass' | 'grey-25' | 'grey-50' | 'grey-75' | `h-${string}`;
+export type HatchId = 'none' | 'solid' | 'diagonal' | 'cross' | 'concrete' | 'brick' | 'studs' | 'dots' | 'stone' | 'gravel' | 'earth' | 'wood' | 'plywood' | 'soft' | 'rigid' | 'steel' | 'glass' | 'reinforced' | 'lightblock' | 'pebbles' | 'fill' | 'screed' | 'clay' | 'endgrain' | 'water' | 'grass'
+  /** Surfaces, in millimetres in the building. */
+  | 'f-brick' | 'f-block' | 'f-tile' | 'f-tile-small' | 'f-subway' | 'f-plank' | 'f-herringbone' | 'f-paving' | 'f-parquet' | 'f-hexagon' | 'f-roof' | 'f-corrugated' | 'f-slats' | 'f-mesh'
+  | 'grey-25' | 'grey-50' | 'grey-75' | `h-${string}`;
 
 // ───────────────────────────────────────────────────────────── 3. Project file
 

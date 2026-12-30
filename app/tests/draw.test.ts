@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { Piece, PlanItem, Pt, Region } from '../src/contracts';
 import { hatch, type Seg } from '../src/draw/hatch';
+import { readPat } from '../src/draw/pat';
 import { flatten } from '../src/draw/paths';
 import { createSvg } from '../src/draw/svg';
 import { styles } from '../src/library/start';
@@ -21,9 +22,9 @@ function check(r: Region, lines: readonly Seg[]) {
   expect(lines.length).toBeGreaterThan(5);
   for (const [x0, y0, x1, y1] of lines) for (const t of [0.01, 0.3, 0.5, 0.7, 0.99]) expect(inside(r, [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t])).toBe(true);
   const offsets = [...new Set(lines.map(([x, y]) => Math.round((y - x) / Math.SQRT2 * 1000) / 1000))].sort((a, b) => a - b);
-  for (let i = 1; i < offsets.length; i++) expect(offsets[i]! - offsets[i - 1]!).toBeCloseTo(60, 2);
+  for (let i = 1; i < offsets.length; i++) expect(offsets[i]! - offsets[i - 1]!).toBeCloseTo(75, 2);
   // Counted from the project origin.
-  expect(Math.abs(offsets[0]! / 60 - Math.round(offsets[0]! / 60))).toBeLessThan(1e-4);
+  expect(Math.abs(offsets[0]! / 75 - Math.round(offsets[0]! / 75))).toBeLessThan(1e-4);
 }
 
 test('hatch stays inside a rectangle with a hole', () => {
@@ -76,4 +77,31 @@ test('every pattern stays inside its shape, holes too, and is the same when draw
     expect(hatch(r, id, 50).lines).toEqual(lines);
   }
   expect(hatch(r, 'grey-50', 50)).toMatchObject({ solid: false, lines: [], grey: '#8c8c90' });
+});
+
+test('new patterns: cut ones on paper, surfaces in real size', () => {
+  const r: Region = [loop([0, 0], [6000, 0], [6000, 3000], [0, 3000])];
+  for (const id of ['reinforced', 'lightblock', 'pebbles', 'fill', 'screed', 'clay', 'water', 'grass', 'f-brick', 'f-block', 'f-tile', 'f-plank', 'f-herringbone', 'f-parquet', 'f-hexagon', 'f-roof', 'f-mesh'] as const) {
+    const lines = hatch(r, id, 20).lines;
+    expect(lines.length, id).toBeGreaterThan(5);
+    for (const l of lines) expect(l.every((v, i) => v >= -1e-6 && v <= (i % 2 ? 3000 : 6000) + 1e-6), id).toBe(true);
+  }
+  expect(hatch(r, 'endgrain', 20).lines).toHaveLength(2);
+  // Tiles of 600 stay 600 at every scale; bricks at 1:200 would only be grey.
+  for (const s of [20, 100]) expect(hatch(r, 'f-tile', s).gap).toBe(600);
+  expect(hatch(r, 'f-brick', 200).lines).toHaveLength(0);
+  // Bricks: joints of the next row lie in the middle of this one.
+  const up = hatch(r, 'f-brick', 20).lines.filter(l => Math.abs(l[0] - l[2]) < 1e-6), row = (y: number) => [...new Set(up.filter(l => Math.min(l[1], l[3]) < y && Math.max(l[1], l[3]) > y).map(l => Math.round(l[0])))].sort((a, b) => a - b);
+  expect(row(30)[2]! - row(30)[1]!).toBe(240);
+  expect((row(90)[1]! - row(30)[1]! + 240) % 240).toBe(120);
+});
+
+test('a .pat file becomes a hatch, with its unit, dashes and gaps', () => {
+  const [brick, dots, back] = readPat(';%UNITS=MM\n*BRICK, Running bond\n;%TYPE=MODEL\n0, 0,0, 0,50\n90, 0,0, 50,100, 50,-50\n*DOTS\n;%TYPE=DRAFTING\n0,0,0,1,2,0,-2\n*BACK,starts with a gap\n;%TYPE=MODEL\n0,0,0,0,-10,-3,5,-2');
+  expect(brick).toEqual({ name: 'Running bond', size: 'real', lines: [{ angle: 0, from: [0, 0], spacing: 50 }, { angle: 90, from: [0, 0], spacing: 100, shift: 50, dash: [50, 50] }] });
+  expect(dots).toMatchObject({ name: 'DOTS', size: 'paper', lines: [{ spacing: 2, shift: 1, dash: [0.06, 2] }] });
+  expect(back!.lines[0]).toMatchObject({ from: [3, 0], spacing: 10, dash: [5, 5] });
+  // No unit: an eighth of an inch.
+  expect(readPat('*ANSI31, Iron\n45, 0,0, 0,.125')[0]).toMatchObject({ size: 'paper', lines: [{ spacing: 3.175 }] });
+  expect(readPat('hello, world')).toEqual([]);
 });

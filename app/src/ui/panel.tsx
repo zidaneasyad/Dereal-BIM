@@ -15,6 +15,7 @@ const GROUPS: readonly (readonly [Group, string])[] = [['position', 'Position'],
 
 /** Words for keys and choices that would read badly as they are. Everything else is made readable by human(). */
 const WORDS: Record<string, string> = {
+  reinforced: 'Reinforced concrete', lightblock: 'Light block', fill: 'Rubble fill', endgrain: 'End grain', 'f-brick': 'Brickwork', 'f-block': 'Blockwork', 'f-subway': 'Half bond', 'f-tile': 'Tile 600', 'f-tile-small': 'Tile 200', 'f-hexagon': 'Hexagon', 'f-plank': 'Boards', 'f-herringbone': 'Herringbone', 'f-parquet': 'Parquet', 'f-paving': 'Paving', 'f-roof': 'Roof tiles', 'f-corrugated': 'Corrugated', 'f-slats': 'Slats', 'f-mesh': 'Mesh',
   refLine: 'Reference', ref: 'Reference', plane: 'Reference', soft: 'Soft insulation', rigid: 'Rigid insulation', dots: 'Sand, mortar', 'grey-25': 'Grey 25 %', 'grey-50': 'Grey 50 %', 'grey-75': 'Grey 75 %', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
   outside: 'Outside face', inside: 'Inside face', core: 'Core face',
   wrap: 'Plaster wraps', flush: 'Stops flush', bare: 'Bare core', auto: 'Automatic', apart: 'Not joined',

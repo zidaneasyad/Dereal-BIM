@@ -1,9 +1,9 @@
 /** Hatches are ordinary lines clipped to a region. Screen, SVG and PDF use this one function. */
 import type { HatchId, HatchRecord, Pt, Region } from '../contracts';
 import { flatten } from './paths';
+import { patternOf, type Family } from './patterns';
 
 export type Seg = readonly [x0: number, y0: number, x1: number, y1: number];
-type Family = HatchRecord['lines'][number];
 
 export interface Hatch {
   /** Fill the region instead of drawing lines. */
@@ -15,63 +15,21 @@ export interface Hatch {
   readonly gap: number;
 }
 
-/** Line k of a family runs through from + k * spacing sideways; dots are very short dashes. */
-const fam = (angle: number, spacing: number, side = 0, shift?: number, dash?: readonly number[]): Family => {
-  const a = angle * Math.PI / 180;
-  return { angle, spacing, from: [-Math.sin(a) * side, Math.cos(a) * side], shift, dash };
-};
-
-const builtIn: Partial<Record<HatchId, readonly Family[]>> = {
-  diagonal: [fam(45, 1.2)],
-  cross: [fam(45, 1.6), fam(135, 1.6)],
-  brick: [fam(45, 1.6), fam(45, 1.6, 0.4)],
-  steel: [fam(45, 0.8)],
-  glass: [fam(45, 6), fam(45, 6, 0.7), fam(45, 6, 1.4)],
-  // Three strokes one way, three the other, like a woven mat.
-  earth: [0.4, 1.2, 2].flatMap(s => [fam(45, 2.4, s, 2.4, [2.4, 2.4]), fam(135, 2.4, s, 2.4, [2.4, 2.4])]),
-};
 export const GREYS: Partial<Record<HatchId, string>> = { 'grey-25': '#c4c4c6', 'grey-50': '#8c8c90', 'grey-75': '#525256' };
 
-/** Always the same number for the same place, so a pattern stays still and joined shapes go on into each other. */
-const chance = (i: number, j: number, n: number) => {
-  let h = Math.imul(i, 374761393) ^ Math.imul(j, 668265263) ^ Math.imul(n + 1, 974634777);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  h = Math.imul(h ^ (h >>> 16), 2246822519);
-  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
-};
-type Marks = (i: number, j: number, line: (...p: readonly Pt[]) => void) => void;
-/** Patterns that must not look like a grid: size of a field in paper mm, and what lies in it. Coordinates count in fields. */
-const loose: Partial<Record<HatchId, readonly [size: number, marks: Marks]>> = {
-  // Broken stones among sand.
-  concrete: [1.4, (i, j, line) => {
-    const r = (n: number) => chance(i, j, n), x = i + 0.3 + r(1) * 0.4, y = j + 0.3 + r(2) * 0.4;
-    if (r(0) < 0.45) {
-      const at = (n: number): Pt => { const a = r(3) * 7 + n * 2.1 + r(n + 4) * 0.7, d = 0.24 + r(n + 7) * 0.16; return [x + d * Math.cos(a), y + d * Math.sin(a)]; };
-      line(at(0), at(1), at(2), at(0));
-    } else for (let n = 0; n < 3; n++) dot(i + r(n + 10), j + r(n + 20), line);
-  }],
-  dots: [1.2, (i, j, line) => { for (let n = 0; n < 3; n++) dot(i + chance(i, j, n), j + chance(i, j, n + 5), line); }],
-  stone: [4, (i, j, line) => pebble(i, j, 0.07, line)],
-  gravel: [1.5, (i, j, line) => pebble(i, j, 0.16, line)],
-};
-const dot = (x: number, y: number, line: (...p: readonly Pt[]) => void) => line([x, y], [x + 0.1, y]);
-/** A stone between four shifted corners that it shares with its neighbours, with its own corners cut off. */
-function pebble(i: number, j: number, gap: number, line: (...p: readonly Pt[]) => void): void {
-  const c = ([[0, 0], [1, 0], [1, 1], [0, 1]] as const).map(([x, y]): Pt => [i + x + (chance(i + x, j + y, 1) - 0.5) * 0.7, j + y + (chance(i + x, j + y, 2) - 0.5) * 0.7]);
-  const m: Pt = [c.reduce((n, p) => n + p[0], 0) / 4, c.reduce((n, p) => n + p[1], 0) / 4];
-  const out = c.flatMap((p, k) => [c[(k + 3) % 4]!, c[(k + 1) % 4]!].map((q): Pt => {
-    const x = p[0] + (q[0] - p[0]) * 0.22, y = p[1] + (q[1] - p[1]) * 0.22;
-    return [x + (m[0] - x) * gap * 2, y + (m[1] - y) * gap * 2];
-  }));
-  // Every corner cut twice more: round enough at any zoom.
-  const ring = coarse ? round(out) : round(round(out));
-  line(...ring, ring[0]!);
-}
-/** Thousands of small stones: fewer points on each. */
-let coarse = false;
-const round = (l: readonly Pt[]): Pt[] => l.flatMap((p, k) => { const q = l[(k + 1) % l.length]!; return [[p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25], [p[0] * 0.25 + q[0] * 0.75, p[1] * 0.25 + q[1] * 0.75]] as Pt[]; });
 /** The part of each line that lies in the region. */
 function inside(loops: readonly (readonly Pt[])[], path: readonly Pt[], out: Seg[]): void {
+  if (path.length < 2) return;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of path) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+  // Most marks touch no side at all: they lie wholly inside or outside.
+  if (!loops.some(l => l.some((p, k) => { const q = l[(k + 1) % l.length]!; return Math.min(p[0], q[0]) <= x1 && Math.max(p[0], q[0]) >= x0 && Math.min(p[1], q[1]) <= y1 && Math.max(p[1], q[1]) >= y0; }))) {
+    const [x, y] = path[0]!;
+    let odd = false;
+    for (const l of loops) l.forEach((p, k) => { const q = l[(k + 1) % l.length]!; if (p[1] > y !== q[1] > y && x < p[0] + (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1])) odd = !odd; });
+    if (odd) for (let i = 1; i < path.length; i++) out.push([path[i - 1]![0], path[i - 1]![1], path[i]![0], path[i]![1]]);
+    return;
+  }
   for (let i = 1; i < path.length; i++) {
     const [ax, ay] = path[i - 1]!, [bx, by] = path[i]!, dx = bx - ax, dy = by - ay, ts = [0, 1];
     let odd = false;
@@ -86,14 +44,27 @@ function inside(loops: readonly (readonly Pt[])[], path: readonly Pt[], out: Seg
     for (let k = 0; k + 1 < ts.length; k++, odd = !odd) if (odd && ts[k + 1]! > ts[k]!) { const t = ts[k]!, e = ts[k + 1]!; out.push([ax + dx * t, ay + dy * t, e === 1 ? bx : ax + dx * e, e === 1 ? by : ay + dy * e]); }
   }
 }
+/** Width of one loop of wool, as a part of the layer's thickness. */
+const WOOL = 0.6;
+/** Timber cut across: a cross from corner to corner. */
+function across(loops: readonly (readonly Pt[])[], angle: number, out: Seg[]): void {
+  const a = angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), us = loops[0]!.map(p => p[0] * c + p[1] * s), vs = loops[0]!.map(p => p[1] * c - p[0] * s);
+  const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)], at = (u: number, v: number): Pt => [u * c - v * s, u * s + v * c];
+  // A hair inside, so the ends don't lie on the corners themselves.
+  const e = 1e-4, a0 = u0 + (u1 - u0) * e, a1 = u1 - (u1 - u0) * e, b0 = v0 + (v1 - v0) * e, b1 = v1 - (v1 - v0) * e;
+  inside(loops, [at(a0, b0), at(a1, b1)], out);
+  inside(loops, [at(a0, b1), at(a1, b0)], out);
+}
 /** Layers that run along the longest side: grain, plies, insulation. */
 function along(id: HatchId, loops: readonly (readonly Pt[])[], angle: number, k: number, out: Seg[]): number {
   const a = angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), us = loops[0]!.map(p => p[0] * c + p[1] * s), vs = loops[0]!.map(p => p[1] * c - p[0] * s);
-  const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs), fill = id === 'soft' || id === 'rigid', most = (fill ? 8 : id === 'wood' ? 0.9 : 1.1) * k;
+  const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs), fill = id === 'soft' || id === 'rigid', most = (fill ? 8 : 1.3) * k;
   const rows = Math.max(1, Math.ceil((v1 - v0) / most - 1e-6)), h = (v1 - v0) / rows;
   // A very large floor gets longer steps, never an empty area.
-  const step = id === 'rigid' ? h / 1.7 : id === 'soft' ? h / 48 : Math.max(0.5 * k, (u1 - u0) * rows / 60000), n = Math.ceil((u1 - u0) / step);
-  if (!(h > 0) || rows * n > 150000) return Infinity;
+  const step = id === 'rigid' ? h / 1.7 : id === 'soft' ? h * WOOL / 48 : Math.max(0.5 * k, (u1 - u0) * rows / 60000), n = Math.ceil((u1 - u0) / step);
+  if (!(h > 0)) return Infinity;
+  // A huge area gets a coarser pattern, never an empty one.
+  if (rows * n > 100000) return along(id, loops, angle, k * 2, out);
   for (let r = 0; r < rows; r++) {
     const path: Pt[] = [], put = (u: number, v: number) => { path.push([(u0 + u) * c - (v0 + v) * s, (u0 + u) * s + (v0 + v) * c]); };
     if (id === 'plywood') { if (r) { put(0, r * h); put(u1 - u0, r * h); } }
@@ -101,12 +72,12 @@ function along(id: HatchId, loops: readonly (readonly Pt[])[], angle: number, k:
       const u = i * step;
       if (id === 'rigid') put(u, (r + 0.01 + i % 2 * 0.98) * h);
       // A rounded loop that leans over at every turn, as wool is drawn.
-      else if (id === 'soft') { const t = i / 48 * Math.PI * 2; put(u + Math.sin(2 * t) * h * 0.13, (r + 0.5 - 0.48 * Math.cos(t)) * h); }
-      else put(u, (r + 0.5 + 0.28 * Math.sin(u / (5 * k) + chance(r, 0, 1) * 1.5) + 0.12 * Math.sin(u / (1.9 * k) + r)) * h);
+      else if (id === 'soft') { const t = i / 48 * Math.PI * 2; put(u + Math.sin(2 * t) * h * WOOL * 0.17, (r + 0.5 - 0.48 * Math.cos(t)) * h); }
+      else put(u, (r + 0.5 + 0.24 * Math.sin(u / (1.6 * k))) * h);
     }
     inside(loops, path, out);
     // Every second ply is end grain.
-    if (id === 'plywood' && r % 2) for (let u = 0; u < u1 - u0; u += 0.7 * k) { path.length = 0; put(u, r * h); put(u, (r + 1) * h); inside(loops, path, out); }
+    if (id === 'plywood' && r % 2) for (let u = -h; u < u1 - u0; u += 0.9 * k) { path.length = 0; put(u, r * h); put(u + h, (r + 1) * h); inside(loops, path, out); }
   }
   return fill ? h / 3 : Math.min(h, 0.7 * k);
 }
@@ -120,36 +91,43 @@ function longest(outline: Region[number]): number {
   return angle;
 }
 
-/** scale: 50 means 1:50. record: needed for ids that start with "h-". */
-export function hatch(region: Region, id: HatchId, scale: number, record?: HatchRecord): Hatch {
+/** scale: 50 means 1:50. record: needed for ids that start with "h-". real: length of a millimetre in the building, when the region isn't in plan millimetres. */
+export function hatch(region: Region, id: HatchId, scale: number, record?: HatchRecord, real = 1): Hatch {
   const none = { solid: false, lines: [], gap: Infinity };
   if (id === 'solid') return { ...none, solid: true };
   if (GREYS[id]) return { ...none, grey: GREYS[id] };
   const loops = region.map(l => flatten(l));
-  let families = record?.lines ?? builtIn[id], k = record?.size === 'real' ? 1 : scale;
+  const own = record ? undefined : patternOf(id);
+  let families = record?.lines ?? own?.lines, k = record?.size === 'real' || own?.real ? real : scale;
   if (id === 'studs') {
     // Studs stand across the longest side of the outline, every 600 mm in the building.
-    families = [fam(longest(region[0] ?? []) + 90, 600)];
+    families = [{ angle: longest(region[0] ?? []) + 90, spacing: 600, from: [0, 0] }];
     k = 1;
   }
   // Too narrow on paper to show stones or fine lines: filled solid.
-  if ((id === 'concrete' && meanWidth(loops) < 1.8 * scale) || (id === 'steel' && meanWidth(loops) < scale)) return { ...none, solid: true };
+  if (((id === 'concrete' || id === 'reinforced') && meanWidth(loops) < 1.8 * scale) || (id === 'steel' && meanWidth(loops) < 1.5 * scale)) return { ...none, solid: true };
   const lines: Seg[] = [];
   let gap = Infinity;
-  const marks = loose[id];
-  if (marks && loops[0]?.length) {
+  const tile = own?.tile;
+  if (tile && loops[0]?.length) {
     const xs = loops[0].map(p => p[0]), ys = loops[0].map(p => p[1]), [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    // In a thin slab the stones are smaller, so it still reads as concrete.
-    let size = marks[0] * scale * (meanWidth(loops) < 4 * scale ? 0.7 : 1);
-    // A whole site at a large scale gets larger marks instead of a million small ones.
-    while ((x1 - x0) * (y1 - y0) / size / size > 12000) size *= 2;
-    coarse = (x1 - x0) * (y1 - y0) / size / size > 3000;
-    for (let i = Math.floor(x0 / size) - 1; i <= x1 / size + 1; i++) for (let j = Math.floor(y0 / size) - 1; j <= y1 / size + 1; j++)
-      marks[1](i, j, (...p) => inside(loops, p.map(q => [q[0] * size, q[1] * size]), lines));
-    return { solid: false, lines, gap: size * 0.7 };
+    // A whole site gets larger marks instead of a million small ones.
+    if (!own.real) { const each = tile.lines.reduce((n, l) => n + l.length - 1, 0); while ((x1 - x0) * (y1 - y0) / (tile.w * tile.h * k * k) * each > 70000) k *= 2; }
+    gap = Math.sqrt(tile.w * tile.h / tile.lines.length) * k * 0.6;
+    if (own.real && gap < 0.45 * scale) return none;
+    const w = tile.w * k, h = tile.h * k;
+    // Marks may reach over the side of their field, so one field more all around.
+    for (let i = Math.floor(x0 / w) - 1; i <= x1 / w + 1; i++) for (let j = Math.floor(y0 / h) - 1; j <= y1 / h + 1; j++) for (const l of tile.lines) {
+      const p = l.map((q): Pt => [q[0] * k + i * w, q[1] * k + j * h]);
+      if (p.every(q => q[0] < x0) || p.every(q => q[0] > x1) || p.every(q => q[1] < y0) || p.every(q => q[1] > y1)) continue;
+      inside(loops, p, lines);
+    }
   }
+  if (id === 'endgrain' && loops[0]?.length) { across(loops, longest(region[0]!), lines); return { solid: false, lines, gap: meanWidth(loops) / 2 }; }
   if (loops[0]?.length && ['wood', 'plywood', 'soft', 'rigid'].includes(id)) return { solid: false, gap: along(id, loops, longest(region[0]!), scale, lines), lines };
-  if (!families) return none;
+  if (!families) return tile ? { solid: false, lines, gap } : none;
+  // Joints closer than this on paper would run together into a grey area.
+  if (own?.real && Math.min(...families.map(f => f.spacing)) * k < 0.45 * scale) return none;
   for (const f of families) {
     if (!(f.spacing > 0)) continue;
     gap = Math.min(gap, f.spacing * k);

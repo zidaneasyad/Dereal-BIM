@@ -18,8 +18,9 @@
 .fld .sam{margin:0 8px 0 -3px}
 .mat{display:flex;align-items:center;gap:10px;width:calc(100% + 16px);height:32px;margin:0 -8px;padding:0 8px;border-radius:var(--r-control)}.mat:hover{background:var(--hover)}.mat .k{margin-left:auto;color:var(--ink-2)}
 .lib .swt{display:grid;grid-template-columns:repeat(8,1fr);margin:4px 0 6px}
-.hat{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:2px 0 6px}
+.hat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:2px 0 6px}
 .hat button{border-radius:var(--r-field);text-align:center;font-size:var(--text-s);line-height:var(--line-s);color:var(--ink-2);padding:4px 4px 2px}
 .hat button:hover{background:var(--hover)}.hat .on{background:var(--accent-soft);color:var(--ink)}
+.lib>.cap{padding-left:0}.pat{align-self:flex-start;margin:2px 0 8px;cursor:pointer}.hat .nm{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hat .sam{width:100%;height:28px;display:block;box-shadow:inset 0 0 0 1px var(--surface-line);background:var(--d-plaster)}.hat .sam path{stroke:var(--d-hatch)}
 .prio{display:flex;gap:8px;align-items:center}.prio .nf{flex:0 0 58px}
