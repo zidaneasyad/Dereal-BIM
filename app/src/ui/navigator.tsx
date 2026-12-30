@@ -303,13 +303,13 @@ export function Navigator() {
         viewFolder = f;
         return <div key={vw.id} class={f ? 'in' : undefined}>{head}<SavedRow r={vw} list={viewList} /></div>;
       })}
-      {naming.value === '+view' && createSaved('view', secTitle ?? (viewName.value === 'plan' ? `Denah ${stories.value.find((s) => s.id === nowStory)?.name ?? 'Lantai 1'}` : viewName.value === '3d' ? 'Perspektif 1' : 'Isometrik 1'), () => ({ state: lookNow() as unknown as Json }), 'View name')}
+      {naming.value === '+view' && createSaved('view', secTitle ?? (viewName.value === 'plan' ? `${stories.value.find((s) => s.id === nowStory)?.name ?? 'Floor 1'} plan` : viewName.value === '3d' ? 'Perspective 1' : 'Isometric 1'), () => ({ state: lookNow() as unknown as Json }), 'View name')}
     </Group>
 
     <Group id="sheets" title="Layouts" count={sheetList.length}
       addTip="New layout" onAdd={has('sheet.new') ? () => { naming.value = '+sheet'; } : undefined}>
       {sheetList.map((s) => <SavedRow key={s.id} r={s} list={sheetList} />)}
-      {naming.value === '+sheet' && createSaved('sheet', 'Denah', () => ({}), 'Layout name')}
+      {naming.value === '+sheet' && createSaved('sheet', 'Plan', () => ({}), 'Layout name')}
       <div class="in">
         <Group id="masters" title="Masters" count={masters.value.length} addTip="New master"
           onAdd={() => masterUi.call((mu) => { const nid = mu.duplicateMaster(BUILTIN_MASTER_ID); if (nid) openMaster(nid); })}>

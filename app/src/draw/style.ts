@@ -59,9 +59,9 @@ export const fillPass = (f: { fill: 'cut' | 'surface' | 'white'; colour?: string
 export const penOrder: readonly PenRole[] = ['below', 'hatch', 'skin', 'edge', 'above', 'cut', 'reference', 'placeholder', 'problem'];
 
 const BUILTIN_NAMES: Record<string, string> = {
-  'st-ded': 'DED hitam-putih',
-  'st-presentasi': 'Presentasi',
-  'st-sketsa': 'Sketsa',
+  'st-ded': 'Working drawing',
+  'st-presentasi': 'Presentation',
+  'st-sketsa': 'Sketch',
 };
 
 const isLookRecord = (r: unknown): r is DataRecord =>

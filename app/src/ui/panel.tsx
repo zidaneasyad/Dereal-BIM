@@ -21,7 +21,7 @@ const WORDS: Record<string, string> = {
   wrap: 'Plaster wraps', flush: 'Stops flush', bare: 'Bare core', auto: 'Automatic', apart: 'Not joined',
   toTop: 'To the top of the wall', roomEdge: 'Up to', followWalls: 'Follows walls', followStory: 'Follows storey', side: 'Opens to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', mark: 'Type mark', across: 'Spacing across', up: 'Spacing up', ledge: 'Sill outside', nearer: 'Nearer wall',
   showName: 'Plan: Name', showNumber: 'Plan: Number', showFloor: 'Plan: Floor level', showCeiling: 'Plan: Ceiling level', showClear: 'Plan: Clear height', showArea: 'Plan: Area', showPerimeter: 'Plan: Perimeter', showFinish: 'Plan: Finish',
-  ceilingFmt: 'Ceiling style', plafon: 'Plafon +2.80', ch: 'CH 2800', floorLevel: 'Floor override', ceilingLevel: 'Ceiling override',
+  ceilingFmt: 'Ceiling style', plafon: 'Ceiling +2.80', ch: 'CH 2800', floorLevel: 'Floor override', ceilingLevel: 'Ceiling override',
   secName: 'Section: Name', secFloor: 'Section: Floor level', secCeiling: 'Section: Ceiling level', secClear: 'Section: Clear height', roomLabels: 'Room labels',
 };
 const word = (t: string) => WORDS[t] ?? human(t);

@@ -109,7 +109,7 @@ test('T34b-1b: fit3d frames a real 8x6x3.5 m room model cleanly with ~5 mm margi
     { cmd: 'wall.draw', args: { path: [[8000, 6000], [0, 6000]], set: { height: 3500 } } },
     { cmd: 'wall.draw', args: { path: [[0, 6000], [0, 0]], set: { height: 3500 } } },
   ).ok).toBe(true);
-  expect(run({ cmd: 'view.save', args: { name: 'Perspektif 1', state: { view: '3d', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [4000, 3000], mmPerPixel: 20, orbit: { around: 238, up: 32 } } } }).ok).toBe(true);
+  expect(run({ cmd: 'view.save', args: { name: 'Perspective 1', state: { view: '3d', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [4000, 3000], mmPerPixel: 20, orbit: { around: 238, up: 32 } } } }).ok).toBe(true);
   const v3d = [...store.project.records.values()].find((r): r is ViewRecord => r.k === 'view' && !('shape' in r) && r.view === '3d')!;
   const fitted = fit3d(app, v3d, 170, 110);
 
@@ -135,10 +135,10 @@ test('T34b-3: adding perspective keeps plan and section at 1:50 on A3 when possi
   ).ok).toBe(true);
   const secId = [...a.store.project.records.values()].find((r) => 'shape' in r && r.k === 'section')!.id;
   expect(a.run(
-    { cmd: 'view.save', args: { name: 'Denah Lantai 1', state: { view: 'plan', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [4000, 3000], mmPerPixel: 10 } } },
-    { cmd: 'view.save', args: { name: 'Potongan A-A', state: { view: 'section', story: 's1', section: secId, combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [4000, 1500], mmPerPixel: 10 } } },
-    { cmd: 'view.save', args: { name: 'Perspektif 1', state: { view: '3d', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [4000, 3000], mmPerPixel: 15, orbit: { around: 238, up: 32 } } } },
-    { cmd: 'sheet.new', args: { paper: 'A3', number: 'A-101', name: 'Denah' } },
+    { cmd: 'view.save', args: { name: 'Floor 1 plan', state: { view: 'plan', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [4000, 3000], mmPerPixel: 10 } } },
+    { cmd: 'view.save', args: { name: 'Section A-A', state: { view: 'section', story: 's1', section: secId, combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [4000, 1500], mmPerPixel: 10 } } },
+    { cmd: 'view.save', args: { name: 'Perspective 1', state: { view: '3d', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [4000, 3000], mmPerPixel: 15, orbit: { around: 238, up: 32 } } } },
+    { cmd: 'sheet.new', args: { paper: 'A3', number: 'A-101', name: 'Plan' } },
   ).ok).toBe(true);
   const viewsA = [...a.store.project.records.values()].filter((r): r is ViewRecord => r.k === 'view' && !('shape' in r));
   const vPlan = viewsA.find((v) => v.view === 'plan')!;
@@ -193,10 +193,10 @@ test('T34b-3: adding perspective keeps plan and section at 1:50 on A3 when possi
   ).ok).toBe(true);
   const secIdB = [...b.store.project.records.values()].find((r) => 'shape' in r && r.k === 'section')!.id;
   expect(b.run(
-    { cmd: 'view.save', args: { name: 'Denah Lantai 1', state: { view: 'plan', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [7000, 5500], mmPerPixel: 10 } } },
-    { cmd: 'view.save', args: { name: 'Potongan A-A', state: { view: 'section', story: 's1', section: secIdB, combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [7000, 1500], mmPerPixel: 10 } } },
-    { cmd: 'view.save', args: { name: 'Perspektif 1', state: { view: '3d', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [7000, 5500], mmPerPixel: 15, orbit: { around: 238, up: 32 } } } },
-    { cmd: 'sheet.new', args: { paper: 'A3', number: 'A-101', name: 'Denah' } },
+    { cmd: 'view.save', args: { name: 'Floor 1 plan', state: { view: 'plan', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [7000, 5500], mmPerPixel: 10 } } },
+    { cmd: 'view.save', args: { name: 'Section A-A', state: { view: 'section', story: 's1', section: secIdB, combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [7000, 1500], mmPerPixel: 10 } } },
+    { cmd: 'view.save', args: { name: 'Perspective 1', state: { view: '3d', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [7000, 5500], mmPerPixel: 15, orbit: { around: 238, up: 32 } } } },
+    { cmd: 'sheet.new', args: { paper: 'A3', number: 'A-101', name: 'Plan' } },
   ).ok).toBe(true);
   const viewsB = [...b.store.project.records.values()].filter((r): r is ViewRecord => r.k === 'view' && !('shape' in r));
   const vPlanB = viewsB.find((v) => v.view === 'plan')!;

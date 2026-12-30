@@ -33,7 +33,7 @@ const command = (name: string, marker: string) => model(name, 'path:points towar
   if (bad) return bad;
   if (!from || !to || a.path.length > 2) return no('bad-argument', 'This line has two points.');
   if (gap(from, to) < 1) return no('zero-size', 'The two ends of the line are the same point.');
-  if (!tx.get(LAYER)) tx.put({ k: 'layer', id: LAYER, name: 'Potongan dan tampak' });
+  if (!tx.get(LAYER)) tx.put({ k: 'layer', id: LAYER, name: 'Sections and elevations' });
   const layer = look.store.get(a.layer ?? LAYER) as LayerRecord | undefined;
   if (layer?.hidden || layer?.locked) return no('locked', `The layer ${layer.name} is hidden or locked.`);
   const look1 = a.toward ? (band.st({ a: from, b: to, turn: 0 }, a.toward as Pt)[1] >= 0 ? 'left' : 'right') : given.looks ?? 'left';
@@ -58,7 +58,7 @@ const spec: ModuleSpec = {
     const p = lineOf(el), name = String(el.set.name);
     return {
       box: growBox(boxOf([p]), R * 250), z: [0, 0],
-      offers: { looks: { line: el.set.looks === 'right' ? band.reverse(p) : p, depth: el.set.depth as number, cropped: el.set.width === 'line', title: el.set.marker === 'elevation' ? `Tampak ${name}` : `Potongan ${name}-${name}` } },
+      offers: { looks: { line: el.set.looks === 'right' ? band.reverse(p) : p, depth: el.set.depth as number, cropped: el.set.width === 'line', title: el.set.marker === 'elevation' ? (name.length > 2 ? `${name} elevation` : `Elevation ${name}`) : `Section ${name}-${name}` } },
     };
   },
   build(el, placed) {
@@ -92,7 +92,7 @@ const spec: ModuleSpec = {
     model('elevation.four', 'layer?:layer story?:story set?:settings', (tx, a, look) => {
       const given = (a.set ?? {}) as Record<string, string>, bad = checkSet(spec, given);
       if (bad) return bad;
-      if (!tx.get(LAYER)) tx.put({ k: 'layer', id: LAYER, name: 'Potongan dan tampak' });
+      if (!tx.get(LAYER)) tx.put({ k: 'layer', id: LAYER, name: 'Sections and elevations' });
       const layer = look.store.get(a.layer ?? LAYER) as LayerRecord | undefined;
       if (layer?.hidden || layer?.locked) return no('locked', `The layer ${layer.name} is hidden or locked.`);
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -109,10 +109,10 @@ const spec: ModuleSpec = {
       ensureDefaults(tx, spec);
       const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id, OFF = 3000;
       const sides: readonly (readonly [string, readonly [Pt, Pt]])[] = [
-        ['Depan', [[x0, y0 - OFF], [x1, y0 - OFF]]],
-        ['Samping Kanan', [[x1 + OFF, y0], [x1 + OFF, y1]]],
-        ['Belakang', [[x1, y1 + OFF], [x0, y1 + OFF]]],
-        ['Samping Kiri', [[x0 - OFF, y1], [x0 - OFF, y0]]],
+        ['Front', [[x0, y0 - OFF], [x1, y0 - OFF]]],
+        ['Right side', [[x1 + OFF, y0], [x1 + OFF, y1]]],
+        ['Back', [[x1, y1 + OFF], [x0, y1 + OFF]]],
+        ['Left side', [[x0 - OFF, y1], [x0 - OFF, y0]]],
       ];
       for (const [label, pts] of sides) {
         tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'path', pts }, set: { ...given, marker: 'elevation', looks: 'left', name: pick(label) } });

@@ -5,7 +5,7 @@ import { localOf } from '../../core/edit/holes';
 
 const KIND = 'opening';
 const settings: readonly SettingDef[] = [...sizeSettings(1000, 2100, 0), { key: 'toTop', type: 'yes-no', initial: false, group: 'shape' }];
-const base = { kind: KIND, name: 'Opening', idPrefix: 'o', labelPrefix: 'L', defaultLayer: 'l-lubang', settings };
+const base = { kind: KIND, name: 'Opening', idPrefix: 'o', labelPrefix: 'O', defaultLayer: 'l-lubang', settings };
 const spec: ModuleSpec = {
   ...base, version: 1, api: 1, base: 'hole', shapeRule: {}, offers: [], typeMark: typeMark(KIND, settings, base.labelPrefix),
   place: (el, ask) => placeIn(el, spotIn(el, ask)),

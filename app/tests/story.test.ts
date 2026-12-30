@@ -42,15 +42,15 @@ describe('old files and story.edit', () => {
   test('an old 1-storey project file opens unchanged and saves back cleanly', () => {
     const oldText = [
       '{"denah":1,"name":"Rumah lama","next":3,"modules":{"wall":1}}',
-      '{"k":"story","id":"s1","name":"Lantai 1","level":0,"height":3500}',
-      '{"k":"layer","id":"l-dinding","name":"Dinding"}',
-      '{"k":"material","id":"m-ringan","name":"Bata ringan","priority":480,"hatch":"diagonal","colour":"#d9dde2"}',
-      '{"k":"composite","id":"c-ringan-100","name":"Bata ringan 100","for":["wall"],"skins":[["m-ringan",100,"core"]]}',
+      '{"k":"story","id":"s1","name":"Floor 1","level":0,"height":3500}',
+      '{"k":"layer","id":"l-dinding","name":"Walls"}',
+      '{"k":"material","id":"m-ringan","name":"Light block","priority":480,"hatch":"diagonal","colour":"#d9dde2"}',
+      '{"k":"composite","id":"c-ringan-100","name":"Light block 100","for":["wall"],"skins":[["m-ringan",100,"core"]]}',
       '{"k":"wall","id":"w1","story":"s1","label":"W-001","path":[[0,0],[4000,0]]}',
     ].join('\n');
     const { store, derive, stories, host } = open(oldText);
     expect(stories()).toHaveLength(1);
-    expect(stories()[0]).toEqual({ k: 'story', id: 's1', name: 'Lantai 1', level: 0, height: 3500 });
+    expect(stories()[0]).toEqual({ k: 'story', id: 's1', name: 'Floor 1', level: 0, height: 3500 });
     expect(cutOfStory(stories()[0]!)).toEqual({ z: 1100, mode: 'cut' });
     expect(derive.of('w1')!.placed.z).toEqual([0, 3500]);
     const saved = format.write(store.project);
@@ -63,28 +63,28 @@ describe('old files and story.edit', () => {
     const { run, tryRun, store, stories, storyBy } = open();
     expect(tryRun('story.edit', { do: 'delete', story: 's1' }).ok).toBe(false);
 
-    run('story.edit', { do: 'addAbove', name: 'Lantai 2', height: 3500 });
-    expect(storyBy('Lantai 2').level).toBe(3500);
+    run('story.edit', { do: 'addAbove', name: 'Floor 2', height: 3500 });
+    expect(storyBy('Floor 2').level).toBe(3500);
 
     // Adding below the lowest storey defaults to Pondasi and keeps Lantai 1 at ±0.00.
     run('story.edit', { do: 'addBelow' });
     const pondasi = stories()[0]!;
     expect(pondasi.type).toBe('foundation');
     expect(pondasi.level).toBe(-1200);
-    expect(storyBy('Lantai 1').level).toBe(0);
-    expect(storyBy('Lantai 2').level).toBe(3500);
+    expect(storyBy('Floor 1').level).toBe(0);
+    expect(storyBy('Floor 2').level).toBe(3500);
 
     // Inserting below Lantai 2 places a storey at 3500 and shifts Lantai 2 up.
-    run('story.edit', { do: 'addBelow', story: storyBy('Lantai 2').id, name: 'Mezzanine', type: 'mezzanine', height: 2600 });
+    run('story.edit', { do: 'addBelow', story: storyBy('Floor 2').id, name: 'Mezzanine', type: 'mezzanine', height: 2600 });
     expect(storyBy('Mezzanine').level).toBe(3500);
-    expect(storyBy('Lantai 2').level).toBe(6100);
+    expect(storyBy('Floor 2').level).toBe(6100);
 
     // Rename & height shift propagate upward.
-    run('story.edit', { do: 'rename', story: 's1', name: 'Lantai Dasar' });
-    expect(storyBy('Lantai Dasar').level).toBe(0);
+    run('story.edit', { do: 'rename', story: 's1', name: 'Floor Dasar' });
+    expect(storyBy('Floor Dasar').level).toBe(0);
     run('story.edit', { do: 'edit', story: 's1', height: 3800 });
     expect(storyBy('Mezzanine').level).toBe(3800);
-    expect(storyBy('Lantai 2').level).toBe(6400);
+    expect(storyBy('Floor 2').level).toBe(6400);
 
     // Deleting a storey with elements refuses with count, force removes all, undo restores.
     run('wall.draw', { path: [[0, 0], [3000, 0]], story: storyBy('Mezzanine').id });
@@ -95,19 +95,19 @@ describe('old files and story.edit', () => {
     const mezId = storyBy('Mezzanine').id;
     run('story.edit', { do: 'delete', story: mezId, force: true });
     expect(store.get(mezId)).toBeUndefined();
-    expect(storyBy('Lantai 2').level).toBe(3800);
+    expect(storyBy('Floor 2').level).toBe(3800);
 
     store.undo();
     expect(store.get(mezId)).toBeTruthy();
-    expect(storyBy('Lantai 2').level).toBe(6400);
+    expect(storyBy('Floor 2').level).toBe(6400);
     expect([...store.project.records.values()].some(r => 'shape' in r && r.story === mezId)).toBe(true);
   });
 
   test('changing storey type preserves custom cut, trace, and combo', () => {
     const { run, store, storyBy } = open();
-    run('story.edit', { do: 'addAbove', name: 'Lantai 2' });
-    run('story.edit', { do: 'addAbove', name: 'Atap', type: 'roof' });
-    const s2 = storyBy('Lantai 2');
+    run('story.edit', { do: 'addAbove', name: 'Floor 2' });
+    run('story.edit', { do: 'addAbove', name: 'Roof', type: 'roof' });
+    const s2 = storyBy('Floor 2');
     run('story.edit', { do: 'edit', story: s2.id, cut: 1450, trace: 'off', combo: 'b-presentasi' });
 
     run('story.edit', { do: 'edit', story: s2.id, type: 'roof' });
@@ -129,8 +129,8 @@ describe('old files and story.edit', () => {
 describe('linked heights, copy/move, cross-storey abilities, and all modules on L2', () => {
   test('copy room with door, group, and stair up in one undo step; height change updates linked elements only', () => {
     const { run, tryRun, store, derive, storyBy } = open();
-    run('story.edit', { do: 'addAbove', name: 'Lantai 2', height: 3500 });
-    const s2 = storyBy('Lantai 2').id;
+    run('story.edit', { do: 'addAbove', name: 'Floor 2', height: 3500 });
+    const s2 = storyBy('Floor 2').id;
 
     // 6000 x 4000 room on L1
     const w1 = run('wall.draw', { path: [[0, 0], [6000, 0]], story: 's1' }).created[0]!.id;
@@ -177,7 +177,7 @@ describe('linked heights, copy/move, cross-storey abilities, and all modules on 
     // Change Lantai 1 height from 3500 to 3800: L2 moves to +3.80, linked elements grow by 300, fixed stays 2200.
     const stairRisersBefore = derive.of(stair)!.built.quantities.find(q => q.key === 'risers')!.value;
     run('story.edit', { do: 'edit', story: 's1', height: 3800 });
-    expect(storyBy('Lantai 2').level).toBe(3800);
+    expect(storyBy('Floor 2').level).toBe(3800);
     expect(derive.of(w1)!.placed.z).toEqual([0, 3800]);
     expect(derive.of(col)!.placed.z).toEqual([0, 3700]);
     expect(derive.of(wFixed)!.placed.z).toEqual([0, 2200]);
@@ -187,10 +187,10 @@ describe('linked heights, copy/move, cross-storey abilities, and all modules on 
     expect((l2Walls[0]!.shape as PathShape).pts).toEqual((store.element(w1)!.shape as PathShape).pts);
   });
 
-  test('roof on Atap trims wall below (underside) and renders as roof plan without a cut', () => {
+  test('roof on Roof trims wall below (underside) and renders as roof plan without a cut', () => {
     const { run, derive, storyBy } = open();
-    run('story.edit', { do: 'addAbove', name: 'Atap', type: 'roof' });
-    const top = storyBy('Atap').id;
+    run('story.edit', { do: 'addAbove', name: 'Roof', type: 'roof' });
+    const top = storyBy('Roof').id;
     const w = run('wall.draw', { path: [[0, 0], [6000, 0]], story: 's1', set: { height: 5500, underRoof: true } }).created[0]!.id;
     const r = run('roof.draw', { path: [[-500, -2000], [6500, -2000], [6500, 2000], [-500, 2000]], story: top, set: { form: 'gable', pitch: 30 } }).created[0]!.id;
 
@@ -210,8 +210,8 @@ describe('linked heights, copy/move, cross-storey abilities, and all modules on 
 
   test('all elements sit at upper storey level and planOn shows tall walls and edges above', () => {
     const { run, derive, storyBy } = open();
-    run('story.edit', { do: 'addAbove', name: 'Lantai 2', height: 3500 });
-    const s2 = storyBy('Lantai 2').id;
+    run('story.edit', { do: 'addAbove', name: 'Floor 2', height: 3500 });
+    const s2 = storyBy('Floor 2').id;
     const bm = run('beam.draw', { path: [[0, 0], [4000, 0]], story: s2 }).created[0]!.id;
     const sl = run('slab.draw', { path: [[0, 0], [4000, 0], [4000, 3000], [0, 3000]], story: s2 }).created[0]!.id;
     const rl = run('railing.draw', { path: [[0, 0], [3000, 0]], story: s2 }).created[0]!.id;
@@ -230,8 +230,8 @@ describe('linked heights, copy/move, cross-storey abilities, and all modules on 
 describe('trace snap-without-select, views, layout, PDF, section, and performance', () => {
   test('trace storey can be snapped to but never selected by hit or box', () => {
     const { run, look, storyBy } = open();
-    run('story.edit', { do: 'addAbove', name: 'Lantai 2', height: 3500 });
-    const s2 = storyBy('Lantai 2').id;
+    run('story.edit', { do: 'addAbove', name: 'Floor 2', height: 3500 });
+    const s2 = storyBy('Floor 2').id;
     const w2 = run('wall.draw', { path: [[0, 0], [4000, 0]], story: s2 }).created[0]!.id;
 
     const l1Look = look({ story: 's1', traceStory: s2 });
@@ -248,14 +248,14 @@ describe('trace snap-without-select, views, layout, PDF, section, and performanc
 
   test('saved views, sections, layouts, and PDF preserve each storey', async () => {
     const { run, store, derive, host, storyBy } = open();
-    run('story.edit', { do: 'addAbove', name: 'Lantai 2', height: 3500 });
-    const s2 = storyBy('Lantai 2').id;
+    run('story.edit', { do: 'addAbove', name: 'Floor 2', height: 3500 });
+    const s2 = storyBy('Floor 2').id;
     run('wall.draw', { path: [[0, 0], [5000, 0]], story: 's1' });
     run('wall.draw', { path: [[0, 0], [5000, 0]], story: s2 });
     const sec = run('section.draw', { path: [[-1000, 2000], [6000, 2000]], toward: [2500, 0], story: 's1' }).created[0]!.id;
 
     const pic = pictureOf(store, derive, host, sec)!;
-    expect(pic.items.some(i => i.t === 'text' && i.text === 'Lantai 2')).toBe(true);
+    expect(pic.items.some(i => i.t === 'text' && i.text === 'Floor 2')).toBe(true);
 
     run('view.save', { name: 'Plan L1', state: { view: 'plan', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [2500, 0], mmPerPixel: 15 } });
     run('view.save', { name: 'Plan L2', state: { view: 'plan', story: s2, combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [2500, 0], mmPerPixel: 15 } });
@@ -274,8 +274,8 @@ describe('trace snap-without-select, views, layout, PDF, section, and performanc
 
   test('300 walls on each of 3 storeys: single edit stays under 16 ms', { timeout: 15000 }, () => {
     const { run, derive, store } = open();
-    run('story.edit', { do: 'addAbove', name: 'Lantai 2', height: 3500 });
-    run('story.edit', { do: 'addAbove', name: 'Lantai 3', height: 3500 });
+    run('story.edit', { do: 'addAbove', name: 'Floor 2', height: 3500 });
+    run('story.edit', { do: 'addAbove', name: 'Floor 3', height: 3500 });
     const ids = sortedStories(store).map(s => s.id);
     const sampleIds: Id[] = [];
     for (const sid of ids) {

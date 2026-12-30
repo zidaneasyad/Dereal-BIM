@@ -674,7 +674,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       const m = mId && mId !== BUILTIN_ID ? look.store.get(mId) as MasterRecord | undefined : undefined;
       const paper = a.paper ?? (m?.paper && m.paper !== 'custom' ? m.paper : last?.paper ?? 'A3');
       const portrait = a.portrait ?? (m ? m.portrait : last?.portrait);
-      put(tx, { k: 'sheet', id: tx.newId('p'), number: a.number || nextMasterNumber(list, m ?? null), name: a.name || 'Denah', order: nextOrder(list), paper, ...(portrait && { portrait: true }), ...(mId && mId !== BUILTIN_ID && { master: mId }), placed: [] });
+      put(tx, { k: 'sheet', id: tx.newId('p'), number: a.number || nextMasterNumber(list, m ?? null), name: a.name || 'Plan', order: nextOrder(list), paper, ...(portrait && { portrait: true }), ...(mId && mId !== BUILTIN_ID && { master: mId }), placed: [] });
     }),
     model('sheet.rename', 'sheet:text name?:text number?:text paper?:choice=A4|A3|A2|A1|A0 portrait?:yes-no', onSheet((tx, s, a, look) => {
       if (a.number && all<SheetRecord>(look, 'sheet').some(x => x.id !== s.id && x.number === a.number)) return no('bad-argument', `There already is a sheet ${a.number}. Choose another number.`);

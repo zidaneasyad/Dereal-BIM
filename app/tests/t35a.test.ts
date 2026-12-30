@@ -52,9 +52,9 @@ const byKey = (ops: readonly Op[]) => ({
 test('old project without master renders and prints identically across A4 portrait, A3, and A1', async () => {
   const project = emptyProject('Rumah Tinggal Sangat Panjang Sekali Untuk Uji Pemendekan Judul');
   const sheets: SheetRecord[] = [
-    { k: 'sheet', id: 'p1', number: 'A-101', name: 'Denah Lantai Dasar & Lantai Satu Lengkap', order: 0, paper: 'A4', portrait: true, placed: [], title: { client: 'PT Contoh Arsitektur Nusantara', drawnBy: 'Zidane', date: '29 Desember 2026' } },
-    { k: 'sheet', id: 'p2', number: 'A-102', name: 'Potongan A-A', order: 1, paper: 'A3', placed: [], title: { date: '29 Desember 2026' } },
-    { k: 'sheet', id: 'p3', number: 'A-103', name: 'Tampak Depan', order: 2, paper: 'A1', placed: [], title: { date: '29 Desember 2026' } },
+    { k: 'sheet', id: 'p1', number: 'A-101', name: 'Plan Floor Dasar & Floor Satu Lengkap', order: 0, paper: 'A4', portrait: true, placed: [], title: { client: 'PT Contoh Arsitektur Nusantara', drawnBy: 'Zidane', date: '29 Desember 2026' } },
+    { k: 'sheet', id: 'p2', number: 'A-102', name: 'Section A-A', order: 1, paper: 'A3', placed: [], title: { date: '29 Desember 2026' } },
+    { k: 'sheet', id: 'p3', number: 'A-103', name: 'Front elevation', order: 2, paper: 'A1', placed: [], title: { date: '29 Desember 2026' } },
   ];
   for (const s of sheets) {
     const [W, H] = paperSize(s);
@@ -120,7 +120,7 @@ test('right-edge custom master on A3 scales to A1 keeping column width and text 
   recs.set(label.id, label);
   const p = { ...project, records: recs };
 
-  const a1Sheet: SheetRecord = { k: 'sheet', id: 'p1', number: 'A-101', name: 'Denah', order: 0, paper: 'A1', master: 'm1', placed: [] };
+  const a1Sheet: SheetRecord = { k: 'sheet', id: 'p1', number: 'A-101', name: 'Plan', order: 0, paper: 'A1', master: 'm1', placed: [] };
   const ops = masterOps(p, m, a1Sheet, '1:100');
   const stroke = ops.find((o): o is Extract<Op, { t: 'stroke' }> => o.t === 'stroke')!;
   const txt = ops.find((o): o is Extract<Op, { t: 'text' }> => o.t === 'text')!;

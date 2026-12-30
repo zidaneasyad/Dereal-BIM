@@ -40,7 +40,7 @@ function zOf(el: ResolvedElement, ask: Ask): ZRange {
 }
 
 const spec: ModuleSpec = {
-  kind: KIND, name: 'Column', version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'k', labelPrefix: 'K', defaultLayer: 'l-kolom',
+  kind: KIND, name: 'Column', version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'k', labelPrefix: 'C', defaultLayer: 'l-kolom',
   offers: ['axis', 'section', 'footprint', 'faces', 'volume'],
   settings: [
     { key: 'anchor', type: 'choice', choices: ANCHORS, initial: 'centre', group: 'position' },

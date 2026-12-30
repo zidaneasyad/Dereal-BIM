@@ -48,7 +48,7 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 - Every element can be drawn, moved, copied, rotated, mirrored, stretched and changed in every setting, alone and together with others. An element that can't be modified isn't finished.
 - The preview is the real command on a draft, so what I see is what I get. One action is one undo step. `Esc` goes back exactly one step.
 - Everything follows: when a wall moves, what belongs to it moves too. Nothing silently disappears. What can't work is shown with one plain sentence that says what is wrong and what would work.
-- Names of construction things are Indonesian (Lantai 1, Bata ringan 100); the interface is English with Archicad terms.
+- Everything is English with Archicad terms, also names of storeys, layers and materials (Floor 1, Light block 100). Indonesian only for what exists only in Indonesia, such as a local plant.
 - The app starts empty. No sample project, tips, welcome screen or help.
 
 ## Structure

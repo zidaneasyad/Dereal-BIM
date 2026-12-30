@@ -45,9 +45,9 @@ test('pages, cross-reference table, true scale and streams', async () => {
 });
 
 test('file names and grey values', () => {
-  const sheet = { k: 'sheet', id: 'p1', number: 'A-101', name: 'Denah: lt/1', order: 0, paper: 'A3', placed: [] } as const;
+  const sheet = { k: 'sheet', id: 'p1', number: 'A-101', name: 'Plan: lt/1', order: 0, paper: 'A3', placed: [] } as const;
   const now = new Date(2026, 11, 28), project = emptyProject('Rumah');
-  expect(fileName('{project} {number} {name} {date}', project, sheet, now)).toBe('Rumah A-101 Denah- lt-1 2026-12-28.pdf');
+  expect(fileName('{project} {number} {name} {date}', project, sheet, now)).toBe('Rumah A-101 Plan- lt-1 2026-12-28.pdf');
   expect(fileName('{project} {number} {date}', project, null, now)).toBe('Rumah 2026-12-28.pdf');
   expect(fileName('{number}.pdf', project, null, now)).toBe('Layouts.pdf');
   expect(greyOps([{ t: 'clip', cmds: [], ops: [{ t: 'fill', cmds: [], colour: '#ff0000' }, { t: 'fill', cmds: [], colour: '#ffffff' }] }]))

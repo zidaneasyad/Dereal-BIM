@@ -19,7 +19,7 @@ function panes(f: Frame, n: number): { readonly from: number; readonly to: numbe
   return Array.from({ length: n }, (_, i) => { const from = f.w + i * (each + f.w); return { from, to: from + each }; });
 }
 
-const base = { kind: KIND, name: 'Window', idPrefix: 'o', labelPrefix: 'J', defaultLayer: 'l-pintu', settings };
+const base = { kind: KIND, name: 'Window', idPrefix: 'o', labelPrefix: 'W', defaultLayer: 'l-pintu', settings };
 const spec: ModuleSpec = {
   ...base, version: 1, api: 1, base: 'hole', shapeRule: {}, offers: ['volume'], typeMark: typeMark(KIND, settings, base.labelPrefix),
   place(el, ask) {

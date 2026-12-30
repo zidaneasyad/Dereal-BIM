@@ -4,14 +4,14 @@ import type { Mm, Piece, PlanItem, Pt } from '../contracts';
 export const formatElev = (mm: Mm): string =>
   Math.abs(mm) < 0.5 ? '±0.00' : `${mm > 0 ? '+' : '-'}${(Math.abs(mm) / 1000).toFixed(2)}`;
 
-/** Ceiling label text: "Plafon +2.80" or "CH 2800" (range when sloped). */
+/** Ceiling label text: "Ceiling +2.80" or "CH 2800" (range when sloped). */
 export function formatCeiling(ceil: readonly [Mm, Mm], floor: Mm, fmt: 'plafon' | 'ch'): string {
   const sloped = ceil[1] - ceil[0] >= 1;
   if (fmt === 'ch') {
     const a = Math.round(ceil[0] - floor), b = Math.round(ceil[1] - floor);
     return sloped ? `CH ${a}–${b}` : `CH ${a}`;
   }
-  return sloped ? `Plafon ${formatElev(ceil[0])}–${formatElev(ceil[1])}` : `Plafon ${formatElev(ceil[0])}`;
+  return sloped ? `Ceiling ${formatElev(ceil[0])}–${formatElev(ceil[1])}` : `Ceiling ${formatElev(ceil[0])}`;
 }
 
 const seg = (a: Pt, b: Pt): Piece => ({ a, b, turn: 0 });

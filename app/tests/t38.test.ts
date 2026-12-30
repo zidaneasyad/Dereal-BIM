@@ -195,12 +195,12 @@ test('T38 B: room with door/window/stair/roof, PDF has zero images, cache key ig
   const combo = [...store.project.records.values()].find(r => r.k === 'combo')!.id;
   const isoView = run('view.save', { name: 'Iso Luar', state: { view: 'iso', story: 's1', combo, style: 'st-ded', scale: 100, centre: [2000, 1750], centreZ: 1500, mmPerPixel: 10, orbit: { around: 225, up: 35.264 } } });
   const cutView = run('view.save', { name: 'Iso Cut', state: { view: 'iso', story: 's1', combo, style: 'st-ded', scale: 100, centre: [2000, 1750], centreZ: 600, mmPerPixel: 10, orbit: { around: 225, up: 35.264 }, cut3d: { kind: 'z', z: 1200 } } });
-  const p3dView = run('view.save', { name: 'Perspektif', state: { view: '3d', story: 's1', combo, style: 'st-ded', scale: 100, centre: [2000, 1750], centreZ: 1500, mmPerPixel: 10, orbit: { around: 225, up: 8 }, look3d: 'shaded', pattern3d: true } });
+  const p3dView = run('view.save', { name: 'Perspective', state: { view: '3d', story: 's1', combo, style: 'st-ded', scale: 100, centre: [2000, 1750], centreZ: 1500, mmPerPixel: 10, orbit: { around: 225, up: 8 }, look3d: 'shaded', pattern3d: true } });
   // Find created view IDs from store since view.save uses tx.put
   const views = [...store.project.records.values()].filter(r => r.k === 'view') as any[];
   const vIso = views.find(v => v.name === 'Iso Luar')!;
   const vCut = views.find(v => v.name === 'Iso Cut')!;
-  const v3d = views.find(v => v.name === 'Perspektif')!;
+  const v3d = views.find(v => v.name === 'Perspective')!;
   void isoView; void cutView; void p3dView;
 
   run('sheet.new', { name: '3D Sheet', paper: 'A3' });

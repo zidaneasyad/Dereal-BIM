@@ -42,6 +42,8 @@ export const VIEW = { plan: '2D', '3d': '3D', iso: 'Iso', section: 'Section' } a
 // ───────────── layers
 
 const namingCombo = signal(false);
+/** The layer whose name is being typed, or '+' for a new one. */
+const namingLayer = signal<Id | '+' | null>(null);
 
 export function LayerList() {
   const { is, changed } = combo.value;
@@ -52,10 +54,13 @@ export function LayerList() {
     {namingCombo.value ? <NameLine start={is?.name ?? ''} label="Name of the combination" done={(name) => { namingCombo.value = false; if (name) put('save', name); }} />
       : <Option name="Save as new combination" run={() => { namingCombo.value = true; }} />}
     <div class="hr" />
-    {layers.value.map((l) => <div key={l.id} class={l.hidden ? 'lay off g2' : 'lay g2'}>
-      <span class="nm">{l.name}</span>
+    {[...layers.value].sort((a, b) => a.name.localeCompare(b.name)).map((l) => <div key={l.id} class={l.hidden ? 'lay off g2' : 'lay g2'}>
+      {namingLayer.value === l.id ? <NameLine start={l.name} label="Name of the layer" done={(name) => { namingLayer.value = null; if (name && name !== l.name) run(call('layer.set', { layer: l.id, name })); }} />
+        : <button class="nm" data-tip="Rename" aria-label={`Rename ${l.name}`} onClick={() => { namingLayer.value = l.id; }}>{l.name}</button>}
       <button class="btn g2" aria-label={`Show ${l.name}`} aria-pressed={!l.hidden} onClick={() => run(call('layer.set', { layer: l.id, hidden: !l.hidden }))}><Icon name={l.hidden ? 'eyeoff' : 'eye'} small /></button>
       <button class={l.locked ? 'btn g2' : 'btn g2 u'} aria-label={`Lock ${l.name}`} aria-pressed={!!l.locked} onClick={() => run(call('layer.set', { layer: l.id, locked: !l.locked }))}><Icon name={l.locked ? 'lock' : 'unlock'} small /></button>
     </div>)}
+    {namingLayer.value === '+' ? <NameLine start="" label="Name of the new layer" done={(name) => { namingLayer.value = null; if (name) run(call('layer.set', { layer: name, add: true })); }} />
+      : <Option name="New layer" run={() => { namingLayer.value = '+'; }} />}
   </>;
 }
