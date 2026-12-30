@@ -87,6 +87,35 @@ const spec: ModuleSpec = {
   },
   commands: [
     command('section.draw', 'section'), command('elevation.draw', 'elevation'),
+    model('elevation.four', 'layer?:layer story?:story set?:settings', (tx, a, look) => {
+      const given = (a.set ?? {}) as Record<string, string>, bad = checkSet(spec, given);
+      if (bad) return bad;
+      if (!tx.get(LAYER)) tx.put({ k: 'layer', id: LAYER, name: 'Potongan dan tampak' });
+      const layer = look.store.get(a.layer ?? LAYER) as LayerRecord | undefined;
+      if (layer?.hidden || layer?.locked) return no('locked', `The layer ${layer.name} is hidden or locked.`);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const r of look.store.project.records.values()) {
+        if (!('shape' in r) || look.store.element(r.story) || !look.modules.get(r.k)?.offers.includes('volume')) continue;
+        const l = look.store.get(r.layer ?? look.modules.get(r.k)?.defaultLayer ?? '') as LayerRecord | undefined;
+        if (l?.hidden) continue;
+        const b = look.derive.of(r.id)?.placed.box;
+        if (b?.every(Number.isFinite)) { x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); }
+      }
+      if (!Number.isFinite(x0)) return no('not-found', 'Draw the building first; there is nothing to place elevations around.');
+      const used = new Set([...look.store.project.records.values()].flatMap(r => r.k === KIND && (r as ElementRecord).set?.marker === 'elevation' ? [String((r as ElementRecord).set?.name)] : []));
+      const pick = (base: string) => { let n = base; for (let i = 2; used.has(n); i++) n = `${base} ${i}`; used.add(n); return n; };
+      ensureDefaults(tx, spec);
+      const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id, OFF = 3000;
+      const sides: readonly (readonly [string, readonly [Pt, Pt]])[] = [
+        ['Depan', [[x0, y0 - OFF], [x1, y0 - OFF]]],
+        ['Samping Kanan', [[x1 + OFF, y0], [x1 + OFF, y1]]],
+        ['Belakang', [[x1, y1 + OFF], [x0, y1 + OFF]]],
+        ['Samping Kiri', [[x0 - OFF, y1], [x0 - OFF, y0]]],
+      ];
+      for (const [label, pts] of sides) {
+        tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'path', pts }, set: { ...given, marker: 'elevation', looks: 'left', name: pick(label) } });
+      }
+    }),
     model('section.flip', 'els:elements', (tx, a, look) => {
       for (const { el: id } of a.els as PartRef[]) {
         const el = look.store.element(id)!;
@@ -95,7 +124,11 @@ const spec: ModuleSpec = {
       }
     }),
   ],
-  tools: [tool('section.draw'), tool('elevation.draw')],
+  tools: [
+    tool('section.draw'),
+    tool('elevation.draw'),
+    { id: 'elevation4.place', command: 'elevation.four', then: 'finish', steps: [], calls: (k: ToolInput) => [{ cmd: 'elevation.four', args: { story: k.story, ...(k.settings.layer && { layer: k.settings.layer }) } }] },
+  ],
   contextMenu: [{ label: 'Flip', cmd: 'section.flip' }],
 };
 export default spec;

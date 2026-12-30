@@ -586,6 +586,7 @@ Sheets is `F6`. It was `F4`, which now belongs to Isometric. `F5` stays free bec
 | Fill | by hand, `fill` | Square with light hatch |
 | Section | by hand, `section` | Cut line with two arrows |
 | Elevation | by hand, `elevation` | Circle with solid pointer |
+| Four elevations | by hand, `elevations4` | Square surrounded by four inward pointers |
 | Ceiling, later | by hand | Dashed room outline with panel grid |
 | Foundation, later | by hand | Section: stepped footing under a wall |
 | Rebar, later | by hand | Square stirrup with four solid dots |

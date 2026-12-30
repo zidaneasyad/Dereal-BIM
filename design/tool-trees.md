@@ -1525,6 +1525,7 @@ The toolbar, shortcuts and AI all use these names. Modify commands are shared: `
 | `fill.draw` | Draw a fill | 3 |
 | `section.draw` | Place a section line | 4 |
 | `elevation.draw` | Place an elevation line | 4 |
+| `elevation.four` | Place four elevations 3000 mm around the building (`Depan`, `Samping Kanan`, `Belakang`, `Samping Kiri`) | 4 |
 | `sheet.new` | Make a sheet | 3 |
 | `sheet.placeView` | Put a view on a sheet | 3 |
 | `sheet.reorder` | Reorder and renumber sheets | 3 |

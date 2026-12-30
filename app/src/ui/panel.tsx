@@ -7,7 +7,7 @@ import { region } from '../core/geo/region';
 import { compositeUi } from './later';
 import { Field, Num, Option, Pick, Row, Seg, Switch, type Choice } from './fields';
 import { Icon } from './icons';
-import { app, call, fold, group, has, human, labelOf, layers, live, menu, onSheet, palette, parseDeg, rev, run, selected, session, setting, show, showDeg, stories, storyId, toggleMenu, toolId } from './state';
+import { app, call, fold, group, has, human, inSection, labelOf, layers, live, menu, onSheet, palette, parseDeg, rev, run, selected, session, setting, show, showDeg, stories, storyId, toggleMenu, toolId } from './state';
 import { iconOfKind, itemOf, nameOfKind, pickSettings, use } from './tools';
 
 type Group = SettingDef['group'];
@@ -18,7 +18,7 @@ const WORDS: Record<string, string> = {
   refLine: 'Reference', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
   outside: 'Outside face', inside: 'Inside face', core: 'Core face',
   wrap: 'Plaster wraps', flush: 'Stops flush', bare: 'Bare core', auto: 'Automatic', apart: 'Not joined',
-  toTop: 'To the top of the wall', roomEdge: 'Up to', followWalls: 'Follows walls', side: 'Opens to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', mark: 'Type mark', across: 'Spacing across', up: 'Spacing up', ledge: 'Sill outside', nearer: 'Nearer wall',
+  toTop: 'To the top of the wall', roomEdge: 'Up to', followWalls: 'Follows walls', followStory: 'Follows storey', side: 'Opens to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', mark: 'Type mark', across: 'Spacing across', up: 'Spacing up', ledge: 'Sill outside', nearer: 'Nearer wall',
 };
 const word = (t: string) => WORDS[t] ?? human(t);
 
@@ -103,6 +103,9 @@ function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null
     case 'text': return <Field label={label} text={t} take={(v) => (set(v) ? v : null)} />;
     case 'material': case 'composite': case 'layer': case 'story': {
       const list = [...app.store.project.records.values()].flatMap((r): Choice<string>[] => (r.k === def.type ? [{ v: r.id, name: (r as { name: string }).name }] : []));
+      if (def.type === 'story' && def.initial === null) {
+        return <Pick label={label} value={t ?? ''} list={[{ v: '', name: 'Off' }, ...list]} set={(v) => set(v || null)} />;
+      }
       return <Pick label={label} value={t} list={list} set={set} />;
     }
   }
@@ -231,7 +234,7 @@ function Body({ t }: { t: Target }) {
   return <>
     {issues.slice(0, 3).map((i) => <div class="notice g2" key={i.code + i.els}>{i.say}</div>)}
     {GROUPS.map(([g, title]) => {
-      const defs = t.spec.settings.filter((d) => d.group === g && !d.quiet && (!d.tool || d.tool === toolId.value) && (!d.placed || t.els.length > 0) && EDITABLE.has(d.type));
+      const defs = t.spec.settings.filter((d) => d.group === g && !d.quiet && (!d.tool || d.tool === toolId.value) && (!d.placed || t.els.length > 0) && EDITABLE.has(d.type) && (d.key !== 'followStory' || !!inSection.value || t.els.some((e) => !!app.store.element(e.story))));
       const place = g === 'position' && t.els.length > 0, comp = g === 'build-up' && drawn;
       if (!defs.length && !place && !comp && g !== 'info') return null;
       const short = g === 'info' ? layers.value.find((l) => l.id === t.layer)?.name ?? 'Various' : defs.map((d) => brief(t, d)).filter(Boolean).slice(0, 2).join(', ');

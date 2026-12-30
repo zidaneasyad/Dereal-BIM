@@ -8,7 +8,7 @@ const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]
   grid: ['Grid', 'G'], wall: ['Wall', 'W'], curtainwall: ['Curtain wall', 'U', 'curtain'], door: ['Door', 'D'], window: ['Window', 'N'],
   opening: ['Opening', 'O'], column: ['Column', 'C'], beam: ['Beam', 'B'], slab: ['Slab', 'S'], roof: ['Roof', 'R'], stair: ['Stair', 'T'],
   railing: ['Railing', 'H'], gate: ['Gate'], zone: ['Zone', 'Z'], object: ['Object', 'I'], dimension: ['Dimension', 'J', 'dim'], level: ['Level mark', 'E'],
-  text: ['Text', 'X'], label: ['Label', 'A'], line: ['Line', 'L'], fill: ['Fill', 'F'], section: ['Section', 'K'], elevation: ['Elevation', 'Y'],
+  text: ['Text', 'X'], label: ['Label', 'A'], line: ['Line', 'L'], fill: ['Fill', 'F'], section: ['Section', 'K'], elevation: ['Elevation', 'Y'], elevation4: ['Four elevations', '', 'elevations4'],
   'edit.move': ['Move', 'Ctrl+D'], 'edit.rotate': ['Rotate', 'Ctrl+E'], 'edit.mirror': ['Mirror', 'Ctrl+M'], 'edit.multiply': ['Multiply', 'Ctrl+U'],
   'edit.stretch': ['Stretch', 'Ctrl+H'], 'edit.split': ['Split', 'Ctrl+K'], 'edit.trim': ['Trim / extend', 'Ctrl+J'], 'edit.offset': ['Offset', 'Ctrl+I'],
   'edit.addArea': ['Add an area', '', 'plusarea'], 'edit.cutArea': ['Take away an area', '', 'minusarea'],
@@ -17,7 +17,7 @@ const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]
 };
 const NEW = 'new';
 const DRAW = [['grid'], ['wall', 'curtainwall'], ['door'], ['window', 'opening'], ['column'], ['beam'], ['slab'], ['roof'], ['stair'], ['railing', 'gate'], ['zone'], ['object'], [NEW], null,
-  ['dimension', 'level'], ['text', 'label', 'line', 'fill'], ['section', 'elevation']];
+  ['dimension', 'level'], ['text', 'label', 'line', 'fill'], ['section', 'elevation', 'elevation4']];
 const MODIFY = [['edit.move'], ['edit.rotate'], ['edit.mirror'], ['edit.multiply'], null, ['edit.stretch'], ['edit.split'], ['edit.trim'], ['edit.offset'], ['edit.addArea', 'edit.cutArea'], null,
   ['edit.addCorner', 'edit.roundCorner', 'edit.chamferCorner', 'edit.removeCorner'], ['edit.curveEdge', 'edit.heightChange'], [NEW]];
 
@@ -101,6 +101,7 @@ export function promptOpenPlan() {
 export function use(item: Item, spec: ToolSpec = lastSpec.get(item.id) ?? item.specs[0]!, preset?: Partial<ToolInput>, keep = false) {
   if (onSheet.value) { if (item.draws) promptOpenPlan(); return; }
   if (!usable(item)) return;
+  if (spec.steps.length === 0) { stop(); run(call(spec.command, { story: session.view.value.story })); return; }
   // Another way to do what runs from a clicked spot, chosen in the panel, goes on from that spot.
   const from = palette.value;
   if (from && item.specs.some((s) => s.id === from.tool) && item.specs.includes(spec)) { lastSpec.set(item.id, spec); return takeUp(from.grip, spec, from.now, false); }

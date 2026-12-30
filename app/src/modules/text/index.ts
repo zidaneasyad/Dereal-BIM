@@ -2,17 +2,18 @@
 import type { ElementRecord, LayerRecord, ModuleSpec, PartRef, PlanItem, Pt, ResolvedElement } from '../../contracts';
 import { checkSet, model } from '../../core/command/list';
 import { autoAnchor, masterPaperOf, no, piecesOf } from '../../core/edit/transform';
+import { storyShift, syncFollowStory } from '../../core/stories';
 import { ensureDefaults } from '../../library/start';
 
 const KIND = 'text';
 /** A new line: a real one, or "|" typed in a one-line field. */
 const lines = (el: ResolvedElement) => String(el.set.text).split(/\n|\|/);
 /** The box as it looks at 1:50 (or 1:1 on paper for master layouts), only for clicking on it. */
-function corners(el: ResolvedElement): Pt[] {
+function corners(el: ResolvedElement, dy = 0): Pt[] {
   const s = el.shape as { at: Pt; angle?: number }, a = (s.angle ?? 0) * Math.PI / 180, k = el.set.onPaper || el.set.anchor ? 1 : 50, size = (el.set.size as number) * k, l = lines(el);
   const w = Math.max(1, ...l.map(t => t.length)) * size * 0.55, x = el.set.align === 'left' ? 0 : el.set.align === 'right' ? -w : -w / 2;
   const y0 = -(l.length - 1) * size * 1.45 - size * 0.3, y1 = size;
-  return ([[x, y0], [x + w, y0], [x + w, y1], [x, y1]] as const).map(([px, py]) => [s.at[0] + px * Math.cos(a) - py * Math.sin(a), s.at[1] + px * Math.sin(a) + py * Math.cos(a)]);
+  return ([[x, y0], [x + w, y0], [x + w, y1], [x, y1]] as const).map(([px, py]) => [s.at[0] + px * Math.cos(a) - py * Math.sin(a), s.at[1] + dy + px * Math.sin(a) + py * Math.cos(a)]);
 }
 
 const spec: ModuleSpec = {
@@ -22,27 +23,37 @@ const spec: ModuleSpec = {
     { key: 'size', type: 'mm', initial: 2.5, min: 1, max: 50, group: 'look' },
     { key: 'align', type: 'choice', choices: ['left', 'centre', 'right'], initial: 'left', group: 'look' },
     { key: 'bold', type: 'yes-no', initial: false, group: 'look' },
+    { key: 'followStory', type: 'story', initial: null, group: 'position' },
+    { key: 'followBase', type: 'mm', initial: null, group: 'position', quiet: true },
     { key: 'colour', type: 'text', initial: null, group: 'look', quiet: true },
     { key: 'anchor', type: 'object', initial: null, group: 'shape', quiet: true },
     { key: 'fitTo', type: 'object', initial: null, group: 'shape', quiet: true },
     { key: 'onPaper', type: 'yes-no', initial: false, group: 'shape', quiet: true },
   ],
-  place(el) {
-    const c = corners(el), xs = c.map(p => p[0]), ys = c.map(p => p[1]);
+  place(el, ask) {
+    const c = corners(el, storyShift(el.set, ask)), xs = c.map(p => p[0]), ys = c.map(p => p[1]);
     return { box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], z: [0, 0], offers: {} };
   },
-  build(el) {
+  build(el, _placed, _joined, ask) {
+    const dy = storyShift(el.set, ask), at = (el.shape as { at: Pt }).at;
     return {
-      offers: {}, quantities: [], issues: [], parts: piecesOf({ pts: corners(el) }, true).map((p, i) => ({ name: `box.${i}`, at: p })),
-      handles: [{ name: 'centre', at: (el.shape as { at: Pt }).at, kind: 'middle' }],
+      offers: {}, quantities: [], issues: [], parts: piecesOf({ pts: corners(el, dy) }, true).map((p, i) => ({ name: `box.${i}`, at: p })),
+      handles: [{ name: 'centre', at: [at[0], at[1] + dy], kind: 'middle' }],
     };
   },
-  plan(el) {
-    const s = el.shape as { at: Pt; angle?: number }, angle = s.angle ?? 0, a = angle * Math.PI / 180, size = el.set.size as number;
+  plan(el, _placed, _joined, _cut, ask) {
+    const s = el.shape as { at: Pt; angle?: number }, dy = storyShift(el.set, ask), o: Pt = [s.at[0], s.at[1] + dy];
+    const angle = s.angle ?? 0, a = angle * Math.PI / 180, size = el.set.size as number;
     return lines(el).map((text, i): PlanItem => ({
-      t: 'text', at: [s.at[0] + Math.sin(a) * i * size * 1.45, s.at[1] - Math.cos(a) * i * size * 1.45], text, size, angle,
-      align: el.set.align as 'left', paper: s.at, ...(el.set.bold && { bold: true as const }),
+      t: 'text', at: [o[0] + Math.sin(a) * i * size * 1.45, o[1] - Math.cos(a) * i * size * 1.45], text, size, angle,
+      align: el.set.align as 'left', paper: o, ...(el.set.bold && { bold: true as const }),
     }));
+  },
+  follow(tx, look, changed) {
+    syncFollowStory(KIND, tx, look, changed, (el, dy) => {
+      const at = (el.shape as { at: Pt }).at;
+      return { at: [at[0], at[1] + dy] };
+    });
   },
   commands: [
     model('text.place', 'at?:point el?:element text?:text angle?:deg layer?:layer story?:story set?:settings', (tx, a, look) => {

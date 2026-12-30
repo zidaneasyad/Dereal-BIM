@@ -181,3 +181,64 @@ test('T4 part A: section dimensions follow storeys, doors, slabs, section moves,
   expect(dt).toBeLessThan(16);
   void run; void commands;
 });
+
+test('T4 part B: four elevations at once and storey-linked section text and lines', async () => {
+  const { format } = await import('../src/file/format');
+  const { store, host, commands, run, picture } = world();
+
+  // Nothing drawn yet: plain refusal
+  const empty = commands.run([{ cmd: 'elevation.four', args: {} }], { by: 'user' });
+  expect(empty.ok).toBe(false);
+
+  // Room 6000 x 4000 with a door only on the south wall
+  run('story.edit', { do: 'addAbove', name: 'Lantai 2', height: 3500 });
+  const s2 = [...store.project.records.values()].find(r => r.k === 'story' && (r as any).name === 'Lantai 2')!.id;
+  run('wall.draw', { path: [[0, 0], [6000, 0], [6000, 4000], [0, 4000]], close: true });
+  const southWall = [...store.project.records.values()].find(r => r.k === 'wall' && (r as any).shape.pts[0][1] === 0 && (r as any).shape.pts[1][1] === 0)!.id;
+  const door = run('door.place', { host: southWall, at: [3000, 0] });
+
+  // Place four elevations in one undo step
+  const r4 = commands.run([{ cmd: 'elevation.four', args: {} }], { by: 'user' });
+  expect(r4.ok).toBe(true);
+  const elevs = [...store.project.records.values()].filter(r => r.k === 'section' && (r as ElementRecord).set?.marker === 'elevation') as ElementRecord[];
+  expect(elevs.map(e => e.set?.name)).toEqual(['Depan', 'Samping Kanan', 'Belakang', 'Samping Kiri']);
+  const byName = new Map(elevs.map(e => [String(e.set?.name), e]));
+  const depanShape = byName.get('Depan')!.shape;
+  expect(depanShape.base === 'path' && depanShape.pts[0]![1]).toBeLessThan(-2500);
+  // Door is seen only in Depan
+  expect(picture(byName.get('Depan')!.id).of(door).length).toBeGreaterThan(0);
+  for (const n of ['Samping Kanan', 'Belakang', 'Samping Kiri']) expect(picture(byName.get(n)!.id).of(door)).toHaveLength(0);
+
+  // Duplicate names get numbered suffixes; one undo removes the second set
+  const r4b = commands.run([{ cmd: 'elevation.four', args: {} }], { by: 'user' });
+  expect(r4b.ok).toBe(true);
+  const elevs2 = [...store.project.records.values()].filter(r => r.k === 'section' && (r as ElementRecord).set?.marker === 'elevation') as ElementRecord[];
+  expect(elevs2).toHaveLength(8);
+  expect(elevs2.map(e => e.set?.name)).toContain('Depan 2');
+  store.undo();
+  expect([...store.project.records.values()].filter(r => r.k === 'section')).toHaveLength(4);
+
+  // Storey-linked text and line in a section
+  const derive = createDerive(store, host);
+  const depanId = byName.get('Depan')!.id;
+  const txt = run('text.place', { at: [1000, 3500], text: 'Roof edge', story: depanId });
+  const ln = run('line.draw', { path: [[0, 3500], [6000, 3500]], story: depanId });
+  expect(commands.run([{ cmd: 'edit.settings', args: { els: [txt, ln], set: { followStory: s2 } } }], { by: 'user' }).ok).toBe(true);
+  expect(derive.of(txt)!.built.handles[0]!.at[1]).toBeCloseTo(3500, 1);
+  // Raise storey 1 by 300 -> s2 moves 3500 -> 3800, both text and line follow
+  run('story.edit', { do: 'edit', story: 's1', height: 3800 });
+  expect(derive.of(txt)!.built.handles[0]!.at[1]).toBeCloseTo(3800, 1);
+  expect(derive.of(ln)!.built.handles[0]!.at[1]).toBeCloseTo(3800, 1);
+  // Turning followStory off keeps them at 3800 without jumping
+  expect(commands.run([{ cmd: 'edit.settings', args: { els: [txt, ln], set: { followStory: null } } }], { by: 'user' }).ok).toBe(true);
+  expect(derive.of(txt)!.built.handles[0]!.at[1]).toBeCloseTo(3800, 1);
+  expect(derive.of(ln)!.built.handles[0]!.at[1]).toBeCloseTo(3800, 1);
+  // Re-attach, save and reopen keeps followStory
+  commands.run([{ cmd: 'edit.settings', args: { els: [txt], set: { followStory: s2 } } }], { by: 'user' });
+  const saved = format.write(store.project), reopened = format.read(saved, host.modules);
+  if (!reopened.ok) throw new Error(reopened.reason);
+  expect((reopened.project.records.get(txt) as ElementRecord).set?.followStory).toBe(s2);
+  // Deleting followed story does not crash
+  run('story.edit', { do: 'delete', story: s2, force: true });
+  expect(derive.of(txt)!.built.handles[0]!.at[1]).toBeCloseTo(3800, 1);
+});
