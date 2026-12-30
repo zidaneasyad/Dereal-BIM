@@ -55,6 +55,7 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 
 - An element is one folder in `src/modules/`. It never imports another module. It asks for abilities (`Ask`), never for an element by name.
 - `src/core/`, `src/draw/` and `src/view3d/` never name an element.
+- **What a hand can do, an AI can do.** Every new button, setting or record gets a command, and can be read back. Working something out in `ui/` that changes a drawing isn't allowed.
 - The screen changes the model only through commands. A command never depends on selection, view or open panels, never waits for the user, and says exactly what it changed.
 - If `contracts.ts` has to change: only add, never change the meaning of what's there, and list every addition in your report.
 - Files made with an older version must still open.
