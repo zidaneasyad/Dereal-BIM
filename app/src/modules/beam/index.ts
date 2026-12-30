@@ -103,7 +103,7 @@ const spec: ModuleSpec = {
   place(el, ask) {
     const level = ask.story.level, g = shapeOf(el, level);
     return {
-      box: boxOf([...g.side(g.t0), ...g.side(g.t1)]), z: g.z,
+      box: boxOf([...g.side(g.t0), ...g.side(g.t1)]), z: g.z, drawnBy: g.pieces,
       offers: { axis: { pieces: g.pieces, z: g.s.pts.map((_, i) => level + (g.s.heights?.[i] ?? (el.set.level as number))) } },
     };
   },

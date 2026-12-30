@@ -1,6 +1,6 @@
 /** Two stacked canvases. base: background, backdrop, drawing. live: guides, preview, selection, hover, snap marker. */
 import type { App } from '../app-types';
-import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, HatchRecord, Id, MasterRecord, MaterialRecord, LayerRecord, ModelView, SnapHit, ViewState } from '../contracts';
+import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, HatchRecord, Id, MasterRecord, MaterialRecord, LayerRecord, ModelView, Pt, SnapHit, ViewState } from '../contracts';
 import { attachedFor, followersOf } from '../core/edit/stretch';
 import { outer, whole } from '../core/group';
 import { resolveTrace } from '../core/stories';
@@ -381,10 +381,14 @@ export function createCanvas(app: App): Canvas {
       dashed(path);
     }
 
-    /** The line a layered element was drawn by, in its own colour over the blue. */
+    /** The line or point an element was drawn by, in its own colour over the blue. It stays when the element is put on another side of it. */
+    const refPoints: Pt[] = [];
     const refLines = (d: DeriveApi, list: readonly Entry[]) => {
       const out: Cmd[] = [];
-      for (const { id } of list) { const axis = d.of(id)?.placed.strip?.axis; if (axis) commands([axis], false, out); }
+      for (const { id } of list) {
+        const at = d.of(id)?.placed;
+        for (const l of at?.strip ? [at.strip.axis] : at?.drawnBy ?? []) if (l.a[0] === l.b[0] && l.a[1] === l.b[1]) refPoints.push(l.a); else commands([l], false, out);
+      }
       ctx.strokeStyle = p.refLine;
       ctx.lineWidth = 1.75 * mpp;
       ctx.stroke(toPath2D(out));
@@ -492,6 +496,9 @@ export function createCanvas(app: App): Canvas {
         }
       }
     }
+
+    ctx.fillStyle = p.refLine;
+    for (const at of refPoints) { ctx.beginPath(); ctx.arc(X(at[0]), Y(at[1]), 3, 0, Math.PI * 2); ctx.fill(); }
 
     for (const m of state.hoverMarks ?? []) {
       if (m.what !== 'point') continue;

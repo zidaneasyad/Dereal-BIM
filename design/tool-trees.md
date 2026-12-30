@@ -447,7 +447,8 @@ Wall
 │   │   └── Line above and below cut (on)
 │   └── Info: S:Info
 ├── Own edits
-│   ├── Change which face is the reference line without moving the wall [1]
+│   ├── Reference on another side: the line stays, the wall moves [1]
+│   ├── Move only the reference line, the wall stays (command) [1]
 │   ├── Reverse direction (swaps outside and inside) [1]
 │   ├── Free end finish, per end [1]
 │   └── Joint override, per end: which wall runs through; do not join [1]

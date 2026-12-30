@@ -124,6 +124,16 @@ test('corners, curves and heights', () => {
   edit('edit.heightChange', { part: `${w2}:top`, change: { slope: [3500, 2800] } }, () => expect(store.element(w2)!.edges).toEqual({ top: { slope: [3500, 2800] } }));
 });
 
+test('another reference side: the line stays and the wall moves, so corners keep meeting', () => {
+  const { wall, edit, derive, shape } = open();
+  const walls = wall(ROOM, { close: true }), lines = walls.map(id => shape(id).pts), box = derive.of(walls[0]!)!.placed.box;
+  edit('edit.settings', { els: walls, set: { refLine: 'inside' } }, () => {
+    expect(walls.map(id => shape(id).pts)).toEqual(lines);
+    expect(Math.abs(derive.of(walls[0]!)!.placed.box[0] - box[0])).toBeCloseTo(130);
+    expect(derive.issues().filter(i => i.level !== 'note')).toEqual([]);
+  });
+});
+
 test('wall settings: the body stays where it is', () => {
   const { wall, edit, derive, shape, store, say } = open();
   const walls = wall(ROOM, { close: true }), body = (id: Id) => derive.of(id)!.placed.box.map(v => Math.round(v));
