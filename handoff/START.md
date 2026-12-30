@@ -15,15 +15,16 @@ You build BIM Studio, Claude Code reviews and merges. Gemini in the cloud built 
 3. The task file, its review if there is one, and only the code you need. From T4 on also `handoff/COMPLEX.md`.
 
 ## Now
-**Package 1: T35b, then T37, then T9.** The packages and their rules are in `CLOUD.md` under "The queue". Three tasks in a row, each with its own commits, push and short report. No waiting in between, stop after the third.
+**Package 2: four small points, then T4, T42 and T38.** The rules for a package are in `CLOUD.md` under "The queue". Each task has its own commits, push and short report. No waiting in between, stop after T38.
 
-1. **T35b, master layouts corrected** ([T35b.md](T35b.md)). Read [T35-review.md](T35-review.md) first. Part A, one drawing instead of two, matters most: write the test named there first and see it fail. Then part B. Look at the same master and its layout side by side, once in light and once in dark.
-2. **T37, ready to go online** ([T37.md](T37.md)). Only points 1, 4, 5 and 6; the rest is done. You prepare, you never deploy.
-3. **T9, measuring tape** ([T9.md](T9.md)).
+1. **[P1-review.md](P1-review.md):** the four small points at its end, one commit "P1: ...". No report.
+2. **T4, sections** ([T4.md](T4.md)): dimensions that follow, four elevations at once. The largest of the three; T42 stands on it.
+3. **T42, rooms label themselves** ([T42.md](T42.md)), in plan and section.
+4. **T38, 3D on a layout as lines and fills** ([T38.md](T38.md)). No image at all.
 
-After T35b the first download is at most 178 KB, after T9 at most 179. The limit in the check stays as it is; Claude raises it for package 2.
+At most 182 KB in the first download after T38. New since you started: "What a hand can do, an AI can do" in `AGENTS.md`. It counts for every new button and setting.
 
-`npm run check` once at the end of each part or small task. After T9: stop, and tell the user in one line that Claude can review.
+`npm run check` once at the end of each part or small task. After T38: stop, and tell the user in one line that Claude can review.
 
 ## Afterwards
 Look for `handoff/<task>-review.md` after the merge. Something to repair comes first, then the next package in `CLOUD.md`. Ask the user only when a step needs their own hands or a choice is really theirs.

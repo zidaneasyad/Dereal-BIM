@@ -2,8 +2,8 @@
 import type { Pt } from '../contracts';
 import { measure3d, measureSummary, type Pt3 } from '../core/tool/measure';
 import { setMeasurePainter } from '../draw/canvas';
-import { app, call, inPlan, inSection, run, say, session, show, showDeg, storyId } from './state';
-import { stop } from './tools';
+import { app, call, inPlan, inSection, onMaster, onSheet, run, say, session, show, showDeg, storyId } from './state';
+import { promptOpenPlan, stop } from './tools';
 
 /** Recorded Z coordinates per clicked mark when measuring in 3D/Iso. */
 const zMarks: number[] = [];
@@ -154,7 +154,7 @@ export function paintMeasure3D(
 /** Converts the current measuring chain into real linked dimensions in ONE undo step. */
 export function commitMeasureAsDimensions(): boolean {
   const marks = app.tools.state.value.marks ?? [];
-  if (!inPlan.value) {
+  if (!inPlan.value || onMaster.value) {
     say.value = 'Switch to a plan, section, or elevation to turn a measurement into linked dimensions.';
     return false;
   }
@@ -183,6 +183,7 @@ export function commitMeasureAsDimensions(): boolean {
 
 setMeasurePainter(paintMeasure2D);
 export const startMeasure = () => {
+  if (onSheet.value) return promptOpenPlan();
   clearZ();
   session.select([], 'replace');
   app.tools.start('measure');

@@ -2,7 +2,7 @@
 
 **Antigravity: read [START.md](START.md) first. You use your own branch `agy/next`, not `cloud`.**
 
-You build BIM Studio, a private BIM drawing app for one architect. **T8, T33, T34, T34b, T39 and T40 are accepted: good work. T35 part A too. Next is package 1.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
+You build BIM Studio, a private BIM drawing app for one architect. **T8, T33, T34, T34b, T39 and T40 are accepted: good work. Package 1 too. Next is package 2.** The user wants everything below built, in this order. Claude audits all of it afterwards, task by task.
 
 ## The user pays for every step you take
 This part goes before every other rule about testing, here, in `AGENTS.md`, in `STANDARD.md` and in the task files.
@@ -22,7 +22,7 @@ Saving is never a reason to leave out a part silently, to weaken a test, or to w
 - A finished codebase, not a starting point. **Don't scaffold, rewrite or convert it.** TypeScript, **Preact with signals (not React)**, Vite, our own CSS. No new packages, no Gemini API or other service in the app, no API key in any file.
 - Gemini in the cloud: branch `cloud` only. Antigravity: `agy/next` only. Never `main`. Never force.
 - Read `AGENTS.md`, `handoff/STANDARD.md` and part C of `handoff/T33.md` once. From T4 on also `handoff/COMPLEX.md`: how to build the complicated ones and the numbers they are checked with. Then per task: its file and only the code it needs. Search `contracts.ts`, don't read it whole.
-- Each task file says which files may change. The "at most KB" in it counts too. **0.9 KB are left of the 180, and T35b gives some back:** what isn't needed for the first plan on screen loads later (`ui/later.ts`, `import()`). `app/package.json`, `vite.config.ts` and the root `package.json` stay as they are now. So do `app/scripts/start.mjs` and `Start BIM Studio.cmd`: other people start the app with them.
+- Each task file says which files may change. The "at most KB" in it counts too. **178.7 of 188 KB are used, for everything up to package 5:** what isn't needed for the first plan on screen loads later (`ui/later.ts`, `import()`). `app/package.json`, `vite.config.ts` and the root `package.json` stay as they are now. So do `app/scripts/start.mjs` and `Start BIM Studio.cmd`: other people start the app with them.
 - "What Claude will do" in a task file is what Claude checks afterwards. Build so that it holds. You try only its two or three most important points yourself.
 - Where a task says "wait until accepted" or "Taste": the user has lifted that. Go on.
 - **No Firebase**, no login, no database, also when AI Studio offers it. The user hosts on their own Cloudflare: `T37.md`. You prepare, you never deploy.
@@ -36,12 +36,11 @@ Saving is never a reason to leave out a part silently, to weaken a test, or to w
 5. Go on with the next task of the package, stop after the last. When something fails twice: undo it and write why in the report.
 
 ## The queue, in packages
-Done: T8, T33, T34, T34b, T39, T40, part A of T35.
+Done: T8, T33, T34, T34b, T39, T40, and package 1: T35 with T35b, T37, T9.
 
 | Package | Tasks, in this order | Files |
 |---|---|---|
-| **1. Sheets and measuring** | **T35b** masters corrected: what I draw on a master is what the sheet shows. **T37** ready to go online, points 1, 4, 5, 6. **T9** measuring tape on `M`, Dimension on `J` | `T35b.md`, `T37.md`, `T9.md` |
-| **2. Sections and drawings** | **T4** dimensions that follow, four elevations. **T42** rooms label themselves in plan and section. **T38** 3D on a layout as lines and fills, no image at all | `T4.md`, `T42.md`, `T38.md` |
+| **2. Sections and drawings** | Four small points from `P1-review.md`. **T4** dimensions that follow, four elevations. **T42** rooms label themselves in plan and section. **T38** 3D on a layout as lines and fills, no image at all | `T4.md`, `T42.md`, `T38.md` |
 | **3. Lists and visual properties** | **T7** schedules, mezzanine cut-out. **T10** properties you can see: wall, door, window | `T7.md`, `T10.md` |
 | **4. Everything connects** | **T11** missing connections. **T36** stairs on beam, slab and foundation. **T19** ramp. **T13** properties you can see: the rest | `T11.md`, `T36.md`, `T19.md`, `T13.md` |
 | **5. Last of the essentials** | **T12** editing in 3D. **T14** CAD in and out; take the files from `github.com/getcadcraft/bimcraft`, folder `app/`, the release 0.17. **T15** leftovers | `T12.md`, `T14.md`, `T15.md` |

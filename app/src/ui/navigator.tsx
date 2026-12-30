@@ -11,7 +11,7 @@ import type { NavContextRequest } from './context';
 import { NameLine, VIEW, lookNow } from './lists';
 import type { PublisherDraft } from './sheet';
 import { fit } from './stage';
-import { activePublisher, app, applyCombo, BUILTIN_MASTER_ID, call, fold, has, inSection, isOpen, live, masters, menu, modelView, nextAct, onSheet, openMaster, openSaved, openSection, openView, publishers, rev, run, sections, session, setting, sheets, show, size, stories, storyId, viewName, views } from './state';
+import { activePublisher, app, applyCombo, BUILTIN_MASTER_ID, call, fold, has, inSection, isOpen, live, masters, menu, modelView, nextAct, onMaster, onSheet, openMaster, openSaved, openSection, openView, publishers, rev, run, sections, session, setting, sheets, show, size, stories, storyId, viewName, views } from './state';
 import type { LayoutItem } from './to-layout';
 import { itemOf, use } from './tools';
 
@@ -60,7 +60,7 @@ export function goToStory(id: Id) {
   const prev = app.store.get(session.view.value.story) as StoryRecord | undefined;
   const next = app.store.get(id) as StoryRecord | undefined;
   if (!next || next.k !== 'story') return;
-  const wasSheet = !!onSheet.value, wasSec = !!inSection.value;
+  const wasSheet = !!(onSheet.value || onMaster.value), wasSec = !!inSection.value;
   batch(() => {
     openView.value = null;
     activePublisher.value = null;
@@ -258,7 +258,7 @@ export function Navigator() {
 
     <Group id="storeys" title="Storeys" count={storyList.length} addTip="Add storey above" onAdd={() => run(call('story.edit', { do: 'addAbove' }))}>
       {storyList.map((s) => {
-        const t = storyTypeOf(s), isNow = s.id === nowStory && !onSheet.value && !inSection.value && !openView.value && !activePublisher.value, open = unfolded.value === s.id;
+        const t = storyTypeOf(s), isNow = s.id === nowStory && !onSheet.value && !onMaster.value && !inSection.value && !openView.value && !activePublisher.value, open = unfolded.value === s.id;
         if (naming.value === s.id) return <NameLine key={s.id} start={s.name} label="Storey name" done={(name) => {
           naming.value = null;
           if (name && name !== s.name) run(call('story.edit', { do: 'rename', story: s.id, name }));

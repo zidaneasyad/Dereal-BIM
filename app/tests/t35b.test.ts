@@ -178,12 +178,13 @@ test('validation rejects external URL logos and oversized logos on master.import
     master: { ...baseMaster, logos: [{ key: 'lg', at: [10, 10], size: [20, 20], px: [1, 1], data: TINY_JPEG }] },
   }).ok).toBe(true);
 
-  // format.read rejects external logo URL
+  // format.read leaves out an external logo URL
   const { format } = await import('../src/file/format');
   const badFile = JSON.stringify({ denah: 1, name: 'Bad', next: 2, modules: {} }) + '\n' +
     JSON.stringify({ ...baseMaster, logos: [{ key: 'lg', at: [10, 10], size: [20, 20], px: [10, 10], data: 'https://evil.example/x.jpg' }] }) + '\n';
   const opened = format.read(badFile, new Map());
-  expect(opened.ok).toBe(false);
+  // The drawing still opens, only without that logo.
+  expect(opened.ok && (opened.project.records.get(baseMaster.id) as MasterRecord).logos).toEqual([]);
   expect(store.project.records.size).toBeGreaterThan(0);
 });
 

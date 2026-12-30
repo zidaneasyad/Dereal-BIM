@@ -136,7 +136,6 @@ function read(text: string, modules: ModuleSet): OpenResult {
     const mg = m.margins as Obj | undefined;
     if (!mg || typeof mg.left !== 'number' || typeof mg.right !== 'number' || typeof mg.top !== 'number' || typeof mg.bottom !== 'number') return false;
     if (!Array.isArray(m.area) || m.area.length !== 4 || m.area.some(n => typeof n !== 'number' || !Number.isFinite(n))) return false;
-    if (m.logos !== undefined && (!Array.isArray(m.logos) || m.logos.some((lg: any) => !lg || !isValidLogoData(lg.data)))) return false;
     return true;
   };
 
@@ -146,9 +145,11 @@ function read(text: string, modules: ModuleSet): OpenResult {
     if (!text.trim()) continue;
     let r: AnyRecord | null = null;
     try {
-      const parsed = migrate(JSON.parse(text), header.denah);
-      if (parsed?.k === 'master' && !validMaster(parsed)) {
-        return { ok: false, reason: 'A master layout in this file is damaged or contains an unsupported logo. Only JPEG or PNG logos up to 1 MB are allowed.' };
+      let parsed = migrate(JSON.parse(text), header.denah);
+      // A bad logo or master never keeps someone out of their drawing.
+      if (parsed?.k === 'master') {
+        if (!validMaster(parsed)) throw 0;
+        if (parsed.logos) parsed = { ...parsed, logos: Array.isArray(parsed.logos) ? parsed.logos.filter((lg: any) => isValidLogoData(lg?.data)) : [] };
       }
       r = record(parsed);
       if (r && 'set' in r && r.set) {
