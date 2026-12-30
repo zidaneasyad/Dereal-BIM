@@ -2,6 +2,7 @@
 import type { DrawStyle, Fade, HatchId, HatchRecord, Id, PenRole, Piece, PlanItem, Pt, Box, Loop } from '../contracts';
 import { loopArea } from '../core/geo/region';
 import { GREYS, hatch, type Seg } from './hatch';
+import { onWhite } from './fade';
 
 /** A: centre, radius, start and end angle in radians; end < start runs clockwise. C: cubic Bezier cp1, cp2, end. */
 export type Cmd =
@@ -110,6 +111,10 @@ export interface Look {
   readonly hatchOf: (mat: Id) => { readonly id: HatchId; readonly record?: HatchRecord };
   readonly surfaceOf?: (mat: Id) => SurfaceLook | null;
   readonly fade?: Fade;
+  /** Element metadata & material colour lookup for DrawColour.only selective colouring. */
+  readonly elId?: Id;
+  readonly elKind?: string;
+  readonly matColourOf?: (mat: Id) => string;
 }
 
 /** True at 1:100 and smaller: finishes are not drawn apart. */
@@ -142,9 +147,40 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const grow = (x: number, y: number) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
 
+  const only = look.style.colour?.only, hasOnly = !!only?.length;
+  const paperCol = look.style.colour?.paper;
   for (const item of items) {
     if (item.t !== 'fill') continue;
+    if (item.roomBand && !look.style.tone?.roomBand) continue;
     let solid = false, empty = false, colour = item.colour;
+    const ownerId = item.el ?? look.elId;
+    const onlyHit = hasOnly && ((ownerId !== undefined && only!.includes(ownerId)) || (look.elKind !== undefined && only!.includes(look.elKind)));
+    if (hasOnly) {
+      if (onlyHit && item.mat) {
+        colour = look.matColourOf?.(item.mat) ?? colour ?? '#d89b56';
+      } else {
+        colour = paperCol ?? '#ffffff';
+      }
+      const cmds: Cmd[] = [];
+      for (const loop of item.region) commands(loop, true, cmds);
+      fills.push({ fill: item.fill, solid: false, empty: false, cmds, colour, over: item.over });
+      for (const loop of item.region) for (const p of flatten(loop, 1)) grow(p[0], p[1]);
+      continue;
+    }
+    if (item.roomBand && look.style.tone?.roomBand) {
+      colour = onWhite(look.style.tone.dark, 0.22);
+      const cmds: Cmd[] = [];
+      for (const loop of item.region) commands(loop, true, cmds);
+      fills.push({ fill: 'surface', solid: false, empty: false, cmds, colour });
+      for (const loop of item.region) for (const p of flatten(loop, 1)) grow(p[0], p[1]);
+      continue;
+    }
+    if (item.fill === 'white' && item.tone !== undefined && look.style.tone) {
+      const T = look.style.tone;
+      colour = item.tone === 2 ? T.top : item.tone === 1 ? T.light : T.dark;
+    } else if (item.fill === 'white' && paperCol) {
+      colour = paperCol;
+    }
     if (item.hatch && item.hatch !== 'none') {
       const ownRec = item.hatch.startsWith('h-') ? look.hatchOf(item.hatch).record : undefined;
       const h = hatch(item.region, item.hatch, look.scale, ownRec);

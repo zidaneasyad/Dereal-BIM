@@ -8,6 +8,7 @@ import { pictureOf } from '../src/core/section';
 import { createStore } from '../src/core/store';
 import { inkAt, onWhite, widthAt } from '../src/draw/fade';
 import { prepare } from '../src/draw/paths';
+import { createSvg } from '../src/draw/svg';
 import { emptyProject, styles } from '../src/library/start';
 import { hiddenDocOps } from '../src/sheet/hidden-doc';
 import { pdf } from '../src/sheet/pdf';
@@ -99,4 +100,71 @@ test('T51 part 1: single cut colour with and without hatch across plan, section,
 
   const blob = await pdf([{ size: [420, 297], ops: opsPlain }]);
   expect(blob.size).toBeGreaterThan(300);
+});
+
+test('T51 part 2: flat tones, room bands, line/paper colours, selective only-these, lightOnDark', () => {
+  const { host, store, derive, run } = makeWorld();
+  const w1 = run('wall.draw', { path: [[0, 0], [4000, 0]] });
+  const w2 = run('wall.draw', { path: [[4000, 0], [4000, 3000]] });
+  run('wall.draw', { path: [[4000, 3000], [0, 3000]] });
+  run('wall.draw', { path: [[0, 3000], [0, 0]] });
+  run('slab.draw', { path: [[0, 0], [4000, 0], [4000, 3000], [0, 3000]] });
+  const col = run('column.place', { at: [[2000, 1500]], set: { material: 'm-merah', height: 3500 } });
+  run('zone.place', { at: [1000, 1500], name: 'Room' });
+  const secId = run('section.draw', { path: [[0, 1500], [4000, 1500]] });
+  const pic = pictureOf(store, derive, host, secId, { scale: 50 })!;
+  expect(pic.items.some(i => i.t === 'fill' && i.roomBand)).toBe(true);
+
+  const hatchOf = (id: Id) => ({ id: (store.get(id) as MaterialRecord | undefined)?.hatch ?? 'diagonal' });
+  const matColourOf = (id: Id) => (store.get(id) as MaterialRecord | undefined)?.colour ?? '#d89b56';
+
+  // DED hitam-putih skips room bands completely.
+  const dedSheet = prepare(pic.items, { scale: 50, style: styles[0]!, hatchOf });
+  expect(dedSheet.fills.some(f => f.colour && f.colour !== '#ffffff')).toBe(false);
+
+  // 3-grey tone with roomBand enabled.
+  const toneStyle: DrawStyle = {
+    ...styles[0]!, id: 'st-t',
+    tone: { top: '#f0f0f0', light: '#dcdcdc', dark: '#b4b4b4', roomBand: true },
+  };
+  const tonedSheet = prepare(pic.items, { scale: 50, style: toneStyle, hatchOf });
+  expect(tonedSheet.fills.some(f => f.colour === onWhite('#b4b4b4', 0.22))).toBe(true);
+  expect(tonedSheet.fills.some(f => f.colour === '#dcdcdc' || f.colour === '#b4b4b4' || f.colour === '#f0f0f0')).toBe(true);
+
+  // 3D doc uses flat tone greys with matching-colour seam strokes + lightOnDark on dark faces.
+  const darkToneStyle: DrawStyle = {
+    ...styles[0]!, id: 'st-dark',
+    tone: { top: '#b8b8bc', light: '#7a7a80', dark: '#2a2a2e' },
+    colour: { lightOnDark: '#f2f2f0' },
+  };
+  const appDark: any = { store, derive, host, style: { value: darkToneStyle } };
+  const vIso: ViewRecord = { k: 'view', id: 'v-t', name: 'Iso', order: 0, view: 'iso', story: 's1', combo: 'b-arsitektur', style: 'st-dark', scale: 50, centre: [2000, 1500], mmPerPixel: 10 };
+  const tOps = hiddenDocOps(appDark, vIso, { key: 'k1', view: 'v-t', at: [10, 10], size: [140, 100], scale: 50, centre: [2000, 1500] });
+  expect(tOps.some(o => o.t === 'fill' && o.colour === '#b8b8bc')).toBe(true);
+  expect(tOps.some(o => o.t === 'fill' && o.colour === '#2a2a2e')).toBe(true);
+  expect(tOps.some(o => o.t === 'stroke' && o.colour === '#2a2a2e' && o.width === 0.1)).toBe(true);
+  expect(tOps.some(o => o.t === 'stroke' && o.colour === '#f2f2f0')).toBe(true);
+
+  // Blue lines & tinted paper field in SVG and 3D doc.
+  const blueStyle: DrawStyle = {
+    ...styles[0]!, id: 'st-blue',
+    colour: { lines: '#224499', paper: '#f5efe6', only: [col] },
+  };
+  const svgOut = createSvg(hatchOf, undefined, matColourOf).picture(
+    new Map([[w1, derive.of(w1)!.plans[0]!.items], [col, derive.of(col)!.plans[0]!.items]]),
+    [-500, -500, 4500, 3500], blueStyle, { scale: 50, ids: false, widthPx: 400 },
+  );
+  expect(svgOut).toContain('fill="#f5efe6"');
+  expect(svgOut).toContain('stroke="#224499"');
+  // Column keeps its material colour (#c98a6b); wall uses paper colour only.
+  expect(svgOut).toContain('fill="#c98a6b"');
+
+  const appBlue: any = { store, derive, host, style: { value: blueStyle } };
+  const bOps = hiddenDocOps(appBlue, { ...vIso, style: 'st-blue' }, { key: 'k2', view: 'v-t', at: [10, 10], size: [140, 100], scale: 50, centre: [2000, 1500] });
+  expect(bOps.some(o => o.t === 'fill' && o.colour === '#f5efe6')).toBe(true);
+  expect(bOps.some(o => o.t === 'fill' && o.colour === '#c98a6b')).toBe(true);
+  expect(bOps.some(o => o.t === 'stroke' && o.colour === '#224499')).toBe(true);
+
+  // Touch w2 so TS stays quiet.
+  expect(w2).toBeTruthy();
 });

@@ -45,8 +45,12 @@ export interface Picture {
 interface V { readonly x: number; readonly y: number; readonly d: number; readonly ink: 0 | 1 | 2 } // ink: of the edge that leaves this corner; 2 = soft
 /** Something that hides what is behind it. Its depth is A x + B y + C. */
 interface Cover { readonly rings: readonly (readonly V[])[]; readonly A: number; readonly B: number; readonly C: number; readonly near: number; readonly far: number; readonly box: Box; readonly convex: boolean; readonly slack: number }
-interface Face extends Cover { readonly id: Id; readonly mat: Id; readonly plane: string; readonly n?: readonly [number, number, number]; readonly w3?: number; readonly rings3?: readonly (readonly (readonly [number, number, number])[])[] }
+interface Face extends Cover { readonly id: Id; readonly mat: Id; readonly plane: string; readonly tone: 0 | 1 | 2; readonly n?: readonly [number, number, number]; readonly w3?: number; readonly rings3?: readonly (readonly (readonly [number, number, number])[])[] }
 interface Edge { readonly p: V; readonly q: V; readonly id: Id }
+
+const SUN_LEN = Math.hypot(0.45, -0.55, 0.7);
+const SUN_DIR = [0.45 / SUN_LEN, -0.55 / SUN_LEN, 0.7 / SUN_LEN] as const;
+const faceTone = (nx: number, ny: number, nz: number): 0 | 1 | 2 => (nz > 0.7 ? 2 : nx * SUN_DIR[0] + ny * SUN_DIR[1] + nz * SUN_DIR[2] >= 0.15 ? 1 : 0);
 
 const BEHIND = 1;
 const boxAround = (pts: readonly { readonly x: number; readonly y: number }[]): Box => {
@@ -305,6 +309,7 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
         const rings3 = surf && rings[0]?.[0] ? rings.map(rg => rg.map(c => c.p)) : undefined;
         const w3 = rings3 ? nUnit[0] * rings3[0]![0]![0] + nUnit[1] * rings3[0]![0]![1] + nUnit[2] * rings3[0]![0]![2] : undefined;
         faces.push({ id, mat: s.mat, rings: seen, box, A, B, C, near: Math.min(...ds), far: Math.max(...ds), convex: seen.length === 1 && isConvex(seen[0]!), slack: TOL * (Math.abs(A) + Math.abs(B)),
+          tone: faceTone(nUnit[0], nUnit[1], nUnit[2]),
           plane: `${s.mat}/${Math.round(r / len * 2000 + 0.23)}/${Math.round(nz / len * 2000 + 0.23)}/${Math.round((r * o.x + nz * o.y + v * o.d) / len * 2 + 0.23)}`,
           ...(rings3 && { n: nUnit, w3, rings3 }) });
       }
@@ -449,8 +454,35 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   // ───────────── the drawing, from far to near
   const items: PlanItem[] = [], x = [...faces.map(f => f.box), ...done.map(d => d.box)];
   const box: Box = x.length ? [Math.min(...x.map(b => b[0])), Math.min(ground, ...x.map(b => b[1])), Math.max(...x.map(b => b[2])), Math.max(...x.map(b => b[3]))] : [0, ground, L, ground + 3000];
-  // All of them turn left round, so one white shape covers the same as one for each.
-  if (faces.length) items.push({ t: 'fill', fill: 'white', mat: '', region: faces.flatMap(f => f.rings.map(r => loopOf(r.map((v): Pt => [v.x, v.y])))) });
+  // Behind-cut faces ordered far-to-near so toned or selective-colour faces stack accurately.
+  if (faces.length) {
+    const ordered = [...faces].sort((a, b) => (b.far + b.near) - (a.far + a.near));
+    for (const f of ordered) {
+      items.push({ t: 'fill', fill: 'white', mat: f.mat, tone: f.tone, el: f.id, region: f.rings.map(r => loopOf(r.map((v): Pt => [v.x, v.y]))) });
+    }
+  }
+  // Subtle floor and ceiling tone bands for rooms cut by the section (shown only when DrawStyle.tone.roomBand is true).
+  if (rooms?.length) {
+    const [la, lb] = line.a, lLen = Math.hypot(line.b[0] - la, line.b[1] - lb) || 1, lux = (line.b[0] - la) / lLen, luy = (line.b[1] - lb) / lLen;
+    for (const { id, room } of rooms) {
+      const xs: number[] = [];
+      for (const loop of room.region) for (const p of loop) {
+        const da = (p.a[1] - lb) * lux - (p.a[0] - la) * luy, db = (p.b[1] - lb) * lux - (p.b[0] - la) * luy;
+        if ((da > 0) !== (db > 0)) {
+          const t = da / (da - db);
+          xs.push(((p.a[0] + (p.b[0] - p.a[0]) * t) - la) * lux + ((p.a[1] + (p.b[1] - p.a[1]) * t) - lb) * luy);
+        }
+      }
+      xs.sort((a, b) => a - b);
+      for (let i = 0; i + 1 < xs.length; i += 2) {
+        const a = Math.max(lo, xs[i]!), b = Math.min(hi, xs[i + 1]!);
+        if (b - a < 200) continue;
+        const fl = room.floor, cl = room.ceiling ? room.ceiling[0] : fl + room.height, bandH = Math.min(260, Math.max(80, (cl - fl) * 0.12));
+        items.push({ t: 'fill', fill: 'surface', mat: '', roomBand: true, el: id, region: [loopOf([[a, fl], [b, fl], [b, fl + bandH], [a, fl + bandH]])] });
+        items.push({ t: 'fill', fill: 'surface', mat: '', roomBand: true, el: id, region: [loopOf([[a, cl - bandH], [b, cl - bandH], [b, cl], [a, cl]])] });
+      }
+    }
+  }
   items.push(...emitFaded(depthSurface, 'hatch'));
   items.push(...emitFaded(depthEdges, 'edge'));
   items.push(...sliceItems(done, priority));

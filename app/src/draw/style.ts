@@ -30,8 +30,10 @@ function tintOnDark(colour: string): string {
 }
 
 /** Paper output passes 'light' and gets the style's own colours. */
-export const penColour = (style: DrawStyle, role: PenRole, theme: Theme): string =>
-  theme === 'dark' ? onDark(style.pens[role].colour) : style.pens[role].colour;
+export const penColour = (style: DrawStyle, role: PenRole, theme: Theme): string => {
+  const base = style.colour?.lines && role !== 'problem' && role !== 'placeholder' ? style.colour.lines : style.pens[role].colour;
+  return theme === 'dark' ? onDark(base) : base;
+};
 
 /** CSS px per paper mm where lines stop getting thicker (100 % zoom: 0.50 is 1.7 px). */
 const FULL = 3.4;

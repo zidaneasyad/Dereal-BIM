@@ -35,7 +35,7 @@ export function planOps(entries: readonly Sheet[], style: DrawStyle, scale: numb
       if (kind === 'cut') for (const c of cmds) core.push(c);
     }
   const hatch = style.pens.hatch, fade = viewFade ?? style.fade ?? 'off';
-  for (const e of list) for (const h of e.hatches) ops.push({ t: 'stroke', cmds: move(h.cmds), colour: hatch.colour, width: hatch.width, cap: 1, gap: h.gap / scale });
+  for (const e of list) for (const h of e.hatches) ops.push({ t: 'stroke', cmds: move(h.cmds), colour: penColour(style, 'hatch', 'light'), width: hatch.width, cap: 1, gap: h.gap / scale });
   for (const role of penOrder) {
     const pen = style.pens[role], colour = penColour(style, role, 'light');
     if (fade === 'off') {
@@ -67,8 +67,8 @@ export function planOps(entries: readonly Sheet[], style: DrawStyle, scale: numb
     if (cmds.length) ops.push({ t: 'stroke', cmds, colour: penColour(style, role, 'light'), width: pen.width, dash: pen.dash, cap: 2 });
   }
   for (const e of list) for (const x of e.texts) {
-    if (x.clear) { const w = textWidth(x.text, x.size, x.bold) + x.size * 0.4; ops.push({ t: 'fill', cmds: rectCmds([X(x.at[0]) - w / 2, Y(x.at[1]) - x.size * 0.3, w, x.size * 1.2]), colour: '#ffffff' }); }
-    ops.push({ t: 'text', at: [X(x.at[0]), Y(x.at[1])], text: x.text, size: x.size, angle: x.angle, align: x.align, bold: x.bold, colour: style.pens.cut.colour });
+    if (x.clear) { const w = textWidth(x.text, x.size, x.bold) + x.size * 0.4; ops.push({ t: 'fill', cmds: rectCmds([X(x.at[0]) - w / 2, Y(x.at[1]) - x.size * 0.3, w, x.size * 1.2]), colour: style.colour?.paper ?? '#ffffff' }); }
+    ops.push({ t: 'text', at: [X(x.at[0]), Y(x.at[1])], text: x.text, size: x.size, angle: x.angle, align: x.align, bold: x.bold, colour: penColour(style, 'cut', 'light') });
   }
   return ops;
 }
@@ -131,17 +131,19 @@ function plan(app: App, v: ViewRecord, scale: number): readonly Sheet[] {
       if (!m?.surface || m.surface === 'none') return null;
       return { id: m.surface, record: m.surface.startsWith('h-') ? s.store.get(m.surface) as HatchRecord | undefined : undefined, size: m.surfaceSize, dir: m.surfaceDir };
     },
+    matColourOf: mat => (s.store.get(mat) as MaterialRecord | undefined)?.colour ?? '#d89b56',
   };
   entries = shapes(s.store).flatMap(e => {
     if (hidden(app, s.store, e)) return [];
     if (v.view === 'plan' && v.roomLabels === false && app.host.modules.get(e.k)?.offers.includes('room')) return [];
+    const elLook: Look = { ...look, elId: e.id, elKind: e.k };
     if (e.story === (v.view === 'section' ? v.section : v.story)) {
       const d = s.derive.of(e.id);
-      return d ? [prepare(d.plans.flatMap(p => p.items), look)] : [];
+      return d ? [prepare(d.plans.flatMap(p => p.items), elLook)] : [];
     }
     if (v.view === 'plan' && s.derive.planOn) {
       const raw = s.derive.planOn(e.id, v.story), items = v.showAbove === false ? raw.filter(i => i.t !== 'line' || i.pen !== 'above') : raw;
-      return items.length ? [prepare(items, look)] : [];
+      return items.length ? [prepare(items, elLook)] : [];
     }
     return [];
   });
@@ -500,6 +502,8 @@ export function sheetOps(
         ops.push(...planOps(sheets, styleOf(app, v), scale, from, mid, frame));
       }
     }
+    const vStyle = styleOf(app, v);
+    if (vStyle.colour?.paper) ops = [{ t: 'fill', cmds: rectCmds(frame), colour: vStyle.colour.paper }, ...ops];
     body.push({ t: 'clip', cmds: rectCmds(frame), ops });
     // Scale bar on plan, section and isometric; north arrow on plan only; nothing on perspective.
     if (v.view !== '3d') body.push(...marks(scale, frame, v.view === 'plan' && sheet.title?.north !== false, sheet.title?.scaleBar !== false));

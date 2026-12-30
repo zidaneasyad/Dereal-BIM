@@ -3,3 +3,7 @@
   - `core/section.ts` tracks exact `(d0, d1)` depth behind the plane on edges and surface patterns, splitting into 6 `draw/fade.ts` buckets farthest-first.
   - `draw/paths.ts`, `draw/canvas.ts`, `draw/svg.ts`, `sheet/view.ts`, and `sheet/hidden-doc.ts` apply `widthAt` (min `0.05 mm`) and `onWhite(..., inkAt(...))` when `fade !== 'off'`, ignore `depth` when `fade === 'off'` (leaving `st-ded` identical line by line), and paint `poche: 'colour'` cut fills with `cutColour` (0.05 mm seam stroke, optional `cutHatch`).
   - Verified: `tests/t51.test.ts` (2/2), `tests/section.test.ts` (7/7 alone, `146.4 ms`), `npm run check` (`ok Types`, build `206.0 KB`, +0.5 KB; `section.test.ts` had CPU jitter under check load and passed alone).
+- **Part 2 — Tone & colours:** Added `lightOnDark` on `DrawColour` and `tone`/`roomBand`/`el` on fill `PlanShape`.
+  - `core/section.ts` assigns face `tone` (`0 | 1 | 2` from sun normal) sorted far-to-near and emits floor/ceiling `roomBand` fills (ignored unless `style.tone?.roomBand`).
+  - `draw/style.ts`, `draw/paths.ts`, `draw/canvas.ts`, `draw/svg.ts`, `sheet/view.ts`, and `sheet/hidden-doc.ts` wire `tone` greys (with `0.1 mm` seam strokes), `colour.lines`, `colour.paper`, selective `colour.only`, and `lightOnDark` on dark faces/paper while leaving `st-ded` unchanged.
+  - Verified: `tests/t51.test.ts` (3/3), `tests/draw.test.ts` (7/7), `tests/cut.test.ts` (7/7), `tests/t38.test.ts` (9/9 alone, `1762.2 ms`), `npm run check` (`ok Types`, build `206.3 KB`, +0.3 KB).

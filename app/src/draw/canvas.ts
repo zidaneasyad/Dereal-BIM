@@ -163,6 +163,7 @@ export function createCanvas(app: App): Canvas {
         if (!m?.surface || m.surface === 'none') return null;
         return { id: m.surface, record: m.surface.startsWith('h-') ? app.store.get(m.surface) as HatchRecord | undefined : undefined, size: m.surfaceSize, dir: m.surfaceDir };
       },
+      matColourOf: mat => (app.store.get(mat) as MaterialRecord | undefined)?.colour ?? '#d89b56',
     };
   };
 
@@ -181,7 +182,7 @@ export function createCanvas(app: App): Canvas {
         if (!d) continue;
         const old = entries.get(r.id);
         if (old && old.plans === d.plans && !restyle) { next.set(r.id, old); continue; }
-        const e = cachedEntry(r.id, d.plans, l);
+        const e = cachedEntry(r.id, d.plans, { ...l, elId: r.id, elKind: r.k });
         next.set(r.id, e);
         if (old) areas.push(old.box);
         areas.push(e.box);
@@ -312,7 +313,7 @@ export function createCanvas(app: App): Canvas {
       ctx.textAlign = x.align === 'centre' ? 'center' : x.align;
       if (x.clear) {
         const w = ctx.measureText(x.text).width / 2 + size * 0.2, ink: string | CanvasGradient | CanvasPattern = ctx.fillStyle;
-        ctx.fillStyle = p.plaster;
+        ctx.fillStyle = t === 'light' && style.colour?.paper ? style.colour.paper : p.plaster;
         ctx.fillRect(-w, -size * 0.9, w * 2, size * 1.2);
         ctx.fillStyle = ink;
       }
@@ -342,7 +343,7 @@ export function createCanvas(app: App): Canvas {
       box = grown.reduce((u, a): Box => [Math.min(u[0], a[0]), Math.min(u[1], a[1]), Math.max(u[2], a[2]), Math.max(u[3], a[3])]);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = palettes[theme()].canvas;
+    ctx.fillStyle = theme() === 'light' && app.style.value.colour?.paper ? app.style.value.colour.paper : palettes[theme()].canvas;
     ctx.fillRect(0, 0, base.width, base.height);
     const m = activeMaster();
     if (m) {

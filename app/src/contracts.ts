@@ -1526,7 +1526,7 @@ export type PlanItem = PlanShape & {
 };
 export type PlanShape =
   | { readonly t: 'line'; readonly pieces: readonly Piece[]; readonly pen: PenRole; readonly part?: PartName; /** Normalized distance behind cut plane (0 nearest, 1 farthest) for fade. */ readonly depth?: number }
-  | { readonly t: 'fill'; readonly region: Region; readonly fill: 'cut' | 'surface' | 'white'; readonly mat: Id; /** With fill "cut": the hatch of the material on white, for what isn't structure. */ readonly bare?: true; /** Instead of the usual colour. */ readonly colour?: string; /** Lines at paper size over the fill. */ readonly hatch?: HatchId }
+  | { readonly t: 'fill'; readonly region: Region; readonly fill: 'cut' | 'surface' | 'white'; readonly mat: Id; /** With fill "cut": the hatch of the material on white, for what isn't structure. */ readonly bare?: true; /** Instead of the usual colour. */ readonly colour?: string; /** Lines at paper size over the fill. */ readonly hatch?: HatchId; /** Flat shading bucket (0 dark, 1 light, 2 top) for DrawStyle.tone. */ readonly tone?: 0 | 1 | 2; /** Floor/ceiling room tone band in sections, shown only when DrawStyle.tone.roomBand is true. */ readonly roomBand?: true; /** Source element id for DrawColour.only selective colouring. */ readonly el?: Id }
   | { readonly t: 'text'; readonly at: Pt; readonly text: string; /** Height on paper. */ readonly size: Mm; readonly angle: Deg; readonly align: 'left' | 'centre' | 'right'; readonly bold?: true; /** Keeps the lines behind it away. For centred, level text. */ readonly clear?: true };
 
 export interface DrawTone {
@@ -1556,6 +1556,8 @@ export interface DrawColour {
   readonly paper?: string;
   /** Only these element ids keep their material colours; all others stay lines. */
   readonly only?: readonly Id[];
+  /** Line colour used over dark faces/paper (e.g. light ink in dark-ground look). */
+  readonly lightOnDark?: string;
 }
 
 export interface DrawStyle {

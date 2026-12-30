@@ -11,6 +11,7 @@ import type { Picture } from '../core/section';
 import { inkAt, onWhite, STEPS, widthAt } from '../draw/fade';
 import { decimateStep, hatch } from '../draw/hatch';
 import { flatten, merged, prepare, type Cmd } from '../draw/paths';
+import { penColour } from '../draw/style';
 import { styles } from '../library/start';
 import { EYE } from '../view3d/orbit';
 import type { Op } from './paper';
@@ -229,34 +230,43 @@ export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDr
   };
 
   const planes = planesIn(app, v), open = planes.filter(p => proj.frontFacing([-p.normal[0], -p.normal[1], -p.normal[2]], p.at));
+  const only = style.colour?.only, hasOnly = !!only?.length;
+  const paperCol = style.colour?.paper;
+  if (paperCol) ops.push({ t: 'fill', cmds: [['M', p.at[0], p.at[1]], ['L', p.at[0] + p.size[0], p.at[1]], ['L', p.at[0] + p.size[0], p.at[1] + p.size[1]], ['L', p.at[0], p.at[1] + p.size[1]], ['Z']], colour: paperCol });
   /** Whether it lies on a cut that is seen from its open side. */
   const shown = (q: P3) => open.some(p => Math.abs(behind(p, q)) < 0.5);
   for (const f of d.faces) {
     // Seen from the open side, the cut itself is drawn over everything at the end.
-    if (f.cut ? open.some(p => dot(p.normal, f.normal) < -0.9999) : look === 'lines') continue;
+    if (f.cut ? open.some(p => dot(p.normal, f.normal) < -0.9999) : look === 'lines' && !style.tone && !hasOnly) continue;
     const cmds = faceCmds(f, mid);
     if (!cmds.length) continue;
     let colour: string;
-    if (f.cut) colour = style.poche === 'colour' ? (style.cutColour ?? '#c83e3b') : mono ? '#4a4a4e' : '#3a3a40';
-    else if (look === 'white') colour = '#ffffff';
-    else {
-      const base = (app.store.get(f.mat) as MaterialRecord | undefined)?.colour ?? '#e4e4e7';
+    const base = (app.store.get(f.mat) as MaterialRecord | undefined)?.colour ?? '#e4e4e7';
+    if (hasOnly) {
+      colour = only!.includes(f.el) ? base : (paperCol ?? '#ffffff');
+    } else if (f.cut) {
+      colour = style.poche === 'colour' ? (style.cutColour ?? '#c83e3b') : mono ? '#4a4a4e' : '#3a3a40';
+    } else if (style.tone) {
+      colour = onWhite([style.tone.dark, style.tone.light, style.tone.top][f.tone]!, fade === 'off' ? 1 : inkAt(fade, faceDepth(f.depth)));
+    } else if (look === 'white') {
+      colour = '#ffffff';
+    } else {
       colour = onWhite(look === 'colour'
         ? (mono ? '#ededf0' : base)
         : (mono ? SHADED_MONO[f.tone]! : tintHex(base, f.tone)), fade === 'off' ? 1 : inkAt(fade, faceDepth(f.depth)));
     }
     ops.push({ t: 'fill', cmds, colour });
     // Two fills that touch leave a hair of light between them.
-    if (f.flush) ops.push({ t: 'stroke', cmds, colour, width: 0.15, cap: 1 });
+    if (f.flush || style.tone) ops.push({ t: 'stroke', cmds, colour, width: f.flush ? 0.15 : 0.1, cap: 1 });
   }
 
-  if (v.pattern3d && look !== 'lines') {
+  if ((v.pattern3d || style.surface3d) && look !== 'lines' && !hasOnly) {
     const lines = inks((): Cmd[] => []);
     for (const f of d.faces) if (!f.cut) for (const [a, b] of patternOn(app, f, d.faces, mode, q => { const o = proj.projectPoint(q); return [o.x, o.y]; }, scale)) {
       const k = f.plane.A * (a[0] + b[0]) / 2 + f.plane.B * (a[1] + b[1]) / 2 + f.plane.C;
       lines[step(faceDepth(k))]!.push(['M', mid[0] + a[0], mid[1] + a[1]], ['L', mid[0] + b[0], mid[1] + b[1]]);
     }
-    strokes(lines, style.pens.hatch.colour, style.pens.hatch.width);
+    strokes(lines, penColour(style, 'hatch', 'light'), style.pens.hatch.width);
   }
 
   const byKind = { edge: inks((): Cmd[] => []), step: inks((): Cmd[] => []), silhouette: inks((): Cmd[] => []), cut: inks((): Cmd[] => []) };
@@ -285,10 +295,29 @@ export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDr
   }
   // Only the outline against the paper is heavy; what stands before something else is one step finer, folds are finest. Beside a cut only the cut is heavy.
   const { cut, edge, skin } = style.pens;
-  strokes(byKind.edge, edge.colour, skin.width);
-  strokes(byKind.step, edge.colour, edge.width);
-  strokes(byKind.silhouette, planes.length ? edge.colour : cut.colour, planes.length ? edge.width * 1.2 : cut.width * 1.2);
-  strokes(byKind.cut, cut.colour, cut.width);
+  const edgeCol = penColour(style, 'edge', 'light');
+  const cutCol = penColour(style, 'cut', 'light');
+  const lightCol = style.colour?.lightOnDark;
+  const isDarkHex = (hex: string) => /^#[0-9a-f]{6}$/i.test(hex) && (0.299 * parseInt(hex.slice(1, 3), 16) + 0.587 * parseInt(hex.slice(3, 5), 16) + 0.114 * parseInt(hex.slice(5, 7), 16)) / 255 < 0.38;
+  const paperDark = !!paperCol && isDarkHex(paperCol);
+  const darkFaces = lightCol && !paperDark ? d.faces.filter(f => !f.cut && f.tone === 0).map(f => f.rings.map(r => r.map(([x, y]) => ({ x, y })))) : [];
+  if (lightCol && (paperDark || darkFaces.length)) {
+    const onDarkEdge = inks((): Cmd[] => []), onLightEdge = inks((): Cmd[] => []);
+    for (const l of d.lines) {
+      if (l.kind !== 'edge' && l.kind !== 'step') continue;
+      const mx = (l.a[0] + l.b[0]) / 2, my = (l.a[1] + l.b[1]) / 2;
+      const hitDark = paperDark || darkFaces.some(rg => pointInFace(rg, mx, my, 0.2));
+      const idx = step(Math.min(depth(away(l.a3)), depth(away(l.b3))));
+      (hitDark ? onDarkEdge : onLightEdge)[idx]!.push(['M', mid[0] + l.a[0], mid[1] + l.a[1]], ['L', mid[0] + l.b[0], mid[1] + l.b[1]]);
+    }
+    strokes(onLightEdge, edgeCol, skin.width);
+    strokes(onDarkEdge, lightCol, skin.width);
+  } else {
+    strokes(byKind.edge, edgeCol, skin.width);
+    strokes(byKind.step, edgeCol, edge.width);
+  }
+  strokes(byKind.silhouette, planes.length ? edgeCol : cutCol, planes.length ? edge.width * 1.2 : cut.width * 1.2);
+  strokes(byKind.cut, cutCol, cut.width);
 
   // Nothing that stays lies before a cut, so their order doesn't matter.
   const cutStyle: DrawStyle = v.cutFill3d === 'solid' ? { ...style, poche: 'solid' } : style;
