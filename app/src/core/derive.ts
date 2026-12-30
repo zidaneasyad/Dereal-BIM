@@ -1,7 +1,7 @@
 /**
  * Keeps the calculated model up to date. Every answer an element used is remembered beside its result.
- * After a change each of those questions is asked again; only an element that gets another answer is calculated again.
- * Results are never changed in place, so a draft starts from the same ones.
+ * Only elements whose inputs, library records, joints, hosts, links, or nearby offerers changed are checked again.
+ * Results and shared index buckets are never mutated in place (copy-on-write on drafts), so a draft shares cleanly with its parent.
  */
 import type { AbilityName, AnyRecord, Box, Built, CompositeRecord, Cut, DataRecord, Derived, DeriveApi, ElementRecord, HoleCut, Id, Issue, Joined, MaterialRecord, ModuleHost, Part, PartRef, Placed, PlanItem, ResolvedElement, Side, Store, StoryRecord, Strip, ViewRecord } from '../contracts';
 import { band, loc, locate, track } from './geo/band';
@@ -18,10 +18,21 @@ type Question =
   | readonly ['story', Id] | readonly ['storyAbove', Id] | readonly ['storyOf', Id] | readonly ['viewOf', Id] | readonly ['material', Id] | readonly ['composite', Id] | readonly ['data', Id]
   | readonly ['of', Id, AbilityName] | readonly ['around', Box, AbilityName] | readonly ['linkedBy', Id, string | undefined]
   | readonly ['part', PartRef] | readonly ['clearRun', Id, Side, number] | readonly ['holes'] | readonly ['settled'];
-/** calm: it only asked about the library, so it needs no second look while the library stays the same. */
-interface Cell<T> { readonly v: T; readonly asked: readonly Asked[]; readonly calm: boolean; readonly issues: readonly Issue[] }
+
+/** Registered reverse dependencies for one stage of one element. */
+interface StageReg {
+  readonly el: readonly Id[];
+  readonly lib: readonly string[];
+  readonly linked: readonly Id[];
+  readonly around: readonly (readonly [Box, AbilityName])[];
+}
+const emptyReg: StageReg = { el: [], lib: [], linked: [], around: [] };
+
+/** calm: it only asked about the library, so it needs no second look while those library items stay the same. */
+interface Cell<T> { readonly v: T; readonly asked: readonly Asked[]; readonly calm: boolean; readonly issues: readonly Issue[]; readonly reg: StageReg }
 interface Entry {
   readonly rec: ElementRecord;
+  readonly layerKey: string;
   readonly defaults: unknown;
   readonly el: ResolvedElement;
   readonly hidden: boolean;
@@ -30,15 +41,42 @@ interface Entry {
   readonly plan?: Cell<Derived['plans']> & { readonly build: Built; readonly el: ResolvedElement; readonly cut: Cut };
   readonly out?: Derived;
   readonly box?: Box;
+  /** Currently indexed offer box & abilities in State.offerGrid. */
+  readonly offerBox?: Box;
+  readonly offerAbs?: readonly AbilityName[];
 }
 interface ExtraPlan { readonly el: ResolvedElement; readonly built: Built; readonly z: number; readonly mode?: Cut['mode']; readonly items: readonly PlanItem[] }
+
+interface SpatialGrid {
+  readonly cells: Map<number, Set<Id>>;
+  readonly big: Set<Id>;
+}
 interface State {
-  readonly entries: Map<Id, Entry>;
+  entries: Map<Id, Entry>;
   /** One set of joints per story: strips on other stories don't join. */
-  readonly joints: Map<Id, JointState>;
+  joints: Map<Id, JointState>;
   /** Everything that isn't an element, as it was last seen. */
-  readonly library: Map<Id, AnyRecord>;
-  readonly extraPlans: Map<string, ExtraPlan>;
+  library: Map<Id, AnyRecord>;
+  extraPlans: Map<string, ExtraPlan>;
+  /** Reverse dependencies: target id -> elements asking about it. */
+  depEl: Map<Id, Set<Id>>;
+  depLib: Map<string, Set<Id>>;
+  depLinked: Map<Id, Set<Id>>;
+  /** Hosted holes per host element, sorted by byId. */
+  hosted: Map<Id, Id[]>;
+  /** Incoming links per target element. */
+  named: Map<Id, { readonly id: Id; readonly link: string }[]>;
+  /** Insertion order of elements in store.project.records. */
+  order: Map<Id, number>;
+  nextOrder: number;
+  /** Elements that currently have >= 1 issue. */
+  withIssues: Set<Id>;
+  /** Spatial index of visible offerers by ability. */
+  offerGrid: Map<AbilityName, SpatialGrid>;
+  /** Spatial index of elements with active `around` queries by ability. */
+  aroundAskers: Map<AbilityName, SpatialGrid>;
+  /** Visible joining element ids per story (only those with a valid strip). */
+  joinedIds: Map<Id, Set<Id>>;
 }
 
 const neutral = (id: Id): MaterialRecord => ({ k: 'material', id, name: id, priority: 0, hatch: 'none', colour: '#c8c8c8' });
@@ -46,18 +84,277 @@ const noStory = (id: Id): StoryRecord => ({ k: 'story', id, name: id, level: 0, 
 const number = (id: Id) => Number(/\d+$/.exec(id)?.[0] ?? 0);
 const byId = (a: Id, b: Id) => number(a) - number(b) || (a < b ? -1 : a > b ? 1 : 0);
 const CROSS = new Set<AbilityName>(['pierces', 'underside', 'section', 'floorTop']);
+const LIBRARY = new Set(['story', 'storyAbove', 'storyOf', 'viewOf', 'material', 'composite', 'data']);
+const STORIES_KEY = '@stories';
+const CELL = 4000;
+const MAX_CELLS = 64;
+const ROW = 2097152;
+const cellKey = (cx: number, cy: number) => cx * ROW + cy;
+const finiteBox = (b: Box) => Number.isFinite(b[0]) && Number.isFinite(b[1]) && Number.isFinite(b[2]) && Number.isFinite(b[3]);
+const sameBox = (a: Box | undefined, b: Box | undefined) => a === b || (!!a && !!b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3]);
 
-export const createDerive = (store: Store, host: ModuleHost): DeriveApi => make(store, host, { entries: new Map(), joints: new Map(), library: new Map(), extraPlans: new Map() });
+const emptyState = (): State => ({
+  entries: new Map(),
+  joints: new Map(),
+  library: new Map(),
+  extraPlans: new Map(),
+  depEl: new Map(),
+  depLib: new Map(),
+  depLinked: new Map(),
+  hosted: new Map(),
+  named: new Map(),
+  order: new Map(),
+  nextOrder: 0,
+  withIssues: new Set(),
+  offerGrid: new Map(),
+  aroundAskers: new Map(),
+  joinedIds: new Map(),
+});
+
+export const createDerive = (store: Store, host: ModuleHost): DeriveApi => make(store, host, emptyState());
 
 function make(store: Store, host: ModuleHost, state: State): DeriveApi {
-  const { entries, joints, library, extraPlans } = state;
+  let owned = new WeakSet<object>();
   let rev = -1, found: readonly Issue[] | null = null;
   const touched = new Map<Id, Box | null>();
+
+  // Copy-on-write helpers so drafts share untouched buckets safely.
+  const ownMap = <K, V>(m: Map<K, V>): Map<K, V> => {
+    if (owned.has(m)) return m;
+    const c = new Map(m);
+    owned.add(c);
+    return c;
+  };
+  const ownSetObj = <T>(s: Set<T>): Set<T> => {
+    if (owned.has(s)) return s;
+    const c = new Set(s);
+    owned.add(c);
+    return c;
+  };
+  const addToSetMap = (mapKey: 'depEl' | 'depLib' | 'depLinked' | 'joinedIds', key: string, val: Id) => {
+    const m = (state[mapKey] = ownMap(state[mapKey]));
+    let s = m.get(key);
+    if (!s) { s = new Set(); owned.add(s); m.set(key, s); }
+    else if (!owned.has(s)) { s = new Set(s); owned.add(s); m.set(key, s); }
+    s.add(val);
+  };
+  const delFromSetMap = (mapKey: 'depEl' | 'depLib' | 'depLinked' | 'joinedIds', key: string, val: Id) => {
+    const cur = state[mapKey].get(key);
+    if (!cur || !cur.has(val)) return;
+    const m = (state[mapKey] = ownMap(state[mapKey]));
+    if (cur.size === 1) { m.delete(key); return; }
+    const s = ownSetObj(cur);
+    s.delete(val);
+    m.set(key, s);
+  };
+  const ownGrid = (mapKey: 'offerGrid' | 'aroundAskers', ab: AbilityName, create: boolean): SpatialGrid | undefined => {
+    const m = state[mapKey];
+    let g = m.get(ab);
+    if (!g) {
+      if (!create) return undefined;
+      state[mapKey] = ownMap(m);
+      g = { cells: new Map(), big: new Set() };
+      owned.add(g); owned.add(g.cells); owned.add(g.big);
+      state[mapKey].set(ab, g);
+      return g;
+    }
+    if (!owned.has(g)) {
+      state[mapKey] = ownMap(m);
+      g = { cells: new Map(g.cells), big: new Set(g.big) };
+      owned.add(g); owned.add(g.cells); owned.add(g.big);
+      state[mapKey].set(ab, g);
+    }
+    return g;
+  };
+  const forCells = (b: Box, fn: (key: number) => void): boolean => {
+    if (!finiteBox(b)) return false;
+    const x0 = Math.floor(b[0] / CELL), y0 = Math.floor(b[1] / CELL), x1 = Math.floor(b[2] / CELL), y1 = Math.floor(b[3] / CELL);
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > MAX_CELLS) return false;
+    for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) fn(cellKey(cx, cy));
+    return true;
+  };
+  const gridAdd = (mapKey: 'offerGrid' | 'aroundAskers', ab: AbilityName, b: Box, id: Id) => {
+    const g = ownGrid(mapKey, ab, true)!;
+    const fits = forCells(b, key => {
+      let s = g.cells.get(key);
+      if (!s) { s = new Set(); owned.add(s); g.cells.set(key, s); }
+      else if (!owned.has(s)) { s = new Set(s); owned.add(s); g.cells.set(key, s); }
+      s.add(id);
+    });
+    if (!fits) g.big.add(id);
+  };
+  const gridDel = (mapKey: 'offerGrid' | 'aroundAskers', ab: AbilityName, b: Box, id: Id) => {
+    if (!state[mapKey].has(ab)) return;
+    const g = ownGrid(mapKey, ab, false)!;
+    const fits = forCells(b, key => {
+      const cur = g.cells.get(key);
+      if (!cur || !cur.has(id)) return;
+      if (cur.size === 1) { g.cells.delete(key); return; }
+      const s = ownSetObj(cur);
+      s.delete(id);
+      g.cells.set(key, s);
+    });
+    if (!fits) g.big.delete(id);
+  };
+  const gridQuery = (mapKey: 'offerGrid' | 'aroundAskers', ab: AbilityName, b: Box, out: Set<Id>) => {
+    const g = state[mapKey].get(ab);
+    if (!g) return;
+    for (const id of g.big) out.add(id);
+    const fits = forCells(b, key => {
+      const s = g.cells.get(key);
+      if (s) for (const id of s) out.add(id);
+    });
+    if (!fits) {
+      for (const s of g.cells.values()) for (const id of s) out.add(id);
+    }
+  };
+  const unregStage = (id: Id, reg: StageReg | undefined) => {
+    if (!reg) return;
+    for (const t of reg.el) delFromSetMap('depEl', t, id);
+    for (const t of reg.lib) delFromSetMap('depLib', t, id);
+    for (const t of reg.linked) delFromSetMap('depLinked', t, id);
+    for (const [b, ab] of reg.around) gridDel('aroundAskers', ab, b, id);
+  };
+  const regStage = (id: Id, reg: StageReg) => {
+    for (const t of reg.el) addToSetMap('depEl', t, id);
+    for (const t of reg.lib) addToSetMap('depLib', t, id);
+    for (const t of reg.linked) addToSetMap('depLinked', t, id);
+    for (const [b, ab] of reg.around) gridAdd('aroundAskers', ab, b, id);
+  };
+  const sameReg = (a: StageReg, b: StageReg) =>
+    a === b || (
+      a.el.length === b.el.length && a.lib.length === b.lib.length && a.linked.length === b.linked.length && a.around.length === b.around.length &&
+      a.el.every((x, i) => x === b.el[i]) && a.lib.every((x, i) => x === b.lib[i]) && a.linked.every((x, i) => x === b.linked[i]) &&
+      a.around.every((x, i) => x[1] === b.around[i]![1] && sameBox(x[0], b.around[i]![0]))
+    );
+  const regFromAsked = (asked: readonly Asked[], extraLib?: string): StageReg => {
+    const elS = new Set<Id>(), libS = new Set<string>(), linkedS = new Set<Id>(), around: (readonly [Box, AbilityName])[] = [];
+    if (extraLib) libS.add(extraLib);
+    for (const { q } of asked) {
+      switch (q[0]) {
+        case 'story': case 'storyOf': case 'viewOf': case 'material': case 'composite': case 'data': libS.add(q[1]); break;
+        case 'storyAbove': libS.add(STORIES_KEY); break;
+        case 'of': elS.add(q[1]); break;
+        case 'part': elS.add(q[1].el); break;
+        case 'clearRun': elS.add(q[1]); break;
+        case 'linkedBy': linkedS.add(q[1]); break;
+        case 'around': around.push([q[1], q[2]]); break;
+        default: break;
+      }
+    }
+    return elS.size || libS.size || linkedS.size || around.length
+      ? { el: [...elS], lib: [...libS], linked: [...linkedS], around }
+      : emptyReg;
+  };
+  const unregOffers = (id: Id, e: Entry) => {
+    if (!e.offerBox || !e.offerAbs) return;
+    for (const ab of e.offerAbs) gridDel('offerGrid', ab, e.offerBox, id);
+  };
+  const setEntry = (id: Id, e: Entry) => {
+    state.entries = ownMap(state.entries);
+    state.entries.set(id, e);
+  };
+  const syncOfferIndex = (id: Id, box: Box | undefined, visible: boolean) => {
+    const e = state.entries.get(id);
+    if (!e) return;
+    const abs = visible && box ? (host.modules.get(e.rec.k)?.offers ?? empty) : empty;
+    const wantBox = abs.length ? box : undefined;
+    const wantAbs = abs.length ? abs : undefined;
+    if (sameBox(e.offerBox, wantBox) && e.offerAbs === wantAbs) return;
+    unregOffers(id, e);
+    if (wantBox && wantAbs) for (const ab of wantAbs) gridAdd('offerGrid', ab, wantBox, id);
+    setEntry(id, { ...e, offerBox: wantBox, offerAbs: wantAbs });
+  };
+  const syncIssues = (id: Id) => {
+    const e = state.entries.get(id);
+    const has = !!e?.out && (
+      e.place!.issues.length > 0 ||
+      e.build!.issues.length > 0 ||
+      e.plan!.issues.length > 0 ||
+      e.build!.v.issues.length > 0 ||
+      (state.joints.get(e.rec.story)?.results.get(id)?.issues.length ?? 0) > 0
+    );
+    if (has) {
+      if (!state.withIssues.has(id)) { state.withIssues = ownSetObj(state.withIssues); state.withIssues.add(id); }
+    } else if (state.withIssues.has(id)) {
+      state.withIssues = ownSetObj(state.withIssues);
+      state.withIssues.delete(id);
+    }
+  };
+  const addHostHole = (hostId: Id, holeId: Id) => {
+    state.hosted = ownMap(state.hosted);
+    const cur = state.hosted.get(hostId);
+    const next = cur ? (cur.includes(holeId) ? cur : [...cur, holeId].sort(byId)) : [holeId];
+    if (next !== cur) state.hosted.set(hostId, next);
+  };
+  const delHostHole = (hostId: Id, holeId: Id) => {
+    const cur = state.hosted.get(hostId);
+    if (!cur || !cur.includes(holeId)) return;
+    state.hosted = ownMap(state.hosted);
+    const next = cur.filter(x => x !== holeId);
+    if (next.length) state.hosted.set(hostId, next); else state.hosted.delete(hostId);
+  };
+  const addNamed = (to: Id, id: Id, link: string) => {
+    state.named = ownMap(state.named);
+    const cur = state.named.get(to);
+    state.named.set(to, cur ? [...cur, { id, link }] : [{ id, link }]);
+  };
+  const delNamed = (to: Id, id: Id, link: string) => {
+    const cur = state.named.get(to);
+    if (!cur) return;
+    const next = cur.filter(x => !(x.id === id && x.link === link));
+    if (next.length === cur.length) return;
+    state.named = ownMap(state.named);
+    if (next.length) state.named.set(to, next); else state.named.delete(to);
+  };
+
   // Valid during one update.
-  let hosted = new Map<Id, Id[]>(), named = new Map<Id, { readonly id: Id; readonly link: string }[]>(), settled = new Map<Id, readonly HoleCut[]>(), byOffer = new Map<AbilityName, Id[]>();
-  let joined = false, sameLibrary = false;
-  const ready = { place: new Set<Id>(), build: new Set<Id>(), plan: new Set<Id>() }, busy = { place: new Set<Id>(), build: new Set<Id>(), plan: new Set<Id>() };
+  let settled = new Map<Id, readonly HoleCut[]>();
+  let joined = false;
+  let dirty = new Set<Id>();
+  let pendingOffers = new Map<AbilityName, Set<Id>>();
+  let deferUnjoined = new Set<Id>();
+  let hitsUnjoined = false;
+  let inStep3 = false;
+  let reopenCount = new Map<Id, number>();
+  let queue: Id[] = [];
+  const ready = { place: new Set<Id>(), build: new Set<Id>(), plan: new Set<Id>() };
+  const busy = { place: new Set<Id>(), build: new Set<Id>(), plan: new Set<Id>() };
   const empty = Object.freeze([]) as readonly [];
+
+  const markDirty = (id: Id, reopen = false) => {
+    if (!state.entries.has(id)) return;
+    if (!dirty.has(id)) dirty.add(id);
+    if (reopen && inStep3 && (ready.place.has(id) || ready.build.has(id) || ready.plan.has(id))) {
+      const c = reopenCount.get(id) ?? 0;
+      if (c < 2) {
+        reopenCount.set(id, c + 1);
+        ready.place.delete(id);
+        ready.build.delete(id);
+        ready.plan.delete(id);
+        queue.push(id);
+      }
+    }
+  };
+  const markAround = (box: Box | undefined, abs: readonly AbilityName[] | undefined, reopen = false) => {
+    if (!box || !abs?.length || !state.aroundAskers.size) return;
+    let cand: Set<Id> | null = null;
+    for (const ab of abs) {
+      if (!state.aroundAskers.has(ab)) continue;
+      if (!cand) cand = new Set();
+      gridQuery('aroundAskers', ab, box, cand);
+    }
+    if (cand) for (const id of cand) markDirty(id, reopen);
+  };
+  const markDeps = (id: Id, reopen = false) => {
+    const deps = state.depEl.get(id);
+    if (deps) for (const d of deps) markDirty(d, reopen);
+  };
+  const markHostAndHoles = (hostId: Id, reopen = false) => {
+    markDirty(hostId, reopen);
+    const holes = state.hosted.get(hostId);
+    if (holes) for (const h of holes) markDirty(h, reopen);
+  };
 
   // ───────────── questions
 
@@ -69,35 +366,56 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       case 'viewOf': { const r = store.get(q[1]); return r?.k === 'view' ? r as ViewRecord : null; }
       case 'material': { const r = store.get(q[1]); return r?.k === 'material' ? r : neutral(q[1]); }
       case 'composite': { const r = store.get(q[1]); return r?.k === 'composite' ? r as CompositeRecord : null; }
-      case 'data': { const r = store.get(q[1]); return r?.k === 'data' && (r as DataRecord).for === entries.get(me)?.rec.k ? r : null; }
+      case 'data': { const r = store.get(q[1]); return r?.k === 'data' && (r as DataRecord).for === state.entries.get(me)?.rec.k ? r : null; }
       case 'of': return offer(q[1], q[2], me, issues);
       case 'around': {
-        const story = entries.get(me)!.rec.story, cross = CROSS.has(q[2]), out: unknown[] = [];
-        for (const id of byOffer.get(q[2]) ?? empty) {
-          const e = entries.get(id);
+        const story = state.entries.get(me)!.rec.story, cross = CROSS.has(q[2]), ab = q[2];
+        const cand = new Set<Id>();
+        gridQuery('offerGrid', ab, q[1], cand);
+        const pend = pendingOffers.get(ab);
+        if (pend && pend.size) {
+          for (const pid of [...pend]) {
+            const pe = state.entries.get(pid);
+            if (!pe || pe.hidden || (!cross && pe.rec.story !== story)) continue;
+            cand.add(pid);
+          }
+        }
+        if (!cand.size) return [];
+        const sorted = [...cand].sort((a, b) => (state.order.get(a) ?? 0) - (state.order.get(b) ?? 0));
+        const out: unknown[] = [];
+        for (const id of sorted) {
+          const e = state.entries.get(id);
           if (id === me || !e || e.hidden || (!cross && e.rec.story !== story)) continue;
           const p = placed(id);
           if (!p || !boxesTouch(p.box, q[1])) continue;
-          const value = offer(id, q[2], me, issues);
+          const value = offer(id, ab, me, issues);
           if (value != null) out.push({ id, value });
         }
         return out;
       }
-      case 'linkedBy': { const all = named.get(q[1]); return !all ? empty : q[2] === undefined ? all : all.filter(l => l.link.split('.')[0] === q[2] || l.link === q[2]); }
-      case 'part': {
-        if (!entries.has(q[1].el) || q[1].part === undefined) return null;
-        const found = built(q[1].el, me, issues)?.parts.find(p => p.name === q[1].part);
-        if (!found) return null;
-        const z = found.z ?? placed(q[1].el, me, issues)?.z;
-        return z ? { ...found, z } : found;
+      case 'linkedBy': {
+        const all = state.named.get(q[1]);
+        if (!all || !all.length) return empty;
+        const ordered = all.length > 1 ? [...all].sort((a, b) => (state.order.get(a.id) ?? 0) - (state.order.get(b.id) ?? 0)) : all;
+        return q[2] === undefined ? ordered : ordered.filter(l => l.link.split('.')[0] === q[2] || l.link === q[2]);
       }
-      case 'clearRun': return clearRun(q[1], q[2], q[3]);
+      case 'part': {
+        if (!state.entries.has(q[1].el) || q[1].part === undefined) return null;
+        const foundPart = built(q[1].el, me, issues)?.parts.find(p => p.name === q[1].part);
+        if (!foundPart) return null;
+        const z = foundPart.z ?? placed(q[1].el, me, issues)?.z;
+        return z ? { ...foundPart, z } : foundPart;
+      }
+      case 'clearRun': {
+        if (!joined) hitsUnjoined = true;
+        return clearRun(q[1], q[2], q[3]);
+      }
       case 'holes': return holesIn(me);
-      case 'settled': { const s = entries.get(me)!.el.shape; return s.base === 'hole' ? holesIn(s.host).find(h => h.id === me) ?? null : null; }
+      case 'settled': { const s = state.entries.get(me)!.el.shape; return s.base === 'hole' ? holesIn(s.host).find(h => h.id === me) ?? null : null; }
     }
   }
   function offer(id: Id, ability: AbilityName, me: Id, issues?: Issue[]): unknown {
-    const e = entries.get(id);
+    const e = state.entries.get(id);
     if (!e) return null;
     const p = placed(id, me, issues);
     if (!p) return null;
@@ -111,9 +429,9 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
 
   /** Free stretch of the face on this side, over the full height of the strip. */
   function clearRun(id: Id, side: Side, s: number): readonly [number, number] | null {
-    const e = entries.get(id), strip = e && placed(id)?.strip;
+    const e = state.entries.get(id), strip = e && placed(id)?.strip;
     if (!strip) return null;
-    const J = joined ? joints.get(e.rec.story)?.results.get(id)?.joined : null;
+    const J = joined ? state.joints.get(e.rec.story)?.results.get(id)?.joined : null;
     if (J) return freeRun(strip, J, side, s);
     const L = track(strip.axis).L;
     return s >= 0 && s <= L ? [0, L] : null;
@@ -125,8 +443,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     if (list) return list;
     settled.set(id, empty);
     const out: HoleCut[] = [];
-    for (const h of hosted.get(id) ?? []) {
-      // A door on a hidden layer isn't drawn, but its hole stays: the wall is the same in every combination.
+    for (const h of state.hosted.get(id) ?? []) {
       const cut = placed(h)?.hole;
       if (!cut) continue;
       const hit = cut.fits && cut.s && out.some(o => o.fits && o.s && o.s[0] < cut.s![1] && cut.s![0] < o.s[1] && o.z[0] < cut.z[1] && cut.z[0] < o.z[1]);
@@ -143,8 +460,8 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       return a as T;
     };
     return {
-      get story() { return ask<StoryRecord>(['story', entries.get(me)!.rec.story]); },
-      get storyAbove() { return ask<StoryRecord | null>(['storyAbove', entries.get(me)!.rec.story]); },
+      get story() { return ask<StoryRecord>(['story', state.entries.get(me)!.rec.story]); },
+      get storyAbove() { return ask<StoryRecord | null>(['storyAbove', state.entries.get(me)!.rec.story]); },
       material: (id: Id) => ask<MaterialRecord>(['material', id]),
       composite: (id: Id) => ask<CompositeRecord | null>(['composite', id]),
       of: <A extends AbilityName>(id: Id, ability: A) => ask<any>(['of', id, ability]),
@@ -158,9 +475,8 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       holes: () => stage === 'build' ? ask<readonly HoleCut[]>(['holes']) : empty,
     };
   }
-  const LIBRARY = new Set(['story', 'storyAbove', 'storyOf', 'viewOf', 'material', 'composite', 'data']);
   const isCalm = (asked: readonly Asked[]) => asked.every(({ q, a }) => LIBRARY.has(q[0]) || (q[0] === 'holes' && !(a as readonly HoleCut[]).length));
-  const fresh = (c: Cell<unknown>, me: Id) => (c.calm && sameLibrary && !hosted.has(me)) || c.asked.every(({ q, a }) => same(answer(q, me), a));
+  const fresh = (c: Cell<unknown>, me: Id) => c.asked.every(({ q, a }) => same(answer(q, me), a));
 
   // ───────────── the three steps of one element
 
@@ -172,25 +488,69 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
   }
 
   function placed(id: Id, me?: Id, issues?: Issue[]): Placed | null {
+    const e0 = state.entries.get(id);
+    if (!e0) return null;
+    if (!dirty.has(id) && e0.place && e0.place.el === e0.el) {
+      ready.place.add(id);
+      return e0.place.v;
+    }
     return step('place', id, me, issues, () => {
-      const e = entries.get(id)!, old = e.place;
-      if (old && old.el === e.el && fresh(old, id)) return old.v;
+      const e = state.entries.get(id)!, old = e.place;
+      const prevUnjoined = hitsUnjoined;
+      hitsUnjoined = false;
+      if (old && old.el === e.el && fresh(old, id)) {
+        if (!joined && hitsUnjoined) deferUnjoined.add(id);
+        hitsUnjoined = prevUnjoined || hitsUnjoined;
+        for (const ab of host.modules.get(e.rec.k)?.offers ?? empty) pendingOffers.get(ab)?.delete(id);
+        syncOfferIndex(id, old.v.box, !e.hidden);
+        return old.v;
+      }
       const asked: Asked[] = [], own: Issue[] = [], v = keep(host.place(e.el, askFor(id, asked, own, 'place')), old?.v);
-      entries.set(id, { ...entries.get(id)!, place: { v, asked, calm: isCalm(asked), issues: own, el: e.el } });
+      const reg = regFromAsked(asked);
+      if (!old || !sameReg(old.reg, reg)) {
+        if (old) unregStage(id, old.reg);
+        regStage(id, reg);
+      }
+      if (!joined && hitsUnjoined) deferUnjoined.add(id);
+      hitsUnjoined = prevUnjoined || hitsUnjoined;
+      setEntry(id, { ...state.entries.get(id)!, place: { v, asked, calm: isCalm(asked), issues: own, el: e.el, reg } });
+      for (const ab of host.modules.get(e.rec.k)?.offers ?? empty) pendingOffers.get(ab)?.delete(id);
+      const oldOfferBox = e.offerBox;
+      const abs = host.modules.get(e.rec.k)?.offers ?? empty;
+      syncOfferIndex(id, v.box, !e.hidden);
+      if (v !== old?.v) {
+        if (abs.length) {
+          markAround(oldOfferBox, abs, true);
+          markAround(v.box, abs, true);
+        }
+        markDeps(id, true);
+        if (e.rec.shape.base === 'hole') markHostAndHoles(e.rec.shape.host, true);
+      } else if (!sameBox(oldOfferBox, v.box) && abs.length) {
+        markAround(oldOfferBox, abs, true);
+        markAround(v.box, abs, true);
+      }
       return v;
-    }, () => entries.get(id)?.place?.v ?? null);
+    }, () => state.entries.get(id)?.place?.v ?? null);
   }
 
   function built(id: Id, me?: Id, issues?: Issue[]): Built | null {
-    const kind = entries.get(id)?.rec.k;
-    if (!joined && kind && host.modules.get(kind)?.joins) return circle(me, id, issues);
+    const e0 = state.entries.get(id);
+    if (!e0) return null;
+    const kind = e0.rec.k;
+    if (!joined && host.modules.get(kind)?.joins) {
+      hitsUnjoined = true;
+      return circle(me, id, issues);
+    }
+    if (!dirty.has(id) && e0.build && e0.build.el === e0.el && e0.place && e0.build.placed === e0.place.v) {
+      ready.build.add(id);
+      return e0.build.v;
+    }
     return step('build', id, me, issues, () => {
       let p = placed(id, me, issues);
       if (!p) return null;
-      const asked: Asked[] = [], own: Issue[] = [], e = entries.get(id)!, old = e.build;
-      const J = e.hidden ? null : joints.get(e.rec.story)?.results.get(id)?.joined ?? null;
+      const asked: Asked[] = [], own: Issue[] = [], e = state.entries.get(id)!, old = e.build;
+      const J = e.hidden ? null : state.joints.get(e.rec.story)?.results.get(id)?.joined ?? null;
       if (p.hole) {
-        // Another hole may have been there first.
         const hole = answer(['settled'], id) as HoleCut | null, first = p.hole;
         asked.push({ q: ['settled'], a: hole });
         if (hole && hole !== first) p = old && same(old.placed, { ...p, hole }) ? old.placed : { ...p, hole };
@@ -200,31 +560,58 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       }
       if (old && old.el === e.el && old.placed === p && old.joined === J && fresh(old, id)) return old.v;
       const raw = host.build(e.el, p, J, askFor(id, asked, own, 'build')), v = keep(raw, old?.v);
-      entries.set(id, { ...entries.get(id)!, build: { v, asked, calm: isCalm(asked), issues: own.filter(i => !raw.issues.some(r => r.code === i.code)), el: e.el, placed: p, joined: J } });
+      const reg = regFromAsked(asked);
+      if (!old || !sameReg(old.reg, reg)) {
+        if (old) unregStage(id, old.reg);
+        regStage(id, reg);
+      }
+      setEntry(id, { ...state.entries.get(id)!, build: { v, asked, calm: isCalm(asked), issues: own.filter(i => !raw.issues.some(r => r.code === i.code)), el: e.el, placed: p, joined: J, reg } });
+      if (v !== old?.v) {
+        markDeps(id, true);
+        const abs = host.modules.get(e.rec.k)?.offers ?? empty;
+        if (abs.length && v.offers !== old?.v.offers) markAround(p.box, abs, true);
+      }
       return v;
-    }, () => entries.get(id)?.build?.v ?? null);
+    }, () => state.entries.get(id)?.build?.v ?? null);
   }
 
   function drawn(id: Id): void {
     step('plan', id, undefined, undefined, () => {
       const v = built(id);
       if (!v) return null;
-      const e = entries.get(id)!, b = e.build!, old = e.plan, story = answer(['story', e.rec.story], id) as StoryRecord, cut = cutOfStory(story);
+      const e = state.entries.get(id)!, b = e.build!, old = e.plan, story = answer(['story', e.rec.story], id) as StoryRecord, cut = cutOfStory(story);
       let plan = old;
       if (!old || old.el !== e.el || old.build !== v || old.cut.z !== cut.z || old.cut.mode !== cut.mode || e.out?.placed !== b.placed || e.out.joined !== b.joined || !fresh(old, id)) {
         const asked: Asked[] = [], own: Issue[] = [], failed = v.issues.find(i => i.code === 'module-failed' || i.code === 'module-missing');
         const items: readonly PlanItem[] = failed ? host.placeholder(e.rec, failed.say).plan : host.plan(e.el, b.placed, b.joined, cut, askFor(id, asked, own, 'build'));
         if (!failed && items.some(i => i.t === 'line' && i.pen === 'placeholder')) own.push({ code: 'module-failed', level: 'error', els: [id], say: `The drawing of ${id} failed, so only its base shape is shown.` });
         const plans = [{ cut, items }];
-        plan = { v: old && same(old.v, plans) ? old.v : plans, asked, calm: isCalm(asked), issues: own, build: v, el: e.el, cut };
+        const reg = regFromAsked(asked, e.rec.story);
+        if (!old || !sameReg(old.reg, reg)) {
+          if (old) unregStage(id, old.reg);
+          regStage(id, reg);
+        }
+        plan = { v: old && same(old.v, plans) ? old.v : plans, asked, calm: isCalm(asked), issues: own, build: v, el: e.el, cut, reg };
       }
-      if (plan === old && e.out && e.out.placed === b.placed && e.out.joined === b.joined && e.out.built === v) return plan!.v;
+      if (plan === old && e.out && e.out.placed === b.placed && e.out.joined === b.joined && e.out.built === v) {
+        syncIssues(id);
+        return plan!.v;
+      }
       const out: Derived = { id, placed: b.placed, joined: b.joined, built: v, plans: plan!.v };
       if (!touched.has(id)) touched.set(id, e.box ?? null);
-      entries.set(id, { ...entries.get(id)!, plan: plan!, out, box: e.plan?.v === plan!.v && e.out?.placed.box === b.placed.box ? e.box! : drawBox(b.placed.box, plan!.v) });
+      setEntry(id, { ...state.entries.get(id)!, plan: plan!, out, box: e.plan?.v === plan!.v && e.out?.placed.box === b.placed.box ? e.box! : drawBox(b.placed.box, plan!.v) });
+      syncIssues(id);
       return plan!.v;
     }, () => null);
   }
+
+  const drop = (id: Id, e: Entry) => {
+    if (!e.out) return;
+    if (!touched.has(id)) touched.set(id, e.box ?? null);
+    const { out, box, ...rest } = e;
+    setEntry(id, rest);
+    syncIssues(id);
+  };
 
   // ───────────── update
 
@@ -235,91 +622,369 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     for (const s of Object.values(ready)) s.clear();
     settled = new Map();
     joined = false;
-    const drop = (id: Id, e: Entry) => {
-      if (!e.out) return;
-      if (!touched.has(id)) touched.set(id, e.box ?? null);
-      const { out, box, plan, ...rest } = e;
-      entries.set(id, rest);
+    dirty = new Set();
+    pendingOffers = new Map();
+    deferUnjoined = new Set();
+    hitsUnjoined = false;
+    inStep3 = false;
+    reopenCount = new Map();
+    queue = [];
+
+    // 1. Detect changed library items & elements; keep indices in sync incrementally.
+    const changedLib = new Set<string>();
+    const changedLayers = new Set<string>();
+    const changedDefaults = new Set<string>();
+    let sameLibrary = true;
+    let count = 0, others = 0;
+    let prevOrder = -1, outOfOrder = false, sawNew = false;
+    const records = store.project.records;
+
+    // First pass: check non-elements quickly if any? Single pass is faster, just track elements whose defaults/layer changed later.
+    const defaultsCache = new Map<string, unknown>();
+    const layerHiddenCache = new Map<string, boolean>();
+
+    const checkDefaults = (k: string) => {
+      let d = defaultsCache.get(k);
+      if (d === undefined && !defaultsCache.has(k)) { d = defaultsOf(store, k); defaultsCache.set(k, d); }
+      return d;
+    };
+    const checkLayerHidden = (rec: ElementRecord, layerKey: string) => {
+      let h = layerHiddenCache.get(layerKey);
+      if (h === undefined) { h = !!layerOf(store, host, rec)?.hidden; layerHiddenCache.set(layerKey, h); }
+      return h;
     };
 
-    // 1. What is there, with its settings.
-    hosted = new Map();
-    named = new Map();
-    let count = 0, others = 0;
-    sameLibrary = true;
-    const dirtyStories = new Set<Id>();
-    const kinds = new Map<string, unknown>(), hiddenLayers = new Map<string, boolean>(), records = store.project.records;
+    const touchedElements = new Set<Id>();
+    const goneStrips = new Map<Id, Id[]>();
+    const addGoneStrip = (story: Id, id: Id) => {
+      let l = goneStrips.get(story);
+      if (!l) goneStrips.set(story, l = []);
+      l.push(id);
+    };
+    const hostDirty = new Set<Id>();
+    const linkDirty = new Set<Id>();
+
     for (const [id, rec] of records) {
       if (!isElement(rec)) {
         others++;
-        if (library.get(id) !== rec) { library.set(id, rec); sameLibrary = false; }
+        const prev = state.library.get(id);
+        if (prev !== rec) {
+          state.library = ownMap(state.library);
+          state.library.set(id, rec);
+          sameLibrary = false;
+          changedLib.add(id);
+          if (rec.k === 'story' || prev?.k === 'story') changedLib.add(STORIES_KEY);
+          if (rec.k === 'layer' || prev?.k === 'layer') changedLayers.add(id);
+          if (rec.k === 'defaults' || prev?.k === 'defaults') changedDefaults.add(id.slice(2));
+        }
         continue;
       }
       count++;
-      if (!kinds.has(rec.k)) kinds.set(rec.k, defaultsOf(store, rec.k));
-      const defaults = kinds.get(rec.k), old = entries.get(id), layer = rec.layer ?? `/${rec.k}`;
-      let hidden = hiddenLayers.get(layer);
-      if (hidden === undefined) hiddenLayers.set(layer, hidden = !!layerOf(store, host, rec)?.hidden);
-      if (!old || old.rec !== rec || old.defaults !== defaults || old.hidden !== hidden) {
-        dirtyStories.add(rec.story);
-        if (old && old.rec.story !== rec.story) dirtyStories.add(old.rec.story);
-        entries.set(id, { ...old, rec, defaults, hidden, el: old && old.rec === rec && old.defaults === defaults ? old.el : resolve(store, host, rec) });
+      const old = state.entries.get(id);
+      if (!old) {
+        // Brand new element
+        const layerKey = rec.layer ?? host.modules.get(rec.k)?.defaultLayer ?? '';
+        const defaults = checkDefaults(rec.k);
+        const hidden = checkLayerHidden(rec, layerKey);
+        const el = resolve(store, host, rec);
+        setEntry(id, { rec, layerKey, defaults, el, hidden });
+        state.order = ownMap(state.order);
+        state.order.set(id, state.nextOrder++);
+        sawNew = true;
+        if (rec.shape.base === 'hole') { addHostHole(rec.shape.host, id); hostDirty.add(rec.shape.host); }
+        for (const link in rec.links) { const to = rec.links[link]!.el; addNamed(to, id, link); linkDirty.add(to); }
+        touchedElements.add(id);
+        dirty.add(id);
+        markDeps(id);
+        continue;
       }
-      if (rec.shape.base === 'hole') { const l = hosted.get(rec.shape.host); if (l) l.push(id); else hosted.set(rec.shape.host, [id]); }
-      for (const link in rec.links) { const to = rec.links[link]!.el, l = named.get(to); if (l) l.push({ id, link }); else named.set(to, [{ id, link }]); }
+      if (sawNew) outOfOrder = true;
+      const o = state.order.get(id);
+      if (o === undefined || o <= prevOrder) outOfOrder = true; else prevOrder = o;
+
+      if (old.rec === rec) {
+        continue;
+      }
+      // Element record itself changed.
+      const layerKey = rec.layer ?? host.modules.get(rec.k)?.defaultLayer ?? '';
+      const defaults = checkDefaults(rec.k);
+      const hidden = checkLayerHidden(rec, layerKey);
+      const el = old.rec === rec && old.defaults === defaults ? old.el : resolve(store, host, rec);
+
+      // Maintain hosted & named deltas
+      const oldHoleHost = old.rec.shape.base === 'hole' ? old.rec.shape.host : null;
+      const newHoleHost = rec.shape.base === 'hole' ? rec.shape.host : null;
+      if (oldHoleHost !== newHoleHost) {
+        if (oldHoleHost) { delHostHole(oldHoleHost, id); hostDirty.add(oldHoleHost); }
+        if (newHoleHost) { addHostHole(newHoleHost, id); hostDirty.add(newHoleHost); }
+      } else if (newHoleHost) {
+        hostDirty.add(newHoleHost);
+      }
+      if (old.rec.links !== rec.links) {
+        for (const link in old.rec.links) {
+          const to = old.rec.links[link]!.el;
+          if (rec.links?.[link]?.el !== to) { delNamed(to, id, link); linkDirty.add(to); }
+        }
+        for (const link in rec.links) {
+          const to = rec.links[link]!.el;
+          if (old.rec.links?.[link]?.el !== to) { addNamed(to, id, link); linkDirty.add(to); }
+        }
+      }
+      // If moved story or hidden or changed kind, unregister old offer & strip from old story.
+      const oldStory = old.rec.story;
+      if (oldStory !== rec.story || hidden !== old.hidden || old.rec.k !== rec.k) {
+        if (state.joinedIds.get(oldStory)?.has(id)) {
+          addGoneStrip(oldStory, id);
+          delFromSetMap('joinedIds', oldStory, id);
+        }
+        if (old.offerBox && old.offerAbs) {
+          markAround(old.offerBox, old.offerAbs);
+          unregOffers(id, old);
+          setEntry(id, { ...old, rec, layerKey, defaults, el, hidden, offerBox: undefined, offerAbs: undefined });
+        } else {
+          setEntry(id, { ...old, rec, layerKey, defaults, el, hidden });
+        }
+      } else {
+        setEntry(id, { ...old, rec, layerKey, defaults, el, hidden });
+      }
+      touchedElements.add(id);
+      dirty.add(id);
+      markDeps(id);
     }
-    if (others < library.size) { sameLibrary = false; for (const id of library.keys()) if (!records.has(id)) library.delete(id); }
-    if (!sameLibrary) extraPlans.clear();
-    if (count < entries.size) for (const [id, e] of entries) if (!records.has(id)) { dirtyStories.add(e.rec.story); drop(id, e); entries.delete(id); }
-    for (const l of hosted.values()) l.sort(byId);
-    // A hole goes out of sight together with its host.
-    for (const [host, holes] of hosted) if (entries.get(host)?.hidden) for (const h of holes) { const e = entries.get(h)!; if (!e.hidden) { dirtyStories.add(e.rec.story); entries.set(h, { ...e, hidden: true }); } }
-    byOffer = new Map();
-    for (const [id, e] of entries) {
-      if (e.hidden) continue;
+
+    // Deleted library items
+    if (others < state.library.size) {
+      sameLibrary = false;
+      state.library = ownMap(state.library);
+      for (const [id, prev] of [...state.library]) {
+        if (records.has(id)) continue;
+        state.library.delete(id);
+        changedLib.add(id);
+        if (prev.k === 'story') changedLib.add(STORIES_KEY);
+        if (prev.k === 'layer') changedLayers.add(id);
+        if (prev.k === 'defaults') changedDefaults.add(id.slice(2));
+      }
+    }
+    if (!sameLibrary && state.extraPlans.size) { state.extraPlans = new Map(); owned.add(state.extraPlans); }
+
+    // If any layer or defaults changed (note: a layer/defaults record might appear after some elements in the map), check all elements once.
+    if (changedLayers.size || changedDefaults.size) {
+      for (const [id, e] of state.entries) {
+        if (touchedElements.has(id) || !records.has(id)) continue;
+        const defChanged = changedDefaults.has(e.rec.k);
+        const layChanged = changedLayers.has(e.layerKey);
+        if (!defChanged && !layChanged) continue;
+        const defaults = defChanged ? checkDefaults(e.rec.k) : e.defaults;
+        const hidden = layChanged ? checkLayerHidden(e.rec, e.layerKey) : e.hidden;
+        if (defaults === e.defaults && hidden === e.hidden) continue;
+        const el = defaults !== e.defaults ? resolve(store, host, e.rec) : e.el;
+        if (hidden !== e.hidden) {
+          if (hidden && state.joinedIds.get(e.rec.story)?.has(id)) {
+            addGoneStrip(e.rec.story, id);
+            delFromSetMap('joinedIds', e.rec.story, id);
+          }
+          if (e.offerBox && e.offerAbs) {
+            markAround(e.offerBox, e.offerAbs);
+            if (hidden) unregOffers(id, e);
+          }
+          setEntry(id, { ...e, defaults, hidden, el, ...(hidden ? { offerBox: undefined, offerAbs: undefined } : {}) });
+        } else {
+          setEntry(id, { ...e, defaults, hidden, el });
+        }
+        touchedElements.add(id);
+        dirty.add(id);
+        markDeps(id);
+      }
+    }
+
+    // Deleted elements
+    if (count < state.entries.size) {
+      state.entries = ownMap(state.entries);
+      state.order = ownMap(state.order);
+      for (const [id, e] of [...state.entries]) {
+        if (records.has(id)) continue;
+        if (e.offerBox && e.offerAbs) { markAround(e.offerBox, e.offerAbs); unregOffers(id, e); }
+        if (e.place) unregStage(id, e.place.reg);
+        if (e.build) unregStage(id, e.build.reg);
+        if (e.plan) unregStage(id, e.plan.reg);
+        if (state.joinedIds.get(e.rec.story)?.has(id)) {
+          addGoneStrip(e.rec.story, id);
+          delFromSetMap('joinedIds', e.rec.story, id);
+        }
+        if (e.rec.shape.base === 'hole') { delHostHole(e.rec.shape.host, id); hostDirty.add(e.rec.shape.host); }
+        for (const link in e.rec.links) { const to = e.rec.links[link]!.el; delNamed(to, id, link); linkDirty.add(to); }
+        markDeps(id);
+        if (e.out && !touched.has(id)) touched.set(id, e.box ?? null);
+        state.entries.delete(id);
+        state.order.delete(id);
+        if (state.withIssues.has(id)) { state.withIssues = ownSetObj(state.withIssues); state.withIssues.delete(id); }
+      }
+    }
+
+    // Re-index order only if an element was inserted out of order (e.g. undo re-inserting a deleted record).
+    if (outOfOrder) {
+      state.order = new Map();
+      owned.add(state.order);
+      let i = 0;
+      for (const [id, rec] of records) if (isElement(rec)) state.order.set(id, i++);
+      state.nextOrder = i;
+    }
+
+    // Propagate host/hole hidden state (a hole goes out of sight together with its host).
+    if (hostDirty.size || changedLayers.size) {
+      const checkHosts = changedLayers.size ? state.hosted.keys() : hostDirty;
+      for (const hId of checkHosts) {
+        const hostHidden = !!state.entries.get(hId)?.hidden;
+        if (!hostHidden) continue;
+        for (const holeId of state.hosted.get(hId) ?? empty) {
+          const he = state.entries.get(holeId);
+          if (he && !he.hidden) {
+            if (he.offerBox && he.offerAbs) { markAround(he.offerBox, he.offerAbs); unregOffers(holeId, he); }
+            setEntry(holeId, { ...he, hidden: true, offerBox: undefined, offerAbs: undefined });
+            dirty.add(holeId);
+            markDeps(holeId);
+          }
+        }
+      }
+    }
+    // Wait: if a host became unhidden, its holes' own layer hidden state was already set above!
+    if (changedLayers.size) {
+      for (const [hId, holes] of state.hosted) {
+        if (state.entries.get(hId)?.hidden) continue;
+        for (const holeId of holes) {
+          const he = state.entries.get(holeId);
+          if (!he) continue;
+          const ownHidden = checkLayerHidden(he.rec, he.layerKey);
+          if (he.hidden !== ownHidden) {
+            setEntry(holeId, { ...he, hidden: ownHidden });
+            dirty.add(holeId);
+            markDeps(holeId);
+          }
+        }
+      }
+    }
+
+    // Seed dirty from library dependencies, hosted/host changes, and linkedBy changes.
+    for (const k of changedLib) {
+      const deps = state.depLib.get(k);
+      if (deps) for (const d of deps) markDirty(d);
+    }
+    for (const hId of hostDirty) markHostAndHoles(hId);
+    for (const to of linkDirty) {
+      const deps = state.depLinked.get(to);
+      if (deps) for (const d of deps) markDirty(d);
+    }
+
+    // Mark dirty offerers whose placement hasn't been checked yet so `around` finds them even if new or moved.
+    for (const id of dirty) {
+      const e = state.entries.get(id);
+      if (!e || e.hidden) continue;
       for (const ab of host.modules.get(e.rec.k)?.offers ?? empty) {
-        const list = byOffer.get(ab);
-        if (list) list.push(id); else byOffer.set(ab, [id]);
+        let s = pendingOffers.get(ab);
+        if (!s) pendingOffers.set(ab, s = new Set());
+        s.add(id);
       }
     }
 
-    const calmOnOther = (id: Id, e: Entry) => sameLibrary && !dirtyStories.has(e.rec.story) && !!e.out && !!e.place?.calm && !!e.build?.calm && !!e.plan?.calm && !hosted.has(id);
-
-    // 2. Position of everything that joins, then the joints (only on stories that changed, or when library changed).
-    if (!sameLibrary || dirtyStories.size) {
-      const strips = new Map<Id, Strip[]>();
-      for (const [id, e] of [...entries]) {
-        if (e.hidden || !host.modules.get(e.rec.k)?.joins || (sameLibrary && !dirtyStories.has(e.rec.story))) continue;
-        const strip = placed(id)?.strip;
-        if (!strip?.layers.length || !(dist(strip.axis.a, strip.axis.b) > 0)) continue;
-        const l = strips.get(e.rec.story);
-        if (l) l.push(strip); else strips.set(e.rec.story, [strip]);
+    // 2. Position of dirty joining elements and non-hole offerers, then update joints only for changed/gone strips.
+    const putByStory = new Map<Id, Strip[]>();
+    const stripChangedStories = new Set<Id>(goneStrips.keys());
+    const step2Ids = [...dirty];
+    for (const id of step2Ids) {
+      const e = state.entries.get(id);
+      if (!e) continue;
+      if (e.hidden) continue;
+      const spec = host.modules.get(e.rec.k);
+      const isJoin = !!spec?.joins;
+      const isOfferer = (spec?.offers.length ?? 0) > 0 && e.rec.shape.base !== 'hole';
+      if (!isJoin && !isOfferer) continue;
+      const p = placed(id);
+      if (!isJoin) continue;
+      const strip = p?.strip;
+      const valid = !!strip?.layers.length && dist(strip.axis.a, strip.axis.b) > 0;
+      const story = e.rec.story;
+      if (valid) {
+        const oldBar = state.joints.get(story)?.bars.get(id);
+        if (!oldBar || oldBar.strip !== strip) {
+          let l = putByStory.get(story);
+          if (!l) putByStory.set(story, l = []);
+          l.push(strip!);
+          stripChangedStories.add(story);
+        }
+        if (!state.joinedIds.get(story)?.has(id)) addToSetMap('joinedIds', story, id);
+      } else if (state.joinedIds.get(story)?.has(id)) {
+        addGoneStrip(story, id);
+        delFromSetMap('joinedIds', story, id);
+        stripChangedStories.add(story);
       }
-      const checkStories = sameLibrary ? dirtyStories : new Set([...strips.keys(), ...joints.keys()]);
-      for (const story of checkStories) {
-        const now = strips.get(story) ?? [], old = joints.get(story) ?? noJoints, ids = new Set(now.map(s => s.id));
-        const put = now.filter(s => old.bars.get(s.id)?.strip !== s), gone = [...old.bars.keys()].filter(id => !ids.has(id));
-        if (put.length || gone.length) joints.set(story, updateJoints(old, put, gone).state);
+    }
+
+    for (const story of stripChangedStories) {
+      const put = putByStory.get(story) ?? [];
+      const gone = goneStrips.get(story) ?? [];
+      if (!put.length && !gone.length) continue;
+      const old = state.joints.get(story) ?? noJoints;
+      const res = updateJoints(old, put, gone);
+      state.joints = ownMap(state.joints);
+      state.joints.set(story, res.state);
+      for (const jid of res.changed) {
+        markDirty(jid);
+        markDeps(jid);
+        syncIssues(jid);
       }
     }
     joined = true;
 
-    // 3. Everything else that is visible.
-    for (const [id, e] of [...entries]) if (e.hidden) drop(id, e); else if (!calmOnOther(id, e)) drawn(id);
+    // Any element that queried clearRun or unjoined built during Step 2 needs a fresh pass now that joints are solved.
+    for (const id of deferUnjoined) {
+      ready.place.delete(id);
+      ready.build.delete(id);
+      markDirty(id);
+    }
+    // Reset ready sets for Step 3? No, keep elements placed cleanly in Step 2, just clear any newly dirtied ones!
+    for (const id of dirty) {
+      if (!deferUnjoined.has(id)) {
+        ready.build.delete(id);
+        ready.plan.delete(id);
+      }
+    }
+
+    // Also: elements that are dirty and were hidden should be dropped immediately.
+    // 3. Draw ONLY dirty elements (plus any transitive dependents woken up while running).
+    inStep3 = true;
+    queue = [...dirty];
+    for (let qi = 0; qi < queue.length; qi++) {
+      const id = queue[qi]!;
+      const e = state.entries.get(id);
+      if (!e) continue;
+      if (e.hidden) {
+        if (e.offerBox && e.offerAbs) { markAround(e.offerBox, e.offerAbs, true); unregOffers(id, e); setEntry(id, { ...e, offerBox: undefined, offerAbs: undefined }); }
+        drop(id, e);
+        continue;
+      }
+      drawn(id);
+    }
+    inStep3 = false;
+    pendingOffers.clear();
   }
 
   return {
-    of(id) { sync(); return entries.get(id)?.out ?? null; },
+    of(id) { sync(); return state.entries.get(id)?.out ?? null; },
     takeChanged() {
       sync();
-      const list = [...touched].map(([id, before]) => ({ id, before, after: entries.get(id)?.box ?? null })).filter(c => c.before || c.after);
+      const list = [...touched].map(([id, before]) => ({ id, before, after: state.entries.get(id)?.box ?? null })).filter(c => c.before || c.after);
       touched.clear();
       return list;
     },
-    onDraft(draft) { sync(); return make(draft, host, { entries: new Map(entries), joints: new Map(joints), library: new Map(library), extraPlans: new Map() }); },
+    onDraft(draft) {
+      sync();
+      // Detach ownership on both parent and draft so neither mutates shared maps/sets.
+      owned = new WeakSet();
+      return make(draft, host, { ...state, extraPlans: new Map() });
+    },
     planOn(id, targetStoryId) {
       sync();
-      const e = entries.get(id), target = store.get(targetStoryId);
+      const e = state.entries.get(id), target = store.get(targetStoryId);
       if (!e || e.hidden || !e.out || e.rec.story === targetStoryId || target?.k !== 'story') return empty;
       if (!e.out.built.offers.volume?.length) return empty;
       const ts = target as StoryRecord, ownStory = answer(['story', e.rec.story], id) as StoryRecord, tc = cutOfStory(ts);
@@ -329,22 +994,25 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       const isBelow = tc.mode === 'top' && ownStory.level < ts.level && p.z[1] >= ts.level - 500;
       const isFoundAbove = tc.mode === 'down' && ownStory.level > ts.level && p.z[0] <= ts.level + ts.height + 100;
       if (!risesThrough && !isAbove && !isBelow && !isFoundAbove) return empty;
-      const key = `${id}@${targetStoryId}`, old = extraPlans.get(key);
+      const key = `${id}@${targetStoryId}`, old = state.extraPlans.get(key);
       if (old && old.el === e.el && old.built === e.out.built && old.z === tc.z && old.mode === tc.mode) return old.items;
       const asked: Asked[] = [], own: Issue[] = [], raw = host.plan(e.el, e.out.placed, e.out.joined, { ...tc, otherStory: true }, askFor(id, asked, own, 'build'));
       let items: readonly PlanItem[] = raw;
       if (isBelow) items = raw.flatMap((i): PlanItem[] => (i.t === 'line' ? [{ ...i, pen: 'below', over: undefined }] : []));
       else if (isAbove && !risesThrough) items = raw.filter(i => i.t === 'line' && i.pen === 'above');
-      extraPlans.set(key, { el: e.el, built: e.out.built, z: tc.z, mode: tc.mode, items });
+      state.extraPlans = ownMap(state.extraPlans);
+      state.extraPlans.set(key, { el: e.el, built: e.out.built, z: tc.z, mode: tc.mode, items });
       return items;
     },
     issues() {
       sync();
       if (found) return found;
+      const ids = [...state.withIssues].sort((a, b) => (state.order.get(a) ?? 0) - (state.order.get(b) ?? 0));
       const seen = new Set<string>(), all: Issue[] = [];
-      for (const [id, e] of entries) {
-        if (!e.out) continue;
-        for (const i of [...e.place!.issues, ...e.build!.issues, ...e.plan!.issues, ...e.build!.v.issues, ...joints.get(e.rec.story)?.results.get(id)?.issues ?? []]) {
+      for (const id of ids) {
+        const e = state.entries.get(id);
+        if (!e?.out) continue;
+        for (const i of [...e.place!.issues, ...e.build!.issues, ...e.plan!.issues, ...e.build!.v.issues, ...state.joints.get(e.rec.story)?.results.get(id)?.issues ?? []]) {
           const key = `${i.code}/${i.els.join()}/${i.say}`;
           if (!seen.has(key)) { seen.add(key); all.push(i); }
         }
