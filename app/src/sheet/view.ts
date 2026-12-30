@@ -13,7 +13,13 @@ import { drawingArea, rectCmds, textWidth, type Op, type Rect } from './paper';
 export function planOps(entries: readonly Sheet[], style: DrawStyle, scale: number, centre: Pt, mid: Pt, frame?: Rect, place?: (x: number, y: number) => Pt): Op[] {
   const X = (x: number) => mid[0] + (x - centre[0]) / scale, Y = (y: number) => mid[1] + (y - centre[1]) / scale;
   const move = (cmds: readonly Cmd[], out: Cmd[] = []) => {
-    for (const c of cmds) out.push(c[0] === 'Z' ? c : place && c[0] !== 'A' ? [c[0], ...place(c[1], c[2])] : c[0] === 'A' ? ['A', X(c[1]), Y(c[2]), c[3] / scale, c[4], c[5]] : [c[0], X(c[1]), Y(c[2])]);
+    for (const c of cmds) out.push(
+      c[0] === 'Z' ? c
+      : c[0] === 'C' ? (place ? ['C', ...place(c[1], c[2]), ...place(c[3], c[4]), ...place(c[5], c[6])] : ['C', X(c[1]), Y(c[2]), X(c[3]), Y(c[4]), X(c[5]), Y(c[6])])
+      : place && c[0] !== 'A' ? [c[0], ...place(c[1], c[2])]
+      : c[0] === 'A' ? ['A', X(c[1]), Y(c[2]), c[3] / scale, c[4], c[5]]
+      : [c[0], X(c[1]), Y(c[2])],
+    );
     return out;
   };
   const list = frame ? entries.filter(e => X(e.box[0]) <= frame[0] + frame[2] && X(e.box[2]) >= frame[0] && Y(e.box[1]) <= frame[1] + frame[3] && Y(e.box[3]) >= frame[1]) : entries;

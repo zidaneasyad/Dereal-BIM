@@ -52,6 +52,10 @@ export interface HiddenLine {
   readonly kind: 'silhouette' | 'step' | 'edge' | 'cut';
   readonly a3: P3;
   readonly b3: P3;
+  /** Present on sampled arc edges so sheet output can fit exact smooth cubic Bezier curves. */
+  readonly curved?: true;
+  readonly ta?: Pt;
+  readonly tb?: Pt;
 }
 
 export interface HiddenPlane {
@@ -112,6 +116,7 @@ const slack = (iso: boolean, d: number) => (iso ? 1 : d * d);
 
 // ───────────── solid -> 3D faces
 
+interface ArcInfo { readonly cx: number; readonly cy: number; readonly sg: number }
 interface V3 {
   readonly p: P3;
   /** True when the edge leaving this vertex lies along a smooth curve. */
@@ -120,6 +125,8 @@ interface V3 {
   readonly cut?: boolean;
   /** True when the surface goes on over the edge leaving this vertex: only drawn where it turns out of sight. */
   readonly seam?: boolean;
+  /** Arc center/direction for the edge leaving this vertex (used for smooth Bezier curve reconstruction). */
+  readonly arc?: ArcInfo;
 }
 
 interface RawFace {
@@ -131,26 +138,30 @@ interface RawFace {
   readonly cut?: boolean;
   /** Between two pieces of one bent surface: never seen, but the cut needs it to close. */
   readonly inner?: true;
+  /** Curved side facet: always stroke hairlines so shaded facets leave zero cracks. */
+  readonly curved?: true;
   /** Where the cut plane runs over this face. */
   readonly cutSegs?: readonly (readonly [P3, P3])[];
   readonly solidIdx: number;
 }
 
-function sampleLoop(loop: Loop, tol: number): { p: Pt; soft: boolean }[] {
-  const out: { p: Pt; soft: boolean }[] = [];
+function sampleLoop(loop: Loop, tol: number): { p: Pt; soft: boolean; arc?: ArcInfo }[] {
+  const out: { p: Pt; soft: boolean; arc?: ArcInfo }[] = [];
   let end: readonly [number, number] | null = null;
   const first = loop[0] && track(loop[0]);
-  const last = loop.length && track(loop.at(-1)!);
+  const last = loop.length ? track(loop.at(-1)!) : null;
   if (last) end = [last.ex, last.ey];
+  const prevArc0 = !!last?.arc;
   for (const piece of loop) {
     const T = piece === loop[0] ? first! : track(piece);
     if (T.L < 0.01) continue;
-    const curve = T.arc || (out.at(-1)?.soft ?? false);
-    out.push({ p: piece.a, soft: !!end && curve && end[0] * T.dx + end[1] * T.dy > 0.999 });
+    const curve = T.arc || (out.length ? out.at(-1)!.soft : prevArc0);
+    const arc = T.arc ? { cx: T.cx, cy: T.cy, sg: T.sg } : undefined;
+    out.push({ p: piece.a, soft: !!end && curve && end[0] * T.dx + end[1] * T.dy > 0.999, ...(arc && { arc }) });
     end = [T.ex, T.ey];
     if (!T.arc) continue;
     const n = Math.max(1, Math.ceil(Math.abs(T.f) / Math.min(Math.PI / 12, 2 * Math.acos(Math.max(0, 1 - tol / T.R)))));
-    for (let i = 1; i < n; i++) out.push({ p: bandAt(T, T.L * i / n, 0), soft: true });
+    for (let i = 1; i < n; i++) out.push({ p: bandAt(T, T.L * i / n, 0), soft: true, arc });
   }
   return out;
 }
@@ -170,7 +181,8 @@ function prismFaces(s: Prism, el: Id, layer: Id | undefined, solidIdx: number): 
       return r.map((_, k) => {
         const idx = r.length - 1 - k;
         const prev = (idx - 1 + r.length) % r.length;
-        return { p: r[idx]!.p, soft: r[prev]!.soft };
+        const pa = r[prev]!.arc;
+        return { p: r[idx]!.p, soft: r[idx]!.soft, ...(pa && { arc: { cx: pa.cx, cy: pa.cy, sg: -pa.sg } }) };
       });
     })
     .filter(r => r.length > 2);
@@ -185,14 +197,16 @@ function prismFaces(s: Prism, el: Id, layer: Id | undefined, solidIdx: number): 
       const b0 = bottom(c.p), t0 = top(c.p), b1 = bottom(d.p), t1 = top(d.p);
       if (t0 - b0 < 0.05 && t1 - b1 < 0.05) continue;
       const n = norm3([dy, -dx, 0]);
-      // Edge 0: bottom c->d (not soft), Edge 1: upright d bottom->top (soft if d.soft),
-      // Edge 2: top d->c (not soft), Edge 3: upright c top->bottom (soft if c.soft).
+      // Edge 0: bottom c->d (not soft, may be arc), Edge 1: upright d bottom->top (soft if d.soft),
+      // Edge 2: top d->c (not soft, may be arc reversed), Edge 3: upright c top->bottom (soft if c.soft).
+      const topArc = c.arc ? { cx: c.arc.cx, cy: c.arc.cy, sg: -c.arc.sg } : undefined;
       const quad: V3[] = [];
-      quad.push({ p: [x, y, b0] });
+      quad.push({ p: [x, y, b0], ...(c.arc && { arc: c.arc }) });
       quad.push({ p: [u, w, b1], ...(d.soft && { soft: true }) });
-      if (t1 - b1 > 0.05) quad.push({ p: [u, w, t1] });
+      if (t1 - b1 > 0.05) quad.push({ p: [u, w, t1], ...(topArc && { arc: topArc }) });
       if (t0 - b0 > 0.05) quad.push({ p: [x, y, t0], ...(c.soft && { soft: true }) });
-      if (quad.length >= 3) out.push({ el, layer, mat: s.mat, n, rings: [quad], solidIdx, ...inner });
+      const curved = (c.soft || d.soft || !!c.arc) && { curved: true as const };
+      if (quad.length >= 3) out.push({ el, layer, mat: s.mat, n, rings: [quad], solidIdx, ...inner, ...curved });
     }
   }
 
@@ -201,7 +215,14 @@ function prismFaces(s: Prism, el: Id, layer: Id | undefined, solidIdx: number): 
     const n = norm3([-rx * up, -ry * up, up]);
     return {
       el, layer, mat: s.mat, n, solidIdx,
-      rings: rings.map((r, k) => { const n = r.length; return (up > 0 ? r : [...r].reverse()).map((c, i): V3 => ({ p: [c.p[0], c.p[1], zFn(c.p)], ...(!k && s.seams?.includes(up > 0 ? i : (2 * n - 2 - i) % n) && { seam: true }) })); }),
+      rings: rings.map((r, k) => {
+        const len = r.length;
+        const ord = up > 0 ? r : [...r].reverse();
+        return ord.map((c, i): V3 => {
+          const arc = up > 0 ? c.arc : (() => { const orig = r[(len - 2 - i + len) % len]!.arc; return orig ? { cx: orig.cx, cy: orig.cy, sg: -orig.sg } : undefined; })();
+          return { p: [c.p[0], c.p[1], zFn(c.p)], ...(!k && s.seams?.includes(up > 0 ? i : (2 * len - 2 - i) % len) && { seam: true }), ...(arc && { arc }) };
+        });
+      }),
     };
   };
   out.push(cap(s.top, top, 1));
@@ -396,6 +417,7 @@ interface ProjFace {
   readonly mat: Id;
   readonly n: P3;
   readonly cut: boolean;
+  readonly curved?: true;
   readonly solidIdx: number;
   readonly rings: readonly (readonly ProjV[])[];
   readonly plane: HiddenPlane;
@@ -707,6 +729,7 @@ interface CandEdge {
   readonly solidIdx?: number;
   readonly planeKey?: string;
   readonly planeKey2?: string;
+  readonly arc?: ArcInfo;
 }
 
 const KIND_RANK: Record<HiddenLine['kind'], number> = { edge: 1, step: 2, silhouette: 3, cut: 4 };
@@ -960,9 +983,11 @@ function mergeAndDedupeLines(raw: readonly HiddenLine[], tol: number): HiddenLin
         const na: Pt = [a[0] + ux * r0, a[1] + uy * r0];
         const nb: Pt = [a[0] + ux * r1, a[1] + uy * r1];
         const na3 = lerp3(a3, b3, t0), nb3 = lerp3(a3, b3, t1);
-        // Merge with an existing kept segment of same el/kind/layer if endpoints touch
-        const touch = kept.find(k =>
-          k.line.el === l.el && k.line.kind === l.kind && k.line.layer === l.layer
+        const cInfo = l.curved ? { curved: true as const, ...(l.ta && { ta: l.ta }), ...(l.tb && { tb: l.tb }) } : undefined;
+        // Merge with an existing kept segment of same el/kind/layer if endpoints touch (skip curved so exact tangents stay intact)
+        const touch = !l.curved && kept.find(k =>
+          !k.line.curved
+          && k.line.el === l.el && k.line.kind === l.kind && k.line.layer === l.layer
           && Math.abs(k.ux * ux + k.uy * uy) >= 0.9999
           && Math.abs((k.ox - na[0]) * nx + (k.oy - na[1]) * ny) <= tol * 1.5
           && (Math.hypot(k.line.b[0] - na[0], k.line.b[1] - na[1]) <= tol * 2 || Math.hypot(nb[0] - k.line.a[0], nb[1] - k.line.a[1]) <= tol * 2),
@@ -978,7 +1003,7 @@ function mergeAndDedupeLines(raw: readonly HiddenLine[], tol: number): HiddenLin
           }
         } else {
           kept.push({
-            line: { el: l.el, ...(l.layer && { layer: l.layer }), a: na, b: nb, kind: l.kind, a3: na3, b3: nb3 },
+            line: { el: l.el, ...(l.layer && { layer: l.layer }), a: na, b: nb, kind: l.kind, a3: na3, b3: nb3, ...cInfo },
             ux, uy, ox: na[0], oy: na[1], s0: 0, s1: r1 - r0,
           });
         }
@@ -1030,6 +1055,7 @@ export function computeHidden(
       solidIdx,
       planeKey: rec.pk1 ?? rec.planeKey,
       planeKey2: rec.pk2,
+      ...(rec.arc && { arc: rec.arc }),
     });
   };
 
@@ -1041,6 +1067,7 @@ export function computeHidden(
     soft: boolean;
     seam?: boolean;
     cut: boolean;
+    arc?: ArcInfo;
     n1?: P3;
     n2?: P3;
     pk1?: string;
@@ -1079,12 +1106,13 @@ export function computeHidden(
             const ek = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
             let rec = edgeMap.get(ek);
             if (!rec) {
-              rec = { a3: v.p, b3: w.p, front: 0, back: 0, soft: !!v.soft, ...(v.seam && { seam: true }), cut: !!f.cut, el: f.el, layer: f.layer, mat: f.mat, planeKey: pk };
+              rec = { a3: v.p, b3: w.p, front: 0, back: 0, soft: !!v.soft, ...(v.seam && { seam: true }), cut: !!f.cut, ...(v.arc && { arc: v.arc }), el: f.el, layer: f.layer, mat: f.mat, planeKey: pk };
               edgeMap.set(ek, rec);
             } else {
               if (v.soft) rec.soft = true;
               if (v.seam) rec.seam = true;
               if (f.cut) rec.cut = true;
+              if (!rec.arc && v.arc) rec.arc = v.arc;
             }
             if (isFront) {
               rec.front++;
@@ -1116,7 +1144,7 @@ export function computeHidden(
           sumD += v.d; cntD++;
         }
         frontFaces.push({
-          el: f.el, layer: f.layer, mat: f.mat, n: f.n, cut: !!f.cut, solidIdx: idx,
+          el: f.el, layer: f.layer, mat: f.mat, n: f.n, cut: !!f.cut, ...(f.curved && { curved: true }), solidIdx: idx,
           rings: oriented,
           plane: { ...plEq, near, far },
           box: boxOfProj(oriented),
@@ -1213,16 +1241,29 @@ export function computeHidden(
         return [...out.map(o => [...o, e.kind] as const), ...subtractIntervals([[0, c], [d, 1], ...out]).map(o => [...o, 'step' as const] as const)];
       }), ...subtractIntervals([[0, a], [b, 1], ...heavy]).map(o => [...o, 'edge' as const] as const)];
     });
+    const arcTan = (p3: P3, arc: ArcInfo): Pt | undefined => {
+      const dx = p3[0] - arc.cx, dy = p3[1] - arc.cy, r = Math.hypot(dx, dy);
+      if (r < 1e-3) return undefined;
+      const tx = (-dy / r) * arc.sg, ty = (dx / r) * arc.sg;
+      const p0 = proj.projectPoint(p3), p1 = proj.projectPoint([p3[0] + tx * 10, p3[1] + ty * 10, p3[2]]);
+      const l = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      return l > 1e-6 ? [(p1.x - p0.x) / l, (p1.y - p0.y) / l] : undefined;
+    };
     for (const [t0, t1, kind] of pieces) {
       if ((t1 - t0) * len < tol) continue;
+      const a3 = lerp3(e.p.p3, e.q.p3, inModel(e.p, e.q, t0, iso));
+      const b3 = lerp3(e.p.p3, e.q.p3, inModel(e.p, e.q, t1, iso));
+      const ta = e.arc ? arcTan(a3, e.arc) : undefined;
+      const tb = e.arc ? arcTan(b3, e.arc) : undefined;
       visible.push({
         el: e.el,
         ...(e.layer && { layer: e.layer }),
         a: [e.p.x + (e.q.x - e.p.x) * t0, e.p.y + (e.q.y - e.p.y) * t0],
         b: [e.p.x + (e.q.x - e.p.x) * t1, e.p.y + (e.q.y - e.p.y) * t1],
         kind,
-        a3: lerp3(e.p.p3, e.q.p3, inModel(e.p, e.q, t0, iso)),
-        b3: lerp3(e.p.p3, e.q.p3, inModel(e.p, e.q, t1, iso)),
+        a3,
+        b3,
+        ...(e.arc && ta && tb && { curved: true as const, ta, tb }),
       });
     }
   }
@@ -1268,7 +1309,7 @@ export function computeHidden(
         plane: f.plane,
         box: f.box,
         convex: f.convex,
-        flush: flush.get(f.planeKey)!.length > 1,
+        flush: flush.get(f.planeKey)!.length > 1 || !!f.curved,
         ...(options.space && { rings3: f.rings.map(r => r.map(v => v.p3)) }),
       });
     }

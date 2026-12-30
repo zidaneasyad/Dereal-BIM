@@ -7,12 +7,13 @@ import type { Corner, CutKind, Flat } from '../section';
 function ring(loop: Loop, tol: number): { p: Pt; soft: boolean }[] {
   const out: { p: Pt; soft: boolean }[] = [];
   let end: readonly [number, number] | null = null;
-  const first = loop[0] && track(loop[0]), last = loop.length && track(loop.at(-1)!);
+  const first = loop[0] && track(loop[0]), last = loop.length ? track(loop.at(-1)!) : null;
   if (last) end = [last.ex, last.ey];
+  const prevArc0 = !!last?.arc;
   for (const piece of loop) {
     const T = piece === loop[0] ? first! : track(piece);
     if (T.L < 0.01) continue;
-    const curve = T.arc || (out.at(-1)?.soft ?? false);
+    const curve = T.arc || (out.length ? out.at(-1)!.soft : prevArc0);
     out.push({ p: piece.a, soft: !!end && curve && end[0] * T.dx + end[1] * T.dy > 0.999 });
     end = [T.ex, T.ey];
     if (!T.arc) continue;

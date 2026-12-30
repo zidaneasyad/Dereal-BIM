@@ -14,6 +14,7 @@ export function createSvg(hatchOf: Look['hatchOf'] = () => ({ id: 'diagonal' as 
       const X = (x: number) => n(x - x0), Y = (y: number) => n(y1 - y);
       const d = (cmds: readonly Cmd[]) => cmds.map(c => {
         if (c[0] === 'Z') return 'Z';
+        if (c[0] === 'C') return `C${X(c[1])} ${Y(c[2])} ${X(c[3])} ${Y(c[4])} ${X(c[5])} ${Y(c[6])}`;
         if (c[0] !== 'A') return `${c[0]}${X(c[1])} ${Y(c[2])}`;
         // y is turned over, so a left turn (end > start) is sweep 0.
         const [, cx, cy, r, a0, a1] = c;

@@ -111,6 +111,100 @@ function patternOn(app: App, face: HiddenFace, all: readonly HiddenFace[], mode:
   return clipLinesAgainstFaces(kept, face.plane, all, mode);
 }
 
+interface CurvedSeg { readonly el: Id; readonly a: Pt; readonly b: Pt; readonly ta: Pt; readonly tb: Pt }
+
+const dot2 = (a: Pt, b: Pt) => a[0] * b[0] + a[1] * b[1];
+const neg2 = (a: Pt): Pt => [-a[0], -a[1]];
+const unit2 = (x: number, y: number): Pt => { const l = Math.hypot(x, y) || 1; return [x / l, y / l]; };
+const alignTan = (t: Pt, dx: number, dy: number): Pt => (t[0] * dx + t[1] * dy < 0 ? neg2(t) : t);
+
+/** Fits tangent-matched cubic Bezier commands through a polyline within tol mm on paper. */
+function fitBezier(pts: readonly Pt[], tans: readonly Pt[], lo: number, hi: number, out: Cmd[], tol = 0.03): void {
+  const p0 = pts[lo]!, p1 = pts[hi]!, t0 = tans[lo]!, t1 = tans[hi]!;
+  const dx = p1[0] - p0[0], dy = p1[1] - p0[1], chord = Math.hypot(dx, dy);
+  if (hi - lo <= 1) {
+    const k = chord / 3;
+    out.push(['C', p0[0] + t0[0] * k, p0[1] + t0[1] * k, p1[0] - t1[0] * k, p1[1] - t1[1] * k, p1[0], p1[1]]);
+    return;
+  }
+  const midIdx = (lo + hi) >> 1, pm = pts[midIdx]!;
+  const rx = (8 / 3) * (pm[0] - (p0[0] + p1[0]) / 2);
+  const ry = (8 / 3) * (pm[1] - (p0[1] + p1[1]) / 2);
+  // Solve a*t0 - b*t1 = r.
+  const det = t0[0] * (-t1[1]) - t0[1] * (-t1[0]);
+  let a = chord / 3, b = chord / 3;
+  if (Math.abs(det) > 1e-4) {
+    const sa = (rx * (-t1[1]) - ry * (-t1[0])) / det;
+    const sb = (t0[0] * ry - t0[1] * rx) / det;
+    if (sa > 0 && sb > 0 && sa <= chord * 1.5 && sb <= chord * 1.5) { a = sa; b = sb; }
+  }
+  const c1x = p0[0] + t0[0] * a, c1y = p0[1] + t0[1] * a;
+  const c2x = p1[0] - t1[0] * b, c2y = p1[1] - t1[1] * b;
+  // Chord-length parameterization check at every interior sample.
+  let total = 0;
+  const acc: number[] = [0];
+  for (let i = lo + 1; i <= hi; i++) { total += Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]); acc.push(total); }
+  let ok = total > 1e-6;
+  if (ok) {
+    for (let i = lo + 1; i < hi; i++) {
+      const t = acc[i - lo]! / total, u = 1 - t;
+      const bx = u * u * u * p0[0] + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * p1[0];
+      const by = u * u * u * p0[1] + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * p1[1];
+      if (Math.hypot(bx - pts[i]![0], by - pts[i]![1]) > tol) { ok = false; break; }
+    }
+  }
+  if (ok) {
+    out.push(['C', c1x, c1y, c2x, c2y, p1[0], p1[1]]);
+    return;
+  }
+  fitBezier(pts, tans, lo, midIdx, out, tol);
+  fitBezier(pts, tans, midIdx, hi, out, tol);
+}
+
+/** Chains touching curved segments with matching tangents and emits smooth cubic Bezier commands. */
+function emitCurvedChains(segs: readonly CurvedSeg[], out: Cmd[]): void {
+  const used = new Uint8Array(segs.length);
+  const eps = 0.05;
+  const near = (p: Pt, q: Pt) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= eps;
+  const findNext = (el: Id, end: Pt, tan: Pt): { idx: number; rev: boolean } | null => {
+    for (let i = 0; i < segs.length; i++) {
+      if (used[i]) continue;
+      const s = segs[i]!;
+      if (s.el !== el) continue;
+      if (near(s.a, end) && dot2(s.ta, tan) > 0.85) return { idx: i, rev: false };
+      if (near(s.b, end) && dot2(neg2(s.tb), tan) > 0.85) return { idx: i, rev: true };
+    }
+    return null;
+  };
+  for (let i = 0; i < segs.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const first = segs[i]!;
+    const pts: Pt[] = [first.a, first.b];
+    const tans: Pt[] = [first.ta, first.tb];
+    // Grow forward
+    for (;;) {
+      const nxt = findNext(first.el, pts.at(-1)!, tans.at(-1)!);
+      if (!nxt) break;
+      used[nxt.idx] = 1;
+      const s = segs[nxt.idx]!;
+      pts.push(nxt.rev ? s.a : s.b);
+      tans.push(nxt.rev ? neg2(s.ta) : s.tb);
+    }
+    // Grow backward
+    for (;;) {
+      const prv = findNext(first.el, pts[0]!, neg2(tans[0]!));
+      if (!prv) break;
+      used[prv.idx] = 1;
+      const s = segs[prv.idx]!;
+      pts.unshift(prv.rev ? s.b : s.a);
+      tans.unshift(prv.rev ? s.tb : neg2(s.ta));
+    }
+    out.push(['M', pts[0]![0], pts[0]![1]]);
+    fitBezier(pts, tans, 0, pts.length - 1, out);
+  }
+}
+
 /** Turns a computed HiddenDrawing into vector paint Ops centered inside frame p. */
 export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDrawing, solids = collectSolids(app, v)): Op[] {
   const mid: Pt = [p.at[0] + p.size[0] / 2, p.at[1] + p.size[1] / 2];
@@ -166,13 +260,28 @@ export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDr
   }
 
   const byKind = { edge: inks((): Cmd[] => []), step: inks((): Cmd[] => []), silhouette: inks((): Cmd[] => []), cut: inks((): Cmd[] => []) };
+  const curvedByKind = { edge: inks((): CurvedSeg[] => []), step: inks((): CurvedSeg[] => []), silhouette: inks((): CurvedSeg[] => []), cut: inks((): CurvedSeg[] => []) };
   for (const l of d.lines) {
     if (l.kind === 'cut' && shown(l.a3) && shown(l.b3)) continue;
-    const a = depth(away(l.a3)), b = depth(away(l.b3)), from = step(Math.min(a, b)), to = l.kind === 'cut' ? from : step(Math.max(a, b)), put = (i: number, p0: Pt, p1: Pt) => byKind[l.kind][i]!.push(['M', ...p0], ['L', ...p1]);
-    if (from === to) { put(from, [mid[0] + l.a[0], mid[1] + l.a[1]], [mid[0] + l.b[0], mid[1] + l.b[1]]); continue; }
+    const a = depth(away(l.a3)), b = depth(away(l.b3)), from = step(Math.min(a, b)), to = l.kind === 'cut' ? from : step(Math.max(a, b));
+    const p0: Pt = [mid[0] + l.a[0], mid[1] + l.a[1]], p1: Pt = [mid[0] + l.b[0], mid[1] + l.b[1]];
+    if (l.curved && l.ta && l.tb && from === to) {
+      const dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+      curvedByKind[l.kind][from]!.push({
+        el: l.el, a: p0, b: p1,
+        ta: alignTan(unit2(l.ta[0], l.ta[1]), dx, dy),
+        tb: alignTan(unit2(l.tb[0], l.tb[1]), dx, dy),
+      });
+      continue;
+    }
+    const put = (i: number, q0: Pt, q1: Pt) => byKind[l.kind][i]!.push(['M', ...q0], ['L', ...q1]);
+    if (from === to) { put(from, p0, p1); continue; }
     // A line that runs away from me gets lighter on its way.
     const at = (t: number) => { const k = Math.max(0, Math.min(1, (t - a) / (b - a))); return onPaper([0, 1, 2].map(i => l.a3[i]! + (l.b3[i]! - l.a3[i]!) * k) as unknown as P3); };
     for (let i = from; i <= to; i++) put(i, at(Math.max(Math.min(a, b), i / steps)), at(Math.min(Math.max(a, b), (i + 1) / steps)));
+  }
+  for (const k of ['edge', 'step', 'silhouette', 'cut'] as const) {
+    for (let i = 0; i < steps; i++) if (curvedByKind[k][i]!.length) emitCurvedChains(curvedByKind[k][i]!, byKind[k][i]!);
   }
   // Only the outline against the paper is heavy; what stands before something else is one step finer, folds are finest. Beside a cut only the cut is heavy.
   const { cut, edge, skin } = style.pens;

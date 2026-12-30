@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import type { CompositeRecord, Derived, Id, LayerRecord, MaterialRecord, Region, SheetRecord, ViewRecord } from '../src/contracts';
 import { createCommands } from '../src/core/command/run';
 import { createDerive } from '../src/core/derive';
+import { computeHidden } from '../src/core/hidden';
 import { findModules } from '../src/core/module/find';
 import { createHost } from '../src/core/module/host';
 import { pictureOf } from '../src/core/section';
@@ -366,4 +367,58 @@ test('T50 part 2: 8x6 m gravel floor wall edit stays under 16 ms and PDF stays u
   console.log(`T50 gravel 8x6 m: wall edit median ${editMed.toFixed(2)} ms (cold slab hatch ${coldMs.toFixed(1)} ms), PDF ${kb.toFixed(1)} KB`);
   expect(editMed).toBeLessThan(16);
   expect(kb).toBeLessThan(300);
+});
+
+test('T50 part 3: round column, curved wall, and curved slab draw without facet lines and export smooth Bezier curves', async () => {
+  const { store, derive, host, run } = makeWorld();
+  // Round column (plain)
+  const col = run('column.place', { at: [[0, 0]], set: { profile: 'round', width: 600, height: 3000 } });
+  // Plastered round column
+  const colP = run('column.place', { at: [[2000, 0]], set: { profile: 'round', width: 500, height: 3000, plaster: 20 } });
+  // Curved wall (90 deg arc)
+  const wId = run('wall.draw', { path: [[0, 3000], [4000, 3000]], turns: [90] });
+  // Curved slab (arc on one side)
+  const slId = run('slab.draw', { path: [[5000, 0], [8000, 0], [8000, 3000], [5000, 3000]] });
+  const txSl = store.begin('curve-slab', 'user');
+  const slRec = store.element(slId)!;
+  txSl.put({ ...slRec, shape: { ...slRec.shape, outline: { pts: (slRec.shape as any).outline.pts, turns: [90, 0, 0, 0] } } } as never);
+  store.commit(txSl);
+
+  const solids = [col, colP, wId, slId].map(id => ({ id, solids: derive.of(id)!.built.offers.volume! }));
+  const cam = { mode: 'iso' as const, orbit: { around: 225, up: 35.264 }, centre: [3000, 2000] as const, centreZ: 1200, scale: 50, size: [200, 150] as const };
+  const hidden = computeHidden(solids, cam, { faces: true });
+
+  // No internal vertical facet lines along curved sides of column (only its 2 silhouettes; a silhouette may split into silhouette+step when crossing behind/in front).
+  const isVertical = (l: typeof hidden.lines[number]) => Math.hypot(l.a3[0] - l.b3[0], l.a3[1] - l.b3[1]) < 1 && Math.abs(l.a3[2] - l.b3[2]) > 500;
+  const colVerts = hidden.lines.filter(l => l.el === col && isVertical(l));
+  const uniqueColSilhouettes = new Set(colVerts.map(l => `${Math.round(l.a3[0])},${Math.round(l.a3[1])}`));
+  expect(uniqueColSilhouettes.size).toBeLessThanOrEqual(2);
+  // Curved segments carry smooth tangent metadata.
+  expect(hidden.lines.filter(l => l.el === col && l.curved).length).toBeGreaterThan(2);
+  expect(hidden.lines.filter(l => l.el === colP && l.curved).length).toBeGreaterThan(2);
+  expect(hidden.lines.filter(l => l.el === wId && l.curved).length).toBeGreaterThan(2);
+  expect(hidden.lines.filter(l => l.el === slId && l.curved).length).toBeGreaterThan(2);
+
+  // Curved wall/slab/column vertical facet lines in section/elevation: zero interior verticals on round column.
+  const secId = run('section.draw', { path: [[-1000, -1500], [9000, -1500]] });
+  const pic = pictureOf(store, derive, host, secId, { scale: 50 })!;
+  const colSecVerts = pic.of(col).flatMap(i => i.t === 'line' ? i.pieces : []).filter(p => Math.abs(p.a[0] - p.b[0]) < 1 && Math.abs(p.a[1] - p.b[1]) > 500);
+  expect(colSecVerts.length).toBeLessThanOrEqual(2);
+
+  // Sheet ops emit smooth cubic Bezier 'C' commands, and PDF emits native ` c\n` curve operators.
+  const appStub: any = { store, derive, host, style: { value: styles[0]! } };
+  const vIso: ViewRecord = { k: 'view', id: 'v-c-iso', name: 'Curved Iso', order: 0, view: 'iso', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [3000, 2000], mmPerPixel: 10 };
+  const ops = hiddenDocOps(appStub, vIso, { key: 'k1', view: 'v-c-iso', at: [10, 10], size: [200, 150], scale: 50, centre: [3000, 2000] });
+  const bezierCount = ops.reduce((n, op) => n + (op.t === 'stroke' ? op.cmds.filter(c => c[0] === 'C').length : 0), 0);
+  expect(bezierCount).toBeGreaterThan(4);
+
+  const blob = await pdf([{ size: [420, 297], ops }]);
+  expect(blob.size).toBeGreaterThan(500);
+  // Decompress PDF FlateDecode stream and confirm native cubic Bezier ` c\n` operator is present.
+  const raw = new Uint8Array(await blob.arrayBuffer());
+  const txt = new TextDecoder('latin1').decode(raw);
+  const start = txt.indexOf('stream\n') + 7, end = txt.indexOf('\nendstream', start);
+  const stream = raw.slice(start, end);
+  const decoded = await new Response(new Blob([stream]).stream().pipeThrough(new DecompressionStream('deflate'))).text();
+  expect(decoded).toMatch(/ c\n/);
 });

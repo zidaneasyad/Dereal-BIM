@@ -1,18 +1,10 @@
 # T50 Report (Parts 1–3)
-
-## Part 1 — Fast incremental `core/derive.ts`
-- Replaced full-model re-checks on every commit with copy-on-write reverse dependency maps (`depEl`, `depLib`, `depLinked`, `hosted`, `named`), 2D spatial cell grids (`CELL = 4000`, `offerGrid` and `aroundAskers`), dirty-set propagation, and an incremental `withIssues` set for `issues()`.
-- Drafts share untouched maps/sets safely via `WeakSet` ownership reset on `onDraft`.
-- **2000-element add 1 wall:**
-  - Before: median **53.56 ms** (`31.1`–`59.1 ms`, outlier `584.8 ms`).
-  - After: direct median **3.98 ms** (`1.9`–`7.1 ms`), full command median **11.76 ms** (`9.3`–`12.6 ms`).
-- **Equivalence:** `tests/t50.test.ts` compares every element's `placed`, `built`, `plans`, and `issues()` against a fresh `createDerive` across walls, doors, windows, slabs, roofs, stairs, railings, rooms, columns, and beams (add, move, settings, composite edit, layer hide/unhide, delete, draft preview, undo). Passed 100%.
-- **Check:** Types clean (`tsc --noEmit`), build `203.8 KB` (+2.9 KB), tests `242/246` + `21/21` alone (`tests/t38.test.ts` alone `1801.7 ms`).
-
-## Part 2 — Material Cut & Surface, new patterns, fill `.pat`, solid 3D cuts
-- Added `surfaceSize` and `surfaceDir` on `MaterialRecord`, `cutFill3d` on `ViewRecord`, `allowOwnHatch` on `SettingDef`, and patterns `f-panel` (concrete panels with tie holes) and `waterproof` (thick dashed centerline) with `unit` metadata on `f-*` patterns.
-- Added graduated `< 0.5 mm` joint decimation (`1`, `2`, `4`, none) and fast interior-tile hatching in `draw/hatch.ts` + tight loop in `segCommands`.
-- Wired material surfaces in the finest pen across plan (`slab`, `zone`), section/elevation behind cut (`core/section.ts`), 3D documents (`sheet/hidden-doc.ts`), SVG, and PDF; assigned start-material surfaces in `library/start.ts` for new projects only.
-- Updated Material panel (`ui/library.tsx`) to show Cut and Surface side by side with live `hatch()` previews, Surface `None`, Size (real mm), Direction (`Level` / `Along side`), and `.pat` import into either slot. Enabled `h-*` user `.pat` hatches in `fill` and `Cut faces: Hatch | Solid` in 3D doc view settings.
-- **Gravel 8×6 m:** wall edit median **11.74 ms** (`< 16 ms`; cold slab hatch `56.0 ms`), PDF **122.0 KB** (`< 300 KB`).
-- **Check:** `ok Types`, build `205.5 KB` (+1.7 KB), tests `243/248` + `23/23` alone (`All rules hold.`).
+- **Part 1 — Fast incremental `core/derive.ts`:** Replaced full-model re-checks with copy-on-write reverse dependency maps (`depEl`, `depLib`, `depLinked`, `hosted`, `named`), 2D spatial grids (`CELL = 4000`), dirty propagation, and incremental `withIssues` set (`WeakSet` CoW on `onDraft`).
+  - 2000-element add 1 wall: before median **53.56 ms** (`31.1`–`59.1`, outlier `584.8`); after direct median **3.35 ms** (`2.1`–`5.0`), full command median **11.74 ms** (`7.2`–`21.8`).
+  - Equivalence test (`tests/t50.test.ts`): matches fresh `createDerive` across walls, doors, windows, slabs, roofs, stairs, railings, rooms, columns, and beams (add, move, settings, composite edit, hide/unhide layer, delete, draft, undo).
+- **Part 2 — Material Cut & Surface, patterns, fill `.pat`, solid 3D cuts:** Added `surfaceSize`/`surfaceDir` (`MaterialRecord`), `cutFill3d` (`ViewRecord`), `allowOwnHatch` (`SettingDef`), patterns `f-panel` (concrete panels with tie holes) and `waterproof` (dashed thick centerline), `unit` metadata on `f-*` patterns, graduated `< 0.5 mm` decimation (`1`, `2`, `4`, none), fast interior-tile hatching, and tight `segCommands` loop.
+  - Wired material surfaces in finest pen across plan (`slab`, `zone`), section/elevation behind cut (`core/section.ts`), 3D docs (`sheet/hidden-doc.ts`), SVG, and PDF; start-material surfaces set for new projects only.
+  - Material panel shows Cut and Surface side by side with live `hatch()` previews, `None`, real-mm Size, Direction (`Level` / `Along side`), and `.pat` import into either slot. Fill accepts `h-*` hatches; 3D docs add `Cut faces: Hatch | Solid`.
+  - Gravel 8×6 m: wall edit median **6.98 ms** (`< 16 ms`; cold slab hatch `35.4 ms`), PDF **122.0 KB** (`< 300 KB`).
+- **Part 3 — True curves:** Added cubic Bézier `'C'` to `Cmd`/`trace`/SVG/`sheet/view.ts`/PDF (`c` operator). Fixed tangent vertex-0 continuity and flipped-ring `soft` flags in `core/hidden.ts` and `core/cut/prism.ts`, marked curved side facets `flush` (no shaded cracks), emitted exact projected 3D arc tangents on `HiddenLine`, and chained touching curved segments into tangent-matched cubic Béziers (`<= 0.03 mm` paper tol) in `sheet/hidden-doc.ts`.
+- **Verification:** `npm run check` passed (`ok Types`, build **205.5 KB**, `244/249` + `24/24` alone, `All rules hold.`). Visual check on `http://localhost:5181` confirmed side-by-side Cut (`Concrete`) / Surface (`Tile 600` & `Panels`), Size (`600 × 600`), Direction (`Level` / `Along side`), zero overlap, 0 console errors (`browser_evidence/fe69d6bc-fadd-47af-9ac3-17c89cc2f18d/final_step_18.png`).

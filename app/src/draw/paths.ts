@@ -3,10 +3,11 @@ import type { DrawStyle, HatchId, HatchRecord, Id, PenRole, Piece, PlanItem, Pt,
 import { loopArea } from '../core/geo/region';
 import { GREYS, hatch, type Seg } from './hatch';
 
-/** A: centre, radius, start and end angle in radians; end < start runs clockwise. */
+/** A: centre, radius, start and end angle in radians; end < start runs clockwise. C: cubic Bezier cp1, cp2, end. */
 export type Cmd =
   | readonly ['M' | 'L', number, number]
   | readonly ['A', number, number, number, number, number]
+  | readonly ['C', number, number, number, number, number, number]
   | readonly ['Z'];
 
 export interface Arc { readonly c: Pt; readonly r: number; readonly a0: number; readonly a1: number }
@@ -66,6 +67,7 @@ export interface PathTarget {
   moveTo(x: number, y: number): void;
   lineTo(x: number, y: number): void;
   arc(x: number, y: number, r: number, a0: number, a1: number, anticlockwise?: boolean): void;
+  bezierCurveTo(cp1x: number, cp1y: number, cp2x: number, cp2y: number, x: number, y: number): void;
   closePath(): void;
 }
 export function trace(to: PathTarget, cmds: readonly Cmd[]): void {
@@ -73,6 +75,7 @@ export function trace(to: PathTarget, cmds: readonly Cmd[]): void {
     if (c[0] === 'M') to.moveTo(c[1], c[2]);
     else if (c[0] === 'L') to.lineTo(c[1], c[2]);
     else if (c[0] === 'A') to.arc(c[1], c[2], c[3], c[4], c[5], c[5] < c[4]);
+    else if (c[0] === 'C') to.bezierCurveTo(c[1], c[2], c[3], c[4], c[5], c[6]);
     else to.closePath();
   }
 }

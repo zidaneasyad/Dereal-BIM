@@ -22,6 +22,7 @@ function path(cmds: readonly Cmd[]): string {
   const to = (op: 'm' | 'l', a: number, b: number) => { out += `${n(a)} ${n(b)} ${op}\n`; x = a; y = b; };
   for (const c of cmds) {
     if (c[0] === 'Z') out += 'h\n';
+    else if (c[0] === 'C') { out += `${n(c[1])} ${n(c[2])} ${n(c[3])} ${n(c[4])} ${n(c[5])} ${n(c[6])} c\n`; x = c[5]; y = c[6]; }
     else if (c[0] !== 'A') to(c[0] === 'M' ? 'm' : 'l', c[1], c[2]);
     else {
       const [, cx, cy, r, a0, a1] = c, parts = Math.max(1, Math.ceil(Math.abs(a1 - a0) / (Math.PI / 2))), d = (a1 - a0) / parts, k = 4 / 3 * Math.tan(d / 4) * r;
