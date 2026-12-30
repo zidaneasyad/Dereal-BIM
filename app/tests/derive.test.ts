@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import type { AnyRecord, Built, Derived, ElementRecord, ModuleSpec, Placed, Pt, Settings, Store } from '../src/contracts';
+import type { AnyRecord, Built, Derived, ElementRecord, ModuleSpec, Placed, Prism, Pt, Settings, Store } from '../src/contracts';
 import { createDerive } from '../src/core/derive';
 import { region } from '../src/core/geo/region';
 import { findModules } from '../src/core/module/find';
@@ -34,7 +34,7 @@ function edit(store: Store, ...els: (AnyRecord | string)[]) {
   store.commit(tx);
 }
 const volume = (d: Derived | null) => d!.built.quantities.filter(q => q.key === 'volume').reduce((n, q) => n + q.value, 0);
-const solids = (d: Derived | null) => d!.built.offers.volume!.reduce((n, p) => n + region.area(p.region) * (p.z[1] - p.z[0]), 0) / 1e9;
+const solids = (d: Derived | null) => d!.built.offers.volume!.reduce((n, s) => { const p = s as Prism; return n + region.area(p.region) * (p.z[1] - p.z[0]); }, 0) / 1e9;
 const fills = (d: Derived | null, when: 'fine' | 'merged') => d!.plans[0]!.items.flatMap(i => i.t === 'fill' && i.when === when ? [region.area(i.region)] : []).reduce((a, b) => a + b, 0);
 const near = (a: number, b: number, by: number) => expect(Math.abs(a - b), `${a} should be ${b}`).toBeLessThanOrEqual(by);
 afterEach(() => { vi.restoreAllMocks(); });
@@ -89,7 +89,7 @@ test('a hole opens the plan, splits the solid and gives the faces a gap', () => 
   near(volume(d), solids(d), 1e-9);
   near(plan - fills(d, 'fine'), 900 * 130, 1);
   near(plan - fills(d, 'merged'), 900 * 130, 1);
-  expect(d.built.offers.volume!.some(p => p.z[0] === 2100 && p.z[1] === 3500)).toBe(true);
+  expect(d.built.offers.volume!.some(p => p.solid === 'prism' && p.z[0] === 2100 && p.z[1] === 3500)).toBe(true);
   near(faces[0]!.gaps![0]!.s[1] - faces[0]!.gaps![0]!.s[0], 900, 0.01);
   near(faces.find(f => f.part === 'face.out')!.gaps![0]!.s[0], 1000 - 65, 0.05);
   const closing = d.plans[0]!.items.flatMap(i => i.t === 'line' && i.pen === 'cut' && i.when !== 'merged' ? i.pieces : []).filter(p => Math.abs(p.a[0] - p.b[0]) < 0.01 && Math.abs(p.a[0] - 1000) < 0.01);

@@ -2,7 +2,8 @@
  * Pure hidden-line engine for isometric and perspective views.
  * Zero three.js, zero DOM, zero element names. Coordinates come out in paper mm around the camera target.
  */
-import type { Box, Id, Loop, Mm, Orbit, Piece, Prism, Pt, SlopePlane, Solid } from '../contracts';
+import type { Box, Id, Loop, Mesh, Mm, Orbit, Piece, Prism, Pt, SlopePlane, Solid } from '../contracts';
+import { flatsOfMesh } from './geo/mesh';
 import { at as bandAt, track } from './geo/band';
 import { loopArea } from './geo/region';
 import { axes } from '../view3d/orbit';
@@ -142,6 +143,7 @@ interface RawFace {
   readonly inner?: true;
   /** Curved side facet: always stroke hairlines so shaded facets leave zero cracks. */
   readonly curved?: true;
+  readonly fine?: true;
   /** Where the cut plane runs over this face. */
   readonly cutSegs?: readonly (readonly [P3, P3])[];
   readonly solidIdx: number;
@@ -233,7 +235,8 @@ function prismFaces(s: Prism, el: Id, layer: Id | undefined, solidIdx: number): 
 }
 
 const SOLID_BUILDERS: Record<string, (s: Solid, el: Id, layer: Id | undefined, idx: number) => RawFace[]> = {
-  prism: (s, el, layer, idx) => prismFaces(s, el, layer, idx),
+  prism: (s, el, layer, idx) => prismFaces(s as Prism, el, layer, idx),
+  mesh: (s, el, layer, idx) => flatsOfMesh(s as Mesh).map(f => ({ el, layer, mat: s.mat, n: norm3(f.n), rings: f.rings, solidIdx: idx, ...((s as Mesh).fine && { fine: true as const }) })),
 };
 
 // ───────────── 3D plane clipping & cut cap loops
@@ -1069,6 +1072,7 @@ export function computeHidden(
     back: number;
     soft: boolean;
     seam?: boolean;
+    fine?: boolean;
     cut: boolean;
     arc?: ArcInfo;
     n1?: P3;
@@ -1089,7 +1093,10 @@ export function computeHidden(
       const builder = SOLID_BUILDERS[s.solid];
       if (!builder) continue;
       let faces = builder(s, item.id, item.layer, idx);
-      for (const cut of cuts) faces = clipSolidByPlane(faces, cut, item.id, item.layer, idx);
+      const whole = s.solid === 'mesh' ? s.whole : undefined;
+      // What is never cut stays whole on the side of its foot. A level cut leaves it standing.
+      for (const cut of cuts) if (!whole) faces = clipSolidByPlane(faces, cut, item.id, item.layer, idx);
+        else if (cut.kind !== 'z' && dot3(sub3([whole[0], whole[1], cut.at[2]], cut.at), cut.normal) < 0) faces = [];
       if (!faces.length) continue;
 
       const edgeMap = new Map<string, EdgeRec>();
@@ -1109,7 +1116,7 @@ export function computeHidden(
             const ek = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
             let rec = edgeMap.get(ek);
             if (!rec) {
-              rec = { a3: v.p, b3: w.p, front: 0, back: 0, soft: !!v.soft, ...(v.seam && { seam: true }), cut: !!f.cut, ...(v.arc && { arc: v.arc }), el: f.el, layer: f.layer, mat: f.mat, planeKey: pk };
+              rec = { a3: v.p, b3: w.p, front: 0, back: 0, soft: !!v.soft, ...(v.seam && { seam: true }), cut: !!f.cut, ...(f.fine && { fine: true }), ...(v.arc && { arc: v.arc }), el: f.el, layer: f.layer, mat: f.mat, planeKey: pk };
               edgeMap.set(ek, rec);
             } else {
               if (v.soft) rec.soft = true;
@@ -1165,8 +1172,10 @@ export function computeHidden(
         if (rec.seam && !rec.cut) { const a = ptKey(rec.a3), b = ptKey(rec.b3), key = a < b ? `${a}|${b}` : `${b}|${a}`; seams.set(key, seams.has(key) || rec.front > 1 ? null : { rec, idx }); continue; }
         let kind: HiddenLine['kind'] | null = null;
         if (rec.cut && rec.front >= 1) kind = 'cut';
-        else if (rec.front >= 1 && rec.back >= 1) kind = 'silhouette';
+        else if (rec.front >= 1 && rec.back >= 1) kind = rec.fine ? 'edge' : 'silhouette';
         else if (rec.front >= 2 && !rec.soft && (!rec.n1 || !rec.n2 || dot3(rec.n1, rec.n2) < 0.999)) kind = 'edge';
+        // The rim of a mark on a surface.
+        else if (rec.fine && !rec.soft && rec.front === 1) kind = 'edge';
         if (!kind) continue;
         draw(rec, kind, idx);
       }

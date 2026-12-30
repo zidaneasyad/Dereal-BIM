@@ -2,6 +2,7 @@ node_modules/
 dist/
 *.log
 .vite/
+.vitest/
 handoff/shots/
 
 # Pictures by others, only on this PC: never in the public repository.

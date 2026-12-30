@@ -16,7 +16,7 @@ const GROUPS: readonly (readonly [Group, string])[] = [['position', 'Position'],
 /** Words for keys and choices that would read badly as they are. Everything else is made readable by human(). */
 const WORDS: Record<string, string> = {
   reinforced: 'Reinforced concrete', lightblock: 'Light block', fill: 'Rubble fill', endgrain: 'End grain', 'f-brick': 'Brickwork', 'f-block': 'Blockwork', 'f-subway': 'Half bond', 'f-tile': 'Tile 600', 'f-tile-small': 'Tile 200', 'f-hexagon': 'Hexagon', 'f-plank': 'Boards', 'f-herringbone': 'Herringbone', 'f-parquet': 'Parquet', 'f-paving': 'Paving', 'f-roof': 'Roof tiles', 'f-corrugated': 'Corrugated', 'f-slats': 'Slats', 'f-mesh': 'Mesh',
-  refLine: 'Reference', ref: 'Reference', plane: 'Reference', soft: 'Soft insulation', rigid: 'Rigid insulation', dots: 'Sand, mortar', 'grey-25': 'Grey 25 %', 'grey-50': 'Grey 50 %', 'grey-75': 'Grey 75 %', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
+  shade: 'Shadow', 'no shade': 'No shadow', 'grey shade': 'Grey', 'hatched shade': 'Hatched', refLine: 'Reference', ref: 'Reference', plane: 'Reference', soft: 'Soft insulation', rigid: 'Rigid insulation', dots: 'Sand, mortar', 'grey-25': 'Grey 25 %', 'grey-50': 'Grey 50 %', 'grey-75': 'Grey 75 %', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
   outside: 'Outside face', inside: 'Inside face', core: 'Core face',
   wrap: 'Plaster wraps', flush: 'Stops flush', bare: 'Bare core', auto: 'Automatic', apart: 'Not joined',
   toTop: 'To the top of the wall', roomEdge: 'Up to', followWalls: 'Follows walls', followStory: 'Follows storey', side: 'Opens to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', mark: 'Type mark', across: 'Spacing across', up: 'Spacing up', ledge: 'Sill outside', nearer: 'Nearer wall',
@@ -99,6 +99,12 @@ const CUT: Record<string, string> = { perpendicular: 'M7 9l2.3 6', horizontal: '
 const edgePicture = (c: string) => <svg width="28" height="18" viewBox="0 0 28 18" aria-hidden="true">
   <path d={`${EDGE[c]}z`} fill="currentColor" opacity=".22" /><path d={EDGE[c]} fill="none" stroke="currentColor" stroke-width=".9" opacity=".7" /><path d={CUT[c]} stroke="var(--accent)" stroke-width="2" stroke-linecap="round" /></svg>;
 
+/** A round crown with its shadow at the lower right. */
+const SHADE: Record<string, string> = { 'no shade': '', 'grey shade': 'fill', 'hatched shade': 'M12.4 15.4l1.9-1.9M15.2 16l5.9-5.9M18.9 15.2l2.3-2.3M19.4 8.8l1-1' };
+const shadePicture = (c: string) => <svg width="28" height="18" viewBox="0 0 28 18" aria-hidden="true">
+  {SHADE[c] === 'fill' && <path d="M18.4 5.1A5.5 5.5 0 1 1 11.1 12.4 5.5 5.5 0 0 0 18.4 5.1z" fill="currentColor" opacity=".6" />}
+  {SHADE[c] && SHADE[c] !== 'fill' && <path d={SHADE[c]} stroke="currentColor" stroke-width="1.1" stroke-linecap="round" />}
+  <circle cx="13.5" cy="7.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>;
 const EDITABLE = new Set(['mm', 'deg', 'number', 'count', 'choice', 'yes-no', 'text', 'material', 'composite', 'layer', 'story', 'side', 'end']);
 
 function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null; set(v: Json): boolean; tag?: string }) {
@@ -123,6 +129,7 @@ function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null
   }
   const choices = def.choices ?? (def.type === 'side' ? ['left', 'right'] : ['start', 'end']);
   if (choices.every((c) => c in EDGE)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: EDGES[c]!, draw: edgePicture(c) }))} set={set} />;
+  if (choices.every((c) => c in SHADE)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: word(c), draw: shadePicture(c) }))} set={set} />;
   if (choices.every((c) => c in REF)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: word(c), draw: refPicture(c) }))} set={set} />;
   const ownHatches = def.allowOwnHatch
     ? [...app.store.project.records.values()].flatMap((r): Choice<string>[] => (r.k === 'hatch' ? [{ v: r.id, name: (r as { name: string }).name }] : []))

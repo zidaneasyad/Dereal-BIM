@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ModuleSpec, PathShape, PointShape, Pt, ResolvedElement, Solid } from '../src/contracts';
+import type { ModuleSpec, PathShape, PointShape, Prism, Pt, ResolvedElement, Solid } from '../src/contracts';
 import { model } from '../src/core/command/list';
 import { createCommands } from '../src/core/command/run';
 import { createDerive } from '../src/core/derive';
@@ -74,14 +74,14 @@ describe('object', () => {
       const built = m.derive.of(id)!;
       expect(built.built.issues).toEqual([]);
       for (const s of built.built.offers.volume as Solid[]) {
-        const box = boxOf(s.region[0]!);
+        const box = boxOf((s as Prism).region[0]!);
         expect(Math.max(-box[0], box[2]) - d / 2, block).toBeLessThan(0.1);
         expect(Math.max(-box[1], box[3]) - w / 2, block).toBeLessThan(0.1);
       }
     }
     // The sofa's arm stays 180 wide.
     const id = m.made({ at: [[0, 0]], angle: 0, set: { block: 'sofa-3', width: 3000 } });
-    const arm = boxOf((m.derive.of(id)!.built.offers.volume as Solid[])[2]!.region[0]!);
+    const arm = boxOf((m.derive.of(id)!.built.offers.volume as readonly Prism[])[2]!.region[0]!);
     expect(arm[3] - arm[1]).toBeCloseTo(180, 1);
   });
 

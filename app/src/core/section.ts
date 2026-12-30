@@ -46,8 +46,8 @@ export interface Picture {
 interface V { readonly x: number; readonly y: number; readonly d: number; readonly ink: 0 | 1 | 2 } // ink: of the edge that leaves this corner; 2 = soft
 /** Something that hides what is behind it. Its depth is A x + B y + C. */
 interface Cover { readonly rings: readonly (readonly V[])[]; readonly A: number; readonly B: number; readonly C: number; readonly near: number; readonly far: number; readonly box: Box; readonly convex: boolean; readonly slack: number }
-interface Face extends Cover { readonly id: Id; readonly mat: Id; readonly plane: string; readonly tone: 0 | 1 | 2; readonly n?: readonly [number, number, number]; readonly w3?: number; readonly rings3?: readonly (readonly (readonly [number, number, number])[])[] }
-interface Edge { readonly p: V; readonly q: V; readonly id: Id }
+interface Face extends Cover { readonly id: Id; readonly mat: Id; readonly plane: string; readonly fine?: true; readonly tone: 0 | 1 | 2; readonly n?: readonly [number, number, number]; readonly w3?: number; readonly rings3?: readonly (readonly (readonly [number, number, number])[])[] }
+interface Edge { readonly p: V; readonly q: V; readonly id: Id; readonly fine?: true }
 
 const SUN_LEN = Math.hypot(0.45, -0.55, 0.7);
 const SUN_DIR = [0.45 / SUN_LEN, -0.55 / SUN_LEN, 0.7 / SUN_LEN] as const;
@@ -149,7 +149,7 @@ function edgesOf(faces: readonly Face[], thin: readonly (readonly [V, V])[]): Ed
   for (const list of groups.values()) {
     const own = list.flatMap(f => f.rings.flatMap(r => r.flatMap((p, i) => {
       const q = r[(i + 1) % r.length]!, L = Math.hypot(q.x - p.x, q.y - p.y);
-      return p.ink && L > 0.05 ? [{ p, q, id: f.id, f, L, ux: (q.x - p.x) / L, uy: (q.y - p.y) / L, soft: p.ink === 2 }] : [];
+      return p.ink && L > 0.05 ? [{ p, q, id: f.id, ...(f.fine && { fine: f.fine }), f, L, ux: (q.x - p.x) / L, uy: (q.y - p.y) / L, soft: p.ink === 2 }] : [];
     })));
     // Only edges on the same line can lie against each other.
     const lineOf = (e: typeof own[number]) => { const k = e.ux < -1e-6 || (e.ux < 1e-6 && e.uy < 0) ? -1 : 1; return Math.round((e.p.y * e.ux - e.p.x * e.uy) * k / 4); };
@@ -164,7 +164,7 @@ function edgesOf(faces: readonly Face[], thin: readonly (readonly [V, V])[]): Ed
         const s = (v: V) => (v.x - e.p.x) * e.ux + (v.y - e.p.y) * e.uy, t = (v: V) => (v.y - e.p.y) * e.ux - (v.x - e.p.x) * e.uy;
         if (Math.abs(t(o.p)) < TOL && Math.abs(t(o.q)) < TOL && s(o.p) > 0 && s(o.q) < e.L) gone.push([Math.max(0, s(o.q) / e.L), Math.min(1, s(o.p) / e.L)]);
       }
-      for (const [a, b] of gone.length ? rest(gone) : [[0, 1]] as const) if ((b - a) * e.L > 0.5) add({ p: mix(e, a), q: mix(e, b), id: e.id });
+      for (const [a, b] of gone.length ? rest(gone) : [[0, 1]] as const) if ((b - a) * e.L > 0.5) add({ p: mix(e, a), q: mix(e, b), id: e.id, ...(e.fine && { fine: e.fine }) });
     }
   }
   for (const e of soft.values()) if (e) add(e);
@@ -288,8 +288,10 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   function look(id: Id, solids: readonly Solid[]) {
     const raw: Patch[] = [], faces: Face[] = [], thin: [V, V][] = [];
     const place = ([x, y, z]: Corner['p']): V => ({ x: (x - ax) * ux + (y - ay) * uy, y: z, d: (y - ay) * ux - (x - ax) * uy, ink: 2 });
+    const first = solids[0], whole = first?.solid === 'mesh' ? first.whole : undefined;
+    if (whole) { const { d } = place([...whole, 0]); if (d < 0 || (depth && d > depth)) return { raw, faces, thin }; }
     for (const s of solids) {
-      for (const loop of kinds.get(s.solid)?.cut(s, line.a, u) ?? []) {
+      for (const loop of whole ? [] : kinds.get(s.solid)?.cut(s, line.a, u) ?? []) {
         const kept = clip(clip(loop.map(([x, y]): V => ({ x, y, d: 0, ink: 1 })), v => v.x - lo), v => hi - v.x);
         if (kept.length > 2) { const r = [loopOf(kept.map((v): Pt => [v.x, v.y]))]; raw.push({ id, mat: s.mat, r, box: boxOf(r[0]!) }); }
       }
@@ -303,8 +305,8 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
         }
         const seen = rings.map(ring => {
           let c: readonly V[] = ring.map(({ p: [x, y, z], soft }) => ({ x: (x - ax) * ux + (y - ay) * uy, y: z, d: (y - ay) * ux - (x - ax) * uy, ink: soft ? 2 : 1 }));
-          c = clip(c, w => w.d);
-          if (depth) c = clip(c, w => depth - w.d);
+          if (!whole) c = clip(c, w => w.d);
+          if (depth && !whole) c = clip(c, w => depth - w.d);
           return clip(clip(c, w => w.x - lo), w => hi - w.x);
         }).filter(c => c.length > 2);
         if (!seen.length || !rings.length) continue;
@@ -316,7 +318,7 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
         const need3 = !!(surf || shadowOn);
         const rings3 = need3 && rings[0]?.[0] ? rings.map(rg => rg.map(c => c.p)) : undefined;
         const w3 = rings3 ? nUnit[0] * rings3[0]![0]![0] + nUnit[1] * rings3[0]![0]![1] + nUnit[2] * rings3[0]![0]![2] : undefined;
-        faces.push({ id, mat: s.mat, rings: seen, box, A, B, C, near: Math.min(...ds), far: Math.max(...ds), convex: seen.length === 1 && isConvex(seen[0]!), slack: TOL * (Math.abs(A) + Math.abs(B)),
+        faces.push({ id, mat: s.mat, ...(s.solid === 'mesh' && s.fine && { fine: true as const }), rings: seen, box, A, B, C, near: Math.min(...ds), far: Math.max(...ds), convex: seen.length === 1 && isConvex(seen[0]!), slack: TOL * (Math.abs(A) + Math.abs(B)),
           tone: faceTone(nUnit[0], nUnit[1], nUnit[2], sun),
           plane: `${s.mat}/${Math.round(r / len * 2000 + 0.23)}/${Math.round(nz / len * 2000 + 0.23)}/${Math.round((r * o.x + nz * o.y + v * o.d) / len * 2 + 0.23)}`,
           ...(rings3 && { n: nUnit, w3, rings3 }) });
@@ -337,7 +339,7 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   const slots: Cover[][] = Array.from({ length: STEPS }, () => []);
   for (const c of covers) for (let i = slot(c.box[0] - TOL); i <= slot(c.box[2] + TOL); i++) slots[i]!.push(c);
 
-  const seen = new Map<Id, Piece[]>(), depthEdges: { p: V; q: V }[] = [], points: Pt[] = [], lines: Piece[] = [];
+  const seen = new Map<Id, Piece[]>(), leaves: Piece[] = [], depthEdges: { p: V; q: V }[] = [], points: Pt[] = [], lines: Piece[] = [];
   for (const e of edgesOf(faces, thin)) {
     const x0 = Math.min(e.p.x, e.q.x), x1 = Math.max(e.p.x, e.q.x), y0 = Math.min(e.p.y, e.q.y), y1 = Math.max(e.p.y, e.q.y), far = Math.max(e.p.d, e.q.d) - BEHIND;
     const done = new Set<Cover>(), i1 = slot(x1);
@@ -353,6 +355,8 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
     for (const [a, b] of left) {
       if ((b - a) * long < 1) continue;
       const p = mix(e, a), q = mix(e, b), piece = straight([p.x, p.y], [q.x, q.y]), own = seen.get(e.id);
+      // Nobody measures to a leaf.
+      if (e.fine) { leaves.push(piece); continue; }
       if (own) own.push(piece); else seen.set(e.id, [piece]);
       depthEdges.push({ p, q });
       lines.push(piece); points.push(piece.a, piece.b);
@@ -544,6 +548,7 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
     }
   }
   items.push(...emitFaded(depthSurface, 'hatch'));
+  if (leaves.length) items.push({ t: 'line', pieces: leaves, pen: 'skin' });
   items.push(...emitFaded(depthEdges, 'edge'));
   items.push(...sliceItems(done, priority));
 
