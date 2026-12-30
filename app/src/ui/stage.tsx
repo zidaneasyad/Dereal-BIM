@@ -11,7 +11,7 @@ import { gripAt } from '../core/tool/grip';
 import { createCanvas, type Canvas } from '../draw/canvas';
 import { masterHooks } from '../draw/hooks';
 import { bands, sizes } from './docks';
-import { compositeUi, context, library, settings, sheet, toLayout } from './later';
+import { compositeUi, context, isVersionError, library, reportNewVersion, settings, sheet, toLayout } from './later';
 import { begin, clearWay, extras } from './palette';
 import { panelShown } from './panel';
 import { app, boxFrom, gear, human, inPlan, inSection, isOpen, layers, leave, live, masters, onMaster, onSheet, openSection, palette, registerFit, rev, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
@@ -111,7 +111,7 @@ function load3d(el: HTMLCanvasElement, top: HTMLCanvasElement) {
     const s = await import('./space');
     await s.open(el, top);
     space = s;
-  })().catch((e) => { loading = null; console.error(e); });
+  })().catch((e) => { loading = null; console.error(e); if (isVersionError(e)) void reportNewVersion(); });
 }
 /** Hands the pointer to the running tool. False when it points at nothing, such as the sky. */
 function follow(shift: boolean): boolean {

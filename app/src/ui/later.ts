@@ -1,14 +1,30 @@
 import { signal } from '@preact/signals';
-import { say } from './state';
+import { isVersionError } from '../file/sync';
+import { app, nextAct, say } from './state';
 
-/** Lazy Home / Settings / Master / etc. Notice we also load Home right away on initial render if atHome is true. */
+/** True when a newer app version (or expired login) prevented a lazy part from loading. */
+export const staleVersion = signal(false);
+
+/** Saves current work first, then prompts once to reload without ever reloading by itself. */
+export async function reportNewVersion(): Promise<void> {
+  if (staleVersion.value) return;
+  staleVersion.value = true;
+  try { await app.files.saveNow(); } catch { /* work remains safe in browser/Drive */ }
+  say.value = 'A new version is ready.';
+  nextAct.value = { label: 'Reload', run: () => location.reload() };
+}
+
+export { isVersionError };
+
+/** A part that is fetched when it is first needed, or soon after the plan has painted. Reading value asks for it; it is null until it is there. */
 function later<T>(load: () => Promise<T>) {
   const part = signal<T | null>(null);
   let loading: Promise<void> | null = null;
   const fetch = () => loading ??= load().then((p) => { part.value = p; }, (e) => {
     loading = null;
     console.error(e);
-    say.value = 'This part could not be loaded. Check the connection and try again.';
+    if (isVersionError(e)) void reportNewVersion();
+    else say.value = 'This part could not be loaded. Check the connection and try again.';
   });
   const call = (fn: (p: T) => void) => (part.peek() ? fn(part.peek()!) : void fetch().then(() => { if (part.peek()) fn(part.peek()!); }));
   return { fetch, call, get value() { if (!part.peek()) fetch(); return part.value; } };

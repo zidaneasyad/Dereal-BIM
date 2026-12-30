@@ -4,7 +4,7 @@ import type { App } from '../app-types';
 import { ProjectCorner, TopDock, ViewDock, bands } from './docks';
 import { Icon } from './icons';
 import { listen } from './keys';
-import { context, homeUi, library, masterUi, settings, sheet, twoVersionsUi } from './later';
+import { context, homeUi, library, masterUi, reportNewVersion, settings, sheet, staleVersion, twoVersionsUi } from './later';
 import { Navigator } from './navigator';
 import { ElementPanel, panelShown } from './panel';
 import { Palette } from './palette';
@@ -112,9 +112,10 @@ export function begin(app: App) {
   document.addEventListener('contextmenu', (e) => {
     if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) e.preventDefault();
   });
+  addEventListener('vite:preloadError', (e) => { e.preventDefault(); void reportNewVersion(); });
   document.addEventListener('pointerdown', (e) => {
     const t = e.target as Element, m = menu.value;
-    if (!t.closest('#say')) { say.value = ''; nextAct.value = null; }
+    if (!t.closest('#say') && !staleVersion.value) { say.value = ''; nextAct.value = null; }
     // A field keeps what was typed when I click anywhere else.
     if (document.activeElement instanceof HTMLInputElement && t !== document.activeElement) document.activeElement.blur();
     if (context.value?.isOpenContext() && !t.closest('.ctx-menu')) {
@@ -129,7 +130,7 @@ export function begin(app: App) {
   addEventListener('keydown', (e) => {
     if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
     if ((e.key === 'Enter' || e.key === ' ') && (e.target as Element | null)?.closest?.('#say')) return;
-    if (say.value || nextAct.value) { say.value = ''; nextAct.value = null; }
+    if (!staleVersion.value && (say.value || nextAct.value)) { say.value = ''; nextAct.value = null; }
   }, true);
   // Buttons don't take the focus from a mouse click, so Enter and Space stay with the drawing.
   document.addEventListener('mousedown', (e) => { if (e.button === 1 || (e.target as Element).closest('button')) e.preventDefault(); });

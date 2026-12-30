@@ -41,6 +41,7 @@ export function Home() {
           <button class="act g2" onClick={onOpen}>Open file</button>
         </div>
       </header>
+      {items.value.length === 0 && !drive && <p class="home-hint">Choose your Google Drive folder once at this address to see your projects.</p>}
       {items.value.length > 0 && <div class="home-grid">
         {items.value.map((f) => {
           const pic = thumbs.value.get(f.path);

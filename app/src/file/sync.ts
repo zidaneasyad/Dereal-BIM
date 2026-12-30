@@ -571,6 +571,10 @@ export function withStandardMaster(project: Project): Project {
   return { ...project, records };
 }
 
+/** True for chunk-load errors or HTML sign-in pages returned instead of JS after a session expires. */
+export const isVersionError = (e: unknown): boolean =>
+  /dynamically imported|loading (?:css )?chunk|failed to fetch|mime type|unexpected token\s*'?</i.test(String(e instanceof Error ? e.message : e));
+
 const BASE_EMPTY_RECORDS = emptyProject('Untitled').records;
 
 /** True only when nothing has changed since the project was made (an untouched standard master still counts as empty). */
