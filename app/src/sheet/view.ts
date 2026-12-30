@@ -42,8 +42,10 @@ export function planOps(entries: readonly Sheet[], style: DrawStyle, scale: numb
     for (const e of list) for (const l of e.lines) if (l.over && l.pen === role) move(l.cmds, cmds);
     if (cmds.length) ops.push({ t: 'stroke', cmds, colour: penColour(style, role, 'light'), width: pen.width, dash: pen.dash, cap: 2 });
   }
-  for (const e of list) for (const x of e.texts)
+  for (const e of list) for (const x of e.texts) {
+    if (x.clear) { const w = textWidth(x.text, x.size, x.bold) + x.size * 0.4; ops.push({ t: 'fill', cmds: rectCmds([X(x.at[0]) - w / 2, Y(x.at[1]) - x.size * 0.3, w, x.size * 1.2]), colour: '#ffffff' }); }
     ops.push({ t: 'text', at: [X(x.at[0]), Y(x.at[1])], text: x.text, size: x.size, angle: x.angle, align: x.align, bold: x.bold, colour: style.pens.cut.colour });
+  }
   return ops;
 }
 
@@ -446,6 +448,9 @@ export function sheetOps(
       const raw = picture(p, v);
       ops = raw ? (Array.isArray(raw) ? [...raw] : [raw as Op]) : [];
       // Render any 2D annotations (dimensions, texts, lines) stored on this saved 3D/iso view.
+      // They count from the centre of the saved view; the frame may look at another place.
+      const { r, up } = axes(orbit(v)), c = centreOf(app, p, v), by = [c[0] - v.centre[0], c[1] - v.centre[1], (centreZOf(app, p, v) ?? EYE) - (v.centreZ ?? EYE)] as const;
+      const from: Pt = v.view === 'iso' ? [by[0] * r[0] + by[1] * r[1] + by[2] * r[2], by[0] * up[0] + by[1] * up[1] + by[2] * up[2]] : [0, 0];
       const s = seen(app, v), notes = shapes(s.store).filter(e => e.story === v.id && !hidden(app, s.store, e));
       if (notes.length) {
         const look: Look = {
@@ -456,7 +461,7 @@ export function sheetOps(
           },
         };
         const sheets = notes.flatMap(e => { const d = s.derive.of(e.id); return d ? [prepare(d.plans.flatMap(pl => pl.items), look)] : []; });
-        ops.push(...planOps(sheets, styleOf(app, v), scale, [0, 0], mid, frame));
+        ops.push(...planOps(sheets, styleOf(app, v), scale, from, mid, frame));
       }
     }
     body.push({ t: 'clip', cmds: rectCmds(frame), ops });

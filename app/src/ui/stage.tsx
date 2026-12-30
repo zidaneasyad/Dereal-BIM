@@ -6,6 +6,7 @@ import { band } from '../core/geo/band';
 import { region } from '../core/geo/region';
 import { outer } from '../core/group';
 import { num } from '../core/num';
+import type { RoomLabelHit } from '../core/section';
 import { resolveTrace } from '../core/stories';
 import { gripAt } from '../core/tool/grip';
 import { createCanvas, type Canvas } from '../draw/canvas';
@@ -90,7 +91,7 @@ export function fit() {
     const off = new Set(layers.value.filter((l) => l.hidden).map((l) => l.id));
     for (const r of app.store.project.records.values()) {
       if (!('shape' in r) || (chosen.length ? !chosen.includes(r.id) : off.has(r.layer ?? app.host.modules.get(r.k)?.defaultLayer ?? ''))) continue;
-      if (inSection.value ? (app.store.element(r.story)?.id ?? null) !== inSection.value : r.story !== v.story) continue;
+      if (r.story !== (inSection.value ?? v.story)) continue;
       const b = app.derive.of(r.id)?.placed.box;
       if (b?.every(Number.isFinite)) boxes.push(b);
     }
@@ -104,7 +105,7 @@ export function fit() {
 
 // ───────────── the drawing and 3D
 
-let canvas: Canvas | null = null, sheetCanvas: ReturnType<typeof import('./sheet').createSheetCanvas> | null = null, movingRoomLabel: { sec: Id; room: Id } | null = null;
+let canvas: Canvas | null = null, sheetCanvas: ReturnType<typeof import('./sheet').createSheetCanvas> | null = null, movingRoomLabel: { readonly sec: Id; readonly label: RoomLabelHit } | null = null;
 
 /** The 3D part, once it is there. */
 let space: typeof import('./space') | null = null, loading: Promise<void> | null = null;
@@ -213,13 +214,14 @@ function press(e: PointerEvent) {
   if (toolId.value) { if (follow(e.shiftKey)) { app.tools.click({ ctrl: e.ctrlKey }); space?.settle(); focusWords(); } return; }
   if (inSection.value && p) {
     if (movingRoomLabel) {
-      run(call('section.roomLabel', { section: movingRoomLabel.sec, room: movingRoomLabel.room, at: p }));
-      movingRoomLabel = null;
+      run(call('section.roomLabel', { section: movingRoomLabel.sec, room: movingRoomLabel.label.id, at: p }));
+      dropLabel();
       return;
     }
-    const rl = !hits(p).length && app.sections.now()?.roomLabels?.find((h) => p[0] >= h.box[0] && p[0] <= h.box[2] && p[1] >= h.box[1] && p[1] <= h.box[3]);
+    const rl = roomLabelAt(p);
     if (rl) {
-      movingRoomLabel = { sec: inSection.value, room: rl.id };
+      movingRoomLabel = { sec: inSection.value, label: rl };
+      canvas?.carry(rl.drawn(p));
       say.value = 'Click where the room label goes. Esc cancels.';
       return;
     }
@@ -282,16 +284,17 @@ function move(e: PointerEvent) {
     seatTracker();
     clearWay();
   } else if (boxFrom.value) drawBox();
+  else if (movingRoomLabel) { const p = ground(e.clientX, e.clientY); if (p) canvas?.carry(movingRoomLabel.label.drawn(p)); }
   hover(e.shiftKey);
 }
 /** Shows what a click would do: which element it takes, or which node, side or body of the selection it acts on. */
 function hover(shift: boolean) {
-  const flat = inPlan.value, free = mouse.over && !toolId.value && !boxFrom.value && !onSheet.value && !held, p = free && flat && ground(mouse.x, mouse.y);
-  const { grip = null, other = null } = (p ? aimAt(p, shift) : free && !flat && space?.over(mouse.x, mouse.y, shift)) || {};
+  const flat = inPlan.value, free = mouse.over && !toolId.value && !boxFrom.value && !onSheet.value && !held, p = free && flat && ground(mouse.x, mouse.y), label = !!movingRoomLabel || !!(p && roomLabelAt(p));
+  const { grip = null, other = null } = (p ? (label ? null : aimAt(p, shift)) : free && !flat && space?.over(mouse.x, mouse.y, shift)) || {};
   canvas?.hover(flat ? other : null);
   canvas?.grip(flat ? grip : null);
   if (!flat) space?.hover(grip, other);
-  if (stage) stage.dataset.grip = grip ? grip.what === 'top' || grip.what === 'base' ? 'ns' : grip.z !== undefined && grip.what === 'side' ? 'node' : grip.line ? across(grip) : grip.what : '';
+  if (stage) stage.dataset.grip = label ? 'body' : grip ? grip.what === 'top' || grip.what === 'base' ? 'ns' : grip.z !== undefined && grip.what === 'side' ? 'node' : grip.line ? across(grip) : grip.what : '';
 }
 /** After the picture has changed under a resting mouse. */
 export const hoverAgain = () => hover(false);
@@ -331,10 +334,11 @@ export function Stage() {
     // 3D, the settings, layouts, menus and the library are fetched after the plan has painted, so the first switch is quick.
     const soon = () => { load3d(solid.current!, top.current!).then(measureUi.fetch).then(compositeUi.fetch).then(settings.fetch).then(sheet.fetch).then(toLayout.fetch).then(context.fetch).then(library.fetch); };
     requestAnimationFrame(() => setTimeout(() => ('requestIdleCallback' in window ? requestIdleCallback(soon, { timeout: 4000 }) : soon()), 200));
+    // A label in the hand belongs to the section it was taken from.
+    effect(() => { toolId.value; inSection.value; dropLabel(); });
     effect(() => { if (viewName.value === '3d' || viewName.value === 'iso') load3d(solid.current!, top.current!); });
     // Shift alone, with the mouse at rest, already shows what the next movement does.
     for (const k of ['keydown', 'keyup'] as const) addEventListener(k, (e) => {
-      if (k === 'keydown' && e.key === 'Escape' && movingRoomLabel) movingRoomLabel = null;
       if (held && e.key === 'Shift') box.current!.classList.toggle('turn', turns(e));
       else if (toolId.value && !onSheet.value && mouse.over && e.key === 'Shift') follow(e.shiftKey);
     });
@@ -433,5 +437,21 @@ export function SelectBox() {
   return from && inPlan.value ? <div id="box" ref={(e) => { boxEl = e; }} /> : null;
 }
 
-/** Esc: a box that was started is dropped. */
-export const dropBox = () => { const on = !!boxFrom.value; boxFrom.value = null; return on; };
+/** The room label under the pointer: its words, as large as they are drawn. It lies on top of everything in a section. */
+export function roomLabelAt(p: Pt): RoomLabelHit | undefined {
+  const k = session.view.value.scale;
+  return inSection.value ? app.sections.now()?.roomLabels?.find((h) => h.items.some((i) => {
+    if (i.t !== 'text' || !i.paper) return false;
+    const x = (p[0] - i.paper[0]) / k - (i.at[0] - i.paper[0]), y = (p[1] - i.paper[1]) / k - (i.at[1] - i.paper[1]), w = i.text.length * i.size * 0.6 + 1;
+    return y > -i.size * 0.5 && y < i.size * 1.2 && (i.align === 'centre' ? Math.abs(x) < w / 2 : x > -i.size * 2 && x < w);
+  })) : undefined;
+}
+/** A room label that was picked up stays where it was. */
+function dropLabel(): boolean {
+  if (!movingRoomLabel) return false;
+  movingRoomLabel = null;
+  canvas?.carry(null);
+  return true;
+}
+/** Esc: a box that was started, or a label that was picked up, is dropped. */
+export const dropBox = () => { const on = !!boxFrom.value; boxFrom.value = null; return dropLabel() || on; };

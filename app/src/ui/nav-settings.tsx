@@ -6,7 +6,7 @@ import { STORY_DEFAULTS, STORY_TYPES, styles } from '../library/start';
 import { Field, Num, Option, Row, Seg, Switch } from './fields';
 import { Icon } from './icons';
 import { SCALES, lookNow, styleName } from './lists';
-import { app, call, combos, has, onSheet, openView, rev, run, sections, session, show, stories } from './state';
+import { app, call, combos, has, inSection, onSheet, openView, rev, run, sections, session, show, stories } from './state';
 
 const openPick = signal<string | null>(null);
 const confirmDelete = signal<Id | null>(null);
@@ -71,7 +71,7 @@ export function SectionSettings({ id, close }: { id: Id; close(): void }) {
     <Row label="Depth"><Num label="Depth" value={Number(r.set.depth ?? 0)} min={0} max={1000000} show={(v) => (v ? show(v) : 'Everything')} set={(depth) => put({ depth })} /></Row>
     <Row label="Width"><Seg label="Width" value={String(r.set.width ?? 'everything')} list={[{ v: 'everything', name: 'All' }, { v: 'line', name: 'Line' }]} set={(width) => put({ width })} /></Row>
     <Row label="Marker"><Seg label="Marker" value={String(r.set.marker ?? 'section')} list={[{ v: 'section', name: 'Section' }, { v: 'elevation', name: 'Elevation' }]} set={(marker) => put({ marker })} /></Row>
-    <Row label="Room labels"><Switch label="Room labels" on={r.set.roomLabels !== false} set={(roomLabels) => put({ roomLabels })} /></Row>
+    <Row label="Rooms"><Switch label="Room labels" on={r.set.roomLabels !== false} set={(roomLabels) => put({ roomLabels })} /></Row>
     <div>
       {has('edit.delete') && <button class="act g2" onClick={() => { close(); run(call('edit.delete', { els: [id] })); }}>Delete</button>}
     </div>
@@ -124,10 +124,10 @@ export function ViewSettings({ view, close }: { view: ViewRecord; close(): void 
         {cut.kind === 'section' && <InlinePick id={`${view.id}.cx`} label="Section" value={cut.section} list={sections.value.map((s) => ({ v: s.id, name: s.name }))} set={(section) => patch({ cut3d: { kind: 'section', section } as unknown as Json })} />}
         {cut.kind === 'z' && <Row label="Height"><Num label="Cut height" value={cut.z} min={-30000} max={60000} set={(z) => patch({ cut3d: { kind: 'z', z } as unknown as Json })} /></Row>}
       </>}
-      {!is3d && <Row label="Room labels"><Switch label="Room labels" on={view.roomLabels !== false} set={(roomLabels) => patch({ roomLabels })} /></Row>}
+      {!is3d && <Row label="Rooms"><Switch label="Room labels" on={view.roomLabels !== false} set={(roomLabels) => patch({ roomLabels })} /></Row>}
     </>}
     <div>
-      {has('view.update') && !onSheet.value && <button class="act g2" onClick={() => { openView.value = view.id; patch(lookNow()); }}>Update to what I see</button>}
+      {has('view.update') && !onSheet.value && inSection.value !== view.id && <button class="act g2" onClick={() => { openView.value = view.id; patch(lookNow()); }}>Update to what I see</button>}
       {has('view.duplicate') && <button class="act g2" onClick={() => run(call('view.duplicate', ref))}>Duplicate</button>}
       {has('view.delete') && <button class="act g2" onClick={() => { close(); run(call('view.delete', ref)); }}>Delete</button>}
     </div>

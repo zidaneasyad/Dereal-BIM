@@ -261,6 +261,14 @@ test('T38 B: room with door/window/stair/roof, PDF has zero images, cache key ig
     const dx = p[0] - vIso.centre[0], dy = p[1] - vIso.centre[1], dz = p[2] - vIso.centreZ;
     return [dx * r[0] + dy * r[1] + dz * r[2], dx * up[0] + dy * up[1] + dz * up[2]];
   };
+
+  // Opened from the layout it is a flat picture in the same plane: corners to catch, kept until something changes
+  const { documentPicture } = await import('../src/sheet/hidden-doc');
+  const flat = documentPicture(appLike, vIso), corner = projIso([4000, 0, 0]);
+  expect(Math.min(...flat.points.map(q => Math.hypot(q[0] - corner[0], q[1] - corner[1])))).toBeLessThan(150);
+  expect(documentPicture(appLike, vIso)).toBe(flat);
+  run('edit.move', { els: [winId], by: [100, 0] });
+  expect(documentPicture(appLike, vIso)).not.toBe(flat);
   const dm = run('dimension.draw', { points: [projIso([0, 0, 0]), projIso([4000, 0, 0])], line: projIso([2000, -1000, 0]), along: 'aligned', story: vIso.id });
   const dimText = () => derive.of(dm)!.plans.flatMap(p => p.items).flatMap(i => (i.t === 'text' ? [i.text] : []));
   expect(dimText()).toEqual(['4000']);

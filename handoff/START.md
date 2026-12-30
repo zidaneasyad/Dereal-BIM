@@ -15,16 +15,18 @@ You build BIM Studio, Claude Code reviews and merges. Gemini in the cloud built 
 3. The task file, its review if there is one, and only the code you need. From T4 on also `handoff/COMPLEX.md`.
 
 ## Now
-**Package 2: four small points, then T4, T42 and T38.** The rules for a package are in `CLOUD.md` under "The queue". Each task has its own commits, push and short report. No waiting in between, stop after T38.
+**Package 3: four small points, then T47, T46, T48, T7 and T10.** The rules for a package are in `CLOUD.md` under "The queue". Each task has its own commits, push and short report. No waiting in between, stop after T10.
 
-1. **[P1-review.md](P1-review.md):** the four small points at its end, one commit "P1: ...". No report.
-2. **T4, sections** ([T4.md](T4.md)): dimensions that follow, four elevations at once. The largest of the three; T42 stands on it.
-3. **T42, rooms label themselves** ([T42.md](T42.md)), in plan and section.
-4. **T38, 3D on a layout as lines and fills** ([T38.md](T38.md)). No image at all.
+1. **[P2-review.md](P2-review.md):** what Claude changed in your work and why, then the four small points at its end, one commit "P2: ...". No report.
+2. **T47, icons instead of words** ([T47.md](T47.md)). Small.
+3. **T46, the grid in every view** ([T46.md](T46.md)).
+4. **T48, everything is an alignment** ([T48.md](T48.md)). Builds on T46.
+5. **T7, schedules and the mezzanine cut-out** ([T7.md](T7.md)). The largest one.
+6. **T10, properties you can see** ([T10.md](T10.md)). Taste: take time for the look.
 
-At most 182 KB in the first download after T38. New since you started: "What a hand can do, an AI can do" in `AGENTS.md`. It counts for every new button and setting.
+At most 188 KB in the first download after T10; 185.3 are used. So nearly everything new loads later. No example names of people, titles or roles anywhere in the app.
 
-`npm run check` once at the end of each part or small task. After T38: stop, and tell the user in one line that Claude can review.
+`npm run check` once at the end of each part or small task. After T10: stop, and tell the user in one line that Claude can review.
 
 ## Afterwards
 Look for `handoff/<task>-review.md` after the merge. Something to repair comes first, then the next package in `CLOUD.md`. Ask the user only when a step needs their own hands or a choice is really theirs.

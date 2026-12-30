@@ -26,7 +26,7 @@ The first download is 163.3 KB now and may be 180. The table adds up to 180, so 
 
 **Online since 29 December: version `publish-1` on `bim.dereal.cc`, behind the user's own login ([PUBLISH.md](PUBLISH.md)).** Checked from outside: the page and single files lead to the sign-in, `dereal.cc` and `www` still answer.
 
-**Now, 29 December, evening: Antigravity goes on from [START.md](START.md) on branch `agy/next`, with package 2: T4, T42, T38. The order that counts is the queue in [CLOUD.md](CLOUD.md), not the table above.**
+**Now, 30 December: Antigravity goes on from [START.md](START.md) on branch `agy/next`, with package 3: T47, T46, T48, T7, T10. Packages 1 and 2 are accepted ([P1](P1-review.md), [P2](P2-review.md)). The order that counts is the queue in [CLOUD.md](CLOUD.md), not the table above.**
 
 **Since 29 December, 11:15: Gemini in the cloud builds the whole queue in [CLOUD.md](CLOUD.md), on branch `cloud`.** T15 leftovers, T16 to T32 in [LATER.md](LATER.md). **T8, T33, T34, T34b accepted (see the review files); T39 (3D below the ground) is next. New: T40 unweld, align, copy with Ctrl; T35 master layouts, T36 stairs on beams and foundation.** How to build the big ones: [COMPLEX.md](COMPLEX.md). Claude audits everything before it reaches `main`. When merging: put `npm run dev` back to port 5180 on this PC only, not open to the network.
 

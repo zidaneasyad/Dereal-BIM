@@ -7,7 +7,7 @@ import type { App } from '../app-types';
 import type { Id, Mm, PlacedView, Pt, SheetRecord, ViewRecord } from '../contracts';
 import { palettes, type Theme } from '../draw/style';
 import { context } from '../ui/later';
-import { call, gear, menu, modelView, openSaved, pendingFrame, run, setting } from '../ui/state';
+import { call, gear, menu, modelView, openSaved, openSection, pendingFrame, run, setting } from '../ui/state';
 import { requestHiddenDoc } from './hidden-doc';
 import { placedAt } from './layout';
 import { logoSource } from './master';
@@ -233,7 +233,9 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     if (twice) {
       const hit = s.placed.findLast(inside), v = hit && app.store.get(hit.view) as ViewRecord | undefined;
       stop();
-      if (v) openSaved(v, s.id);
+      // On paper an isometric is a drawing: it opens flat, to dimension and write on.
+      if (v?.view === 'iso') openSection(v.id, undefined, s.id);
+      else if (v) openSaved(v, s.id);
       return;
     }
     if (drag) {

@@ -3,12 +3,13 @@
  * Zero raster images. Cached in a Web Worker keyed without frame position or zoom.
  */
 import type { App } from '../app-types';
-import type { DrawStyle, ElementRecord, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, PlacedView, Pt, StoryRecord, ViewRecord } from '../contracts';
-import { clipLinesAgainstFaces, computeHidden, type HiddenCamera, type HiddenCut, type HiddenDrawing, type HiddenFace, type HiddenSolid } from '../core/hidden';
+import type { DrawStyle, ElementRecord, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, Piece, PlacedView, PlanItem, Pt, StoryRecord, ViewRecord } from '../contracts';
+import { clipLinesAgainstFaces, computeHidden, pointInFace, type HiddenCamera, type HiddenCut, type HiddenDrawing, type HiddenFace, type HiddenOptions, type HiddenSolid } from '../core/hidden';
 import type { HiddenResponse } from '../core/hidden.worker';
 import { looksOf } from '../core/looks';
+import type { Picture } from '../core/section';
 import { hatch } from '../draw/hatch';
-import type { Cmd } from '../draw/paths';
+import { merged, type Cmd } from '../draw/paths';
 import { cutOfStory } from '../core/stories';
 import { styles } from '../library/start';
 import { EYE } from '../view3d/orbit';
@@ -146,6 +147,8 @@ export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDr
           : (mono ? SHADED_MONO[f.tone]! : tintHex(base, f.tone));
       }
       ops.push({ t: 'fill', cmds, colour });
+      // Two fills that touch leave a hair of light between them.
+      if (f.flush) ops.push({ t: 'stroke', cmds, colour, width: 0.15, cap: 1 });
     }
   } else {
     // Lines-only still fills cut faces cleanly so cuts read unambiguously.
@@ -173,19 +176,48 @@ export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDr
   return ops;
 }
 
+/** Layers show or don't at the same scale as in a section. */
+function optionsOf(app: App, v: ViewRecord, p: PlacedView): HiddenOptions {
+  const cut = cutOf(app, v);
+  return { ...(cut && { cut }), faces: (v.look3d ?? 'shaded') !== 'lines' || !!cut, solid: merged(scaleOf(app, p), styleOf(app, v)) };
+}
+
+const flat = new WeakMap<App['store'], { readonly input: readonly unknown[]; readonly picture: Picture }>();
+/** An isometric as a flat picture to work on, in millimetres of its own plane around its centre: what dimensions, texts and lines on it count in.
+ *  Lines only, as what is hidden is gone already. */
+export function documentPicture(app: Pick<App, 'store' | 'derive' | 'host'>, v: ViewRecord): Picture {
+  const own = app as App, solids = collectSolids(own, v), input = [v, JSON.stringify(cutOf(own, v)), ...solids.map(s => s.solids)], old = flat.get(app.store);
+  if (old && old.input.length === input.length && old.input.every((x, i) => x === input[i])) return old.picture;
+  const p: PlacedView = { key: '', view: v.id, at: [0, 0], size: [140, 100], scale: v.scale, centre: v.centre, centreZ: v.centreZ ?? EYE };
+  const d = computeHidden(solids, cameraOf(own, v, p), { ...optionsOf(own, v, p), faces: true }), k = v.scale;
+  const big = (q: Pt): Pt => [q[0] * k, q[1] * k], piece = (l: HiddenDrawing['lines'][number]): Piece => ({ a: big(l.a), b: big(l.b), turn: 0 });
+  const items = (list: HiddenDrawing['lines']): PlanItem[] => (['edge', 'silhouette', 'cut'] as const).flatMap((kind): PlanItem[] => {
+    const pieces = list.filter(l => l.kind === kind).map(piece);
+    return pieces.length ? [{ t: 'line', pieces, pen: kind === 'edge' ? 'edge' : 'cut' }] : [];
+  });
+  const picture: Picture = {
+    items: items(d.lines), box: d.box.map(n => n * k) as unknown as Picture['box'],
+    points: d.lines.flatMap(l => [big(l.a), big(l.b)]), lines: d.lines.map(piece),
+    of: id => items(d.lines.filter(l => l.el === id)),
+    at: q => d.faces.findLast(f => pointInFace(f.rings.map(r => r.map(([x, y]) => ({ x, y }))), q[0] / k, q[1] / k))?.el ?? null,
+  };
+  flat.set(app.store, { input, picture });
+  return picture;
+}
+
 /** Synchronous vector 3D ops (used by PDF publish and tests). */
 export function hiddenDocOps(app: App, v: ViewRecord, p: PlacedView): Op[] {
   const solids = collectSolids(app, v);
   const camera = cameraOf(app, v, p);
-  const cut = cutOf(app, v);
-  const d = computeHidden(solids, camera, { ...(cut && { cut }), faces: (v.look3d ?? 'shaded') !== 'lines' || !!cut });
+  const d = computeHidden(solids, camera, optionsOf(app, v, p));
   return drawingToOps(app, v, p, d);
 }
 
 // ───────────── lazy worker cache for screen layout rendering
 
-interface CacheEntry { key: string; drawing?: HiddenDrawing; pending: boolean; reqId: number }
-const cache = new Map<string, CacheEntry>();
+interface CacheEntry { key: string; drawing?: HiddenDrawing; pending: boolean; reqId: number; ops?: { readonly of: HiddenDrawing; readonly look: string; readonly list: Op[] } }
+/** Per open project: two projects may have frames with the same key. */
+const caches = new WeakMap<App['store'], Map<string, CacheEntry>>();
 const listeners = new Map<number, { entry: CacheEntry; key: string; onReady(): void }>();
 let worker: Worker | null = null;
 let workerFailed = false;
@@ -205,7 +237,14 @@ function getWorker(): Worker | null {
       slot.entry.pending = false;
       slot.onReady();
     };
-    worker.onerror = () => { workerFailed = true; worker = null; };
+    // Without the worker it is worked out here: slower, but never left waiting.
+    worker.onerror = () => {
+      workerFailed = true;
+      worker = null;
+      const waiting = [...listeners.values()];
+      listeners.clear();
+      for (const slot of waiting) { slot.entry.pending = false; slot.onReady(); }
+    };
   } catch {
     workerFailed = true;
     worker = null;
@@ -219,14 +258,15 @@ function getWorker(): Worker | null {
  */
 export function requestHiddenDoc(app: App, v: ViewRecord, p: PlacedView, onReady: () => void): { readonly ops: Op[]; readonly pending: boolean } {
   const key = hiddenDocCacheKey(app, v, p);
+  let cache = caches.get(app.store);
+  if (!cache) caches.set(app.store, cache = new Map());
   let entry = cache.get(p.key);
   if (!entry) cache.set(p.key, entry = { key: '', pending: false, reqId: 0 });
   if (entry.key !== key && !entry.pending) {
     const w = getWorker();
     const solids = collectSolids(app, v);
     const camera = cameraOf(app, v, p);
-    const cut = cutOf(app, v);
-    const opts = { ...(cut && { cut }), faces: (v.look3d ?? 'shaded') !== 'lines' || !!cut };
+    const opts = optionsOf(app, v, p);
     if (w) {
       const id = nextReq++;
       entry.reqId = id;
@@ -239,10 +279,8 @@ export function requestHiddenDoc(app: App, v: ViewRecord, p: PlacedView, onReady
       entry.pending = false;
     }
   }
-  return { ops: entry.drawing ? drawingToOps(app, v, p, entry.drawing) : [], pending: entry.pending };
-}
-
-export function clearHiddenDocCache(): void {
-  cache.clear();
-  listeners.clear();
+  // Asked at every paint, and patterns take time: the same drawing at the same place is kept.
+  const look = JSON.stringify([p.at, key]);
+  if (entry.drawing && (entry.ops?.of !== entry.drawing || entry.ops.look !== look)) entry.ops = { of: entry.drawing, look, list: drawingToOps(app, v, p, entry.drawing) };
+  return { ops: entry.ops?.list ?? [], pending: entry.pending };
 }

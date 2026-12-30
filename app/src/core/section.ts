@@ -24,7 +24,7 @@ export interface CutKind<S> {
 }
 const kinds = new Map(Object.values(import.meta.glob<CutKind<Solid>>('./cut/*.ts', { eager: true, import: 'default' })).map(k => [k.solid, k]));
 
-export interface RoomLabelHit { readonly id: Id; readonly at: Pt; readonly box: Box; readonly moved: boolean }
+export interface RoomLabelHit { readonly id: Id; readonly at: Pt; readonly moved: boolean; readonly items: readonly PlanItem[]; /** The label as it is drawn when it is put there by hand. */ drawn(at: Pt): readonly PlanItem[] }
 export interface Picture {
   readonly items: readonly PlanItem[];
   /** Around the building, without the level marks. */
@@ -211,7 +211,8 @@ function placeRoomLabels(
     const floor = room.floor, ceilLow = room.ceiling ? room.ceiling[0] : floor + room.height, ceilHi = room.ceiling ? room.ceiling[1] : ceilLow;
     const yEye = floor + Math.min(1550, Math.max(400, (ceilLow - floor) * 0.55));
     const movedPos = labelAt[id];
-    const emitAt = (pos: Pt, W: number, moved: boolean) => {
+    const itemsAt = (pos: Pt, W: number, moved: boolean) => {
+      const items: PlanItem[] = [];
       const sz = show.textSize;
       // Narrow room fallback: full name -> smaller step -> number -> nothing.
       const fits = (t: string, s: number) => t.length * s * 0.58 * 50 <= W;
@@ -221,20 +222,26 @@ function placeRoomLabels(
         else if (fits(room.name, Math.max(1.6, sz * 0.75))) { labelText = room.name; labelSize = Math.max(1.6, sz * 0.75); }
         else if (room.number && fits(room.number, sz)) labelText = room.number;
       }
-      if (labelText) items.push({ t: 'text', at: pos, text: labelText, size: labelSize, angle: 0, align: 'centre', paper: pos, bold: true });
+      if (labelText) items.push({ t: 'text', at: pos, text: labelText, size: labelSize, angle: 0, align: 'centre', paper: pos, bold: true, clear: true });
       if (show.clear && room.ceiling) {
         const ch = formatCeiling([ceilLow, ceilHi], floor, 'ch');
-        items.push({ t: 'text', at: [pos[0], pos[1] - labelSize * 1.45], text: ch, size: Math.max(1.8, sz * 0.85), angle: 0, align: 'centre', paper: pos });
+        items.push({ t: 'text', at: [pos[0], pos[1] - labelSize * 1.45], text: ch, size: Math.max(1.8, sz * 0.85), angle: 0, align: 'centre', paper: pos, clear: true });
       }
+      // A level sign stands on what it measures, wherever the name goes.
       if (show.floor) {
-        const fo: Pt = [pos[0], moved ? pos[1] - 350 : floor], fsz = Math.max(1.8, sz * 0.85);
+        const fo: Pt = [pos[0], floor], fsz = Math.max(1.8, sz * 0.85);
         items.push(...sectionLevelSign(fo, false, fsz), { t: 'text', at: [fo[0] + fsz * 0.9, fo[1] + fsz * 0.35], text: formatElev(floor), size: fsz, angle: 0, align: 'left', paper: fo });
       }
       if (show.ceiling && room.ceiling) {
-        const co: Pt = [pos[0], moved ? pos[1] + 350 : ceilLow], csz = Math.max(1.8, sz * 0.85);
+        const co: Pt = [pos[0], ceilLow], csz = Math.max(1.8, sz * 0.85);
         items.push(...sectionLevelSign(co, true, csz), { t: 'text', at: [co[0] + csz * 0.9, co[1] - csz * 0.9], text: formatCeiling([ceilLow, ceilHi], floor, show.ceilingFmt), size: csz, angle: 0, align: 'left', paper: co });
       }
-      hits.push({ id, at: pos, box: [pos[0] - 600, pos[1] - 400, pos[0] + 600, pos[1] + 400], moved });
+      return items;
+    };
+    const emitAt = (pos: Pt, W: number, moved: boolean) => {
+      const own = itemsAt(pos, W, moved);
+      items.push(...own);
+      hits.push({ id, at: pos, moved, items: own, drawn: at => itemsAt(at, Infinity, true) });
     };
     if (movedPos) { emitAt(movedPos, Infinity, true); continue; }
     for (const [a, b] of raw) {

@@ -33,6 +33,8 @@ export type HiddenCut =
 export interface HiddenOptions {
   readonly cut?: HiddenCut;
   readonly faces?: boolean;
+  /** Small scales: an element is one body, without the lines between its layers. */
+  readonly solid?: boolean;
   readonly tol?: Mm;
 }
 
@@ -66,6 +68,8 @@ export interface HiddenFace {
   readonly plane: HiddenPlane;
   readonly box: Box;
   readonly convex: boolean;
+  /** Goes on in another face of the same surface. */
+  readonly flush: boolean;
 }
 
 export interface HiddenDrawing {
@@ -96,6 +100,8 @@ const lerp3 = (a: P3, b: P3, t: number): P3 => [
 
 const SUN: P3 = norm3([0.45, -0.55, 0.7]);
 const DEFAULT_TOL = 0.02;
+/** One millimetre of depth. In perspective d is -1/depth, so a millimetre far away is much less than one nearby. */
+const slack = (iso: boolean, d: number) => (iso ? 1 : d * d);
 
 // ───────────── solid -> 3D faces
 
@@ -114,6 +120,8 @@ interface RawFace {
   readonly n: P3;
   readonly rings: readonly (readonly V3[])[];
   readonly cut?: boolean;
+  /** Where the cut plane runs over this face. */
+  readonly cutSegs?: readonly (readonly [P3, P3])[];
   readonly solidIdx: number;
 }
 
@@ -198,16 +206,15 @@ const SOLID_BUILDERS: Record<string, (s: Solid, el: Id, layer: Id | undefined, i
 
 const ptKey = (p: P3) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)},${Math.round(p[2] * 10)}`;
 
-function clipRingByPlane(ring: readonly V3[], at: P3, normal: P3): { ring: V3[]; cutSegs: [P3, P3][] } {
+function clipRingByPlane(ring: readonly V3[], at: P3, normal: P3): { ring: V3[]; crossings: P3[] } {
   const n = ring.length;
-  if (n < 3) return { ring: [], cutSegs: [] };
+  if (n < 3) return { ring: [], crossings: [] };
   const ds = ring.map(v => dot3(sub3(v.p, at), normal));
-  if (ds.every(d => d >= -1e-4)) return { ring: [...ring], cutSegs: [] };
-  if (ds.every(d => d <= 1e-4)) return { ring: [], cutSegs: [] };
+  if (ds.every(d => d >= -1e-4)) return { ring: [...ring], crossings: [] };
+  if (ds.every(d => d <= 1e-4)) return { ring: [], crossings: [] };
 
   const out: V3[] = [];
-  const enters: P3[] = [];
-  const exits: P3[] = [];
+  const crossings: P3[] = [];
   for (let i = 0; i < n; i++) {
     const v = ring[i]!, w = ring[(i + 1) % n]!;
     const a = ds[i]!, b = ds[(i + 1) % n]!;
@@ -216,19 +223,15 @@ function clipRingByPlane(ring: readonly V3[], at: P3, normal: P3): { ring: V3[];
     if (aIn !== bIn) {
       const t = a / (a - b);
       const q = lerp3(v.p, w.p, t);
+      crossings.push(q);
       if (aIn) {
         out.push({ p: q, cut: true });
-        exits.push(q);
       } else {
         out.push({ p: q, ...(v.soft && { soft: true }) });
-        enters.push(q);
       }
     }
   }
-  const cutSegs: [P3, P3][] = [];
-  const count = Math.min(exits.length, enters.length);
-  for (let i = 0; i < count; i++) cutSegs.push([exits[i]!, enters[i]!]);
-  return { ring: out.length >= 3 ? out : [], cutSegs };
+  return { ring: out.length >= 3 ? out : [], crossings };
 }
 
 function chainCutLoops(segs: readonly [P3, P3][], capNormal: P3): V3[][] {
@@ -307,13 +310,18 @@ function clipSolidByPlane(faces: readonly RawFace[], cut: HiddenCut, el: Id, lay
   let mat = '';
   for (const f of faces) {
     mat = f.mat;
-    const rings: V3[][] = [];
+    const rings: V3[][] = [], crossings: P3[] = [];
     for (const r of f.rings) {
       const res = clipRingByPlane(r, at, normal);
       if (res.ring.length >= 3) rings.push(res.ring);
-      if (res.cutSegs.length) segs.push(...res.cutSegs);
+      crossings.push(...res.crossings);
     }
-    if (rings.length) out.push({ ...f, rings });
+    // Along the cut the face starts, stops, starts again: in the order of the line, over all its rings.
+    const along = cross3(f.n, normal), cutSegs: [P3, P3][] = [];
+    crossings.sort((a, b) => dot3(a, along) - dot3(b, along));
+    for (let i = 0; i + 1 < crossings.length; i += 2) cutSegs.push([crossings[i]!, crossings[i + 1]!]);
+    segs.push(...cutSegs);
+    if (rings.length) out.push({ ...f, rings, cutSegs });
   }
   if (segs.length) {
     const capLoops = chainCutLoops(segs, capN);
@@ -378,10 +386,12 @@ interface ProjFace {
   readonly box: Box;
   readonly box3: readonly [number, number, number, number, number, number];
   readonly convex: boolean;
-  readonly eps: number;
   readonly planeKey: string;
   readonly centroidD: number;
 }
+
+/** How far along p -> q in the model, for a place t along it on paper. In perspective the far half is shorter on paper. */
+const inModel = (p: ProjV, q: ProjV, t: number, iso: boolean) => (iso ? t : (t * q.d) / ((1 - t) * p.d + t * q.d));
 
 interface Projector {
   readonly mode: 'iso' | '3d';
@@ -392,7 +402,6 @@ interface Projector {
   readonly near: number;
   readonly far: number;
   readonly fScale: number;
-  readonly eps: number;
   frontFacing(n: P3, p0: P3): boolean;
   projectPoint(p: P3): ProjV;
   clipNear(ring: readonly V3[]): V3[];
@@ -405,7 +414,7 @@ function makeProjector(cam: HiddenCamera): Projector {
   const scale = cam.scale || 100;
   if (cam.mode === 'iso') {
     return {
-      mode: 'iso', r, up, back, eye: C, near: -Infinity, far: Infinity, fScale: 1 / scale, eps: 1.0,
+      mode: 'iso', r, up, back, eye: C, near: -Infinity, far: Infinity, fScale: 1 / scale,
       frontFacing: (n) => dot3(n, back) > 1e-5,
       projectPoint(p) {
         const d = sub3(p, C);
@@ -427,7 +436,7 @@ function makeProjector(cam: HiddenCamera): Projector {
   const eye: P3 = [C[0] + far * back[0], C[1] + far * back[1], C[2] + far * back[2]];
   const fScale = far / scale;
   return {
-    mode: '3d', r, up, back, eye, near, far, fScale, eps: 1e-6,
+    mode: '3d', r, up, back, eye, near, far, fScale,
     frontFacing: (n, p0) => dot3(n, sub3(eye, p0)) > 1e-3,
     projectPoint(p) {
       const rel = sub3(p, C);
@@ -509,7 +518,7 @@ const orient2 = (r: readonly { x: number; y: number }[]) => {
   return a;
 };
 
-function pointInFace(rings: readonly (readonly { x: number; y: number }[])[], x: number, y: number, tol = 0): boolean {
+export function pointInFace(rings: readonly (readonly { x: number; y: number }[])[], x: number, y: number, tol = 0): boolean {
   let inside = false;
   for (const r of rings) {
     for (let i = 0; i < r.length; i++) {
@@ -535,14 +544,12 @@ function hiddenIntervals(
   px: number, py: number, pd: number,
   qx: number, qy: number, qd: number,
   tol: number,
-  epsBase: number,
+  iso: boolean,
 ): readonly (readonly [number, number])[] {
   const { A, B, C } = face.plane;
-  const maxAbsD = Math.max(Math.abs(pd), Math.abs(qd), 1);
-  const eps = epsBase >= 0.1 ? epsBase : epsBase * maxAbsD + 1e-7;
   // g > 0 means segment point is behind face plane (edge.d > face.d + eps)
-  const g0 = pd - (A * px + B * py + C) - eps;
-  const g1 = qd - (A * qx + B * qy + C) - eps;
+  const g0 = pd - (A * px + B * py + C) - slack(iso, pd);
+  const g1 = qd - (A * qx + B * qy + C) - slack(iso, qd);
   if (g0 <= 0 && g1 <= 0) return [];
   let lo = 0, hi = 1;
   if (g0 <= 0) lo = g0 / (g0 - g1);
@@ -772,22 +779,107 @@ function planeIntersectionEdge(a: ProjFace, b: ProjFace, proj: Projector): CandE
   if (!ia || !ib) return null;
   const lo = Math.max(ia[0], ib[0]), hi = Math.min(ia[1], ib[1]);
   if (hi - lo < 1e-4) return null;
-  const q0 = lerp3(p0, p1, lo), q1 = lerp3(p0, p1, hi);
+  const iso = proj.mode === 'iso', q0 = lerp3(p0, p1, inModel(v0, v1, lo, iso)), q1 = lerp3(p0, p1, inModel(v0, v1, hi, iso));
   return { el: a.el, layer: a.layer, mat: a.mat, kind: 'edge', p: proj.projectPoint(q0), q: proj.projectPoint(q1) };
 }
 
-/** Suppresses flush coplanar same-material seams between adjacent solids (two solids touching across an opposite-normal interface). */
-function suppressFlushSeams(edges: readonly CandEdge[], tol: number, matingEdges: ReadonlySet<string>): CandEdge[] {
-  const out: CandEdge[] = [];
-  for (const e of edges) {
-    if (e.kind !== 'cut' && e.planeKey) {
-      const mk = `${e.mat}|${e.planeKey}|${ptKey(e.p.p3)}|${ptKey(e.q.p3)}`;
-      const mkRev = `${e.mat}|${e.planeKey}|${ptKey(e.q.p3)}|${ptKey(e.p.p3)}`;
-      if (matingEdges.has(mk) || matingEdges.has(mkRev)) continue;
+/** Everywhere behind: only the outline of a face counts. */
+const ANY_DEPTH: HiddenPlane = { A: 0, B: 0, C: -1e12, near: 0, far: 0 };
+
+/** How far behind a line something may lie and still belong to what the line is drawn on. */
+const NEAR = 300;
+
+/** Where an edge has one of these faces at both sides. Faces in one surface: a seam, nothing to draw.
+ *  With `reach` only what lies no further behind than that counts: without it the edge is an outline. */
+function bothSides(e: CandEdge, flush: readonly ProjFace[], by: number, iso: boolean, reach?: number): (readonly [number, number])[] {
+  const { p, q } = e, L = Math.hypot(q.x - p.x, q.y - p.y) || 1, nx = -(q.y - p.y) / L * by, ny = (q.x - p.x) / L * by;
+  const box: Box = [Math.min(p.x, q.x) - by, Math.min(p.y, q.y) - by, Math.max(p.x, q.x) + by, Math.max(p.y, q.y) + by];
+  const near = flush.filter(f => boxesOverlap(box, f.box));
+  if (!near.length) return [];
+  const back = (d: number) => reach === undefined ? 0 : iso ? d + reach : -1 / (reach - 1 / d);
+  const side = (k: 1 | -1) => near.flatMap(f => hiddenIntervals(reach === undefined ? { rings: f.rings, convex: f.convex, plane: ANY_DEPTH } : f, p.x + nx * k, p.y + ny * k, back(p.d), q.x + nx * k, q.y + ny * k, back(q.d), 1e-4, iso));
+  // Beside the line a slanting face ends a hair earlier than the line itself.
+  const more = 4 * by / L, whole = (t: number) => t < more ? 0 : t > 1 - more ? 1 : t, left = side(1), right = left.length ? side(-1) : [];
+  return left.flatMap(([a, b]) => right.flatMap(([c, d]): [number, number][] => Math.min(b, d) > Math.max(a, c) ? [[whole(Math.max(a, c)), whole(Math.min(b, d))]] : []));
+}
+
+/** How far one face lies in front of another where they overlap on paper: below 0 the first is nearer, above 0 the second. Both when they run through each other. */
+function between(f: ProjFace, g: ProjFace, iso: boolean): readonly [number, number] {
+  let low = 0, high = 0;
+  const at = (x: number, y: number) => {
+    const a = f.plane.A * x + f.plane.B * y + f.plane.C, b = g.plane.A * x + g.plane.B * y + g.plane.C, by = (a - b) / slack(iso, Math.min(Math.abs(a), Math.abs(b)) || 1);
+    low = Math.min(low, by); high = Math.max(high, by);
+  };
+  for (const r of f.rings) for (const v of r) if (pointInFace(g.rings, v.x, v.y)) at(v.x, v.y);
+  for (const r of g.rings) for (const v of r) if (pointInFace(f.rings, v.x, v.y)) at(v.x, v.y);
+  for (const r of f.rings) for (let i = 0; i < r.length; i++) {
+    const a = r[i]!, b = r[(i + 1) % r.length]!, ux = b.x - a.x, uy = b.y - a.y;
+    for (const q of g.rings) for (let j = 0; j < q.length; j++) {
+      const c = q[j]!, d = q[(j + 1) % q.length]!, vx = d.x - c.x, vy = d.y - c.y, k = ux * vy - uy * vx;
+      if (Math.abs(k) < 1e-9) continue;
+      const t = ((c.x - a.x) * vy - (c.y - a.y) * vx) / k, w = ((c.x - a.x) * uy - (c.y - a.y) * ux) / k;
+      if (t > 1e-6 && t < 1 - 1e-6 && w > 1e-6 && w < 1 - 1e-6) at(a.x + ux * t, a.y + uy * t);
     }
-    out.push(e);
   }
-  void tol;
+  return [low, high];
+}
+
+/** The part of a face in front of another one's plane (side 1) or behind it (side -1). The far part reaches a hair over the line, so that no seam shows. */
+function partOf(f: ProjFace, g: ProjFace, side: 1 | -1): ProjFace | null {
+  const dA = f.plane.A - g.plane.A, dB = f.plane.B - g.plane.B;
+  const A = dA * side, B = dB * side, C = (f.plane.C - g.plane.C) * side - (side < 0 ? 0.05 * Math.hypot(dA, dB) : 0);
+  const rings = f.rings.map(r => {
+    const out: ProjV[] = [];
+    r.forEach((v, i) => {
+      const w = r[(i + 1) % r.length]!, a = A * v.x + B * v.y + C, b = A * w.x + B * w.y + C, t = a / (a - b);
+      if (a <= 0) out.push(v);
+      if (a <= 0 !== b <= 0) out.push({ x: v.x + (w.x - v.x) * t, y: v.y + (w.y - v.y) * t, d: v.d + (w.d - v.d) * t, p3: v.p3 });
+    });
+    return out;
+  }).filter(r => r.length > 2);
+  if (!rings.length) return null;
+  const xs = rings.flatMap(r => r.map(v => v.x)), ys = rings.flatMap(r => r.map(v => v.y));
+  return { ...f, rings, convex: false, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+}
+
+/** Back to front, so that painting them one over the other gives what is seen. The middle alone isn't enough: a long wall may be near and far at once.
+ *  Where faces run through each other no order is right: the smaller one is cut in a near and a far part. */
+function paintOrder(faces: readonly ProjFace[], iso: boolean): ProjFace[] {
+  const size = (b: Box) => (b[2] - b[0]) * (b[3] - b[1]);
+  const start = [...faces].sort((a, b) => b.centroidD - a.centroidD), grid = buildGrid(start.map(f => f.box));
+  if (!grid) return start;
+  const stamp = new Int32Array(start.length), hits: number[] = [], pairs: [number, number, number][] = [], parts = start.map((f): ProjFace[] => [f]);
+  start.forEach((f, i) => {
+    queryGrid(grid, f.box, stamp, i + 1, hits);
+    for (const j of hits) if (j > i && boxesOverlap(f.box, start[j]!.box, -1e-3)) {
+      const [low, high] = between(f, start[j]!, iso), through = low < -1 && high > 1;
+      if (through) {
+        // The smaller one is cut: a wall that a whole stair runs into would fall into hundreds of pieces.
+        const [c, o] = size(f.box) < size(start[j]!.box) ? [i, start[j]!] : [j, f];
+        if (parts[c]!.length < 64) parts[c] = parts[c]!.flatMap(p => [partOf(p, o, -1), partOf(p, o, 1)].filter(q => q !== null));
+      }
+      if (low < -1 || high > 1) pairs.push([i, j, through ? 0 : low + high]);
+    }
+  });
+  // first[k]: what has to be painted before k.
+  const all: ProjFace[] = [], at = parts.map(l => l.map(f => all.push(f) - 1)), first: number[][] = all.map(() => []);
+  for (const [i, j, by] of pairs) for (const a of at[i]!) for (const b of at[j]!) {
+    let sign = by;
+    if (at[i]!.length + at[j]!.length > 2) {
+      if (!boxesOverlap(all[a]!.box, all[b]!.box, -1e-3)) continue;
+      const [low, high] = between(all[a]!, all[b]!, iso);
+      sign = Math.max(high, -low) <= 1 ? 0 : high + low;
+    }
+    if (sign < 0) first[a]!.push(b); else if (sign > 0) first[b]!.push(a);
+  }
+  const out: ProjFace[] = [], state = new Uint8Array(all.length);
+  for (let i = 0; i < all.length; i++) {
+    const todo = [i];
+    while (todo.length) {
+      const k = todo.at(-1)!;
+      if (state[k] === 0) { state[k] = 1; for (const j of first[k]!) if (state[j] === 0) todo.push(j); } else { todo.pop(); if (state[k] === 1) { state[k] = 2; out.push(all[k]!); } }
+    }
+  }
   return out;
 }
 
@@ -903,7 +995,7 @@ export function computeHidden(
   options: HiddenOptions = {},
 ): HiddenDrawing {
   const tol = options.tol ?? DEFAULT_TOL;
-  const proj = makeProjector(camera);
+  const proj = makeProjector(camera), iso = camera.mode === 'iso';
   const frontFaces: ProjFace[] = [];
   const rawEdges: CandEdge[] = [];
 
@@ -924,17 +1016,6 @@ export function computeHidden(
     planeKey: string;
   }
 
-  // Track coplanar same-material directed edge ownership across solids to detect flush seams.
-  const coplanarOwners = new Map<string, Set<number>>();
-  const recordCoplanar = (mat: Id, pk: string, a: P3, b: P3, sIdx: number) => {
-    const ka = ptKey(a), kb = ptKey(b);
-    if (ka === kb) return;
-    const ek = ka < kb ? `${mat}|${pk}|${ka}|${kb}` : `${mat}|${pk}|${kb}|${ka}`;
-    let set = coplanarOwners.get(ek);
-    if (!set) coplanarOwners.set(ek, set = new Set());
-    set.add(sIdx);
-  };
-
   let solidIdx = 0;
   for (const item of solids) {
     for (const s of item.solids) {
@@ -952,29 +1033,29 @@ export function computeHidden(
         const isFront = proj.frontFacing(f.n, p0);
         const pk = planeKeyOf(f.n, p0);
 
-        for (const r of f.rings) {
-          for (let i = 0; i < r.length; i++) {
-            const v = r[i]!, w = r[(i + 1) % r.length]!;
+        const sides: (readonly [V3, V3])[] = f.rings.flatMap(r => r.map((v, i) => [v, r[(i + 1) % r.length]!] as const));
+        for (const [a, b] of f.cutSegs ?? []) sides.push([{ p: a }, { p: b }]);
+        for (const [v, w] of sides) {
+            // The rim of a clipped face may bridge a gap; its true cut lines come from cutSegs.
+            if (v.cut && !f.cut) continue;
             const ka = ptKey(v.p), kb = ptKey(w.p);
             if (ka === kb) continue;
             const ek = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
             let rec = edgeMap.get(ek);
             if (!rec) {
-              rec = { a3: v.p, b3: w.p, front: 0, back: 0, soft: !!v.soft, cut: !!(f.cut || v.cut), el: f.el, layer: f.layer, mat: f.mat, planeKey: pk };
+              rec = { a3: v.p, b3: w.p, front: 0, back: 0, soft: !!v.soft, cut: !!f.cut, el: f.el, layer: f.layer, mat: f.mat, planeKey: pk };
               edgeMap.set(ek, rec);
             } else {
               if (v.soft) rec.soft = true;
-              if (f.cut || v.cut) rec.cut = true;
+              if (f.cut) rec.cut = true;
             }
             if (isFront) {
               rec.front++;
               if (!rec.n1) { rec.n1 = f.n; rec.pk1 = pk; }
               else if (!rec.n2) { rec.n2 = f.n; rec.pk2 = pk; }
-              recordCoplanar(f.mat, pk, v.p, w.p, idx);
             } else {
               rec.back++;
             }
-          }
         }
 
         if (!isFront) continue;
@@ -1004,7 +1085,6 @@ export function computeHidden(
           box: boxOfProj(oriented),
           box3: box3Of(f.rings),
           convex: oriented.length === 1 && isConvex2(oriented[0]!),
-          eps: proj.eps,
           planeKey: pk,
           centroidD: sumD / (cntD || 1),
         });
@@ -1018,8 +1098,6 @@ export function computeHidden(
         else if (rec.front >= 1 && rec.back >= 1) kind = 'silhouette';
         else if (rec.front >= 2 && !rec.soft && (!rec.n1 || !rec.n2 || dot3(rec.n1, rec.n2) < 0.999)) kind = 'edge';
         if (!kind) continue;
-        const clipped = proj.clipNear([{ p: rec.a3 }, { p: rec.b3 }, { p: rec.b3 }]);
-        void clipped;
         let a3 = rec.a3, b3 = rec.b3;
         if (proj.mode === '3d') {
           const C: P3 = [camera.centre[0], camera.centre[1], camera.centreZ];
@@ -1047,9 +1125,8 @@ export function computeHidden(
   const hitBuf: number[] = [];
   let mark = 1;
 
-  // Detect 3D intersections between non-coplanar faces from different solids (capped to stay fast on big models)
-  if (grid && frontFaces.length <= 2000) {
-    const seenPairs = new Set<number>();
+  // Where bodies run through each other.
+  if (grid) {
     for (let i = 0; i < frontFaces.length; i++) {
       const a = frontFaces[i]!;
       queryGrid(grid, a.box, stamp, ++mark, hitBuf);
@@ -1058,22 +1135,20 @@ export function computeHidden(
         if (j <= i) continue;
         const b = frontFaces[j]!;
         if (a.solidIdx === b.solidIdx) continue;
-        const pk = i * 4096 + j;
-        if (seenPairs.has(pk)) continue;
-        seenPairs.add(pk);
         if (!boxesOverlap(a.box, b.box, tol) || !boxes3Overlap(a.box3, b.box3)) continue;
         const ie = planeIntersectionEdge(a, b, proj);
-        if (ie) rawEdges.push(ie);
+        // Where one only stands against the other, its own edge is there already.
+        if (ie && [a, b].every(f => bothSides(ie, [f], tol * 2, iso).length)) rawEdges.push(ie);
       }
     }
   }
 
-  const matingEdges = new Set<string>();
-  for (const [ek, owners] of coplanarOwners) if (owners.size >= 2) matingEdges.add(ek);
-  const edges = suppressFlushSeams(rawEdges, tol, matingEdges);
+  const flush = new Map<string, ProjFace[]>();
+  const add = (k: string, f: ProjFace) => { const l = flush.get(k); if (l) l.push(f); else flush.set(k, [f]); };
+  for (const f of frontFaces) { add(f.planeKey, f); add(`${f.mat}|${f.planeKey}`, f); if (options.solid) add(`:${f.el}|${f.planeKey}`, f); }
   const visible: HiddenLine[] = [];
 
-  for (const e of edges) {
+  for (const e of rawEdges) {
     const len = Math.hypot(e.q.x - e.p.x, e.q.y - e.p.y);
     if (len < tol) continue;
     const eBox: Box = [
@@ -1082,6 +1157,8 @@ export function computeHidden(
     ];
     const maxD = Math.max(e.p.d, e.q.d);
     const gone: (readonly [number, number])[] = [];
+    for (const pk of [e.planeKey, e.planeKey2]) if (pk) for (const k of [`${e.mat}|${pk}`, `:${e.el}|${pk}`]) gone.push(...bothSides(e, flush.get(k) ?? [], tol / 2, iso));
+    let within: (readonly [number, number])[] = [];
     if (grid) {
       queryGrid(grid, eBox, stamp, ++mark, hitBuf);
       for (let k = 0; k < hitBuf.length; k++) {
@@ -1089,20 +1166,28 @@ export function computeHidden(
         if (f.solidIdx === e.solidIdx && (f.planeKey === e.planeKey || f.planeKey === e.planeKey2)) continue;
         if (f.plane.near >= maxD) continue;
         if (!boxesOverlap(eBox, f.box, tol)) continue;
-        const iv = hiddenIntervals(f, e.p.x, e.p.y, e.p.d, e.q.x, e.q.y, e.q.d, 1e-4, proj.eps);
+        const iv = hiddenIntervals(f, e.p.x, e.p.y, e.p.d, e.q.x, e.q.y, e.q.d, 1e-4, iso);
         for (const seg of iv) gone.push(seg);
       }
+      if (e.kind === 'silhouette') within = bothSides(e, hitBuf.map(k => frontFaces[k]!), tol * 2, iso, NEAR);
     }
-    for (const [t0, t1] of subtractIntervals(gone)) {
+    const open = subtractIntervals(gone);
+    // A heavy bit of a third of a millimetre is only a dot at a corner.
+    const outline = within.length ? subtractIntervals(within).filter(([a, b]) => (b - a) * len > 0.3) : null;
+    const pieces = !outline ? open.map(o => [...o, e.kind] as const) : open.flatMap(([a, b]) => {
+      const heavy = outline.map(([c, d]) => [Math.max(a, c), Math.min(b, d)] as const).filter(([c, d]) => d > c);
+      return [...heavy.map(o => [...o, e.kind] as const), ...subtractIntervals([[0, a], [b, 1], ...heavy]).map(o => [...o, 'edge' as const] as const)];
+    });
+    for (const [t0, t1, kind] of pieces) {
       if ((t1 - t0) * len < tol) continue;
       visible.push({
         el: e.el,
         ...(e.layer && { layer: e.layer }),
         a: [e.p.x + (e.q.x - e.p.x) * t0, e.p.y + (e.q.y - e.p.y) * t0],
         b: [e.p.x + (e.q.x - e.p.x) * t1, e.p.y + (e.q.y - e.p.y) * t1],
-        kind: e.kind,
-        a3: lerp3(e.p.p3, e.q.p3, t0),
-        b3: lerp3(e.p.p3, e.q.p3, t1),
+        kind,
+        a3: lerp3(e.p.p3, e.q.p3, inModel(e.p, e.q, t0, iso)),
+        b3: lerp3(e.p.p3, e.q.p3, inModel(e.p, e.q, t1, iso)),
       });
     }
   }
@@ -1126,20 +1211,16 @@ export function computeHidden(
         const g = frontFaces[j]!;
         if (g.plane.near >= f.plane.far) continue;
         if (g.box[0] > f.box[0] + tol || g.box[2] < f.box[2] - tol || g.box[1] > f.box[1] + tol || g.box[3] < f.box[3] - tol) continue;
-        const eps = proj.eps >= 0.1 ? proj.eps : proj.eps * Math.max(Math.abs(cd), 1) + 1e-7;
-        if (cd - (g.plane.A * cx + g.plane.B * cy + g.plane.C) <= eps) continue;
+        if (cd - (g.plane.A * cx + g.plane.B * cy + g.plane.C) <= slack(iso, cd)) continue;
         if (!pointInFace(g.rings, cx, cy, tol)) continue;
         const allHidden = outer.every(v => {
-          const e = proj.eps >= 0.1 ? proj.eps : proj.eps * Math.max(Math.abs(v.d), 1) + 1e-7;
-          return v.d - (g.plane.A * v.x + g.plane.B * v.y + g.plane.C) > e && pointInFace(g.rings, v.x, v.y, tol);
+          return v.d - (g.plane.A * v.x + g.plane.B * v.y + g.plane.C) > slack(iso, v.d) && pointInFace(g.rings, v.x, v.y, tol);
         });
         if (allHidden) return false;
       }
       return true;
     });
-    // Back-to-front: larger depth first
-    alive.sort((a, b) => b.centroidD - a.centroidD);
-    for (const f of alive) {
+    for (const f of paintOrder(alive, iso)) {
       outFaces.push({
         el: f.el,
         ...(f.layer && { layer: f.layer }),
@@ -1152,6 +1233,7 @@ export function computeHidden(
         plane: f.plane,
         box: f.box,
         convex: f.convex,
+        flush: flush.get(f.planeKey)!.length > 1,
       });
     }
   }
@@ -1180,7 +1262,6 @@ export function clipLinesAgainstFaces(
   tol = DEFAULT_TOL,
 ): [Pt, Pt][] {
   if (!segments.length) return [];
-  const epsBase = mode === 'iso' ? 1.0 : 1e-6;
   const grid = buildGrid(faces.map(f => f.box));
   const stamp = new Int32Array(faces.length);
   const hitBuf: number[] = [];
@@ -1200,7 +1281,7 @@ export function clipLinesAgainstFaces(
         if (f.plane === ownerPlane || f.plane.near >= maxD) continue;
         if (!boxesOverlap(sBox, f.box, tol)) continue;
         const face2 = { rings: f.rings.map(r => r.map(p => ({ x: p[0], y: p[1] }))), plane: f.plane, convex: f.convex };
-        const iv = hiddenIntervals(face2, a[0], a[1], da, b[0], b[1], db, 1e-4, epsBase);
+        const iv = hiddenIntervals(face2, a[0], a[1], da, b[0], b[1], db, 1e-4, mode === 'iso');
         for (const seg of iv) gone.push(seg);
       }
     }

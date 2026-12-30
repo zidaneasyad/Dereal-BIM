@@ -12,7 +12,7 @@ import { look } from './docks';
 import { Icon } from './icons';
 import { goToStory, toggleTrace } from './navigator';
 import { actionsAt, runAction } from './palette';
-import { fit, highlight, hitsAt, model, mouse, over3d, pointAt } from './stage';
+import { fit, highlight, hitsAt, model, mouse, over3d, pointAt, roomLabelAt } from './stage';
 import { app, applyCombo, BUILTIN_MASTER_ID, call, combo, combos, fold, gear, group, has, human, inPlan, inSection, isOpen, labelOf, layers, leave, live, menu, onSheet, openMaster, openSaved, openSection, rev, run, sections, selected, session, sheets, stories, toolId, views } from './state';
 import { addViewToOpenSheet, sendToLayout, type LayoutItem } from './to-layout';
 import { allItems, itemOf, lastDrawTool, lastSettings, nameOfKind, pickUp, regroup, remove, runQuick, stop, usable, use } from './tools';
@@ -628,16 +628,16 @@ export function openStageContext(x: number, y: number) {
 
   if (inPlan.value) {
     const p = pointAt(x, y);
+    const label = p && roomLabelAt(p);
+    if (label?.moved) {
+      const items: CtxItem[] = [{ label: 'Back to its place', run: () => { run(call('section.roomLabel', { section: inSection.value!, room: label.id, reset: true })); } }];
+      batch(() => { ctx.value = { x, y, items }; subPath.value = []; });
+      return;
+    }
     const list = p ? hitsAt(p) : [];
     const underIds = [...new Set(list.map((h) => h.id))];
     const topId = underIds[0];
     if (!topId) {
-      const rl = inSection.value && p ? app.sections.now()?.roomLabels?.find((h) => h.moved && p[0] >= h.box[0] && p[0] <= h.box[2] && p[1] >= h.box[1] && p[1] <= h.box[3]) : null;
-      if (rl && inSection.value) {
-        const items: CtxItem[] = [{ label: 'Back to its place', run: () => { run(call('section.roomLabel', { section: inSection.value!, room: rl.id, reset: true })); } }];
-        batch(() => { ctx.value = { x, y, items }; subPath.value = []; });
-        return;
-      }
       const items = emptyDrawingMenu(p);
       if (items.length) batch(() => { ctx.value = { x, y, items }; subPath.value = []; });
       return;

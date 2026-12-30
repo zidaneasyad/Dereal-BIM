@@ -212,16 +212,17 @@ const keepPlan = () => { if (!onSheet.value && !onMaster.value && viewName.value
 /** The section on screen was deleted: back to the plan. */
 function toPlanWhenGone() {
   const v = session.view.value;
-  if (v.name === 'section' && !app.store.element(v.section ?? '')) session.setView({ ...modelView, name: 'plan', section: undefined });
+  if (v.name === 'section' && !app.store.get(v.section ?? '')) session.setView({ ...modelView, name: 'plan', section: undefined });
 }
-/** Opens a section or an elevation. The first time its part is fetched before anything changes on screen. */
-export async function openSection(id: Id, fit: () => void) {
+/** Opens a section, an elevation, or an isometric as a flat drawing. The first time its part is fetched before anything changes on screen. */
+export async function openSection(id: Id, fit: () => void = () => fitStage?.(), backToSheet: Id | null = null) {
   menu.value = null; palette.value = null;
+  const iso = app.store.get(id)?.k === 'view' ? app.store.get(id) as ViewRecord : null;
   for (let i = 0; i < 99 && app.tools.state.value.tool; i++) app.tools.key('Escape');
-  if (!await app.sections.load()) { say.value = 'Sections could not be loaded. Check the connection and try again.'; return; }
+  if (!await app.sections.load(!!iso)) { say.value = 'Sections could not be loaded. Check the connection and try again.'; return; }
   if (inSection.value !== id) leave();
   keepPlan();
-  batch(() => { openView.value = null; activePublisher.value = null; session.setStage({ at: 'model' }); session.setView({ ...(onSheet.value && modelView), name: 'section', section: id }); session.select([], 'replace'); });
+  batch(() => { openView.value = null; activePublisher.value = null; session.setStage({ at: 'model' }); session.setView({ ...(onSheet.value && modelView), name: 'section', section: id, ...(iso && { scale: iso.scale }) }); fromSheet.value = backToSheet; if (iso) openView.value = id; session.select([], 'replace'); });
   fit();
 }
 export function openSaved(r: ViewRecord | SheetRecord, backToSheet?: Id | null) {

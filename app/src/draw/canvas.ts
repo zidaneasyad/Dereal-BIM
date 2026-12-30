@@ -1,6 +1,6 @@
 /** Two stacked canvases. base: background, backdrop, drawing. live: guides, preview, selection, hover, snap marker. */
 import type { App } from '../app-types';
-import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, HatchRecord, Id, MasterRecord, MaterialRecord, LayerRecord, ModelView, Pt, SnapHit, ViewState } from '../contracts';
+import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, HatchRecord, Id, MasterRecord, MaterialRecord, LayerRecord, ModelView, PlanItem, Pt, SnapHit, ViewState } from '../contracts';
 import { attachedFor, followersOf } from '../core/edit/stretch';
 import { outer, whole } from '../core/group';
 import { resolveTrace } from '../core/stories';
@@ -19,6 +19,8 @@ export interface Canvas extends CanvasApi {
   hover(id: Id | null): void;
   /** What a click would take hold of on something that is selected. */
   grip(g: Grip | null): void;
+  /** Something that hangs on the pointer until the next click. */
+  carry(items: readonly PlanItem[] | null): void;
 }
 
 /** A sheet with its paths made once. */
@@ -118,6 +120,7 @@ export function createCanvas(app: App): Canvas {
     entryCache.set(plans, { rev: styleRev, entry: e });
     return e;
   };
+  let carried: readonly PlanItem[] | null = null;
   /** The picture of the section on screen, and what it shows of the elements that were pointed at. */
   let picture: { readonly of: Picture; readonly entry: Entry; readonly parts: Map<Id, Entry> } | null = null;
   /** What the next frame has to do. */
@@ -286,6 +289,12 @@ export function createCanvas(app: App): Canvas {
       ctx.rotate(-x.angle * Math.PI / 180);
       ctx.font = `${x.bold ? '600 ' : ''}${size}px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
       ctx.textAlign = x.align === 'centre' ? 'center' : x.align;
+      if (x.clear) {
+        const w = ctx.measureText(x.text).width / 2 + size * 0.2, ink: string | CanvasGradient | CanvasPattern = ctx.fillStyle;
+        ctx.fillStyle = p.plaster;
+        ctx.fillRect(-w, -size * 0.9, w * 2, size * 1.2);
+        ctx.fillStyle = ink;
+      }
       ctx.fillText(x.text, 0, 0);
       ctx.restore();
     }
@@ -411,6 +420,8 @@ export function createCanvas(app: App): Canvas {
       refLines(state.preview, blue);
       ctx.globalAlpha = 1;
     }
+
+    if (carried) draw(ctx, [entry('', flat(carried), look())], v, true);
 
     const trace = (g: ReturnType<typeof drawnOf>) => {
       if (!g) return;
@@ -644,6 +655,7 @@ export function createCanvas(app: App): Canvas {
       ask();
     },
     repaintLive() { liveDue = true; ask(); },
+    carry(items) { if (items || carried) { carried = items; liveDue = true; ask(); } },
     grip(g) { if (g?.id !== held?.id || g?.part !== held?.part || g?.what !== held?.what) { held = g; liveDue = true; ask(); } },
     hover(id) { if (id !== hovered) { hovered = id; liveDue = true; ask(); } },
   };
