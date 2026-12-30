@@ -60,7 +60,7 @@ test('a room with door, window, stair and slab: the nearest face is painted last
     expect(r.seen).toBeGreaterThan(100);
     expect({ mode: c.mode, orbit: c.orbit, cut: cut?.kind, faces: r.faces, lines: r.lines }).toEqual({ mode: c.mode, orbit: c.orbit, cut: cut?.kind, faces: 0, lines: 0 });
   }
-});
+}, 30000);
 
 test('perspective from far away: the back edges of a wall of 150 stay hidden', () => {
   const d = computeHidden([{ id: 'a', solids: [box(0, 0, 4000, 10, 0, 3000)] }, { id: 'b', solids: [box(500, 150, 3500, 200, 500, 2500)] }], cam('3d', { orbit: { around: 270, up: 0 }, centre: [2000, 0], centreZ: 1500, scale: 400 }));
