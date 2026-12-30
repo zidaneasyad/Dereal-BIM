@@ -15,7 +15,7 @@ import { cutOfStory, storyAbove } from './stories';
 /** A question and the answer that was used. */
 interface Asked { readonly q: Question; readonly a: unknown }
 type Question =
-  | readonly ['story', Id] | readonly ['storyAbove', Id] | readonly ['material', Id] | readonly ['composite', Id] | readonly ['data', Id]
+  | readonly ['story', Id] | readonly ['storyAbove', Id] | readonly ['storyOf', Id] | readonly ['material', Id] | readonly ['composite', Id] | readonly ['data', Id]
   | readonly ['of', Id, AbilityName] | readonly ['around', Box, AbilityName] | readonly ['linkedBy', Id, string | undefined]
   | readonly ['part', PartRef] | readonly ['clearRun', Id, Side, number] | readonly ['holes'] | readonly ['settled'];
 /** calm: it only asked about the library, so it needs no second look while the library stays the same. */
@@ -65,6 +65,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     switch (q[0]) {
       case 'story': { const r = store.get(q[1]); return r?.k === 'story' ? r : noStory(q[1]); }
       case 'storyAbove': return storyAbove(store, q[1]);
+      case 'storyOf': { const r = store.get(q[1]); return r?.k === 'story' ? r as StoryRecord : null; }
       case 'material': { const r = store.get(q[1]); return r?.k === 'material' ? r : neutral(q[1]); }
       case 'composite': { const r = store.get(q[1]); return r?.k === 'composite' ? r as CompositeRecord : null; }
       case 'data': { const r = store.get(q[1]); return r?.k === 'data' && (r as DataRecord).for === entries.get(me)?.rec.k ? r : null; }
@@ -81,7 +82,13 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
         return out;
       }
       case 'linkedBy': { const all = named.get(q[1]); return !all ? empty : q[2] === undefined ? all : all.filter(l => l.link.split('.')[0] === q[2] || l.link === q[2]); }
-      case 'part': return entries.has(q[1].el) && q[1].part !== undefined ? built(q[1].el, me, issues)?.parts.find(p => p.name === q[1].part) ?? null : null;
+      case 'part': {
+        if (!entries.has(q[1].el) || q[1].part === undefined) return null;
+        const found = built(q[1].el, me, issues)?.parts.find(p => p.name === q[1].part);
+        if (!found) return null;
+        const z = found.z ?? placed(q[1].el, me, issues)?.z;
+        return z ? { ...found, z } : found;
+      }
       case 'clearRun': return clearRun(q[1], q[2], q[3]);
       case 'holes': return holesIn(me);
       case 'settled': { const s = entries.get(me)!.el.shape; return s.base === 'hole' ? holesIn(s.host).find(h => h.id === me) ?? null : null; }
@@ -142,12 +149,13 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       around: <A extends AbilityName>(box: Box, ability: A) => ask<any>(['around', box, ability]),
       linkedBy: (id: Id, link?: string) => ask<readonly { id: Id; link: string }[]>(['linkedBy', id, link]),
       data: (id: Id) => ask<any>(['data', id]),
+      storyOf: (id: Id) => ask<StoryRecord | null>(['storyOf', id]),
       part: (ref: PartRef) => ask<Part | null>(['part', ref]),
       clearRun: (id: Id, side: Side, s: number) => ask<readonly [number, number] | null>(['clearRun', id, side, s]),
       holes: () => stage === 'build' ? ask<readonly HoleCut[]>(['holes']) : empty,
     };
   }
-  const LIBRARY = new Set(['story', 'storyAbove', 'material', 'composite', 'data']);
+  const LIBRARY = new Set(['story', 'storyAbove', 'storyOf', 'material', 'composite', 'data']);
   const isCalm = (asked: readonly Asked[]) => asked.every(({ q, a }) => LIBRARY.has(q[0]) || (q[0] === 'holes' && !(a as readonly HoleCut[]).length));
   const fresh = (c: Cell<unknown>, me: Id) => (c.calm && sameLibrary && !hosted.has(me)) || c.asked.every(({ q, a }) => same(answer(q, me), a));
 

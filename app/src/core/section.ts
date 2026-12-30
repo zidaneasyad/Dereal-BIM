@@ -291,10 +291,18 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   }
   items.push({ t: 'line', pen: 'cut', pieces: rest(soil).map(([a, b]) => straight([from + (to - from) * a, ground], [from + (to - from) * b, ground])) });
   // Level marks in paper mm: a line, a triangle that stands on it, the height above and the name below.
+  let hasZero = false;
   for (const s of stories) {
+    if (Math.abs(s.level) < 1) hasZero = true;
     const o: Pt = [from, s.level], p = (dx: number, dy: number): Pt => [o[0] + dx, o[1] + dy];
+    points.push(o);
+    lines.push(straight([from - 1500, s.level], [from, s.level]));
     items.push({ t: 'line', pen: 'reference', paper: o, pieces: [straight(p(-24, 0), p(-1, 0))] }, { t: 'line', pen: 'edge', paper: o, pieces: loopOf([p(-20, 0), p(-18.5, 2.4), p(-21.5, 2.4)]) },
       { t: 'text', paper: o, at: p(-17, 0.9), text: metres(s.level), size: 2.5, angle: 0, align: 'left' }, { t: 'text', paper: o, at: p(-17, -2.9), text: s.name, size: 2, angle: 0, align: 'left' });
+  }
+  if (!hasZero) {
+    points.push([from, 0]);
+    lines.push(straight([from - 1500, 0], [from, 0]));
   }
 
   return {

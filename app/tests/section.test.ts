@@ -77,3 +77,107 @@ test('300 walls stay quick', () => {
   // Under 60 ms on its own; this leaves room for a busy computer.
   expect(best).toBeLessThan(150);
 });
+
+test('T4 part A: section dimensions follow storeys, doors, slabs, section moves, and stay fast', async () => {
+  const { format } = await import('../src/file/format');
+  const { createStore } = await import('../src/core/store');
+  const { createDerive } = await import('../src/core/derive');
+  const { createCommands } = await import('../src/core/command/run');
+  const { store, host, commands, run } = world();
+  const derive = createDerive(store, host);
+  const cmd = createCommands(store, derive, host, () => null);
+  const doRun = (c: string, args: object) => {
+    const r = cmd.run([{ cmd: c, args: args as never }], { by: 'user' });
+    if (!r.ok) throw new Error(`${c} failed: ${r.say}`);
+    return (r as unknown as { created: { id: string }[] }).created[0]?.id ?? '';
+  };
+  const dimText = (id: string) => derive.of(id)!.plans.flatMap(p => p.items).flatMap(i => (i.t === 'text' ? [i.text] : []));
+  const dimTextY = (id: string) => derive.of(id)!.plans.flatMap(p => p.items).flatMap(i => (i.t === 'text' ? [i.at[1]] : []));
+  const dimPens = (id: string) => derive.of(id)!.plans.flatMap(p => p.items).flatMap(i => (i.t === 'line' ? [i.pen] : []));
+  const dimIssues = (id: string) => derive.issues().filter(i => i.els.includes(id));
+
+  // Room 6000 x 4000, two storeys 3500, slabs 120, door 2100 on south wall, section cutting through door
+  doRun('story.edit', { do: 'addAbove', name: 'Lantai 2', height: 3500 });
+  const s2 = [...store.project.records.values()].find(r => r.k === 'story' && (r as any).name === 'Lantai 2')!.id;
+  const walls = doRun('wall.draw', { path: [[0, 0], [6000, 0], [6000, 4000], [0, 4000]], close: true });
+  const southWall = [...store.project.records.values()].find(r => r.k === 'wall' && (r as any).shape.pts[0][1] === 0 && (r as any).shape.pts[1][1] === 0)!.id;
+  void walls;
+  const door = doRun('door.place', { host: southWall, at: [2000, 0] });
+  const slab1 = doRun('slab.draw', { path: [[0, 0], [6000, 0], [6000, 4000], [0, 4000]], story: 's1', set: { thickness: 120 } });
+  const slab2 = doRun('slab.draw', { path: [[0, 0], [6000, 0], [6000, 4000], [0, 4000]], story: s2, set: { thickness: 120 } });
+  // Section line at x=2000 looking west (-x): y runs along +x_sec, so y=0 (south wall & door) is x_sec=2000, y=4000 is x_sec=6000
+  const cut = doRun('section.draw', { path: [[2000, -2000], [2000, 5000]], toward: [0, 0] });
+
+  // Verify clear height: 0 to underside of upper slab (3380)
+  const dClear = doRun('dimension.draw', { points: [[3000, 0], [3000, 3380]], line: [5000, 1500], along: 'vertical', story: cut });
+  expect(dimText(dClear)).toEqual(['3380']);
+  // Floor to floor: 0 to 3500 (at storey level mark outside building)
+  const dFloor = doRun('dimension.draw', { points: [[-3000, 0], [-3000, 3500]], line: [-4000, 1500], along: 'vertical', story: cut });
+  expect(dimText(dFloor)).toEqual(['3500']);
+  // Floor to top of door: 0 to 2100 at door face (x_sec = 2000)
+  const dDoor = doRun('dimension.draw', { points: [[2000, 0], [2000, 2100]], line: [6500, 1000], along: 'vertical', story: cut });
+  expect(dimText(dDoor)).toEqual(['2100']);
+  expect(store.element(dDoor)?.links?.['to.1']?.el).toBe(door);
+
+  // Raise first storey height by 200 (3500 -> 3700): clear height becomes 3580 and text Y rises 100
+  const yBefore = dimTextY(dClear)[0]!;
+  doRun('story.edit', { do: 'edit', story: 's1', height: 3700 });
+  expect(dimText(dClear)).toEqual(['3580']);
+  expect(dimTextY(dClear)[0]!).toBeCloseTo(yBefore + 100, 1);
+
+  // Raise first storey to 3800 and door height to 2400: 3800 and 2400 without touching the section
+  doRun('story.edit', { do: 'edit', story: 's1', height: 3800 });
+  doRun('edit.settings', { els: [door], set: { height: 2400 } });
+  expect(dimText(dFloor)).toEqual(['3800']);
+  expect(dimText(dDoor)).toEqual(['2400']);
+  expect(dimIssues(dFloor)).toHaveLength(0);
+  expect(dimIssues(dDoor)).toHaveLength(0);
+
+  // Horizontal width dimension on south wall cut? And an old unlinked dimension opens unchanged
+  const dOld = doRun('dimension.draw', { points: [[8000, 500], [8000, 1500]], line: [8500, 1000], along: 'vertical', story: cut });
+  expect(store.element(dOld)?.links).toBeUndefined();
+  expect(dimText(dOld)).toEqual(['1000']);
+
+  // Move section line 1000 sideways (x=2000 -> x=3000), past the door: 3800 stays, door dimension keeps place, turns dashed, emits reference-lost
+  doRun('edit.move', { els: [cut], by: [1000, 0] });
+  expect(dimText(dFloor)).toEqual(['3800']);
+  expect(dimIssues(dFloor)).toHaveLength(0);
+  expect(dimIssues(dDoor).map(i => i.code)).toContain('reference-lost');
+  expect(dimPens(dDoor)).toContain('above');
+  // Undo brings it back
+  store.undo();
+  expect(dimText(dDoor)).toEqual(['2400']);
+  expect(dimIssues(dDoor)).toHaveLength(0);
+
+  // Copy storey, delete dimensioned slab, save and reopen: no crash, floor & door still work
+  doRun('edit.copyToStories', { els: [southWall, slab1], stories: [s2] });
+  doRun('edit.delete', { els: [slab2] });
+  expect(dimText(dFloor)).toEqual(['3800']);
+  expect(dimText(dDoor)).toEqual(['2400']);
+  const saved = format.write(store.project);
+  const reopened = format.read(saved, host.modules);
+  if (!reopened.ok) throw new Error(reopened.reason);
+  const s2Store = createStore(reopened.project, k => host.modules.get(k));
+  const d2 = createDerive(s2Store, host);
+  expect(d2.of(dFloor)!.plans.flatMap(p => p.items).flatMap(i => (i.t === 'text' ? [i.text] : []))).toEqual(['3800']);
+  expect(d2.of(dDoor)!.plans.flatMap(p => p.items).flatMap(i => (i.t === 'text' ? [i.text] : []))).toEqual(['2400']);
+
+  // Performance: 10 dimensioned sections across 100 walls; editing one wall in plan stays under 16 ms
+  const wCalls = [];
+  for (let i = 0; i < 10; i++) for (let j = 0; j < 5; j++) {
+    wCalls.push({ cmd: 'wall.draw', args: { path: [[i * 4000, j * 4000], [i * 4000 + 3000, j * 4000]] } });
+    wCalls.push({ cmd: 'wall.draw', args: { path: [[i * 4000, j * 4000], [i * 4000, j * 4000 + 3000]] } });
+  }
+  expect(cmd.run(wCalls as never, { by: 'user' }).ok).toBe(true);
+  for (let i = 0; i < 10; i++) {
+    const sc = doRun('section.draw', { path: [[i * 4000 + 1000, -1000], [i * 4000 + 1000, 18000]], toward: [i * 4000 + 2000, 0] });
+    doRun('dimension.draw', { points: [[-3000, 0], [-3000, 3800]], line: [-4000, 1500], along: 'vertical', story: sc });
+  }
+  const t0 = performance.now();
+  doRun('edit.settings', { els: [southWall], set: { height: 3900 } });
+  derive.of(southWall);
+  derive.takeChanged();
+  const dt = performance.now() - t0;
+  expect(dt).toBeLessThan(16);
+  void run; void commands;
+});

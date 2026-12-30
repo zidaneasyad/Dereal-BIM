@@ -644,6 +644,8 @@ export interface Ask {
   linkedBy(id: Id, link?: string): readonly { readonly id: Id; readonly link: string }[];
   /** This module's own project data. */
   data(id: Id): DataRecord | null;
+  /** Another story, by id. Null when gone. */
+  storyOf(id: Id): StoryRecord | null;
   /** A named place on another element, for example what a dimension measures to. */
   part(ref: PartRef): Part | null;
   /** The free stretch of a joined path around s, between the faces of the neighbours on that side. Known after joints, before holes. */
@@ -834,6 +836,7 @@ export interface Built {
 export interface Part {
   readonly name: PartName;
   readonly at: Pt | Piece;
+  readonly z?: ZRange;
 }
 export interface Handle {
   readonly name: PartName;
