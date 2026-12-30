@@ -1,7 +1,7 @@
 import { batch, computed, signal } from '@preact/signals';
 import type { Grip, Id, Kind, Shape, ToolInput, ToolSpec } from '../contracts';
 import { nextWay } from '../core/tool/runner';
-import { app, call, gear, has, human, inSection, menu, modelView, nextAct, onMaster, onSheet, palette, returnToPlan, run, say, selected, session, stories, toolId, viewName } from './state';
+import { app, call, gear, has, human, inSection, menu, modelView, nextAct, onMaster, onSheet, openSection, openView, palette, returnToPlan, run, say, selected, session, stories, toolId, viewName, views } from './state';
 
 /** Name, key and icon. The arrays below are the fixed order of the dock: one array is one button, null is a divider. */
 const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]> = {
@@ -80,6 +80,8 @@ const selectedBases = computed(() => [...new Set(selected.value.map((e) => e.sha
 const fits = (item: Item) => { const on = bases(item); return !on || selectedBases.value.every((b) => on.includes(b)); };
 /** What can be drawn on top of a section or an elevation. */
 const NOTES = ['dimension', 'text', 'line', 'fill'];
+/** Can't be used in 3D, but a click says where it can. */
+export const explains = (item: Item) => item.draws && NOTES.includes(item.id) && !onSheet.value && ['3d', 'iso'].includes(viewName.value);
 export function usable(item: Item): boolean {
   if (onSheet.value) return false;
   if (onMaster.value) return item.draws ? ['line', 'fill', 'text'].includes(item.id) : fits(item);
@@ -100,7 +102,15 @@ export function promptOpenPlan() {
 
 export function use(item: Item, spec: ToolSpec = lastSpec.get(item.id) ?? item.specs[0]!, preset?: Partial<ToolInput>, keep = false) {
   if (onSheet.value) { if (item.draws) promptOpenPlan(); return; }
-  if (!usable(item)) return;
+  if (!usable(item)) {
+    // Dimensions and texts lie on a drawing, not in space.
+    if (explains(item)) {
+      const v = views.value.find((x) => x.id === openView.value && x.view === 'iso');
+      say.value = v ? `${item.name} goes on a drawing of this view.` : 'Save this as an isometric view and open it as a drawing to write on it.';
+      nextAct.value = v ? { label: 'Open as drawing', run: () => { say.value = ''; nextAct.value = null; openSection(v.id); } } : null;
+    }
+    return;
+  }
   if (spec.steps.length === 0) { stop(); run(call(spec.command, { story: session.view.value.story })); return; }
   // Another way to do what runs from a clicked spot, chosen in the panel, goes on from that spot.
   const from = palette.value;

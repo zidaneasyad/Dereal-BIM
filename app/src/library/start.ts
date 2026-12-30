@@ -20,19 +20,25 @@ const materials: readonly (readonly [id: string, name: string, priority: number,
   ['m-beton', 'Beton bertulang', 900, 'concrete', '#b9bbbc'],
   ['m-baja', 'Baja', 850, 'solid', '#7d8894'],
   ['m-hollow', 'Hollow besi', 840, 'solid', '#3d4147'],
-  ['m-kayu', 'Kayu struktur', 700, 'diagonal', '#b98d5f'],
-  ['m-batukali', 'Batu kali', 600, 'cross', '#8d8a84'],
+  ['m-kayu', 'Kayu struktur', 700, 'wood', '#b98d5f'],
+  ['m-batukali', 'Batu kali', 600, 'stone', '#8d8a84'],
   ['m-merah', 'Bata merah', 500, 'brick', '#c98a6b'],
   ['m-ringan', 'Bata ringan', 480, 'diagonal', '#d9dde2'],
   ['m-gypsum', 'Gypsum', 300, 'studs', '#f1f0ec'],
   ['m-spesi', 'Spesi / mortar', 200, 'dots', '#c9c5bd'],
   ['m-plester', 'Plester-aci', 150, 'none', '#eeeae2'],
   ['m-keramik', 'Keramik', 100, 'none', '#dfe3e2'],
-  ['m-batualam', 'Batu alam tempel', 100, 'cross', '#9c948a'],
+  ['m-batualam', 'Batu alam tempel', 100, 'stone', '#9c948a'],
   ['m-cat', 'Cat', 100, 'none', '#f7f6f2'],
   ['m-aluminium', 'Aluminium kusen', 90, 'none', '#c3c7ca'],
   ['m-kusen-kayu', 'Kayu kusen dan daun', 90, 'none', '#a87f58'],
   ['m-kaca', 'Kaca', 80, 'none', '#a9c3d8'],
+  ['m-plywood', 'Plywood', 250, 'plywood', '#cfae82'],
+  ['m-glasswool', 'Glasswool', 60, 'soft', '#ecdca6'],
+  ['m-eps', 'Insulasi papan', 60, 'rigid', '#e6e9ec'],
+  ['m-kerikil', 'Kerikil / sirtu', 40, 'gravel', '#a9a59c'],
+  ['m-pasir', 'Pasir urug', 30, 'dots', '#dbc9a0'],
+  ['m-tanah', 'Tanah', 10, 'earth', '#8a6f52'],
 ];
 
 const skin = (role: Skin['role']) => (mat: string, t: number): Skin => ({ mat: `m-${mat}`, t, role });
@@ -100,7 +106,7 @@ const pens = (cut: number, edge: number, fine: number, c: { cut: string; edge: s
 });
 
 export const styles: readonly DrawStyle[] = [
-  { id: 'st-ded', poche: 'hatch', mergeFinishFrom: 100, pens: pens(0.5, 0.25, 0.13, { cut: '#161617', edge: '#45454a', fine: '#8b8b91', hatch: '#55555b' }) },
-  { id: 'st-presentasi', poche: 'solid', mergeFinishFrom: 100, pens: pens(0.35, 0.18, 0.09, { cut: '#161617', edge: '#55555b', fine: '#a0a0a6', hatch: '#8b8b91' }) },
-  { id: 'st-sketsa', poche: 'white', mergeFinishFrom: 100, pens: pens(0.7, 0.35, 0.13, { cut: '#3a3a3e', edge: '#55555b', fine: '#8b8b91', hatch: '#8b8b91' }) },
+  { id: 'st-ded', poche: 'hatch', mergeFinishFrom: 100, pens: pens(0.35, 0.18, 0.09, { cut: '#161617', edge: '#45454a', fine: '#8b8b91', hatch: '#55555b' }) },
+  { id: 'st-presentasi', poche: 'solid', mergeFinishFrom: 100, pens: pens(0.3, 0.13, 0.09, { cut: '#161617', edge: '#55555b', fine: '#a0a0a6', hatch: '#8b8b91' }) },
+  { id: 'st-sketsa', poche: 'white', mergeFinishFrom: 100, pens: pens(0.5, 0.25, 0.1, { cut: '#3a3a3e', edge: '#55555b', fine: '#8b8b91', hatch: '#8b8b91' }) },
 ];

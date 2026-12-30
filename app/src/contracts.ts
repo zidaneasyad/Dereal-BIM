@@ -427,7 +427,7 @@ export interface PartRef {
 export type PartName = string;
 
 /** A built-in hatch, or the id of a HatchRecord, which starts with "h-". */
-export type HatchId = 'none' | 'solid' | 'diagonal' | 'cross' | 'concrete' | 'brick' | 'studs' | 'dots' | `h-${string}`;
+export type HatchId = 'none' | 'solid' | 'diagonal' | 'cross' | 'concrete' | 'brick' | 'studs' | 'dots' | 'stone' | 'gravel' | 'earth' | 'wood' | 'plywood' | 'soft' | 'rigid' | 'steel' | 'glass' | 'grey-25' | 'grey-50' | 'grey-75' | `h-${string}`;
 
 // ───────────────────────────────────────────────────────────── 3. Project file
 
@@ -721,6 +721,8 @@ export interface ModuleSpec {
 
   /** After every change to elements, in the same undo step: brings its elements in line with what stands around them. */
   follow?(tx: Tx, look: ModelView, changed: ReadonlyMap<Id, { readonly before?: AnyRecord; readonly after?: AnyRecord }>): void;
+  /** Pulls a place that follows from the settings, such as a ridge, to another place in plan (`at`) or height (`z`, absolute). False: this part is pulled like any other. */
+  pull?(tx: Tx, el: ElementRecord, part: PartName, to: { readonly at?: Pt; readonly z?: Mm }, look: ModelView): Refusal | void | false;
   readonly commands: readonly CommandSpec[];
   readonly tools: readonly ToolSpec[];
   /** From version n to n + 1. One entry for each older version. */
@@ -833,6 +835,8 @@ export interface Placed {
   readonly z: ZRange;
   /** The line it was drawn by, lit while it is selected or new; a piece without length is a point. A strip has its axis for this. */
   readonly drawnBy?: readonly Piece[];
+  /** Height of the plane it is measured from; `drawnBy` lies in it. Lit in sections and 3D too. */
+  readonly refZ?: Mm;
   readonly strip?: Strip;
   readonly hole?: HoleCut;
   readonly offers: Partial<AbilityMap>;
@@ -857,11 +861,15 @@ export interface Part {
   readonly name: PartName;
   readonly at: Pt | Piece;
   readonly z?: ZRange;
+  /** Heights where the piece begins and ends, when it lies somewhere else than at the bottom and the top. */
+  readonly ends?: readonly [Mm, Mm];
 }
 export interface Handle {
   readonly name: PartName;
   readonly at: Pt;
   readonly kind: 'end' | 'corner' | 'edge' | 'middle';
+  /** Height of the place, when it has one of its own. It can then be pulled up and down too. */
+  readonly z?: Mm;
 }
 export interface Quantity {
   readonly key: string;

@@ -1,23 +1,20 @@
 import { computed } from '@preact/signals';
-import type { CompositeRecord, HatchId, Id, Json, Kind, MaterialRecord } from '../contracts';
+import type { CompositeRecord, HatchId, HatchRecord, Id, Json, Kind, MaterialRecord, Pt } from '../contracts';
+import { GREYS, hatch as paint } from '../draw/hatch';
 import { Option } from './fields';
 import { app, call, has, menu, openLibrary, rev, run, show } from './state';
 
 const K = 0.25; // px per mm, the same for every section, so a thicker wall looks thicker
 const WIDE = 220;
 
+/** Screen px for a millimetre on paper. */
+const PX = 4.5;
 /** The lines of a hatch in a band of w x h at height y. */
 export function hatchLines(hatch: HatchId, y: number, h: number, w: number): string {
   let p = '';
   if (hatch === 'studs') for (let x = 14; x < w; x += 36) p += `M${x} ${y}v${h}M${x + 5} ${y}v${h}`;
-  else if (hatch === 'dots') for (let x = 3, n = 0; x < w; x += 5, n++) p += `M${x} ${y + h * (n % 2 ? 0.3 : 0.7)}h.8`;
-  else if (hatch !== 'none') {
-    for (let x = -h; x < w + h; x += hatch === 'brick' ? 6 : 11) {
-      p += `M${x} ${y + h}l${h} ${-h}`;
-      if (hatch === 'brick') p += `M${x + 1.8} ${y + h}l${h} ${-h}`;
-      if (hatch === 'cross') p += `M${x} ${y}l${h} ${h}`;
-    }
-  }
+  // The real hatch, upside down because the screen counts from the top.
+  else for (const [a, b, c, d] of paint([[[[0, 0], [w, 0]], [[w, 0], [w, h]], [[w, h], [0, h]], [[0, h], [0, 0]]].map(([a, b]) => ({ a: a as unknown as Pt, b: b as unknown as Pt, turn: 0 }))], hatch, PX, hatch.startsWith('h-') ? app.store.get(hatch) as HatchRecord : undefined).lines) p += `M${a.toFixed(1)} ${(y + h - b).toFixed(1)}L${c.toFixed(1)} ${(y + h - d).toFixed(1)}`;
   return p;
 }
 /** The build-up as a true section, outside on top. hot: the skin that is pointed at. */
@@ -27,8 +24,8 @@ function draw(c: CompositeRecord, k: number, hot?: number): string {
   let y = 0, out = '', lines = '';
   c.skins.forEach((s, i) => {
     const h = s.t * k, clip = `cp-${c.id}-${i}-${k}`, hatch: HatchId = (app.store.get(s.mat) as MaterialRecord | undefined)?.hatch ?? 'none';
-    const box = `M0 ${y}h${WIDE}v${h}H0z`, solid = hatch === 'solid' || hatch === 'concrete', core = first < 0 || (i >= first && i <= last);
-    out += `<path class="${solid ? 'c-so' : core ? 'c-co' : 'c-pl'}" d="${box}"/>`;
+    const box = `M0 ${y}h${WIDE}v${h}H0z`, solid = hatch === 'solid' || (hatch === 'concrete' && h < 1.8 * PX), core = first < 0 || (i >= first && i <= last);
+    out += `<path class="${solid ? 'c-so' : core ? 'c-co' : 'c-pl'}" d="${box}"${GREYS[hatch] ? ` style="fill:${GREYS[hatch]}"` : ''}/>`;
     const p = solid ? '' : hatchLines(hatch, y, h, WIDE);
     if (p) out += `<clipPath id="${clip}"><path d="${box}"/></clipPath><path class="c-h" clip-path="url(#${clip})" d="${p}"/>`;
     if (i === hot) lines += `<path class="c-hot" d="${box}"/>`;

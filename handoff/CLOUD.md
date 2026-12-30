@@ -40,7 +40,7 @@ Done: T8, T33, T34, T34b, T39, T40, package 1 (T35 with T35b, T37, T9) and packa
 
 | Package | Tasks, in this order | Files |
 |---|---|---|
-| **3. Lists and visual properties. Now** | Four small points from `P2-review.md`. **T47** icons instead of words for the ways to draw. **T46** the grid on every storey, in section, elevation and 3D. **T48** every element is an alignment, in every view. **T7** schedules, mezzanine cut-out. **T10** properties you can see: wall, door, window | `T47.md`, `T46.md`, `T48.md`, `T7.md`, `T10.md` |
+| **3. Lists and visual properties. Now** | **T47** icons instead of words for the ways to draw. **T46** the grid on every storey, in section, elevation and 3D. **T48** every element is an alignment, in every view. **T7** schedules, mezzanine cut-out. **T10** properties you can see: wall, door, window | `T47.md`, `T46.md`, `T48.md`, `T7.md`, `T10.md` |
 | **4. Everything connects** | **T11** missing connections. **T36** stairs on beam, slab and foundation. **T19** ramp. **T13** properties you can see: the rest | `T11.md`, `T36.md`, `T19.md`, `T13.md` |
 | **5. Last of the essentials** | **T12** editing in 3D. **T45** slanted column, beam, wall and slab that catch what they reach, sizes that keep their ratio. **T14** CAD in and out; take the files from `github.com/getcadcraft/bimcraft`, folder `app/`, the release 0.17. **T15** leftovers | `T12.md`, `T45.md`, `T14.md`, `T15.md` |
 | **6. Open for everybody** | **T43** AI with full control through MCP, a folder for own tools, a guide with which any AI builds one. **T44** tools as modules: pick them in the dock | `T43.md`, `T44.md` |

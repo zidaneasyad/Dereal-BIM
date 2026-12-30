@@ -2,6 +2,7 @@ import { computed, effect, signal, untracked } from '@preact/signals';
 import { useLayoutEffect } from 'preact/hooks';
 import type { CompositeRecord, HatchId, Id, Json, Kind, MaterialRecord, ResolvedElement, Skin } from '../contracts';
 import { sum } from '../core/num';
+import { GREYS } from '../draw/hatch';
 import { Section, add, composites, copyOf, free, hatchLines, thick } from './composite';
 import { Field, Num, Option, Row, Seg } from './fields';
 import { Icon } from './icons';
@@ -71,7 +72,7 @@ function Name({ r, all }: { r: CompositeRecord | MaterialRecord; all: readonly {
 const pick = signal<number | undefined>(undefined);
 const Sample = ({ hatch, colour, w = 20, h = 20 }: { hatch: HatchId; colour?: string; w?: number; h?: number }) =>
   <svg class="sam" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid slice" style={colour && { background: colour }} aria-hidden="true">
-    {hatch === 'solid' ? <rect width={w} height={h} fill={colour ? 'rgb(0 0 0/.55)' : 'var(--d-solid)'} /> : <path d={hatchLines(hatch, 0, h, w) + (hatch === 'concrete' ? hatchLines('dots', 0, h, w).replaceAll('h.8', 'h1.6') : '')} />}
+    {hatch === 'solid' ? <rect width={w} height={h} fill={colour ? 'rgb(0 0 0/.55)' : 'var(--d-solid)'} /> : GREYS[hatch] ? <rect width={w} height={h} fill={GREYS[hatch]} /> : <path d={hatchLines(hatch, 0, h, w)} />}
   </svg>;
 
 /** The list of materials under a skin. */
@@ -152,7 +153,7 @@ function Composite({ c }: { c: CompositeRecord }) {
 
 // ───────────── materials
 
-const HATCHES: readonly (readonly [HatchId, string])[] = [['none', 'Empty'], ['solid', 'Solid'], ['diagonal', 'Diagonal'], ['cross', 'Cross'], ['concrete', 'Concrete'], ['brick', 'Brick'], ['studs', 'Studs'], ['dots', 'Dots']];
+const HATCHES: readonly (readonly [HatchId, string])[] = [['none', 'Empty'], ['solid', 'Solid'], ['diagonal', 'Diagonal'], ['cross', 'Cross'], ['concrete', 'Concrete'], ['brick', 'Brick'], ['stone', 'Stone'], ['gravel', 'Gravel'], ['dots', 'Sand'], ['earth', 'Earth'], ['wood', 'Wood'], ['plywood', 'Plywood'], ['soft', 'Wool'], ['rigid', 'Rigid'], ['steel', 'Steel'], ['glass', 'Glass'], ['studs', 'Studs'], ['grey-25', '25 %'], ['grey-50', '50 %'], ['grey-75', '75 %']];
 const COLOURS = ['#f7f6f2', '#eeeae2', '#d8c7a3', '#c98a6b', '#b5654a', '#b98d5f', '#7a5a3e', '#9c948a', '#d9dde2', '#b9bbbc', '#7d8894', '#4a4b4e', '#232325', '#a9c3d8', '#9fb09a', '#5f7560'];
 const STEPS = ['Gives way', 'Mostly gives way', 'In between', 'Mostly runs through', 'Runs through'].map((name, i) => ({
   v: i, name, draw: <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d={`M8 14V${12 - i * 2.5}`} stroke="currentColor" stroke-width="5" /></svg>,

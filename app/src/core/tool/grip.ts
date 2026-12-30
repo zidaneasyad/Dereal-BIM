@@ -11,7 +11,7 @@ export function sidesOf(look: ModelView, el: ElementRecord, d: Derived): readonl
   const s = el.shape, all = d.built.parts.flatMap(({ name: part, at }) => ('turn' in at ? [{ part, line: at }] : []));
   if (s.base === 'point') return [];
   if (s.base === 'hole') return all.filter(x => x.part.startsWith('jamb'));
-  if (s.base === 'area' || s.pts.length > 2) return all.filter(x => spotOf(el, x.part)?.at === 'edge');
+  if (s.base === 'area' || s.pts.length > 2) return all.filter(x => spotOf(el, x.part)?.at === 'edge' || d.built.handles.some(h => h.kind === 'edge' && h.name === x.part));
   const far = all.map(x => ({ ...x, t: besideLine(look, el, x.part) }));
   return far.length ? [far.reduce((a, b) => (b.t < a.t ? b : a)), far.reduce((a, b) => (b.t > a.t ? b : a))] : [];
 }

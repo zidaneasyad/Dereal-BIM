@@ -1,5 +1,6 @@
 /** Turns pen roles and fills into width and colour, for a drawing style, a paper scale and a theme. */
 import type { DrawStyle, Mm, PenRole } from '../contracts';
+import { GREYS } from './hatch';
 
 export type Theme = 'light' | 'dark';
 
@@ -42,7 +43,7 @@ export function fillColour(f: { fill: 'cut' | 'surface' | 'white'; solid: boolea
   const p = palettes[theme];
   if (f.fill === 'cut' && f.solid) return selected ? p.accent : p.solid;
   if (selected) return p.soft;
-  if (f.colour) return theme === 'dark' ? tintOnDark(f.colour) : f.colour;
+  if (f.colour) return theme !== 'dark' ? f.colour : Object.values(GREYS).includes(f.colour) ? onDark(f.colour) : tintOnDark(f.colour);
   return f.fill === 'surface' ? p.floor : f.fill === 'white' || f.empty ? p.plaster : p.core;
 }
 

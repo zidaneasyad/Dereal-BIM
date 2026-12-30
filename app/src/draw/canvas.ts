@@ -1,6 +1,7 @@
 /** Two stacked canvases. base: background, backdrop, drawing. live: guides, preview, selection, hover, snap marker. */
 import type { App } from '../app-types';
 import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, HatchRecord, Id, MasterRecord, MaterialRecord, LayerRecord, ModelView, PlanItem, Pt, SnapHit, ViewState } from '../contracts';
+import { looksOf } from '../core/looks';
 import { attachedFor, followersOf } from '../core/edit/stretch';
 import { outer, whole } from '../core/group';
 import { resolveTrace } from '../core/stories';
@@ -393,9 +394,16 @@ export function createCanvas(app: App): Canvas {
     /** The line or point an element was drawn by, in its own colour over the blue. It stays when the element is put on another side of it. */
     const refPoints: Pt[] = [];
     const refLines = (d: DeriveApi, list: readonly Entry[]) => {
-      const out: Cmd[] = [];
+      const out: Cmd[] = [], from = picture && looksOf(app.store, app.host, v.section ?? '')?.line, long = from ? Math.hypot(from.b[0] - from.a[0], from.b[1] - from.a[1]) || 1 : 1;
       for (const { id } of list) {
         const at = d.of(id)?.placed;
+        if (picture) {
+          // Seen from the side a plane is one level line.
+          if (!from || at?.refZ === undefined || !at.drawnBy?.length) continue;
+          const xs = at.drawnBy.map(l => ((l.a[0] - from.a[0]) * (from.b[0] - from.a[0]) + (l.a[1] - from.a[1]) * (from.b[1] - from.a[1])) / long);
+          commands([{ a: [Math.min(...xs), at.refZ], b: [Math.max(...xs), at.refZ], turn: 0 }], false, out);
+          continue;
+        }
         for (const l of at?.strip ? [at.strip.axis] : at?.drawnBy ?? []) if (l.a[0] === l.b[0] && l.a[1] === l.b[1]) refPoints.push(l.a); else commands([l], false, out);
       }
       ctx.strokeStyle = p.refLine;
@@ -404,7 +412,7 @@ export function createCanvas(app: App): Canvas {
     };
     const selection = session.selection.value, groups = !session.suspended.value, chosen = selection.flatMap(id => (!away.has(id) && drawnOf(id)) || []);
     draw(ctx, chosen, v, true);
-    if (!picture) refLines(app.derive, chosen);
+    refLines(app.derive, chosen);
 
     if (state.preview) {
       const l = look(), ink: Entry[] = [], blue: Entry[] = [];

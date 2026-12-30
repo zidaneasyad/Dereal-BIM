@@ -29,6 +29,7 @@ function later<T>(load: () => Promise<T>) {
   const call = (fn: (p: T) => void) => (part.peek() ? fn(part.peek()!) : void fetch().then(() => { if (part.peek()) fn(part.peek()!); }));
   return { fetch, call, get value() { if (!part.peek()) fetch(); return part.value; } };
 }
+export const navigator = later(() => import('./navigator'));
 export const library = later(() => import('./library'));
 export const sheet = later(() => import('./sheet'));
 export const settings = later(() => import('./settings'));

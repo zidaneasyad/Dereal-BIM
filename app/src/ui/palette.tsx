@@ -45,6 +45,8 @@ function inPlace(g: Grip): readonly Action[] {
         ? [{ name: 'Move with its neighbours', icon: 'group', tool: 'edit.stretch', attached: true }]
         : [];
     const canCorner = i === null || allLinks?.same[i]!.length === 1;
+    // A node the element works out itself, such as the end of a ridge.
+    if (spot?.at === 'whole') return [{ name: 'Move this node', icon: 'node', tool: 'edit.stretch' }];
     return [{ name: 'Move this node', icon: 'node', tool: 'edit.stretch' },
       ...alt,
       ...(canCorner ? [{ name: 'Round', icon: 'round', tool: 'edit.roundCorner' }, { name: 'Chamfer', icon: 'chamfer', tool: 'edit.chamferCorner' }, { name: 'Remove this node', icon: 'nodeout', tool: 'edit.removeCorner', once: true as const }] : []),
@@ -53,6 +55,7 @@ function inPlace(g: Grip): readonly Action[] {
   if (g.what === 'side') {
     const push: Action = { name: 'Push this side', icon: 'push', tool: 'edit.stretch' };
     if (base === 'hole') return [push];
+    if (base === 'area' && spotOf(el, g.part)?.at !== 'edge') return [{ ...push, name: 'Move this line' }];
     const m = model(), inGrp = !session.suspended.value && !!outer(app.store, el.id);
     const hasSide = (l: ReturnType<typeof linksOf>) => l.same[0].length > 0 || l.same[1].length > 0 || l.landers.length > 0 || l.onto.some(Boolean);
     const alt: Action[] = base === 'path' && el.shape.pts.length === 2

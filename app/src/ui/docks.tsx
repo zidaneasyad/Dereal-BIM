@@ -8,7 +8,7 @@ import { measureUi, projectMenuUi, sheet as sheetPart, toLayout } from './later'
 import { LayerList, ScaleList, StyleList, styleName } from './lists';
 import { turnView } from './stage';
 import { activePublisher, app, call, combo, fold, fromSheet, goHome, has, isOpen, inPlan, leave, live, menu, modelView, onMaster, onSheet, openSaved, openView, redoable, rev, run, say, scale, selected, session, setting, sheets, size, step, stories, storyId, toggleMenu, toolId, undoable, viewName } from './state';
-import { allItems, dockSlots, itemOf, lastShown, remove, stop, toggle, regroup, usable, use, type Item } from './tools';
+import { allItems, dockSlots, itemOf, lastShown, remove, stop, toggle, regroup, explains, usable, use, type Item } from './tools';
 
 // ───────────── sizes, so that nothing has to be measured
 
@@ -47,7 +47,7 @@ const Grab = ({ dock, name, k }: { dock: string; name: string; k: string }) => {
   const on = isOpen(dock), up = (dock === 'top') === on;
   return <button class={`grab g2 ${up ? 'up' : ''}`} aria-expanded={on} aria-label={`${on ? 'Collapse' : 'Show'} ${name}`} data-tip={`${on ? 'Collapse' : 'Show'} ${name}`} data-key={k} onClick={() => fold(dock)}><Icon name="down" /></button>;
 };
-const toolRow = (i: Item) => <Option key={i.id} off={!usable(i)} k={i.key} name={<><Icon name={i.icon} />{i.name}</>} run={() => { menu.value = null; use(i); }} />;
+const toolRow = (i: Item) => <Option key={i.id} off={!usable(i) && !explains(i)} k={i.key} name={<><Icon name={i.icon} />{i.name}</>} run={() => { menu.value = null; use(i); }} />;
 
 export function TopDock() {
   const onPaper = onSheet.value, activeSheet = onPaper ? sheets.value.find((s) => s.id === onPaper) ?? null : null;

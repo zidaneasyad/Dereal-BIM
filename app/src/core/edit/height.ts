@@ -15,9 +15,14 @@ export const heightCommands = [
   model('edit.pointHeight', 'part:part z:mm', (tx, a, look) => {
     const el = tx.element(a.part.el)!, bad = flat(el, el.id), spot = spotOf(el, a.part.part), z = heightsOf(look, el);
     if (bad) return bad;
+    const pull = look.modules.get(el.k)?.pull;
+    if (pull && a.part.part) {
+      const own = pull(tx, el, a.part.part, { z: a.z + ((look.store.get(el.story) as StoryRecord | undefined)?.level ?? 0) }, look);
+      if (own !== false) return own;
+    }
     if (!z) return no('not-for-this-element', `The points of ${nameOf(el)} have no height of their own. Give its top a slope instead.`);
     if (spot?.at !== 'end' && spot?.at !== 'corner') return no('not-found', `Name a point of ${nameOf(el)}, such as "${el.id}:end.end".`);
     const i = spot.at === 'end' ? spot.i && (el.shape as PathShape).pts.length - 1 : spot.i;
     tx.patchShape(el.id, { heights: z.map((h, k) => k === i ? a.z : h) });
-  }, ['path']),
+  }, ['path', 'area']),
 ];

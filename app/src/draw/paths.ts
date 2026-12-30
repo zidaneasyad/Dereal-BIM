@@ -1,6 +1,6 @@
 /** PlanItem to plain path commands. No browser here, except toPath2D. Everything is in plan mm, y up. */
 import type { DrawStyle, HatchId, HatchRecord, Id, PenRole, Piece, PlanItem, Pt, Box, Loop } from '../contracts';
-import { hatch, type Seg } from './hatch';
+import { GREYS, hatch, type Seg } from './hatch';
 
 /** A: centre, radius, start and end angle in radians; end < start runs clockwise. */
 export type Cmd =
@@ -121,19 +121,22 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
 
   for (const item of items) {
     if (item.t !== 'fill') continue;
-    let solid = false, empty = false;
+    let solid = false, empty = false, colour = item.colour;
     if (item.hatch) {
       const h = hatch(item.region, item.hatch, look.scale);
+      colour = h.grey ?? colour;
       if (h.lines.length) hatches.push({ gap: h.gap, count: h.lines.length, cmds: segCommands(h.lines) });
     }
     if (item.fill === 'cut' && item.over) solid = true;
     else if (item.fill === 'cut') {
       const loops = item.region.map(l => flatten(l));
       core.push(...loops);
-      if (one || look.style.poche === 'solid') solid = true;
-      else if (look.style.poche === 'white') empty = true;
+      const m = look.hatchOf(item.mat);
+      if (look.style.poche === 'white' && !one) empty = true;
+      else if (GREYS[m.id]) colour = GREYS[m.id];
+      else if (one || look.style.poche === 'solid') solid = true;
       else {
-        const m = look.hatchOf(item.mat), h = hatch(item.region, m.id, look.scale, m.record);
+        const h = hatch(item.region, m.id, look.scale, m.record);
         solid = h.solid;
         empty = m.id === 'none' || m.id === 'studs';
         if (h.lines.length) hatches.push({ gap: h.gap, count: h.lines.length, cmds: segCommands(h.lines) });
@@ -141,7 +144,7 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
     }
     const cmds: Cmd[] = [];
     for (const loop of item.region) commands(loop, true, cmds);
-    fills.push({ fill: item.fill, solid, empty, cmds, colour: item.colour, over: item.over });
+    fills.push({ fill: item.fill, solid, empty, cmds, colour, over: item.over });
     for (const loop of item.region) for (const p of flatten(loop, 1)) grow(p[0], p[1]);
   }
   for (const item of items) {

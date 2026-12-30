@@ -15,9 +15,9 @@ You build BIM Studio, Claude Code reviews and merges. Gemini in the cloud built 
 3. The task file, its review if there is one, and only the code you need. From T4 on also `handoff/COMPLEX.md`.
 
 ## Now
-**Package 3: four small points, then T47, T46, T48, T7 and T10.** The rules for a package are in `CLOUD.md` under "The queue". Each task has its own commits, push and short report. No waiting in between, stop after T10.
+**Package 3: T47, T46, T48, T7 and T10.** The rules for a package are in `CLOUD.md` under "The queue". Each task has its own commits, push and short report. No waiting in between, stop after T10.
 
-1. **[P2-review.md](P2-review.md):** what Claude changed in your work and why, then the four small points at its end, one commit "P2: ...". No report.
+1. **[P2-review.md](P2-review.md):** read what Claude changed and added since. The four small points are done; there is nothing left to build in it.
 2. **T47, icons instead of words** ([T47.md](T47.md)). Small.
 3. **T46, the grid in every view** ([T46.md](T46.md)).
 4. **T48, everything is an alignment** ([T48.md](T48.md)). Builds on T46.

@@ -149,3 +149,39 @@ test('a trimmed wall stays under the roof and nowhere has its top under its bott
     expect(off).toEqual([]);
   }
 });
+
+test('every node and line of a roof can be pulled: the faces that meet there go through the new place', () => {
+  const a = open(), r = a.roof(box(0, 0, 10000, 6000)), at = (part: string) => a.built(r).handles.find(h => h.name === part)!, z = (part: string) => round(at(part).z!);
+  const peak = (x: number) => a.built(r).handles.find(h => h.name.startsWith('peak') && Math.abs(h.at[0] - x) < 1)!;
+  const top = round(peak(3000).z!);
+  // Along the ridge: only the short face changes, the ridge stays where it is.
+  run(a, 'edit.stretch', { part: `${r}:${peak(3000).name}`, to: [2000, 3000] });
+  expect(a.lines(r, 'ridge')).toEqual([[[2000, 3000], [7000, 3000]]]);
+  expect(a.under(r, 5000, 3000)).toBe(round(3500 + 3000 * TAN));
+  // The ridge sideways, at the same height.
+  run(a, 'edit.stretch', { part: `${r}:ridge.0`, to: [5000, 3600] });
+  expect(a.lines(r, 'ridge')[0]!.map((p: number[]) => p[1])).toEqual([3600, 3600]);
+  expect(a.under(r, 5000, 3600)).toBe(round(3500 + 3000 * TAN));
+  expect(a.issues(r)).toEqual([]);
+  // Up: 400 higher where it is, and the walls keep their line.
+  const before = z('ridge.0');
+  run(a, 'edit.pointHeight', { part: `${r}:ridge.0`, z: before + 400 });
+  expect(Math.abs(z('ridge.0') - before - 400)).toBeLessThan(2);
+  expect([a.under(r, 5000, 0), a.lines(r, 'ridge')[0]![0]![1]]).toEqual([3500, 3600]);
+  // A hip bends the corner; a corner at the wall line takes the whole roof up.
+  run(a, 'edit.stretch', { part: `${r}:hip.0`, to: [at('hip.0').at[0] + 200, at('hip.0').at[1]] });
+  expect(a.issues(r)).toEqual([]);
+  run(a, 'edit.pointHeight', { part: `${r}:corner.0`, z: z('corner.0') + 250 });
+  expect(a.under(r, 5000, 0)).toBe(3750);
+  expect(top).toBeGreaterThan(3500);
+  expect(() => run(a, 'edit.stretch', { part: `${r}:ridge.0`, to: [5000, -500] })).toThrow('inside the walls');
+  // The high side of a shed, and the ridge of a gable.
+  const s = a.roof(box(20000, 0, 26000, 4000), { form: 'shed' }), high = [0, 1, 2, 3].map(i => a.built(s).handles.find(h => h.name === `edge.${i}`)!).sort((x, y) => y.z! - x.z!)[0]!;
+  run(a, 'edit.pointHeight', { part: `${s}:${high.name}`, z: high.z! + 300 });
+  expect(Math.abs(a.built(s).handles.find(h => h.name === high.name)!.z! - high.z! - 300)).toBeLessThan(2);
+  const g = a.roof(box(40000, 0, 48000, 6000), { form: 'gable' });
+  run(a, 'edit.stretch', { part: `${g}:ridge.0`, to: [44000, 2500] });
+  expect(a.lines(g, 'ridge')[0]!.map((p: number[]) => p[1])).toEqual([2500, 2500]);
+  expect(a.issues(g)).toEqual([]);
+});
+const run = (a: ReturnType<typeof open>, cmd: string, args: { [k: string]: ArgValue }) => a.run(cmd, args);

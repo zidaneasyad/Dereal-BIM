@@ -340,7 +340,7 @@ function sheetMenu(sheet: SheetRecord, placed: PlacedView | null): CtxItem[] {
 
   const main: CtxItem[] = [];
   if (viewRec) {
-    main.push({ label: 'Open', run: () => { openSaved(viewRec, sheet.id); } });
+    main.push({ label: 'Open', run: () => { if (viewRec.view === 'iso') openSection(viewRec.id, undefined, sheet.id); else openSaved(viewRec, sheet.id); } });
     if (viewRec.view !== '3d') {
       main.push({
         label: 'Scale',
@@ -686,6 +686,7 @@ export function openNavContext(req: NavContextRequest) {
   menu.value = null;
   highlight(null);
   const first: CtxItem[] = [{ label: 'Open', run: req.onOpen }];
+  if (req.row === 'view' && (app.store.get(req.id) as ViewRecord | undefined)?.view === 'iso') first.push({ label: 'Open as drawing', run: () => { openSection(req.id); } });
   if (req.layoutItems?.length) {
     const n = req.layoutItems.length;
     first.push({

@@ -40,8 +40,8 @@ test('hatch stays inside a region with an arc', () => {
 
 test('narrow concrete is solid', () => {
   const wall: Region = [loop([0, 0], [3000, 0], [3000, 150], [0, 150])];
-  expect(hatch(wall, 'concrete', 50).solid).toBe(true);
-  expect(hatch(wall, 'concrete', 20).solid).toBe(false);
+  expect(hatch(wall, 'concrete', 100).solid).toBe(true);
+  expect(hatch(wall, 'concrete', 50).solid).toBe(false);
 });
 
 test('svg picture holds what the scale shows', () => {
@@ -65,4 +65,15 @@ test('svg picture holds what the scale shows', () => {
   expect(small).toContain('fill="#161617"');
   expect(small).not.toContain('#55555b');
   expect(small).not.toContain('clipPath');
+});
+
+test('every pattern stays inside its shape, holes too, and is the same when drawn again', () => {
+  const r: Region = [loop([13, 7], [2013, 7], [2013, 407], [13, 407]), loop([500, 100], [500, 300], [900, 300], [900, 100])];
+  for (const id of ['concrete', 'dots', 'stone', 'gravel', 'earth', 'wood', 'plywood', 'soft', 'rigid', 'steel', 'glass'] as const) {
+    const lines = hatch(r, id, 50).lines;
+    expect(lines.length, id).toBeGreaterThan(5);
+    for (const [x0, y0, x1, y1] of lines) if (Math.hypot(x1 - x0, y1 - y0) > 1) expect(inside(r, [(x0 + x1) / 2, (y0 + y1) / 2]), id).toBe(true);
+    expect(hatch(r, id, 50).lines).toEqual(lines);
+  }
+  expect(hatch(r, 'grey-50', 50)).toMatchObject({ solid: false, lines: [], grey: '#8c8c90' });
 });

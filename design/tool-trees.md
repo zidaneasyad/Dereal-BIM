@@ -349,7 +349,7 @@ Drawing styles
 │   ├── Presentasi
 │   └── Sketsa
 ├── Each style sets
-│   ├── Line weights: cut 0.50, edge 0.25, surface and hatch 0.13 (check)
+│   ├── Line weights: cut 0.35, edge 0.18, surface and hatch 0.09
 │   ├── Poche: solid or hatched
 │   ├── Colours
 │   ├── Text face and sizes: 2.0, 2.5, 3.5 on paper (check)

@@ -156,8 +156,9 @@ test('T42: old v1 project keeps name/number/finish/area on and section labels of
   }
   const area0 = () => derive.of(z0)!.built.quantities.find(q => q.key === 'area')?.value ?? 0;
   const beforeArea = area0();
-  // Warm up JIT once
+  // As in use: a drag has many steps, the first ones after a start are slower.
   derive.takeChanged();
+  for (let i = 0; i < 30; i++) { run('edit.move', { els: [divWall], by: [i % 2 ? -100 : 100, 0] }); derive.takeChanged(); }
   run('edit.move', { els: [divWall], by: [100, 0] });
   derive.of(divWall);
   derive.takeChanged();

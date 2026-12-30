@@ -43,7 +43,8 @@ export interface HiddenLine {
   readonly layer?: Id;
   readonly a: Pt;
   readonly b: Pt;
-  readonly kind: 'silhouette' | 'edge' | 'cut';
+  /** step: an outline with something further away behind it. */
+  readonly kind: 'silhouette' | 'step' | 'edge' | 'cut';
   readonly a3: P3;
   readonly b3: P3;
 }
@@ -693,7 +694,7 @@ interface CandEdge {
   readonly planeKey2?: string;
 }
 
-const KIND_RANK: Record<HiddenLine['kind'], number> = { edge: 1, silhouette: 2, cut: 3 };
+const KIND_RANK: Record<HiddenLine['kind'], number> = { edge: 1, step: 2, silhouette: 3, cut: 4 };
 
 function boxesOverlap(a: Box, b: Box, tol = 0): boolean {
   return a[0] <= b[2] + tol && a[2] >= b[0] - tol && a[1] <= b[3] + tol && a[3] >= b[1] - tol;
@@ -787,7 +788,7 @@ function planeIntersectionEdge(a: ProjFace, b: ProjFace, proj: Projector): CandE
 const ANY_DEPTH: HiddenPlane = { A: 0, B: 0, C: -1e12, near: 0, far: 0 };
 
 /** How far behind a line something may lie and still belong to what the line is drawn on. */
-const NEAR = 300;
+const NEAR = 300, ANYWHERE = 1e7;
 
 /** Where an edge has one of these faces at both sides. Faces in one surface: a seam, nothing to draw.
  *  With `reach` only what lies no further behind than that counts: without it the edge is an outline. */
@@ -1158,7 +1159,7 @@ export function computeHidden(
     const maxD = Math.max(e.p.d, e.q.d);
     const gone: (readonly [number, number])[] = [];
     for (const pk of [e.planeKey, e.planeKey2]) if (pk) for (const k of [`${e.mat}|${pk}`, `:${e.el}|${pk}`]) gone.push(...bothSides(e, flush.get(k) ?? [], tol / 2, iso));
-    let within: (readonly [number, number])[] = [];
+    let within: (readonly [number, number])[] = [], before: (readonly [number, number])[] = [];
     if (grid) {
       queryGrid(grid, eBox, stamp, ++mark, hitBuf);
       for (let k = 0; k < hitBuf.length; k++) {
@@ -1169,14 +1170,23 @@ export function computeHidden(
         const iv = hiddenIntervals(f, e.p.x, e.p.y, e.p.d, e.q.x, e.q.y, e.q.d, 1e-4, iso);
         for (const seg of iv) gone.push(seg);
       }
-      if (e.kind === 'silhouette') within = bothSides(e, hitBuf.map(k => frontFaces[k]!), tol * 2, iso, NEAR);
+      if (e.kind === 'silhouette') {
+        const all = hitBuf.map(k => frontFaces[k]!);
+        within = bothSides(e, all, tol * 2, iso, NEAR);
+        // Everything has something close behind it: no outline to look at twice.
+        if (all.length && subtractIntervals([...within, ...gone]).some(([a, b]) => (b - a) * len > 0.3)) before = bothSides(e, all, tol * 2, iso, ANYWHERE);
+      }
     }
     const open = subtractIntervals(gone);
     // A heavy bit of a third of a millimetre is only a dot at a corner.
-    const outline = within.length ? subtractIntervals(within).filter(([a, b]) => (b - a) * len > 0.3) : null;
-    const pieces = !outline ? open.map(o => [...o, e.kind] as const) : open.flatMap(([a, b]) => {
+    const outline = before.length || within.length ? subtractIntervals(within).filter(([a, b]) => (b - a) * len > 0.3) : null;
+    const air = outline && subtractIntervals(before).filter(([a, b]) => (b - a) * len > 0.3);
+    const pieces = !outline || !air ? open.map(o => [...o, e.kind] as const) : open.flatMap(([a, b]) => {
       const heavy = outline.map(([c, d]) => [Math.max(a, c), Math.min(b, d)] as const).filter(([c, d]) => d > c);
-      return [...heavy.map(o => [...o, e.kind] as const), ...subtractIntervals([[0, a], [b, 1], ...heavy]).map(o => [...o, 'edge' as const] as const)];
+      return [...heavy.flatMap(([c, d]) => {
+        const out = air.map(([s, t]) => [Math.max(c, s), Math.min(d, t)] as const).filter(([s, t]) => t > s);
+        return [...out.map(o => [...o, e.kind] as const), ...subtractIntervals([[0, c], [d, 1], ...out]).map(o => [...o, 'step' as const] as const)];
+      }), ...subtractIntervals([[0, a], [b, 1], ...heavy]).map(o => [...o, 'edge' as const] as const)];
     });
     for (const [t0, t1, kind] of pieces) {
       if ((t1 - t0) * len < tol) continue;

@@ -338,6 +338,8 @@ export function stretch(tx: Tx, handle: PartRef, to: Pt, attached: Attached, loo
   if (bad || !el) return bad;
   if (el.shape.base === 'hole' && !el.shape.outline) return pullHole(tx, el, handle.part, to, look, keep);
   if (el.shape.base === 'point' || el.shape.base === 'hole') return no('not-for-this-element', `${nameOf(el)} has no edge to pull here. Change its size in the settings.`);
+  const pull = look.modules.get(el.k)?.pull, own = pull && handle.part ? pull(tx, el, handle.part, { at: to }, look) : false;
+  if (own !== false) return own;
   const spot = spotOf(el, handle.part);
   if (!spot || spot.at === 'whole') return no('not-found', `Name an end, a corner or an edge of ${nameOf(el)}, such as "${el.id}:${el.shape.base === 'path' ? 'end.end' : 'corner.0'}".`);
   if (spot.at === 'end') return moveEnd(tx, el, spot.i, to, attached, look);

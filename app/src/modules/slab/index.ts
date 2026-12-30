@@ -31,6 +31,12 @@ function openAt(own: Region, z: ZRange, ask: Ask): readonly Region[] {
   const cuts = ask.around(boxOf(own[0]!), 'pierces').flatMap(a => cutsFor(a.value, z));
   return cuts.reduce<readonly Region[]>((left, cut) => left.flatMap(r => boxesTouch(boxOf(r[0]!), boxOf(cut[0]!)) ? combine(r, cut, 'cut') : [r]), [own]);
 }
+/** How far the reference plane lies under the top. */
+function planeDepth(set: Record<string, unknown>, c: CompositeRecord | null): number {
+  const all = thickness(set, c), skins = set.thickness || !c ? [] : c.skins, first = skins.findIndex(s => s.role === 'core'), last = skins.findLastIndex(s => s.role === 'core');
+  const to = (n: number) => skins.slice(0, n).reduce((n, s) => n + s.t, 0);
+  return set.plane === 'bottom' ? all : set.plane === 'core top' ? to(Math.max(0, first)) : set.plane === 'core bottom' ? (last < 0 ? all : to(last + 1)) : 0;
+}
 const thickness = (set: Record<string, unknown>, c: CompositeRecord | null) => (set.thickness as number) || (c?.skins.reduce((n, s) => n + s.t, 0) ?? 120);
 
 // ───────────── following the walls around a room
@@ -126,6 +132,8 @@ const spec: ModuleSpec = {
   typeFrom: { library: 'composite', first: 'c-lantai-120' }, offers: ['volume', 'faces', 'section', 'floorTop', 'underside'],
   settings: [
     { key: 'level', type: 'mm', initial: 0, min: -30000, max: 30000, group: 'position', rises: true },
+    // `level` is the height of this plane: another choice moves the slab, never the plane.
+    { key: 'plane', type: 'choice', choices: ['top', 'core top', 'core bottom', 'bottom'], initial: 'top', group: 'position' },
     FOLLOW,
     { key: 'roomEdge', type: 'choice', choices: ['inner face', 'core', 'outer face'], initial: 'inner face', group: 'shape', tool: 'slab.room' },
     // 0 = as thick as the composite.
@@ -133,9 +141,9 @@ const spec: ModuleSpec = {
     { key: 'pattern', type: 'choice', choices: ['none', '600', '400', '300'], initial: 'none', group: 'look' },
   ],
   place(el, ask) {
-    const r = regionOf(el.shape), top = ask.story.level + (el.set.level as number), z = [top - thickness(el.set, el.type ? ask.composite(el.type) : null), top] as const;
+    const r = regionOf(el.shape), c = el.type ? ask.composite(el.type) : null, refZ = ask.story.level + (el.set.level as number), top = refZ + planeDepth(el.set, c), z = [top - thickness(el.set, c), top] as const;
     return {
-      box: boxOf(r[0]!), z,
+      box: boxOf(r[0]!), z, refZ, drawnBy: r.flat(),
       offers: {
         floorTop: [{ region: r, plane: { at: [0, 0], z: top, rise: [0, 0] } }],
         underside: [{ region: r, plane: { at: [0, 0], z: z[0], rise: [0, 0] } }],

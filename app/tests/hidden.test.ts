@@ -91,7 +91,8 @@ test('a U cut through both legs gives two cut faces, and no line over the gap', 
 test('a line is heavy only where nothing, or something far behind, lies beside it; layers of one element are one body at small scales', () => {
   const front = (gap: number) => computeHidden([{ id: 'wall', solids: [box(-5000, 0, 5000, 150, -3000, 6000)] }, { id: 'box', solids: [box(0, -gap - 100, 1000, -gap, 0, 1000)] }], cam('iso', { orbit: { around: 250, up: 30 }, centre: [0, 0] })).lines.filter((l) => l.el === 'box');
   expect(front(0).some((l) => l.kind === 'silhouette')).toBe(false);
-  expect(front(3000).some((l) => l.kind === 'silhouette')).toBe(true);
+  // Far in front of something: one step finer than against the paper.
+  expect(front(3000).some((l) => l.kind === 'step')).toBe(true);
   const layers: HiddenSolid = { id: 'r', solids: [box(0, 0, 3000, 2000, 0, 20, 'a'), box(0, 0, 3000, 2000, 20, 100, 'b')] };
   expect(computeHidden([layers], cam('iso')).lines.length).toBeGreaterThan(9);
   expect(computeHidden([layers], cam('iso'), { solid: true }).lines).toHaveLength(9);

@@ -15,7 +15,7 @@ const GROUPS: readonly (readonly [Group, string])[] = [['position', 'Position'],
 
 /** Words for keys and choices that would read badly as they are. Everything else is made readable by human(). */
 const WORDS: Record<string, string> = {
-  refLine: 'Reference', ref: 'Reference', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
+  refLine: 'Reference', ref: 'Reference', plane: 'Reference', soft: 'Soft insulation', rigid: 'Rigid insulation', dots: 'Sand, mortar', 'grey-25': 'Grey 25 %', 'grey-50': 'Grey 50 %', 'grey-75': 'Grey 75 %', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
   outside: 'Outside face', inside: 'Inside face', core: 'Core face',
   wrap: 'Plaster wraps', flush: 'Stops flush', bare: 'Bare core', auto: 'Automatic', apart: 'Not joined',
   toTop: 'To the top of the wall', roomEdge: 'Up to', followWalls: 'Follows walls', followStory: 'Follows storey', side: 'Opens to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', mark: 'Type mark', across: 'Spacing across', up: 'Spacing up', ledge: 'Sill outside', nearer: 'Nearer wall',
@@ -85,8 +85,8 @@ const target = computed((): Target | null => {
 
 // ───────────── one setting
 
-const REF: Record<string, number> = { outside: 3, centre: 9, inside: 15, core: 5.5 };
-/** Where the drawn line lies in the wall, drawn instead of named. */
+const REF: Record<string, number> = { outside: 3, centre: 9, inside: 15, core: 5.5, top: 3, 'core top': 5.5, 'core bottom': 12.5, bottom: 15 };
+/** Where the drawn line lies in the wall, or the plane in the floor, drawn instead of named. */
 const refPicture = (c: string) => <svg width="28" height="18" viewBox="0 0 28 18" aria-hidden="true">
   <path d="M3 5.5h22v7H3z" fill="currentColor" opacity=".22" /><path d="M3 3h22M3 15h22" stroke="currentColor" stroke-width=".9" opacity=".7" />
   <path d={`M1 ${REF[c]}h26`} stroke="var(--accent)" stroke-width="2" /></svg>;

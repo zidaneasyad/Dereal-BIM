@@ -164,13 +164,14 @@ export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDr
     if (hCmds.length) ops.push({ t: 'stroke', cmds: hCmds, colour: style.pens.hatch.colour, width: style.pens.hatch.width, cap: 1 });
   }
 
-  const byKind = { edge: [] as Cmd[], silhouette: [] as Cmd[], cut: [] as Cmd[] };
+  const byKind = { edge: [] as Cmd[], step: [] as Cmd[], silhouette: [] as Cmd[], cut: [] as Cmd[] };
   for (const l of d.lines) {
     byKind[l.kind].push(['M', mid[0] + l.a[0], mid[1] + l.a[1]], ['L', mid[0] + l.b[0], mid[1] + l.b[1]]);
   }
-  const edgeW = style.pens.edge.width;
-  const silW = Math.max(edgeW * 1.8, style.pens.cut.width * 0.85);
-  if (byKind.edge.length) ops.push({ t: 'stroke', cmds: byKind.edge, colour: style.pens.edge.colour, width: edgeW, cap: 1 });
+  // Only the outline against the paper is heavy; what stands before something else is one step finer, folds are finest.
+  const silW = style.pens.cut.width * 1.2;
+  if (byKind.edge.length) ops.push({ t: 'stroke', cmds: byKind.edge, colour: style.pens.edge.colour, width: style.pens.skin.width, cap: 1 });
+  if (byKind.step.length) ops.push({ t: 'stroke', cmds: byKind.step, colour: style.pens.edge.colour, width: style.pens.edge.width, cap: 1 });
   if (byKind.silhouette.length) ops.push({ t: 'stroke', cmds: byKind.silhouette, colour: style.pens.cut.colour, width: silW, cap: 1 });
   if (byKind.cut.length) ops.push({ t: 'stroke', cmds: byKind.cut, colour: style.pens.cut.colour, width: style.pens.cut.width, cap: 1 });
   return ops;
@@ -191,9 +192,9 @@ export function documentPicture(app: Pick<App, 'store' | 'derive' | 'host'>, v: 
   const p: PlacedView = { key: '', view: v.id, at: [0, 0], size: [140, 100], scale: v.scale, centre: v.centre, centreZ: v.centreZ ?? EYE };
   const d = computeHidden(solids, cameraOf(own, v, p), { ...optionsOf(own, v, p), faces: true }), k = v.scale;
   const big = (q: Pt): Pt => [q[0] * k, q[1] * k], piece = (l: HiddenDrawing['lines'][number]): Piece => ({ a: big(l.a), b: big(l.b), turn: 0 });
-  const items = (list: HiddenDrawing['lines']): PlanItem[] => (['edge', 'silhouette', 'cut'] as const).flatMap((kind): PlanItem[] => {
+  const items = (list: HiddenDrawing['lines']): PlanItem[] => (['edge', 'step', 'silhouette', 'cut'] as const).flatMap((kind): PlanItem[] => {
     const pieces = list.filter(l => l.kind === kind).map(piece);
-    return pieces.length ? [{ t: 'line', pieces, pen: kind === 'edge' ? 'edge' : 'cut' }] : [];
+    return pieces.length ? [{ t: 'line', pieces, pen: kind === 'edge' ? 'skin' : kind === 'step' ? 'edge' : 'cut' }] : [];
   });
   const picture: Picture = {
     items: items(d.lines), box: d.box.map(n => n * k) as unknown as Picture['box'],

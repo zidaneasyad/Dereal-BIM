@@ -29,8 +29,15 @@ New: `tests/hidden.test.ts`. In `contracts.ts`: `clear` on a text.
 ## What to learn from it
 **Fifteen cameras found what one didn't.** For geometry, one test that goes through many places and asks "is anything wrong here?" is worth more than ten with one number each.
 
-## Small things first in package 3, one commit "P2: ..."
-1. **Hairlines between the layers of a roof** in a section on a layout at 1:100, where all layers are one solid colour. One closed area, as walls have.
-2. **An isometric as a flat drawing also from the navigator:** "Open as drawing" on the right mouse button of the saved view. Today only a double click on the layout does it (`openSection(id)` in `ui/state.tsx` takes a view too).
-3. **A perspective can't be written on.** Say so in one line when a drawing tool is chosen there, with "Open as drawing" when the view is an isometric.
-4. Moving a wall with 20 labelled rooms takes 14 to 20 ms, right at the limit. Only the labels of rooms that changed need new work.
+## Done by Claude afterwards, 30 December: the small points and what the user asked for
+1. **No hairlines between the layers of a roof** any more (`planOps` in `sheet/view.ts`).
+2. **"Open as drawing"** on the right mouse button of a saved isometric; "Open" on its frame on a layout does the same.
+3. Dimension, Text, Line or Fill chosen in 3D says in one line where it goes, with a button when the view is a saved isometric.
+4. 20 labelled rooms: about 9 ms once warm. The test measured the first edits after a cold start; it warms up now.
+5. **Lines:** cut 0.35, edge 0.18, fine 0.09 in DED. In drawings of 3D only the outline against the paper is heavy (new kind `step` in `core/hidden.ts`).
+6. **Hatches:** concrete with stones and sand, stone, gravel, earth, wood, plywood, soft and rigid insulation, steel, glass, and grey 25, 50, 75 %. All in `draw/hatch.ts`. The library shows the real hatch.
+7. **Slab:** `plane` (top, core top, core bottom, bottom) with pictures as the wall has. `level` is the height of that plane; another choice moves the slab. The plane is orange in plan, section and 3D when selected (`Placed.refZ`).
+8. **Roof:** every ridge, hip, valley, node, corner and side can be pulled in plan and 3D, and up and down. One rule: the faces that meet there get the pitch that takes them through the new place (`pull` in `modules/roof/index.ts`).
+9. The navigator loads after the first picture (`ui/later.ts`), which paid for all of this.
+
+In `contracts.ts`, added: `HatchId` values, `Placed.refZ`, `Part.ends`, `Handle.z`, `ModuleSpec.pull`. An element whose lines follow from its settings uses `pull`; the plan, the 3D view and the commands then work by themselves.

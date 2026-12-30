@@ -97,7 +97,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (s?.corners && !chain.length) return [];
     const all: readonly TrackerField[] = s?.fields ?? (loose(s) ? ['length', 'angle'] : []), p = s?.from ? parts[s.from] : undefined, el = p && store.element(p.el);
     // An edge only moves sideways and an opening along its host, so there is no angle to ask for.
-    return el && (el.shape.base === 'hole' || spotOf(el, p.part)?.at === 'edge') ? all.filter(f => f !== 'angle') : all;
+    return el && (el.shape.base === 'hole' || spotOf(el, p.part)?.at === 'edge' || ownLine(el, p.part)) ? all.filter(f => f !== 'angle') : all;
   };
   const read = (f: TrackerField, t: string): number | null =>
     f === 'angle' ? sum(t.replace('°', '')) : f === 'count' ? (n => n === null ? null : Math.round(n))(sum(t)) : units.parse(t, session()?.settings.get('units.length') ?? 'mm');
@@ -107,9 +107,13 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     return f && v !== null ? { ...fixed, [f]: v } : fixed;
   }
 
+  /** A line the element works out itself, such as a ridge. It moves sideways like an edge. */
+  const ownLine = (el: ElementRecord, part: string | undefined) => { const b = el.shape.base === 'area' && part ? derive.of(el.id)?.built : null, at = b?.handles.some(h => h.kind === 'edge' && h.name === part) && b.parts.find(x => x.name === part)?.at; return at && 'turn' in at ? at : null; };
   /** The edge a point step measures from, and how far the clicked part lies beside the drawn line. */
   function edgeOf(s: ToolStep): { el: ElementRecord; line: ReturnType<typeof piecesOf>[number]; t: number; all: boolean } | null {
     const p = s.from ? parts[s.from] : undefined, el = p && store.element(p.el), all = !!el && !p.part && grip?.id === p.el, spot = el ? spotOf(el, all ? grip!.part : p.part) : null, ring = el && spot?.at === 'edge' ? ringOf(el, spot.ring) : null;
+    const own = el && !ring && ownLine(el, p!.part);
+    if (own) return { el, line: own, t: 0, all };
     return el && ring && spot?.at === 'edge' ? { el, line: piecesOf(ring, el.shape.base === 'area')[spot.i]!, t: besideLine(look, el, p!.part), all } : null;
   }
   /** Where the tracker measures from. */
@@ -117,6 +121,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (s?.corners) return chain.at(-1) ?? null;
     if (!s?.from) return loose(s)?.at ?? null;
     const p = points[s.from], part = parts[s.from], el = part && store.element(part.el), spot = el ? spotOf(el, part.part) : null;
+    if (!p && el && spot?.at === 'whole' && part?.part && !ownLine(el, part.part)) return derive.of(el.id)?.built.handles.find(h => h.name === part.part)?.at ?? null;
     if (p || !el || !spot || spot.at === 'whole' || spot.at === 'edge') return p ?? null;
     if (spot.at === 'end') { const pts = (el.shape as { pts: readonly Pt[] }).pts; return spot.i ? pts.at(-1)! : pts[0]!; }
     return ringOf(el, spot.ring)!.pts[spot.i]!;

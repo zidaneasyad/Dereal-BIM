@@ -48,6 +48,8 @@ const deep = (v: any, f: (n: number) => number): any =>
   : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x, f)]))
   : v;
 
+/** For settings that hold lengths and angles together. */
+const fine = (v: number) => Math.round(v * 10000) / 10000 + 0;
 const turnsOf = (t: readonly number[] | undefined) => {
   const r = t?.map(deg);
   return r?.some(v => v !== 0) ? r : undefined;
@@ -77,7 +79,7 @@ function normalize(r: AnyRecord, get: (id: Id) => AnyRecord | undefined, lookup?
     const set: Obj = {};
     for (const [key, value] of Object.entries(r.set ?? {})) {
       const type = spec?.settings?.find(d => d.key === key)?.type;
-      const v = deep(value, type === 'deg' || type === 'number' || type === 'count' ? deg : mm);
+      const v = deep(value, type === 'deg' || type === 'number' || type === 'count' ? deg : type === 'object' ? fine : mm);
       if (v !== null && !same(v, defaults[key])) set[key] = v;
     }
     return clean({

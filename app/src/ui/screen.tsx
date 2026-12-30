@@ -4,8 +4,7 @@ import type { App } from '../app-types';
 import { ProjectCorner, TopDock, ViewDock, bands } from './docks';
 import { Icon } from './icons';
 import { listen } from './keys';
-import { context, homeUi, library, masterUi, reportNewVersion, settings, sheet, staleVersion, twoVersionsUi } from './later';
-import { Navigator } from './navigator';
+import { context, homeUi, library, masterUi, navigator as nav, reportNewVersion, settings, sheet, staleVersion, twoVersionsUi } from './later';
 import { ElementPanel, panelShown } from './panel';
 import { Palette } from './palette';
 import { SelectBox, Stage, Tracker, swallowNext } from './stage';
@@ -65,7 +64,7 @@ export function Screen() {
   const TV = twoOn ? twoVersionsUi.value?.TwoVersions : null;
   const HomeView = home ? homeUi.value?.Home : null;
   return <>
-    {opened.value && <><Stage /><SelectBox />{onSheet.value && sheet.value && <sheet.value.EmptySheet />}<ProjectCorner /><TopDock /><ViewDock /><Panel /><Navigator /><Gear /><Palette /><Tracker />{TV && <TV />}<Menus />{context.value && <context.value.ContextMenu />}</>}
+    {opened.value && <><Stage /><SelectBox />{onSheet.value && sheet.value && <sheet.value.EmptySheet />}<ProjectCorner /><TopDock /><ViewDock /><Panel />{nav.value && <nav.value.Navigator />}<Gear /><Palette /><Tracker />{TV && <TV />}<Menus />{context.value && <context.value.ContextMenu />}</>}
     {HomeView && <HomeView />}
     <Say />
   </>;

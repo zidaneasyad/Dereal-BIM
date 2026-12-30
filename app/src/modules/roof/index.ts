@@ -1,15 +1,15 @@
 /** Roof: an outline above the walls with a slope or a gable on every side. planes.ts finds the faces; this file turns them into drawing, solids and numbers. */
 import '../../abilities/eaves';
 import { heightAt } from '../../abilities/underside';
-import type { AreaShape, CompositeRecord, ElementRecord, Id, Json, LayerRecord, ModuleSpec, PartRef, Piece, Placed, PlanItem, Prism, Pt, ResolvedElement, Ring, SettingDef, Settings, SlopePlane, StoryRecord, ToolInput, ToolSpec, Tx } from '../../contracts';
+import type { AreaShape, CompositeRecord, ElementRecord, Id, Json, LayerRecord, ModuleSpec, Part, PartRef, Piece, Placed, PlanItem, Prism, Pt, ResolvedElement, Ring, SettingDef, Settings, SlopePlane, StoryRecord, ToolInput, ToolSpec, Tx } from '../../contracts';
 import { checkSet, idsOf, model } from '../../core/command/list';
 import { areaSpots } from '../../core/edit/stretch';
 import { elementsOf, gap, nameOf, no, piecesOf, plus, valueOf } from '../../core/edit/transform';
 import { combine } from '../../core/geo/combine';
-import { boxOf, centroid, loopArea, region } from '../../core/geo/region';
+import { boxOf, centroid, inLoop, loopArea, region } from '../../core/geo/region';
 import { cross, dot, left, sub, unit } from '../../core/geo/vec';
 import { ensureDefaults } from '../../library/start';
-import { type Roof, type RoofSide, solve } from './planes';
+import { type Roof, type RoofFace, type RoofSide, solve } from './planes';
 
 const KIND = 'roof', TILES = 'c-atap-genteng';
 type Form = 'hip' | 'gable' | 'shed' | 'flat';
@@ -92,6 +92,26 @@ const withFirst = (sides: Values['sides'], part?: string): Json => ({ ...Object.
 const roofOf = (tx: Tx, id: Id): ElementRecord | null => { const el = tx.element(id)!; return el.k === KIND ? el : null; };
 const notRoof = (tx: Tx, id: Id) => no('not-for-this-element', `${nameOf(tx.element(id)!)} isn't a roof.`);
 
+// ───────────── ridges, hips, valleys and the nodes between them
+
+const INNER = ['ridge', 'hip', 'valley'] as const;
+const middle = (p: Piece): Pt => [(p.a[0] + p.b[0]) / 2, (p.a[1] + p.b[1]) / 2];
+/** Height of the underside over the wall line. */
+const over = (f: RoofFace, p: Pt) => dot(f.rise, sub(p, f.at));
+/** The faces that lie at a point. */
+const facesAt = (roof: Roof, p: Pt) => roof.faces.filter(f => inLoop(f.loop, p[0], p[1]) || f.loop.some(l => { const u = unit(sub(l.b, l.a)), v = sub(p, l.a), s = dot(u, v); return s > -1 && s < gap(l.a, l.b) + 1 && Math.abs(cross(u, v)) < 1; }));
+/** Named lines inside the roof, and the nodes where they end above the walls. */
+function innerOf(roof: Roof): { readonly lines: readonly { readonly name: string; readonly at: Piece }[]; readonly peaks: readonly Pt[] } {
+  const seen = { ridge: 0, hip: 0, valley: 0 }, lines = roof.lines.flatMap(l => INNER.some(k => k === l.kind) ? [{ name: `${l.kind}.${seen[l.kind as 'ridge']++}`, at: l.piece }] : []), peaks: Pt[] = [];
+  for (const { at } of lines) for (const p of [at.a, at.b]) if (!peaks.some(q => gap(p, q) < 1) && facesAt(roof, p).some(f => over(f, p) > 1)) peaks.push(p);
+  return { lines, peaks };
+}
+/** Where a named node or line is in plan. */
+function placeOf(ring: Ring, roof: Roof, part: string): Pt | Piece | null {
+  const [what, n] = part.split('.'), i = Number(n), { lines, peaks } = innerOf(roof);
+  return (what === 'peak' ? peaks[i] : what === 'corner' ? ring.pts[i] : what === 'edge' ? piecesOf(ring, true)[i] : lines.find(l => l.name === part)?.at) ?? null;
+}
+
 const spec: ModuleSpec = {
   kind: KIND, name: 'Roof', version: 1, api: 1, base: 'area', shapeRule: { curved: false }, idPrefix: 'r', labelPrefix: 'R', defaultLayer: 'l-atap',
   typeFrom: { library: 'composite', first: TILES }, offers: ['volume', 'underside', 'eaves'],
@@ -145,10 +165,16 @@ const spec: ModuleSpec = {
       let up = t * k;
       for (const s of skins) { const down = up - s.t * k; volume.push({ solid: 'prism', region: r, z: [lo + down, hi + up], top: plane(up), bottom: plane(down), mat: s.mat }); up = down; }
     }
-    const seen = { ridge: 0, hip: 0, valley: 0 }, lines = roof.lines.flatMap(l => l.kind in seen ? [{ name: `${l.kind}.${seen[l.kind as 'ridge']++}`, at: l.piece }] : []);
+    const { lines, peaks } = innerOf(roof), top = (p: Pt) => { const f = facesAt(roof, p); return low + t * k + (f.length ? Math.min(...f.map(x => over(x, p))) : 0); };
+    const raised = (x: Part): Part => 'turn' in x.at && !x.name.startsWith('hole') ? { ...x, ends: [top(x.at.a), top(x.at.b)] } : x;
     const sum = (kind: string) => roof.lines.reduce((n, l) => n + (l.kind === kind ? gap(l.piece.a, l.piece.b) * Math.hypot(1, dot(roof.faces[l.face]!.rise, unit(sub(l.piece.b, l.piece.a)))) : 0), 0);
     return {
-      offers: { volume }, parts: [...spots.parts, ...lines], handles: spots.handles, issues: [],
+      offers: { volume }, parts: [...spots.parts, ...lines].map(raised), issues: [],
+      handles: [
+        ...spots.handles.map(h => h.name.startsWith('hole') ? h : { ...h, z: top(h.at) }),
+        ...lines.map(l => ({ name: l.name, at: middle(l.at), kind: 'edge' as const, z: top(middle(l.at)) })),
+        ...peaks.map((at, i) => ({ name: `peak.${i}`, at, kind: 'corner' as const, z: top(at) })),
+      ],
       quantities: [
         { key: 'area', unit: 'm2', value: sloped / 1e6 }, { key: 'area.plan', unit: 'm2', value: plan / 1e6 }, { key: 'volume', unit: 'm3', value: plan * t * k / 1e9 },
         ...(['ridge', 'hip', 'valley', 'eaves'] as const).map(key => ({ key, unit: 'mm' as const, value: sum(key) })),
@@ -194,6 +220,32 @@ const spec: ModuleSpec = {
       if (hasFirst(form, runs.length) && !all.some(s => next[s.part]?.first)) next = withFirst(next, all[runs[firstOf(all, runs, next)]!.of[0]!]!.part) as Values['sides'];
       if (JSON.stringify(next) !== JSON.stringify(sides)) tx.patchSettings(id, { sides: next as Json });
     }
+  },
+
+  /** The faces that meet at a place get the pitch that takes them through its new place, so ridge, hips and nodes stay together. */
+  pull(tx, el, part, { at: to, z }, look) {
+    const ring = outlineOf(el), was = look.derive.of(el.id), roof = (was?.placed as Solved | undefined)?.roof;
+    if (part.startsWith('hole') || (to && /^(corner|edge)/.test(part))) return false;
+    const place = roof && placeOf(ring, roof, part);
+    if (!roof || !place) return no('not-found', `${nameOf(el)} has no ${part}. Its nodes are peak.0, corner.0 and so on, its lines ridge.0, hip.0, valley.0 and edge.0.`);
+    const now = 'turn' in place ? middle(place) : place, faces = facesAt(roof, now), h = Math.min(...faces.map(f => over(f, now)));
+    let p = now;
+    // A line moves square to itself.
+    if (to) { if ('turn' in place) { const n = left(unit(sub(place.b, place.a))); p = plus(now, n, dot(sub(to, now), n)); } else p = to; }
+    const far = (s: RoofSide) => dot(sub(p, s.a), left(unit(sub(s.b, s.a))));
+    const v = Object.fromEntries((look.modules.get(KIND)?.settings ?? []).map(d => [d.key, valueOf(tx, el, d)])) as unknown as Values, all = sidesOf(ring, v);
+    const up = z === undefined ? 0 : z - was!.built.handles.find(x => x.name === part)!.z!, meet = faces.filter(f => f.side.slope && f.side.pitch && far(f.side) > 1);
+    // At the wall line, or on a flat roof, only the whole roof can go up and down.
+    if (!meet.length) { if (z === undefined) return no('zero-size', `There is no room to move this node of ${nameOf(el)} so far. Keep it inside the walls.`); tx.patchSettings(el.id, { eaves: v.eaves + up }); return; }
+    if (to && meet.length < faces.length) return no('zero-size', `There is no room to move this part of ${nameOf(el)} so far. Keep it inside the walls.`);
+    const sides: { [part: string]: Own } = { ...v.sides };
+    for (const f of meet) {
+      const pitch = Math.atan((h + up) / far(f.side)) * 180 / Math.PI, u = unit(sub(f.side.b, f.side.a));
+      if (!(pitch >= 1 && pitch <= 80)) return no('out-of-range', `That makes a side of ${nameOf(el)} ${pitch > 80 ? 'steeper than 80 degrees' : 'flatter than 1 degree'}. Move it less.`);
+      for (const s of all) if (s.slope && s.pitch === f.side.pitch && dot(u, unit(sub(s.b, s.a))) > 0.9999 && Math.abs(cross(u, sub(s.a, f.side.a))) < 1) sides[s.part] = { ...sides[s.part], pitch };
+    }
+    if (!solve(sidesOf(ring, { ...v, sides }))) return no('zero-size', `The sides of ${nameOf(el)} don't close to one roof there. Move it less.`);
+    tx.patchSettings(el.id, { sides: sides as Json });
   },
 
   commands: [

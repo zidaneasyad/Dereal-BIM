@@ -86,7 +86,7 @@ const risers = (el: Pick<ElementRecord, 'k'>) => app.host.modules.get(el.k)?.set
 
 // ───────────── nodes, sides and faces
 
-interface Node3 { readonly part: string; readonly at: Pt; readonly z: readonly Mm[] }
+interface Node3 { /** Only for the middle of a side. */ readonly line?: Piece; readonly part: string; readonly at: Pt; readonly z: readonly Mm[] }
 const known = new WeakMap<Derived, readonly Node3[]>();
 /** Every node with the heights it stands at: its own, or the bottom and the top. */
 function nodesOf(id: Id): readonly Node3[] {
@@ -94,7 +94,8 @@ function nodesOf(id: Id): readonly Node3[] {
   if (old) return old;
   if (!el || !d?.built.offers.volume || el.shape.base === 'point' || el.shape.base === 'hole') return [];
   const own = heightsOf(model(), el), path = el.shape.base === 'path' ? el.shape : null, low = d.placed.offers.axis?.z, top = el.edges?.top;
-  const nodes = d.built.handles.filter((h) => h.kind === 'end' || h.kind === 'corner').map((h): Node3 => {
+  const nodes = d.built.handles.filter((h) => h.kind === 'end' || h.kind === 'corner' || (h.kind === 'edge' && h.z !== undefined)).map((h): Node3 => {
+    if (h.z !== undefined) { const line = h.kind === 'edge' && d.built.parts.find((x) => x.name === h.name)?.at; return { part: h.name, at: h.at, z: [h.z], ...(line && 'turn' in line && { line }) }; }
     const spot = spotOf(el, h.name), i = spot?.at === 'end' ? spot.i && path!.pts.length - 1 : spot?.at === 'corner' ? spot.i : 0;
     return { part: h.name, at: h.at, z: own ? [own[i]!] : [path && low?.[i] !== undefined ? low[i]! : d.placed.z[0], path?.pts.length === 2 && top && 'slope' in top ? story() + top.slope[i as 0 | 1] : d.placed.z[1]] };
   });
@@ -139,7 +140,7 @@ export function over(x: number, y: number, shift: boolean): { readonly grip?: Gr
   let best: Grip | null = null, far = NEAR + 1;
   if (!free && now.length <= 50) for (const id of now) for (const n of nodesOf(id)) for (const z of shownAt(n)) {
     const s = toScreen(at3(n.at, z)), d = s ? Math.hypot(s[0] - x, s[1] - y) : Infinity;
-    if (d < far) { far = d; best = { id, what: 'node', part: n.part, at: n.at, by: onPlane(x, y, z) ?? n.at, z }; }
+    if (d < far) { far = d; best = { id, what: n.line ? 'side' : 'node', ...(n.line && { line: n.line }), part: n.part, at: n.at, by: onPlane(x, y, z) ?? n.at, z }; }
   }
   if (best) return { grip: best };
   const h = pickAt(x, y);
@@ -290,6 +291,8 @@ function pullOf(el: ElementRecord, which: 'top' | 'base'): Pull | null {
 /** One node alone: its own height, or the slope of the top or bottom it belongs to. */
 function pullNode(el: ElementRecord, g: Grip): Pull | null {
   const own = heightsOf(model(), el), spot = spotOf(el, g.part);
+  const lift = app.host.modules.get(el.k)?.pull && app.derive.of(el.id)?.built.handles.find((h) => h.name === g.part)?.z;
+  if (lift !== undefined) return { field: 'level', v0: lift - storyLevel(el.story), z0: lift, way: 1, calls: (z) => [call('edit.pointHeight', { part: `${el.id}:${g.part}`, z })] };
   if (spot?.at !== 'end' && spot?.at !== 'corner') return null;
   if (own) return { field: 'level', v0: own[spot.at === 'end' && spot.i ? own.length - 1 : spot.i]!, z0: g.z!, way: 1, calls: (z) => [call('edit.pointHeight', { part: `${el.id}:${g.part}`, z })] };
   if (el.shape.base !== 'path' || el.shape.pts.length > 2 || spot.at !== 'end') return null;
@@ -333,7 +336,7 @@ function raise(g: Grip, which?: 'top' | 'base') {
 /** The palette in 3D: what the plan offers, and heights. */
 extras.of = (g, list) => {
   const up = (name: string, which?: 'top' | 'base'): Action => ({ name, icon: 'updown', tool: HEIGHT, from: (x) => raise(x, which) });
-  if (g.what === 'node') {
+  if (g.what === 'node' || (g.what === 'side' && freeOf(g).pull)) {
     const mapped = list.map((a) => (a.tool === 'edit.stretch' ? { ...a, from: flat } : a));
     const after = mapped[1]?.tool === 'edit.stretch' ? 2 : 1;
     return [...mapped.slice(0, after), ...(freeOf(g).pull ? [up('Up and down')] : []), ...mapped.slice(after)];
@@ -413,6 +416,8 @@ function paintOver() {
   const outline = (id: Id, width: number, edges: readonly (0 | 1)[]) => {
     const el = app.store.element(id), d = el && visible(id);
     if (!d) return;
+    const own = d.built.parts.filter((x) => x.ends);
+    if (own.length) { for (const { at, ends } of own) if ('turn' in at) line(width, p.accent, [], at3(at.a, ends![0]), at3(at.b, ends![1])); return; }
     for (const l of d.built.offers.faces?.map((f) => f.line) ?? d.built.parts.flatMap((x) => ('turn' in x.at ? [x.at] : []))) for (const k of edges) line(width, p.accent, [], ...bent(l, (q) => reach(el, d, q)[k]));
   };
 
@@ -428,11 +433,15 @@ function paintOver() {
       const mates = followersOf(model(), held, attachedFor(app.store, held.id, !groups));
       if (mates.length) { ctx.globalAlpha = 0.38; for (const id of mates) outline(id, 2.5, [0, 1]); ctx.globalAlpha = 1; }
       if (held.what === 'top' || held.what === 'base') outline(held.id, 3, [held.what === 'top' ? 1 : 0]);
-      if (held.what === 'side') { const low = bent(held.line!, (q) => reach(el, d, q)[0]), high = bent(held.line!, (q) => reach(el, d, q)[1]); line(3, p.accent, [], ...low, ...high.reverse(), low[0]!); }
+      const own = held.what === 'side' && d.built.parts.find((x) => x.name === held!.part), ends = own && own.ends;
+      if (own && ends && 'turn' in own.at) line(3, p.accent, [], at3(own.at.a, ends[0]), at3(own.at.b, ends[1]));
+      else if (held.what === 'side') { const low = bent(held.line!, (q) => reach(el, d, q)[0]), high = bent(held.line!, (q) => reach(el, d, q)[1]); line(3, p.accent, [], ...low, ...high.reverse(), low[0]!); }
     }
     const ids = session.selection.value;
+    // What it was drawn by, in the colour it has in plan.
+    if (ids.length <= 50) for (const id of ids) { const at = visible(id)?.placed; if (at?.refZ !== undefined) for (const l of at.drawnBy ?? []) line(1.75, p.refLine, [], ...bent(l, () => at.refZ!)); }
     if (ids.length <= 50) for (const id of ids) for (const n of nodesOf(id)) for (const z of shownAt(n)) {
-      const s = toScreen(at3(n.at, z)), on = held?.what === 'node' && held.id === id && held.part === n.part && held.z === z;
+      const s = toScreen(at3(n.at, z)), on = (held?.what === 'node' || (!!n.line && held?.what === 'side')) && held.id === id && held.part === n.part && held.z === z;
       if (s) node(ctx, p, s[0], s[1], on ? 6.5 : 4.5, on);
     }
     return;

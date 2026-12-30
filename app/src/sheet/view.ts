@@ -21,7 +21,10 @@ export function planOps(entries: readonly Sheet[], style: DrawStyle, scale: numb
   for (const kind of fillOrder)
     for (const e of list) for (const f of e.fills) if (fillPass(f) === kind && !f.over) {
       const cmds = move(f.cmds);
-      ops.push({ t: 'fill', cmds, colour: fillColour(f, 'light') });
+      const colour = fillColour(f, 'light');
+      ops.push({ t: 'fill', cmds, colour });
+      // Two solid layers that touch leave a hair of light between them.
+      if (kind === 'cut' && f.solid) ops.push({ t: 'stroke', cmds, colour, width: 0.05, cap: 1 });
       if (kind === 'cut') for (const c of cmds) core.push(c);
     }
   const hatch = style.pens.hatch;
