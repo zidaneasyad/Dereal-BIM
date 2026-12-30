@@ -8,11 +8,11 @@
 
 | Tool | State | Still open |
 |---|---|---|
-| Wall | Done | |
-| Grid | Done | Curved axes |
+| Wall | Done | Leaning (T45) |
+| Grid | Done | On every storey, in section, elevation and 3D (T46); curved axes |
 | Door, window, opening | Done | Copy to another wall; two openings in one place are only marked red |
-| Column, beam | Done | Beam ends at the face of a column; steel profiles from a library |
-| Slab | Done | Sloped slab; pattern start point; message when its room is open |
+| Column, beam | Done | Leaning, and sizes that keep their ratio (T45); beam ends at the face of a column; steel profiles from a library |
+| Slab | Done | Sloped slab (T45); pattern start point; message when its room is open |
 | Zone (room) | Done | Colour by category |
 | Stair | Done | Spiral; "TURUN" on the storey above |
 | Roof | Done | Curved edges; roof windows; flat roof is black in 3D |

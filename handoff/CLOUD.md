@@ -41,9 +41,9 @@ Done: T8, T33, T34, T34b, T39, T40, and package 1: T35 with T35b, T37, T9.
 | Package | Tasks, in this order | Files |
 |---|---|---|
 | **2. Sections and drawings** | Four small points from `P1-review.md`. **T4** dimensions that follow, four elevations. **T42** rooms label themselves in plan and section. **T38** 3D on a layout as lines and fills, no image at all | `T4.md`, `T42.md`, `T38.md` |
-| **3. Lists and visual properties** | **T7** schedules, mezzanine cut-out. **T10** properties you can see: wall, door, window | `T7.md`, `T10.md` |
+| **3. Lists and visual properties** | **T46** the grid on every storey, in section, elevation and 3D. **T7** schedules, mezzanine cut-out. **T10** properties you can see: wall, door, window | `T46.md`, `T7.md`, `T10.md` |
 | **4. Everything connects** | **T11** missing connections. **T36** stairs on beam, slab and foundation. **T19** ramp. **T13** properties you can see: the rest | `T11.md`, `T36.md`, `T19.md`, `T13.md` |
-| **5. Last of the essentials** | **T12** editing in 3D. **T14** CAD in and out; take the files from `github.com/getcadcraft/bimcraft`, folder `app/`, the release 0.17. **T15** leftovers | `T12.md`, `T14.md`, `T15.md` |
+| **5. Last of the essentials** | **T12** editing in 3D. **T45** slanted column, beam, wall and slab that catch what they reach, sizes that keep their ratio. **T14** CAD in and out; take the files from `github.com/getcadcraft/bimcraft`, folder `app/`, the release 0.17. **T15** leftovers | `T12.md`, `T45.md`, `T14.md`, `T15.md` |
 | **6. Open for everybody** | **T43** AI with full control through MCP, a folder for own tools, a guide with which any AI builds one. **T44** tools as modules: pick them in the dock | `T43.md`, `T44.md` |
 | Afterwards | T16 to T32 and T41, my own tools and the last big ones, in the order of the table there | `LATER.md` |
 

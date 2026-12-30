@@ -805,7 +805,7 @@ View3d needs only `contracts.ts` and is joined last. The plan never waits for it
 6. **Layers** belong to the drawing, so showing or hiding one is an undo step. Hidden walls don't join.
 7. **3D sky and ground** are project settings; everything else in Settings is personal.
 8. **"Wall" may not appear in `core/`, `draw/` or `view3d/`.** Shared commands such as `edit.split` live in the core, `wall.*` in the wall's folder.
-9. **Slanted walls** (`slant`) wait until Step 4, together with roofs. The setting is added then as version 2 of the wall.
+9. **Slanted walls** are built in T45 (`handoff/T45.md`), together with leaning columns and sloped slabs, as version 2 of the wall.
 10. **The tracker** shows the chosen unit, not always mm, as you asked later.
 
 ### 22. Step 1 reference: wall settings and commands

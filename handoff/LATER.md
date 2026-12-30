@@ -24,7 +24,7 @@ Short briefs. **`COMPLEX.md` has the method and the test numbers for the hard on
 | T22 | **Clash audit** (13): list of elements that run through each other, one click goes there, "intended" is remembered | Wall in wall joint isn't reported; a beam through a window is |
 | T23 | **Library of assets** (6): materials, blocks, products with brand, size, price, date, link and picture, in the Drive folder that already works | Works without Drive too. A project opens without the library |
 | T25 | **Rainwater** (4), a visible part of the design with a real 3D body, not plumbing: gutter with its own profiles on the eaves, fall, outlets, downpipe, drain. `abilities/eaves.ts` knows how much roof drains there | Change the roof: gutter and area follow. Size warning only with a source |
-| T26 | **Parametric walls** (7): leaning, stepped, wavy by numbers, with openings and joints at the ends | Straight again with value 0. Plan is the true cut at 1100 |
+| T26 | **Parametric walls** (7): stepped and wavy by numbers (leaning is an essential now, T45), with openings and joints at the ends | Straight again with value 0. Plan is the true cut at 1100 |
 | T27 | **Curtain wall**: grid by spacing or number, mullions, panels glass, solid or door; edit one line or panel. BimCraft's `curtain/layout.js` may be taken | 6 x 3 m at 1500 gives 8 panels. Schedule of glass |
 | T28 | **Spiral and curved stairs**, with winders | Comfortable at the walking line, sentence when the inner end is too narrow |
 | T29 | **Quantities and price estimate** (15): from all elements, own unit prices and AHSP items that the user types or loads from a file | No price invented. Every line says where its amount comes from, click shows the elements |

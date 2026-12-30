@@ -1,6 +1,6 @@
 # How to build the complicated ones
 
-For T4, T7, T11, T12, T14 and T17 to T32. Read this once, then the task. The task file says **what**; this says **how**, where it usually goes wrong, and with which numbers Claude will check.
+For T4, T7, T11, T12, T14, T45 and T17 to T32. Read this once, then the task. The task file says **what**; this says **how**, where it usually goes wrong, and with which numbers Claude will check.
 
 ## The way to work
 1. **Half a page first,** in `handoff/<task>-plan.md`: what is stored, what is calculated, who asks whom through which ability, what follows when a neighbour changes, what the user can grab. Push it with the first step. No need to wait.
@@ -42,7 +42,7 @@ For T4, T7, T11, T12, T14 and T17 to T32. Read this once, then the task. The tas
 
 **T25 Rainwater.** Water goes down the slope: area per eaves edge from `abilities/eaves.ts`, shared between outlets by the high points of the gutter. *Check:* the parts add up to the roof seen from above, never the sloped area. Formula and rain intensity are fields with a source, empty at first.
 
-**T26 Parametric walls.** Add to the wall itself, not a second wall kind, so joints and openings keep working. 26a leaning, 26b stepped, 26c wavy. A cut at any height gives the outline there. An opening is cut upright through it. *Check:* 3000 high, leaning 10 degrees: top 529 aside, cut at 1100 is 194 aside. Volume equals the upright wall. All values 0: the file and the drawing are exactly as before.
+**T26 Parametric walls.** Add to the wall itself, not a second wall kind, so joints and openings keep working. Leaning is in T45 and comes first. 26a stepped, 26b wavy. A cut at any height gives the outline there. An opening is cut upright through it. *Check:* all values 0: the file and the drawing are exactly as before.
 
 **T27 Curtain wall.** Stored: path, height, rules for the lines, and exceptions by column and row. Lines from the rule get stable names, so my change to one panel survives another spacing; an exception that has no place left is listed, not lost. Corners: one post, turned to the middle. Doors are the door element, hosted. *Check:* 6000 x 3000 at 1500 both ways: 8 panels; glass plus visible frame is 18.00 m² in elevation. Bent path: no gap, no overlap at the corner. 40 x 20 panels: edit under 16 ms, in 3D as repeated parts.
 
