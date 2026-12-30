@@ -1,7 +1,7 @@
 /** Text: a note of one or more lines at a point. Its size is a size on paper. */
 import type { ElementRecord, LayerRecord, ModuleSpec, PartRef, PlanItem, Pt, ResolvedElement } from '../../contracts';
 import { checkSet, model } from '../../core/command/list';
-import { no, piecesOf } from '../../core/edit/transform';
+import { autoAnchor, masterPaperOf, no, piecesOf } from '../../core/edit/transform';
 import { ensureDefaults } from '../../library/start';
 
 const KIND = 'text';
@@ -61,8 +61,12 @@ const spec: ModuleSpec = {
       if (layer?.hidden || layer?.locked) return no('locked', `The layer ${layer.name} is hidden or locked.`);
       ensureDefaults(tx, spec);
       const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
-      const finalSet = look.store.get(story)?.k === 'master' ? { ...set, onPaper: true } : set;
-      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'point', at: a.at as Pt, ...(a.angle && { angle: a.angle }) }, set: finalSet });
+      const masterRec = look.store.get(story);
+      const at = a.at as Pt;
+      const finalSet = masterRec?.k === 'master'
+        ? { ...set, onPaper: true, ...(!set.anchor && { anchor: autoAnchor(masterPaperOf(masterRec as any), [at[0], at[1], at[0], at[1]], false) }) }
+        : set;
+      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'point', at, ...(a.angle && { angle: a.angle }) }, set: finalSet });
     }),
   ],
   tools: [{

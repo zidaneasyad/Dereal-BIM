@@ -1,9 +1,9 @@
 import { signal } from '@preact/signals';
-import type { Project, ProjectStore, SaveState, Stamp, Store, StoredFile, SyncApi } from '../contracts';
+import type { AnyRecord, Project, ProjectStore, SaveState, Stamp, Store, StoredFile, SyncApi } from '../contracts';
 import { same } from '../core/store';
 import { emptyProject } from '../library/start';
 import { sha256 } from './browser';
-import { EXT, OLD_EXT, format } from './format';
+import { EXT, OLD_EXT, format, isValidLogoData } from './format';
 
 const DAY = 86_400_000, HOUR = 3_600_000;
 const isNotFound = (e: unknown) => e instanceof Error && e.name === 'NotFoundError';
@@ -536,15 +536,58 @@ export function createThumbScheduler(opts: {
   };
 }
 
+export const STD_MASTER_KEY = 'bim-studio.master-std';
+export const STD_MASTER_ID = 'mr-std';
+
+/** Reads the saved standard master from localStorage and returns it as records ready to merge into an empty project (0 undo steps). */
+export function readStandardMasterRecords(): Map<string, AnyRecord> | null {
+  try {
+    const raw = localStorage.getItem(STD_MASTER_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    const m = p?.master;
+    if (p?.kind !== 'bim-master' || !m?.margins || !Array.isArray(m?.area) || m.area.length !== 4) return null;
+    if (m.logos && (!Array.isArray(m.logos) || m.logos.some((lg: any) => !isValidLogoData(lg?.data)))) return null;
+    const out = new Map<string, AnyRecord>();
+    out.set(STD_MASTER_ID, { ...m, k: 'master', id: STD_MASTER_ID, order: 1 } as AnyRecord);
+    if (Array.isArray(p.elements)) {
+      p.elements.forEach((el: any, i: number) => {
+        if (el && typeof el.k === 'string' && el.shape) {
+          const id = `${el.k[0] ?? 'e'}-std-${i}`;
+          out.set(id, { ...el, id, story: STD_MASTER_ID } as AnyRecord);
+        }
+      });
+    }
+    return out;
+  } catch { return null; }
+}
+
+/** Returns an empty project seeded directly with the user's saved standard master (if any). */
+export function withStandardMaster(project: Project): Project {
+  const std = readStandardMasterRecords();
+  if (!std) return project;
+  const records = new Map(project.records);
+  for (const [id, rec] of std) records.set(id, rec);
+  return { ...project, records };
+}
+
 const BASE_EMPTY_RECORDS = emptyProject('Untitled').records;
 
-/** True only when nothing has changed since the project was made (layouts, views, composites, layers, etc. all count). */
+/** True only when nothing has changed since the project was made (an untouched standard master still counts as empty). */
 export function isProjectEmpty(project: Project): boolean {
   if (project.keptLines.length > 0) return false;
-  if (project.records.size !== BASE_EMPTY_RECORDS.size) return false;
+  const std = readStandardMasterRecords();
+  const expectedSize = BASE_EMPTY_RECORDS.size + (std ? std.size : 0);
+  if (project.records.size !== expectedSize) return false;
   for (const [id, baseRec] of BASE_EMPTY_RECORDS) {
     const rec = project.records.get(id);
     if (!rec || !same(rec, baseRec)) return false;
+  }
+  if (std) {
+    for (const [id, stdRec] of std) {
+      const rec = project.records.get(id);
+      if (!rec || !same(rec, stdRec)) return false;
+    }
   }
   return true;
 }

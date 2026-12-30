@@ -132,6 +132,7 @@ export function SheetPanel() {
   const usedFields = fieldsInMaster(app.store.project, activeMaster);
   const emptyFields = missingFields(app.store.project, activeMaster, sheet, '');
   const customKeys = usedFields.filter((k) => !['project', 'client', 'drawnBy', 'drawing', 'name', 'number', 'scale', 'date', 'sheetOf'].includes(k));
+  const fieldLabel = (k: string) => ({ project: 'Project', client: 'Client', address: 'Address', architect: 'Architect', drawnBy: 'Drawn by', checked: 'Checked', number: 'Sheet number', name: 'Sheet name', drawing: 'Drawing', scale: 'Scale', date: 'Date', revision: 'Revision', sheetOf: 'Sheet x of y' } as Record<string, string>)[k] ?? k;
   const change = (cmd: string, args: { readonly [arg: string]: ArgValue }) => run(call(cmd, { sheet: id, ...args }));
   const switchMaster = (masterId: Id) => {
     const before = new Map(sheet.placed.map((p) => [p.key, p.at.join(',') + '|' + p.size.join(',')]));
@@ -163,12 +164,13 @@ export function SheetPanel() {
     {panning.value && <p class="hint">Click to take hold of the drawing, then click to put it down.</p>}
     {sheet.placed.length > 0 && add}
     <Part title="Master">
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '6px' }}>
+      <div class="master-grid">
         {masters.value.map((m) => {
           const on = (sheet.master ?? BUILTIN_MASTER_ID) === m.id;
-          return <button key={m.id} class="btn g2" style={{ width: '64px', height: '48px', padding: '3px', background: 'var(--field)', border: on ? '1.5px solid var(--accent)' : '1px solid var(--divider)', flexDirection: 'column', gap: '2px' }}
-            aria-label={m.name} aria-pressed={on} data-tip={m.name} onClick={() => switchMaster(m.id)}>
-            {MT ? <MT master={m} sheet={sheet} /> : <span style={{ fontSize: '10px' }}>{m.name}</span>}
+          return <button key={m.id} class={`btn g2 master-card ${on ? 'on' : ''}`}
+            aria-label={m.name} aria-pressed={on} onClick={() => switchMaster(m.id)}>
+            <span class="master-pic">{MT ? <MT master={m} sheet={sheet} /> : null}</span>
+            <span class="nm">{m.name}</span>
           </button>;
         })}
       </div>
@@ -191,9 +193,9 @@ export function SheetPanel() {
         <Words key={key} label={label} value={String(shared[key] ?? (key === 'project' ? app.store.project.header.name : ''))}
           set={(v) => run(call('sheet.project', { values: { [key]: v || null } }))} />)}
       {customKeys.map((key) =>
-        <Words key={key} label={key[0]!.toUpperCase() + key.slice(1)} value={String(shared[key] ?? '')}
+        <Words key={key} label={key} value={String(shared[key] ?? '')}
           set={(v) => run(call('sheet.project', { values: { [key]: v || null } }))} />)}
-      {emptyFields.length > 0 && <p style={{ fontSize: '11px', opacity: 0.7 }}>Empty: {emptyFields.join(', ')}</p>}
+      {emptyFields.length > 0 && <p class="master-note">Empty: {emptyFields.map(fieldLabel).join(', ')}</p>}
     </Part>
     <div class="pdf"><button class="act main g2" disabled={busy.value} onClick={() => publishPdf(sheet)}>{busy.value ? 'Making the PDF' : 'PDF'}</button></div>
   </>;

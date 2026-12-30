@@ -2,6 +2,7 @@
 import type { CommandCall, Id, Json, SheetRecord, StoryRecord, ViewRecord } from '../contracts';
 import { allLooks } from '../core/looks';
 import { autoViewName, findMatchingView, nextSheetNumber, planSheetLayout, type ViewSnapshot } from '../sheet/layout';
+import { isValidLogoData, resolveMaster } from '../sheet/master';
 import { drawingArea, frameRect, PAPER, paperSize } from '../sheet/paper';
 import { lookNow } from './lists';
 import { app, call, combo, layers, menu, openSaved, pendingFrame, rev, run, say, session, sheets, views } from './state';
@@ -36,11 +37,15 @@ const freeName = (base: string, used: readonly string[]) => {
 /** Small crisp SVG thumbnail of one layout paper: frame, title strip and placed views. */
 export function PaperThumb({ sheet }: { sheet: SheetRecord }) {
   const [w, h] = paperSize(sheet), [fx, fy, fw, fh] = frameRect(sheet, app.store.project), [ax, ay, aw, ah] = drawingArea(sheet, app.store.project);
+  const logos = (resolveMaster(app.store.project, sheet).logos ?? []).filter((lg) => isValidLogoData(lg.data));
   const Y = (y: number, bh = 0) => h - y - bh;
   return <svg class="paper-pic" viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
     <rect x={0.5} y={0.5} width={w - 1} height={h - 1} class="pp-bg" />
     <rect x={fx} y={Y(fy, fh)} width={fw} height={fh} class="pp-fr" />
     <rect x={ax} y={Y(ay, ah)} width={aw} height={ah} class="pp-tb" />
+    {logos.map((lg) => (
+      <image key={lg.key} href={lg.data} x={lg.at[0]} y={Y(lg.at[1], lg.size[1])} width={lg.size[0]} height={lg.size[1]} preserveAspectRatio="xMidYMid meet" />
+    ))}
     {sheet.placed.map((p) => (
       <rect key={p.key} x={p.at[0]} y={Y(p.at[1], p.size[1])} width={p.size[0]} height={p.size[1]} class="pp-v" />
     ))}
@@ -116,7 +121,10 @@ export function sendToLayout(items: readonly LayoutItem[], target: SheetRecord |
   const sheetNumber = isNew ? nextSheetNumber(sheets.value) : target.number;
   const sheetName = isNew ? (resolved.length === 1 ? resolved[0]!.sheetTitle : 'Denah') : target.name;
   const virtualSheet: SheetRecord = isNew
-    ? { k: 'sheet', id: '__new__', number: sheetNumber, name: sheetName, order: sheets.value.length, paper: target, placed: [] }
+    ? (() => {
+        const std = app.store.get('mr-std') as import('../contracts').MasterRecord | undefined;
+        return { k: 'sheet', id: '__new__', number: sheetNumber, name: sheetName, order: sheets.value.length, paper: target, ...(std?.k === 'master' && { master: std.id }), placed: [] };
+      })()
     : target;
 
   // Build virtual ViewRecords for smart placement & auto-reflow calculation.

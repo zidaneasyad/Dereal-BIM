@@ -4,7 +4,7 @@ import type { CommandCall, ElementRecord, Id, Json, Kind, ModuleSpec, Pt, Resolv
 import { heldAt } from '../core/edit/holes';
 import { attachedFor } from '../core/edit/stretch';
 import { region } from '../core/geo/region';
-import { CompositeField } from './composite';
+import { compositeUi } from './later';
 import { Field, Num, Option, Pick, Row, Seg, Switch, type Choice } from './fields';
 import { Icon } from './icons';
 import { app, call, fold, group, has, human, labelOf, layers, live, menu, onSheet, palette, parseDeg, rev, run, selected, session, setting, show, showDeg, stories, storyId, toggleMenu, toolId } from './state';
@@ -236,12 +236,24 @@ function Body({ t }: { t: Target }) {
       if (!defs.length && !place && !comp && g !== 'info') return null;
       const short = g === 'info' ? layers.value.find((l) => l.id === t.layer)?.name ?? 'Various' : defs.map((d) => brief(t, d)).filter(Boolean).slice(0, 2).join(', ');
       return <Section key={g} id={`${t.kind}.${g}`} title={title} short={short} open={g !== 'look' && g !== 'info'}>
-        {comp && <CompositeField kind={t.kind} value={types.length === 1 ? types[0]! : null} several={types} set={t.setType} />}
+        {comp && compositeUi.value && <compositeUi.value.CompositeField kind={t.kind} value={types.length === 1 ? types[0]! : null} several={types} set={t.setType} />}
         {place && <Place t={t} />}
         {defs.map((d) => <Setting key={d.key} t={t} def={d} />)}
         {g === 'info' && <Info t={t} />}
       </Section>;
     })}
+  </>;
+}
+
+/** Controls of the running tool or selected element, without header (reused by MasterPanel). */
+export function ElementControls() {
+  const t = target.value, item = itemOf(toolId.value);
+  if (!t) return null;
+  return <>
+    <Methods />
+    {item && !palette.value && KEEPS.includes(item.id) && <div class="methods"><Row label="Keep original">
+      <Switch label="Keep original" on={!!live(session.picked).value?.set.keep} set={(v) => session.setPicked({ set: { keep: v } })} /></Row></div>}
+    <Body key={t.els.length ? t.els.map((e) => e.id).join() : t.kind} t={t} />
   </>;
 }
 
@@ -256,11 +268,7 @@ export function ElementPanel() {
     <header><Icon name={iconOfKind(t.kind)} /><h1>{many > 1 ? title : nameOfKind(t.kind)}</h1>{one && <span class="id">{labelOf(one)}</span>}{foldBtn}</header>
     {kinds.value.length > 1 && !item?.draws && <div class="tabs"><Seg label="Kind" value={t.kind} set={(k) => { kindTab.value = k; }}
       list={kinds.value.map((k) => { const n = selected.value.filter((e) => e.k === k).length; return { v: k, name: `${n} ${nameOfKind(k).toLowerCase()}${n > 1 ? 's' : ''}` }; })} /></div>}
-    <Methods />
-    {item && !palette.value && KEEPS.includes(item.id) && <div class="methods"><Row label="Keep original">
-      <Switch label="Keep original" on={!!live(session.picked).value?.set.keep} set={(v) => session.setPicked({ set: { keep: v } })} /></Row></div>}
-    {/* A new key per element: a half-typed number can never land on the next one. */}
-    <Body key={t.els.length ? t.els.map((e) => e.id).join() : t.kind} t={t} />
+    <ElementControls />
   </>;
 }
 export const panelShown = computed(() => !!onSheet.value || !!itemOf(toolId.value)?.draws || selected.value.length > 0);

@@ -1,9 +1,9 @@
-/** Home page: all projects from browser and Drive as calm cards, newest first. Appears at once without waiting for Drive. */
+/** Lazy Home screen, fetched only when viewing the project list. */
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { StoredFile } from '../contracts';
-import { masterUi } from './later';
 import { app, call, enterDrawing, has, live, run, say } from './state';
+import './home.css';
 
 const items = signal<readonly StoredFile[]>([]);
 const thumbs = signal<ReadonlyMap<string, string>>(new Map());
@@ -22,7 +22,7 @@ export function Home() {
   const drive = live(app.driveName).value;
   useEffect(() => { void refresh(); }, [drive]);
 
-  const onNew = async () => { if (await app.startEmpty()) { enterDrawing(); try { if (localStorage.getItem('bim-studio.master-std')) masterUi.call((mu) => mu.applyStandardMaster()); } catch {} } };
+  const onNew = async () => { if (await app.startEmpty()) enterDrawing(); };
   const onOpen = () => { if (has('file.open')) run(call('file.open')); };
   const openCard = async (f: StoredFile) => {
     if (f.path === app.path) enterDrawing();

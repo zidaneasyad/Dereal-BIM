@@ -59,6 +59,16 @@ export function turnRound(c: EdgeChange, L: Mm): EdgeChange {
   return { steps: c.steps.map((s, i) => ({ s: i + 1 < c.steps.length ? L - c.steps[i + 1]!.s : 0, z: s.z })).reverse() };
 }
 
+/** Auto anchor for an element drawn on a master paper of size [W, H]. */
+export function autoAnchor(p: readonly [number, number], b: readonly [number, number, number, number], span: boolean): readonly ['left' | 'center' | 'right' | 'both', 'bottom' | 'middle' | 'top' | 'both'] {
+  const ax = (lo: number, hi: number, L: number, a: string, c: string, r: string) =>
+    span && lo <= L * 0.25 && hi >= L * 0.75 ? 'both' : (lo + hi) / 2 < L / 3 ? a : (lo + hi) / 2 > L * 2 / 3 ? r : c;
+  return [ax(b[0], b[2], p[0], 'left', 'center', 'right'), ax(b[1], b[3], p[1], 'bottom', 'middle', 'top')] as any;
+}
+const MP: Record<string, readonly [number, number]> = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] };
+export const masterPaperOf = (m: { readonly paper?: string; readonly portrait?: boolean; readonly size?: readonly [number, number] }): readonly [number, number] =>
+  m.paper === 'custom' && m.size ? m.size : (([a, b]) => m.portrait ? [b, a] as const : [a, b] as const)(MP[m.paper ?? 'A3'] ?? [420, 297]);
+
 export const newIdFor = (tx: Tx, el: ElementRecord, modules: ModuleSet): Id => tx.newId(modules.get(el.k)?.idPrefix ?? el.id.replace(/\d+$/, ''));
 
 // ───────────── move, rotate, mirror, multiply

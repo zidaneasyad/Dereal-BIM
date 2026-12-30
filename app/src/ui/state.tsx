@@ -6,6 +6,7 @@ import { outer } from '../core/group';
 import { allLooks } from '../core/looks';
 import { sum } from '../core/num';
 import { units } from '../core/units';
+import { masterHooks } from '../draw/hooks';
 import type { Session } from '../session';
 
 /** Set once by start(), before the first render. */
@@ -112,6 +113,7 @@ export const masters = computed(() => {
 export const openMaster = (id: Id) => {
   leave();
   keepPlan();
+  masterHooks.clear?.();
   for (let i = 0; i < 99 && app.tools.state.value.tool; i++) app.tools.key('Escape');
   batch(() => { menu.value = null; palette.value = null; activePublisher.value = null; openView.value = null; session.select([], 'replace'); session.setStage({ at: 'master', master: id }); });
 };
@@ -243,7 +245,7 @@ export function returnToPlan() {
   for (let i = 0; i < 99 && app.tools.state.value.tool; i++) app.tools.key('Escape');
   batch(() => {
     menu.value = null; palette.value = null; activePublisher.value = null; openView.value = null; nextAct.value = null; say.value = '';
-    if (onSheet.value) session.setStage({ at: 'model' });
+    if (onSheet.value || onMaster.value) session.setStage({ at: 'model' });
     session.setView({ ...(modelView && modelView), name: 'plan', section: undefined });
   });
 }

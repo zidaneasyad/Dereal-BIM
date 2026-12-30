@@ -2,7 +2,7 @@
 import type { AreaShape, ElementRecord, LayerRecord, Loop, ModuleSpec, PlanItem, Pt, Ring, ToolInput } from '../../contracts';
 import { checkSet, model } from '../../core/command/list';
 import { areaSpots } from '../../core/edit/stretch';
-import { gap, no, piecesOf } from '../../core/edit/transform';
+import { autoAnchor, gap, masterPaperOf, no, piecesOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
 import { boxOf, loopArea } from '../../core/geo/region';
 import { ensureDefaults } from '../../library/start';
@@ -68,7 +68,11 @@ const spec: ModuleSpec = {
       if (pts.length < 3 || Math.abs(loopArea(piecesOf({ pts }, true))) < (onMaster ? 1 : 1e4)) return no('zero-size', 'A fill needs three corners that are not in one line.');
       ensureDefaults(tx, spec);
       const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
-      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'area', outline: { pts } }, set });
+      const masterRec = look.store.get(story);
+      const finalSet = masterRec?.k === 'master' && !set.anchor
+        ? { ...set, anchor: autoAnchor(masterPaperOf(masterRec as any), boxOf(piecesOf({ pts }, true)), true) }
+        : set;
+      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'area', outline: { pts } }, set: finalSet });
     }),
   ],
   tools: [

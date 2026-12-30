@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import { say } from './state';
 
-/** A part that is fetched when it is first needed, or soon after the plan has painted. Reading value asks for it; it is null until it is there. */
+/** Lazy Home / Settings / Master / etc. Notice we also load Home right away on initial render if atHome is true. */
 function later<T>(load: () => Promise<T>) {
   const part = signal<T | null>(null);
   let loading: Promise<void> | null = null;
@@ -20,3 +20,7 @@ export const navSettings = later(() => import('./nav-settings'));
 export const toLayout = later(() => import('./to-layout'));
 export const context = later(() => import('./context'));
 export const masterUi = later(() => import('./master'));
+export const compositeUi = later(() => import('./composite'));
+export const twoVersionsUi = later(() => import('./two-versions'));
+export const projectMenuUi = later(() => import('./project-menu'));
+export const homeUi = later(() => import('./home'));

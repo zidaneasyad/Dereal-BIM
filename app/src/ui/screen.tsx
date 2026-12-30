@@ -1,16 +1,15 @@
 import { signal } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { App } from '../app-types';
-import { ProjectCorner, TopDock, TwoVersions, ViewDock, bands } from './docks';
-import { Home } from './home';
+import { ProjectCorner, TopDock, ViewDock, bands } from './docks';
 import { Icon } from './icons';
 import { listen } from './keys';
-import { context, library, masterUi, settings, sheet } from './later';
+import { context, homeUi, library, masterUi, settings, sheet, twoVersionsUi } from './later';
 import { Navigator } from './navigator';
 import { ElementPanel, panelShown } from './panel';
 import { Palette } from './palette';
 import { SelectBox, Stage, Tracker, swallowNext } from './stage';
-import { atHome, closeLibrary, fold, gear, inLibrary, isOpen, menu, nextAct, onMaster, onSheet, say, setting, size, start, type Menu } from './state';
+import { app, atHome, closeLibrary, fold, gear, inLibrary, isOpen, live, menu, nextAct, onMaster, onSheet, say, setting, size, start, type Menu } from './state';
 
 /** The one panel: settings of the app, the library, or of what I draw or selected. */
 function Panel() {
@@ -62,9 +61,12 @@ const opened = signal(false);
 export function Screen() {
   const home = atHome.value;
   if (!home && !opened.peek()) opened.value = true;
+  const twoOn = opened.value && live(app.files.state).value.at === 'two-versions';
+  const TV = twoOn ? twoVersionsUi.value?.TwoVersions : null;
+  const HomeView = home ? homeUi.value?.Home : null;
   return <>
-    {opened.value && <><Stage /><SelectBox />{onSheet.value && sheet.value && <sheet.value.EmptySheet />}<ProjectCorner /><TopDock /><ViewDock /><Panel /><Navigator /><Gear /><Palette /><Tracker /><TwoVersions /><Menus />{context.value && <context.value.ContextMenu />}</>}
-    {home && <Home />}
+    {opened.value && <><Stage /><SelectBox />{onSheet.value && sheet.value && <sheet.value.EmptySheet />}<ProjectCorner /><TopDock /><ViewDock /><Panel /><Navigator /><Gear /><Palette /><Tracker />{TV && <TV />}<Menus />{context.value && <context.value.ContextMenu />}</>}
+    {HomeView && <HomeView />}
     <Say />
   </>;
 }

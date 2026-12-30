@@ -132,13 +132,25 @@ function read(text: string, modules: ModuleSet): OpenResult {
     return (spec.migrations ?? []).filter(m => m.from >= from).sort((a, b) => a.from - b.from).reduce((s, m) => m.run(s), set);
   };
 
+  const validMaster = (m: Obj): boolean => {
+    const mg = m.margins as Obj | undefined;
+    if (!mg || typeof mg.left !== 'number' || typeof mg.right !== 'number' || typeof mg.top !== 'number' || typeof mg.bottom !== 'number') return false;
+    if (!Array.isArray(m.area) || m.area.length !== 4 || m.area.some(n => typeof n !== 'number' || !Number.isFinite(n))) return false;
+    if (m.logos !== undefined && (!Array.isArray(m.logos) || m.logos.some((lg: any) => !lg || !isValidLogoData(lg.data)))) return false;
+    return true;
+  };
+
   const records = new Map<string, AnyRecord>();
   const keptLines: string[] = [];
   for (const text of lines) {
     if (!text.trim()) continue;
     let r: AnyRecord | null = null;
     try {
-      r = record(migrate(JSON.parse(text), header.denah));
+      const parsed = migrate(JSON.parse(text), header.denah);
+      if (parsed?.k === 'master' && !validMaster(parsed)) {
+        return { ok: false, reason: 'A master layout in this file is damaged or contains an unsupported logo. Only JPEG or PNG logos up to 1 MB are allowed.' };
+      }
+      r = record(parsed);
       if (r && 'set' in r && r.set) {
         const kind = 'shape' in r ? r.k : r.k === 'defaults' || r.k === 'favorite' ? r.for : null;
         if (kind) r = { ...r, set: upgrade(kind, r.set) } as AnyRecord;
@@ -163,6 +175,16 @@ function read(text: string, modules: ModuleSet): OpenResult {
 
 const through = (data: BlobPart, s: CompressionStream | DecompressionStream) =>
   new Response(new Blob([data]).stream().pipeThrough(s));
+
+export const MAX_LOGO_BYTES = 1024 * 1024;
+/** Only base64 JPEG/PNG data URLs up to 1 MB. */
+export function isValidLogoData(data: unknown): data is string {
+  if (typeof data !== 'string') return false;
+  const m = /^data:image\/(?:jpeg|png);base64,([A-Za-z0-9+/=\s]+)$/.exec(data);
+  if (!m) return false;
+  const b = m[1]!.replace(/\s+/g, ''), n = Math.floor(b.length * 3 / 4) - (b.endsWith('==') ? 2 : b.endsWith('=') ? 1 : 0);
+  return n > 0 && n <= MAX_LOGO_BYTES;
+}
 
 /** Ending of a project file, and the one used until 29 December 2026. */
 export const EXT = '.dbim', OLD_EXT = '.denah';

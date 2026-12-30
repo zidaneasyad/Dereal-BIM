@@ -2,7 +2,7 @@
 import '../../abilities/divides';
 import type { LayerRecord, ModuleSpec, Pt, ToolInput, ToolStep, CommandCall, ArgValue } from '../../contracts';
 import { checkSet, model } from '../../core/command/list';
-import { gap, no, piecesOf } from '../../core/edit/transform';
+import { autoAnchor, gap, masterPaperOf, no, piecesOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
 import { boxOf } from '../../core/geo/region';
 import { ensureDefaults } from '../../library/start';
@@ -55,7 +55,11 @@ const spec: ModuleSpec = {
       if (!Array.isArray(turns) || turns.some(t => typeof t !== 'number' || !(Math.abs(t) <= 340))) return no('bad-argument', 'turns is one number per piece, from -340 to 340.');
       ensureDefaults(tx, spec);
       const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
-      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'path', pts, ...(turns.some(t => t) && { turns }) }, set });
+      const masterRec = look.store.get(story);
+      const finalSet = masterRec?.k === 'master' && !set.anchor && !set.anchors
+        ? { ...set, anchor: autoAnchor(masterPaperOf(masterRec as any), boxOf(piecesOf({ pts, turns }, false)), true) }
+        : set;
+      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'path', pts, ...(turns.some(t => t) && { turns }) }, set: finalSet });
     }),
   ],
   tools: [

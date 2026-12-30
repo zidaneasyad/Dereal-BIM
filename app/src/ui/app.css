@@ -120,19 +120,6 @@ kbd{font:inherit}
 .flip .i{transform:rotate(180deg)}
 .strip{position:fixed;width:24px;height:44px;display:grid;place-items:center;color:var(--ink-2);padding:0;transition:background var(--t-fast),color var(--t-fast)}
 .strip:hover{background:var(--hover);color:var(--ink)}
-#home{position:fixed;inset:0;z-index:20;overflow:auto;background:var(--canvas);padding:40px 28px 56px}
-.home-in{max-width:1040px;margin:0 auto}
-.home-hd{display:flex;align-items:center;gap:12px;margin-bottom:28px}
-.home-hd h1{font-size:var(--text-l);line-height:var(--line-l);font-weight:var(--weight-strong);margin:0}
-.home-acts{margin-left:auto;display:flex;gap:8px}
-.home-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
-.card{display:flex;flex-direction:column;overflow:hidden;padding:0;transition:box-shadow var(--t-fast),border-color var(--t-fast)}
-.card:hover{border-color:var(--accent)}
-.card-pic{aspect-ratio:16/10;background:var(--field);overflow:hidden;display:grid;place-items:center}
-.card-pic img{width:100%;height:100%;object-fit:cover;display:block}
-.card-meta{display:flex;align-items:baseline;gap:8px;padding:10px 12px;border-top:1px solid var(--divider)}
-.card-meta .nm{flex:1;font-weight:600}
-.card-meta time{flex:none;color:var(--ink-2);font-size:var(--text-s)}
 #nav .nav-g{padding:0 8px}
 #nav .nav-hd{display:flex;align-items:center;gap:2px}
 #nav .nav-tog{flex:1;min-width:0;display:flex;align-items:center;gap:6px;height:34px;padding:0 6px;font-weight:600;border-radius:var(--r-field)}

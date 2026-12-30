@@ -6,11 +6,12 @@ import { findModules } from '../core/module/find';
 import { initial } from '../core/resolve';
 import { prepare, type Cmd, type Look } from '../draw/paths';
 import { styles } from '../library/start';
+import { isValidLogoData, MAX_LOGO_BYTES } from '../file/format';
 import { PAPER, projectFields, rectCmds, textWidth, titleFields, type Op, type Rect } from './paper';
 import { planOps } from './view';
 
+export { MAX_LOGO_BYTES, isValidLogoData };
 export const BUILTIN_MASTER_ID: Id = 'm-default';
-export const MAX_LOGO_BYTES = 1024 * 1024;
 const INK = '#161617', GREY = '#77777d', FIELD_INK = '#6e6e73';
 const LEFT = 20, EDGE = 10, STRIP = 20, LOGO = 18, LAST = 34;
 const W0 = 420, H0 = 297, REST0 = W0 - LEFT - EDGE - LOGO - LAST; // 338 mm on A3 landscape
@@ -128,16 +129,6 @@ export function masterElements(project: Project | undefined, m: MasterRecord): r
   const stored = [...project.records.values()].filter((r): r is ElementRecord => 'shape' in r && r.story === m.id);
   if (stored.length || m.id !== BUILTIN_MASTER_ID) return stored;
   return BUILTIN_ELEMENTS;
-}
-
-/** Validates logo data URLs: only base64 JPEG or PNG, decoded size <= 1 MB. */
-export function isValidLogoData(data: unknown): data is string {
-  if (typeof data !== 'string') return false;
-  const m = /^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=\s]+)$/.exec(data);
-  if (!m) return false;
-  const b64 = m[2]!.replace(/\s+/g, '');
-  const bytes = Math.floor(b64.length * 3 / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0);
-  return bytes > 0 && bytes <= MAX_LOGO_BYTES;
 }
 
 const logoCache = new Map<string, HTMLImageElement>();
@@ -483,7 +474,8 @@ export function masterCommands(): CommandSpec[] {
       const margins = a.margins ?? from?.margins ?? { left: 20, right: 10, top: 10, bottom: 10 }, size = a.size ?? from?.size;
       const [bw, bh] = masterBaseSize({ paper, portrait, size } as MasterRecord), id = tx.newId('mr');
       const numbering = a.numbering ?? from?.numbering;
-      put(tx, { k: 'master', id, name: a.name || freeName(from?.name ?? 'Master', list.map(m => m.name)), order: nextOrder(list), paper, ...(portrait && { portrait: true }), ...(size && { size }), margins, area: a.area ?? from?.area ?? [margins.left + 5, margins.bottom + 5, Math.max(20, bw - margins.left - margins.right - 10), Math.max(20, bh - margins.top - margins.bottom - 10)], ...(from?.logos && { logos: from.logos }), ...(numbering && { numbering }) });
+      const usedNames = [BUILTIN_MASTER.name, ...list.map(m => m.name)];
+      put(tx, { k: 'master', id, name: a.name || freeName(from?.name ?? 'Master', usedNames), order: nextOrder(list), paper, ...(portrait && { portrait: true }), ...(size && { size }), margins, area: a.area ?? from?.area ?? [margins.left + 5, margins.bottom + 5, Math.max(20, bw - margins.left - margins.right - 10), Math.max(20, bh - margins.top - margins.bottom - 10)], ...(from?.logos && { logos: from.logos }), ...(numbering && { numbering }) });
       copyEls(tx, Array.isArray(a.elements) ? a.elements : from ? elementsOf(look.store).filter(e => e.story === from.id) : [], id);
     }),
     model('master.update', 'master:text name?:text paper?:choice=A4|A3|A2|A1|A0|custom portrait?:yes-no size?:object margins?:object area?:object logos?:object numbering?:object elements?:object', (tx, a, look) => {

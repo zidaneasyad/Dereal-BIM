@@ -527,7 +527,8 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
     model('sheet.new', 'name?:text number?:text paper?:choice=A4|A3|A2|A1|A0 portrait?:yes-no master?:text', (tx, a, look) => {
       const list = all<SheetRecord>(look, 'sheet').sort(byOrder), last = list.at(-1);
       if (a.number && list.some(s => s.number === a.number)) return no('bad-argument', `There already is a sheet ${a.number}. Choose another number.`);
-      const mId: Id | undefined = a.master ?? last?.master;
+      const std = !a.master && !last ? look.store.get('mr-std') as MasterRecord | undefined : undefined;
+      const mId: Id | undefined = a.master ?? last?.master ?? (std?.k === 'master' ? std.id : undefined);
       const m = mId && mId !== BUILTIN_ID ? look.store.get(mId) as MasterRecord | undefined : undefined;
       const paper = a.paper ?? (m?.paper && m.paper !== 'custom' ? m.paper : last?.paper ?? 'A3');
       const portrait = a.portrait ?? (m ? m.portrait : last?.portrait);

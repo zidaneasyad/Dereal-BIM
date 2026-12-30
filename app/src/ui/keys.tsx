@@ -1,5 +1,6 @@
 import { look, lookBelow, newProject, openFile, openLayers, saveFile } from './docks';
 import { context } from './later';
+import { masterHooks } from '../draw/hooks';
 import { app, atHome, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId } from './state';
 import { stepStory, toggleTrace, walkNav } from './navigator';
 import { nextAction } from './palette';
@@ -103,6 +104,13 @@ export function listen() {
     const no = () => e.preventDefault();
     if ((e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) && (TYPING.test(name) || !/^(Ctrl|F\d|Page)/.test(name))) return;
     if (context.value?.isOpenContext() && context.value.handleContextKey(e)) return no();
+    if (masterHooks.key) {
+      const st = session.stage.value;
+      if (st.at === 'master') {
+        const m = app.store.get(st.master) as import('../contracts').MasterRecord | undefined;
+        if (m && masterHooks.key(m, e)) { no(); return; }
+      }
+    }
     if (k === 'Escape') { no(); return back(); }
     const open = menu.value;
     if (open?.keys && listKeys(e, k)) return no();

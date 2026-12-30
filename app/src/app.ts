@@ -15,7 +15,7 @@ import { createBackdrop } from './draw/backdrop';
 import { browserStore } from './file/browser';
 import type { FolderStore } from './file/folder';
 import { EXT, OLD_EXT, format } from './file/format';
-import { baseKey, createSync, createThumbScheduler, isProjectEmpty, localBaseStore, prepareOpenProject, renameOldFiles, renameProject } from './file/sync';
+import { baseKey, createSync, createThumbScheduler, isProjectEmpty, localBaseStore, prepareOpenProject, renameOldFiles, renameProject, withStandardMaster } from './file/sync';
 import { emptyProject, styles } from './library/start';
 import { createSections } from './sections';
 import { createSession } from './session';
@@ -50,7 +50,7 @@ export async function createApp(): Promise<App> {
   // Open immediately from browser storage; Drive connects in the background after first paint.
   await renameOldFiles(browser, (from, to) => { if (localStorage.getItem(LAST) === from) localStorage.setItem(LAST, to); }).catch(() => {});
   let path = localStorage.getItem(LAST) ?? `Untitled${END}`;
-  let project: Project = emptyProject(path.slice(0, -END.length)), notice = '';
+  let project: Project = withStandardMaster(emptyProject(path.slice(0, -END.length))), notice = '';
   const localFile = await browser.read(path).catch(() => null);
   if (localFile) {
     const r = await format.unzip(localFile.bytes).then((t) => format.read(t, host.modules), () => ({ ok: false as const, reason: 'damaged' }));
@@ -61,7 +61,7 @@ export async function createApp(): Promise<App> {
       path = await freePath([browser], old);
       notice = r.ok ? `"${old}" was made with a newer version of this app. It stays untouched; this is a copy named "${path.slice(0, -END.length)}".`
         : `"${old}" couldn't be read just now. It is safe and untouched. Reload to try again, or open an earlier version from the project menu.`;
-      if (!r.ok) project = emptyProject(path.slice(0, -END.length));
+      if (!r.ok) project = withStandardMaster(emptyProject(path.slice(0, -END.length)));
     }
   }
 
@@ -139,7 +139,7 @@ export async function createApp(): Promise<App> {
 
   const say = (text: string) => ({ refused: 'failed' as const, say: text });
   const fileCommands: readonly CommandSpec[] = [
-    { name: 'file.new', scope: 'file', ai: 'no', args: [{ name: 'name', type: 'text', optional: true }], runSession: async (a) => { if (!isEmpty()) await start(emptyProject(String(a['name'] ?? 'Untitled'))); else return say('This project is still empty, so it already is a new one.'); } },
+    { name: 'file.new', scope: 'file', ai: 'no', args: [{ name: 'name', type: 'text', optional: true }], runSession: async (a) => { if (!isEmpty()) await start(withStandardMaster(emptyProject(String(a['name'] ?? 'Untitled')))); else return say('This project is still empty, so it already is a new one.'); } },
     { name: 'file.rename', scope: 'file', ai: 'no', args: [{ name: 'name', type: 'text' }],
       async runSession(a) {
         const name = clean(String(a['name'])), old = path.slice(0, -END.length);
@@ -205,7 +205,12 @@ export async function createApp(): Promise<App> {
 
   async function startEmpty(): Promise<boolean> {
     if (!isEmpty()) {
-      await start(emptyProject('Untitled'));
+      await start(withStandardMaster(emptyProject('Untitled')));
+      return false;
+    }
+    const fresh = withStandardMaster(emptyProject(store.project.header.name));
+    if (fresh.records.size !== store.project.records.size || [...fresh.records.keys()].some((id) => !store.project.records.has(id))) {
+      await start(fresh);
       return false;
     }
     try { sessionStorage.setItem(OPEN, '1'); } catch {}

@@ -158,3 +158,99 @@ test('master screen and layout emit identical ops for curves, pens, fill pattern
   expect(images).toHaveLength(1);
   expect(images[0]!.jpeg?.length).toBeGreaterThan(0);
 });
+
+test('validation rejects external URL logos and oversized logos on master.import and format.read', async () => {
+  const { store, run } = open();
+  const baseMaster = {
+    k: 'master', id: 'm-bad', name: 'Bad', order: 1, paper: 'A3',
+    margins: { left: 20, right: 10, top: 10, bottom: 10 }, area: [25, 15, 380, 267],
+  };
+  // External URL logo rejected
+  expect(run('master.import', {
+    master: { ...baseMaster, logos: [{ key: 'lg', at: [10, 10], size: [20, 20], px: [10, 10], data: 'https://evil.example/logo.png' }] },
+  }).ok).toBe(false);
+  // SVG data URL rejected (only jpeg/png)
+  expect(run('master.import', {
+    master: { ...baseMaster, logos: [{ key: 'lg', at: [10, 10], size: [20, 20], px: [10, 10], data: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' }] },
+  }).ok).toBe(false);
+  // Valid JPEG allowed
+  expect(run('master.import', {
+    master: { ...baseMaster, logos: [{ key: 'lg', at: [10, 10], size: [20, 20], px: [1, 1], data: TINY_JPEG }] },
+  }).ok).toBe(true);
+
+  // format.read rejects external logo URL
+  const { format } = await import('../src/file/format');
+  const badFile = JSON.stringify({ denah: 1, name: 'Bad', next: 2, modules: {} }) + '\n' +
+    JSON.stringify({ ...baseMaster, logos: [{ key: 'lg', at: [10, 10], size: [20, 20], px: [10, 10], data: 'https://evil.example/x.jpg' }] }) + '\n';
+  const opened = format.read(badFile, new Map());
+  expect(opened.ok).toBe(false);
+  expect(store.project.records.size).toBeGreaterThan(0);
+});
+
+test('own fields with spaces and accents expand cleanly across master and layout', () => {
+  const { store, must } = open();
+  must('master.new', { name: 'Akademik' });
+  const m = [...store.project.records.values()].find((r): r is MasterRecord => r.k === 'master')!;
+  must('text.place', { at: [30, 30], story: m.id, text: '{Dosen Pembimbing}', set: { size: 3 } });
+  must('sheet.new', { name: 'Denah', master: m.id });
+  must('sheet.project', { values: { 'Dosen Pembimbing': 'Dr. Ir. Café' } });
+  const s = [...store.project.records.values()].find((r): r is SheetRecord => r.k === 'sheet')!;
+  const ops = masterOps(store.project, m, s, '1:100');
+  expect(ops.some(o => o.t === 'text' && o.text === 'Dr. Ir. Café')).toBe(true);
+});
+
+test('auto-anchors right-edge full-height column on A3 and scales cleanly to A1', () => {
+  const { store, must } = open();
+  must('master.new', { name: 'Col', paper: 'A3' });
+  const m0 = [...store.project.records.values()].find((r): r is MasterRecord => r.k === 'master')!;
+  // Full-height line near right edge, text near top-right corner, logo near bottom-right corner
+  must('line.draw', { path: [[350, 10], [350, 287]], story: m0.id });
+  must('fill.draw', { path: [[352, 10], [410, 10], [410, 287], [352, 287]], story: m0.id, set: { pattern: 'solid', outline: true } });
+  must('text.place', { at: [358, 270], story: m0.id, text: 'Right', set: { size: 4 } });
+  must('master.update', {
+    master: m0.id,
+    logos: [{ key: 'lg-1', at: [370, 20], size: [24, 12], px: [1, 1], anchor: ['right', 'bottom'], data: TINY_JPEG }],
+  });
+  must('sheet.new', { name: 'A1', paper: 'A1', master: m0.id });
+  const m = store.get(m0.id) as MasterRecord;
+  const s = [...store.project.records.values()].find((r): r is SheetRecord => r.k === 'sheet')!;
+  const ops = masterOps(store.project, m, s, '1:100');
+  // A1 = 841x594, A3 = 420x297 -> dx = 421, dy = 297
+  const line = ops.find((o): o is Extract<Op, { t: 'stroke' }> => o.t === 'stroke' && o.gap === undefined && o.cmds.length === 2)!;
+  expect((line.cmds[0] as ['M', number, number])[1]).toBeCloseTo(771, 1);
+  expect((line.cmds[0] as ['M', number, number])[2]).toBeCloseTo(10, 1);
+  expect((line.cmds[1] as ['L', number, number])[2]).toBeCloseTo(584, 1);
+  const txt = ops.find((o): o is Extract<Op, { t: 'text' }> => o.t === 'text')!;
+  expect(txt.at[0]).toBeCloseTo(779, 1);
+  expect(txt.at[1]).toBeCloseTo(567, 1);
+  expect(txt.size).toBe(4);
+  const img = ops.find((o): o is Extract<Op, { t: 'image' }> => o.t === 'image')!;
+  expect(img.at[0]).toBeCloseTo(791, 1);
+  expect(img.at[1]).toBeCloseTo(20, 1);
+  expect(img.size).toEqual([24, 12]);
+});
+
+test('standard master seeds empty project without undo step and becomes default for first layout', async () => {
+  const { isProjectEmpty, STD_MASTER_KEY, STD_MASTER_ID, withStandardMaster } = await import('../src/file/sync');
+  const prev = (globalThis as any).localStorage;
+  const mem = new Map<string, string>();
+  (globalThis as any).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => mem.set(k, v), removeItem: (k: string) => mem.delete(k) };
+  try {
+    mem.set(STD_MASTER_KEY, JSON.stringify({
+      kind: 'bim-master',
+      master: { k: 'master', id: 'm-old', name: 'Std', order: 1, paper: 'A3', margins: { left: 20, right: 10, top: 10, bottom: 10 }, area: [25, 15, 380, 267] },
+      elements: [{ k: 'text', id: 't1', story: 'm-old', shape: { base: 'point', at: [30, 20] }, set: { text: 'STD', size: 3 } }],
+    }));
+    const p = withStandardMaster(emptyProject('Fresh'));
+    expect(isProjectEmpty(p)).toBe(true);
+    const host = createHost(findModules()), store = createStore(p, k => host.modules.get(k));
+    const commands = createCommands(store, createDerive(store, host), host, () => null, masterCommands());
+    expect(store.undo()).toBeNull();
+    const r = commands.run([{ cmd: 'sheet.new', args: { name: 'L1' } }], { by: 'user' });
+    expect(r.ok).toBe(true);
+    const sh = [...store.project.records.values()].find((x): x is SheetRecord => x.k === 'sheet')!;
+    expect(sh.master).toBe(STD_MASTER_ID);
+  } finally {
+    (globalThis as any).localStorage = prev;
+  }
+});

@@ -11,7 +11,7 @@ import { gripAt } from '../core/tool/grip';
 import { createCanvas, type Canvas } from '../draw/canvas';
 import { masterHooks } from '../draw/hooks';
 import { bands, sizes } from './docks';
-import { context, library, settings, sheet, toLayout } from './later';
+import { compositeUi, context, library, settings, sheet, toLayout } from './later';
 import { begin, clearWay, extras } from './palette';
 import { panelShown } from './panel';
 import { app, boxFrom, gear, human, inPlan, inSection, isOpen, layers, leave, live, masters, onMaster, onSheet, openSection, palette, registerFit, rev, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
@@ -205,6 +205,7 @@ function press(e: PointerEvent) {
   if (onMaster.value && !toolId.value && p) {
     const m = masters.value.find((x) => x.id === onMaster.value);
     if (m && masterHooks.press?.(m, p, 7 * session.view.value.mmPerPixel)) return;
+    if (m && m.id === 'm-default' && !app.store.get('m-default')) return;
   }
   if (twice && viewName.value === 'plan' && openLine()) return;
   if (toolId.value) { if (follow(e.shiftKey)) { app.tools.click({ ctrl: e.ctrlKey }); space?.settle(); focusWords(); } return; }
@@ -255,6 +256,11 @@ function move(e: PointerEvent) {
     const p = ground(e.clientX, e.clientY);
     if (p) sheetCanvas?.move(p);
     return;
+  }
+  if (onMaster.value && !toolId.value) {
+    const p = ground(e.clientX, e.clientY);
+    const m = masters.value.find((x) => x.id === onMaster.value);
+    if (m && p) masterHooks.move?.(m, p, () => canvas?.repaintLive());
   }
   if (toolId.value) {
     follow(e.shiftKey);
@@ -308,7 +314,7 @@ export function Stage() {
     fit();
     box.current!.addEventListener('wheel', wheel, { passive: false });
     // 3D, the settings, layouts, menus and the library are fetched after the plan has painted, so the first switch is quick.
-    const soon = () => { load3d(solid.current!, top.current!).then(settings.fetch).then(sheet.fetch).then(toLayout.fetch).then(context.fetch).then(library.fetch); };
+    const soon = () => { load3d(solid.current!, top.current!).then(compositeUi.fetch).then(settings.fetch).then(sheet.fetch).then(toLayout.fetch).then(context.fetch).then(library.fetch); };
     requestAnimationFrame(() => setTimeout(() => ('requestIdleCallback' in window ? requestIdleCallback(soon, { timeout: 4000 }) : soon()), 200));
     effect(() => { if (viewName.value === '3d' || viewName.value === 'iso') load3d(solid.current!, top.current!); });
     // Shift alone, with the mouse at rest, already shows what the next movement does.
