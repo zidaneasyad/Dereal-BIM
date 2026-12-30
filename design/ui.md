@@ -576,7 +576,7 @@ Sheets is `F6`. It was `F4`, which now belongs to Isometric. `F5` stays free bec
 | Stair | by hand, `stair` | Plan flight with treads and arrow |
 | Railing | by hand, `railing` | Elevation: heavy rail and posts, light balusters |
 | Gate | by hand, `gate` | Plan: thin fence lines, two solid posts, open leaf, light swing arc |
-| Zone | by hand, `zone` | Room outline with a gap, two lines of text inside |
+| Zone | by hand, `zone` | Room outline with a gap, two lines of text inside (toggleable plan & section labels) |
 | Object | Tabler `armchair` | |
 | Dimension | by hand, `dim` | Dimension line with two slashes |
 | Level mark | by hand, `level` | Half-solid triangle on a level line |

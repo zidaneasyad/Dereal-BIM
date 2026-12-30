@@ -14,7 +14,7 @@ import { bands, sizes } from './docks';
 import { compositeUi, context, isVersionError, library, measureUi, reportNewVersion, settings, sheet, toLayout } from './later';
 import { begin, clearWay, extras } from './palette';
 import { panelShown } from './panel';
-import { app, boxFrom, gear, human, inPlan, inSection, isOpen, layers, leave, live, masters, onMaster, onSheet, openSection, palette, registerFit, rev, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
+import { app, boxFrom, call, gear, human, inPlan, inSection, isOpen, layers, leave, live, masters, onMaster, onSheet, openSection, palette, registerFit, rev, run, say, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
 import { applyTo, itemOf, pickUp, focusWords, stop } from './tools';
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -102,7 +102,7 @@ export function fit() {
 
 // ───────────── the drawing and 3D
 
-let canvas: Canvas | null = null, sheetCanvas: ReturnType<typeof import('./sheet').createSheetCanvas> | null = null;
+let canvas: Canvas | null = null, sheetCanvas: ReturnType<typeof import('./sheet').createSheetCanvas> | null = null, movingRoomLabel: { sec: Id; room: Id } | null = null;
 
 /** The 3D part, once it is there. */
 let space: typeof import('./space') | null = null, loading: Promise<void> | null = null;
@@ -209,6 +209,19 @@ function press(e: PointerEvent) {
   }
   if (twice && viewName.value === 'plan' && openLine()) return;
   if (toolId.value) { if (follow(e.shiftKey)) { app.tools.click({ ctrl: e.ctrlKey }); space?.settle(); focusWords(); } return; }
+  if (inSection.value && p) {
+    if (movingRoomLabel) {
+      run(call('section.roomLabel', { section: movingRoomLabel.sec, room: movingRoomLabel.room, at: p }));
+      movingRoomLabel = null;
+      return;
+    }
+    const rl = !hits(p).length && app.sections.now()?.roomLabels?.find((h) => p[0] >= h.box[0] && p[0] <= h.box[2] && p[1] >= h.box[1] && p[1] <= h.box[3]);
+    if (rl) {
+      movingRoomLabel = { sec: inSection.value, room: rl.id };
+      say.value = 'Click where the room label goes. Esc cancels.';
+      return;
+    }
+  }
   if (!inPlan.value) {
     const at = space?.over(e.clientX, e.clientY, e.shiftKey || e.altKey);
     if (e.altKey) { if (at?.other) (e.ctrlKey ? applyTo : pickUp)(at.other); }
@@ -319,6 +332,7 @@ export function Stage() {
     effect(() => { if (viewName.value === '3d' || viewName.value === 'iso') load3d(solid.current!, top.current!); });
     // Shift alone, with the mouse at rest, already shows what the next movement does.
     for (const k of ['keydown', 'keyup'] as const) addEventListener(k, (e) => {
+      if (k === 'keydown' && e.key === 'Escape' && movingRoomLabel) movingRoomLabel = null;
       if (held && e.key === 'Shift') box.current!.classList.toggle('turn', turns(e));
       else if (toolId.value && !onSheet.value && mouse.over && e.key === 'Shift') follow(e.shiftKey);
     });

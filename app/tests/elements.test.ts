@@ -82,7 +82,7 @@ describe('elements', () => {
   it('zone: finds the room of four walls and follows a moved wall', () => {
     const m = open(), walls = m.room(), z = m.made('zone.place', { at: [2000, 1500], name: 'Kamar' });
     expect(m.value(z, 'area')).toBeCloseTo(3.9 * 2.9);
-    expect(m.words(z)).toEqual(['Kamar', '1', '11.31 m²']);
+    expect(m.words(z)).toEqual(['Kamar', '±0.00', '11.31 m²']);
     m.run('edit.stretch', { part: `${walls[1]}:middle`, to: [4500, 1500] });
     expect(m.value(z, 'area')).toBeGreaterThan(3.9 * 2.9);
     m.run('edit.delete', { els: [walls[0]] });

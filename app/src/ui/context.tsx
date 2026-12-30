@@ -632,6 +632,12 @@ export function openStageContext(x: number, y: number) {
     const underIds = [...new Set(list.map((h) => h.id))];
     const topId = underIds[0];
     if (!topId) {
+      const rl = inSection.value && p ? app.sections.now()?.roomLabels?.find((h) => h.moved && p[0] >= h.box[0] && p[0] <= h.box[2] && p[1] >= h.box[1] && p[1] <= h.box[3]) : null;
+      if (rl && inSection.value) {
+        const items: CtxItem[] = [{ label: 'Back to its place', run: () => { run(call('section.roomLabel', { section: inSection.value!, room: rl.id, reset: true })); } }];
+        batch(() => { ctx.value = { x, y, items }; subPath.value = []; });
+        return;
+      }
       const items = emptyDrawingMenu(p);
       if (items.length) batch(() => { ctx.value = { x, y, items }; subPath.value = []; });
       return;

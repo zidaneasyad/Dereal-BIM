@@ -45,7 +45,7 @@ const neutral = (id: Id): MaterialRecord => ({ k: 'material', id, name: id, prio
 const noStory = (id: Id): StoryRecord => ({ k: 'story', id, name: id, level: 0, height: 3500 });
 const number = (id: Id) => Number(/\d+$/.exec(id)?.[0] ?? 0);
 const byId = (a: Id, b: Id) => number(a) - number(b) || (a < b ? -1 : a > b ? 1 : 0);
-const CROSS = new Set<AbilityName>(['pierces', 'underside', 'section']);
+const CROSS = new Set<AbilityName>(['pierces', 'underside', 'section', 'floorTop']);
 
 export const createDerive = (store: Store, host: ModuleHost): DeriveApi => make(store, host, { entries: new Map(), joints: new Map(), library: new Map(), extraPlans: new Map() });
 
@@ -54,7 +54,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
   let rev = -1, found: readonly Issue[] | null = null;
   const touched = new Map<Id, Box | null>();
   // Valid during one update.
-  let hosted = new Map<Id, Id[]>(), named = new Map<Id, { readonly id: Id; readonly link: string }[]>(), settled = new Map<Id, readonly HoleCut[]>();
+  let hosted = new Map<Id, Id[]>(), named = new Map<Id, { readonly id: Id; readonly link: string }[]>(), settled = new Map<Id, readonly HoleCut[]>(), byOffer = new Map<AbilityName, Id[]>();
   let joined = false, sameLibrary = false;
   const ready = { place: new Set<Id>(), build: new Set<Id>(), plan: new Set<Id>() }, busy = { place: new Set<Id>(), build: new Set<Id>(), plan: new Set<Id>() };
   const empty = Object.freeze([]) as readonly [];
@@ -72,8 +72,9 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       case 'of': return offer(q[1], q[2], me, issues);
       case 'around': {
         const story = entries.get(me)!.rec.story, cross = CROSS.has(q[2]), out: unknown[] = [];
-        for (const [id, e] of entries) {
-          if (id === me || e.hidden || (!cross && e.rec.story !== story) || !host.modules.get(e.rec.k)?.offers.includes(q[2])) continue;
+        for (const id of byOffer.get(q[2]) ?? empty) {
+          const e = entries.get(id);
+          if (id === me || !e || e.hidden || (!cross && e.rec.story !== story)) continue;
           const p = placed(id);
           if (!p || !boxesTouch(p.box, q[1])) continue;
           const value = offer(id, q[2], me, issues);
@@ -271,6 +272,14 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     for (const l of hosted.values()) l.sort(byId);
     // A hole goes out of sight together with its host.
     for (const [host, holes] of hosted) if (entries.get(host)?.hidden) for (const h of holes) { const e = entries.get(h)!; if (!e.hidden) { dirtyStories.add(e.rec.story); entries.set(h, { ...e, hidden: true }); } }
+    byOffer = new Map();
+    for (const [id, e] of entries) {
+      if (e.hidden) continue;
+      for (const ab of host.modules.get(e.rec.k)?.offers ?? empty) {
+        const list = byOffer.get(ab);
+        if (list) list.push(id); else byOffer.set(ab, [id]);
+      }
+    }
 
     const calmOnOther = (id: Id, e: Entry) => sameLibrary && !dirtyStories.has(e.rec.story) && !!e.out && !!e.place?.calm && !!e.build?.calm && !!e.plan?.calm && !hosted.has(id);
 

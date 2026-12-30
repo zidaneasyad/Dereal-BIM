@@ -1495,6 +1495,8 @@ The toolbar, shortcuts and AI all use these names. Modify commands are shared: `
 | `slab.attachEdge` | Attach or release an edge to a wall | 2 |
 | `slab.patternOrigin` | Move the floor pattern start | 3 |
 | `zone.place` | Place a zone | 2 |
+| `zone.resetLabel` | Move a room label back to the middle of its room | 4 |
+| `section.roomLabel` | Move or reset a room label inside a section or elevation | 4 |
 | `zone.update` | Recalculate the boundary | 2 |
 | `zone.boundaryMode` | Automatic or manual boundary | 2 |
 | `zone.separator` | Draw a room separator line | 2 |

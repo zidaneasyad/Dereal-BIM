@@ -234,6 +234,10 @@ export interface ViewRecord {
   readonly section?: Id;
   readonly stories3d?: 'all' | 'up-to';
   readonly showAbove?: boolean;
+  /** Room labels visible in this view. Left out = true. */
+  readonly roomLabels?: boolean;
+  /** Moved section/view room label positions by element id. */
+  readonly labelAt?: { readonly [id: Id]: Pt };
 }
 export interface SheetRecord {
   readonly k: 'sheet';
@@ -767,7 +771,7 @@ export interface SettingDef {
   readonly per?: 'end' | 'side';
   /** The value is an object by part name, such as { "edge.2": ... }. Mirror and plus and minus area then keep it at the right part, and it isn't copied to other elements. */
   readonly byPart?: true;
-  readonly group: 'position' | 'shape' | 'build-up' | 'look' | 'info';
+  readonly group: 'position' | 'shape' | 'build-up' | 'look' | 'label' | 'info';
   /** Not in the panel: it has its own command or tool. */
   readonly quiet?: true;
   /** The word shown instead of 0, when 0 means the usual size. */
@@ -1385,6 +1389,10 @@ export interface ViewState {
   readonly traceOn?: boolean;
   readonly traceStory?: Id | 'below' | 'above' | 'off';
   readonly showAbove?: boolean;
+  /** Room labels visible in this view. Left out = true. */
+  readonly roomLabels?: boolean;
+  /** Moved section/view room label positions by element id. */
+  readonly labelAt?: { readonly [id: Id]: Pt };
   readonly stories3d?: 'all' | 'up-to';
 }
 export interface Orbit {

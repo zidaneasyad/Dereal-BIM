@@ -51,6 +51,8 @@ const spec: ModuleSpec = {
     { key: 'depth', type: 'mm', initial: 0, min: 0, max: 1000000, group: 'shape', zero: 'Everything' },
     { key: 'width', type: 'choice', choices: ['everything', 'line'], initial: 'everything', group: 'shape' },
     { key: 'marker', type: 'choice', choices: ['section', 'elevation'], initial: 'section', group: 'look', placed: true },
+    { key: 'roomLabels', type: 'yes-no', initial: true, group: 'look' },
+    { key: 'labelAt', type: 'object', initial: {}, group: 'info', quiet: true },
   ],
   place(el) {
     const p = lineOf(el), name = String(el.set.name);
@@ -122,6 +124,14 @@ const spec: ModuleSpec = {
         if (el.k !== KIND) return no('not-for-this-element', `${el.label ?? id} isn't a section or an elevation.`);
         tx.patchSettings(id, { looks: el.set?.looks === 'right' ? 'left' : 'right' });
       }
+    }),
+    model('section.roomLabel', 'section:element room:element at?:point reset?:yes-no', (tx, a, look) => {
+      const sec = look.store.element((a.section as PartRef).el);
+      if (sec?.k !== KIND) return no('not-for-this-element', 'Name the section or elevation.');
+      const roomId = (a.room as PartRef).el, cur = { ...((sec.set?.labelAt as Record<string, Pt> | undefined) ?? {}) };
+      if (a.reset) delete cur[roomId];
+      else if (a.at) cur[roomId] = a.at as Pt;
+      tx.patchSettings(sec.id, { labelAt: cur });
     }),
   ],
   tools: [

@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import type { ArgValue, Id, Json, SheetRecord, StoryRecord, StoryType, ViewRecord } from '../contracts';
 import { storyComboOf, storyTypeOf } from '../core/stories';
 import { STORY_DEFAULTS, STORY_TYPES, styles } from '../library/start';
-import { Field, Num, Option, Row, Seg } from './fields';
+import { Field, Num, Option, Row, Seg, Switch } from './fields';
 import { Icon } from './icons';
 import { SCALES, lookNow, styleName } from './lists';
 import { app, call, combos, has, onSheet, openView, rev, run, session, show, stories } from './state';
@@ -71,6 +71,7 @@ export function SectionSettings({ id, close }: { id: Id; close(): void }) {
     <Row label="Depth"><Num label="Depth" value={Number(r.set.depth ?? 0)} min={0} max={1000000} show={(v) => (v ? show(v) : 'Everything')} set={(depth) => put({ depth })} /></Row>
     <Row label="Width"><Seg label="Width" value={String(r.set.width ?? 'everything')} list={[{ v: 'everything', name: 'All' }, { v: 'line', name: 'Line' }]} set={(width) => put({ width })} /></Row>
     <Row label="Marker"><Seg label="Marker" value={String(r.set.marker ?? 'section')} list={[{ v: 'section', name: 'Section' }, { v: 'elevation', name: 'Elevation' }]} set={(marker) => put({ marker })} /></Row>
+    <Row label="Room labels"><Switch label="Room labels" on={r.set.roomLabels !== false} set={(roomLabels) => put({ roomLabels })} /></Row>
     <div>
       {has('edit.delete') && <button class="act g2" onClick={() => { close(); run(call('edit.delete', { els: [id] })); }}>Delete</button>}
     </div>
@@ -94,6 +95,7 @@ export function ViewSettings({ view, close }: { view: ViewRecord; close(): void 
       <InlinePick id={`${view.id}.st`} label="Style" value={view.style} list={styles.map((s) => ({ v: s.id, name: styleName(s.id) }))} set={(style) => {
         if (patch({ style }) && openView.value === view.id && has('view.style')) run(call('view.style', { style }));
       }} />
+      {view.view !== '3d' && view.view !== 'iso' && <Row label="Room labels"><Switch label="Room labels" on={view.roomLabels !== false} set={(roomLabels) => patch({ roomLabels })} /></Row>}
     </>}
     <div>
       {has('view.update') && !onSheet.value && <button class="act g2" onClick={() => { openView.value = view.id; patch(lookNow()); }}>Update to what I see</button>}
