@@ -4,7 +4,7 @@
  */
 import type { Box, DrawShadow, Loop, Mm, Piece, Prism, Pt, Region, Solid, SlopePlane } from '../contracts';
 import { at, track } from './geo/band';
-import { combine } from './geo/combine';
+import { areas } from './geo/areas';
 import { boxOf, loopArea } from './geo/region';
 import { kinds } from './slice';
 
@@ -16,11 +16,6 @@ export interface ShadowReceiver {
   readonly rings3: readonly (readonly P3[])[];
 }
 
-export interface PlanShadowPatch {
-  readonly z: Mm;
-  readonly regions: readonly Region[];
-}
-
 interface CasterFace {
   readonly n: P3;
   readonly ring: readonly P3[];
@@ -30,7 +25,6 @@ interface CasterFace {
   readonly maxV: number;
   readonly minL: number;
   readonly maxL: number;
-  readonly convexSolid?: boolean;
 }
 
 const EPS = 1e-6;
@@ -55,20 +49,6 @@ export function sunDir(from: number, up: number): P3 {
   const u = (Math.max(1, Math.min(89, up)) * Math.PI) / 180;
   const cu = Math.cos(u);
   return [cu * Math.cos(f), cu * Math.sin(f), Math.sin(u)];
-}
-
-/** Opaque RGB blend for identical shadow output across Canvas, SVG, and PDF (no alpha ExtGState needed). */
-export function blendHex(base: string, shadowCol: string, strength: number): string {
-  const parse = (h: string, fb: number): [number, number, number] => {
-    if (!/^#[0-9a-f]{6}$/i.test(h)) return [fb, fb, fb];
-    return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  };
-  const s = Math.max(0, Math.min(1, strength));
-  const [br, bg, bb] = parse(base, 255);
-  const [sr, sg, sb] = parse(shadowCol, 34);
-  const mix = (a: number, b: number) => Math.max(0, Math.min(255, Math.round(a * (1 - s) + b * s)));
-  const hex = (n: number) => n.toString(16).padStart(2, '0');
-  return `#${hex(mix(br, sr))}${hex(mix(bg, sg))}${hex(mix(bb, sb))}`;
 }
 
 /** Orthonormal tangent frame (u, v) spanning the plane orthogonal to unit normal n. */
@@ -146,40 +126,8 @@ function convexHull2(pts: readonly Pt[]): Pt[] {
   return [...lower, ...upper];
 }
 
-function ptsToLoop(pts: readonly Pt[]): Loop {
-  const out: Piece[] = [];
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i]!, b = pts[(i + 1) % pts.length]!;
-    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.05) continue;
-    out.push({ a, b, turn: 0 });
-  }
-  return out;
-}
-
 function makeCCW(pts: readonly Pt[]): Pt[] {
   return polyArea2(pts) < 0 ? [...pts].reverse() : [...pts];
-}
-
-function ptsToRegion(pts: readonly Pt[]): Region | null {
-  if (pts.length < 3) return null;
-  const ccw = makeCCW(pts);
-  if (polyArea2(ccw) < MIN_AREA) return null;
-  const loop = ptsToLoop(ccw);
-  return loop.length >= 3 ? [loop] : null;
-}
-
-function ringsToRegion(rings: readonly (readonly Pt[])[]): Region | null {
-  const out: Loop[] = [];
-  for (let i = 0; i < rings.length; i++) {
-    const raw = rings[i]!;
-    if (raw.length < 3) continue;
-    const area = polyArea2(raw);
-    const ordered = i === 0 ? (area < 0 ? [...raw].reverse() : raw) : (area > 0 ? [...raw].reverse() : raw);
-    if (i === 0 && Math.abs(area) < MIN_AREA) return null;
-    const loop = ptsToLoop(ordered);
-    if (loop.length >= 3) out.push(loop);
-  }
-  return out.length ? out : null;
 }
 
 /** Sutherland-Hodgman clip of subject polygon against a CCW convex clip polygon. */
@@ -221,97 +169,6 @@ function boxesOverlap(a: Box, b: Box, pad = 0): boolean {
 
 function boxOfRegion(r: Region): Box {
   return boxOf(r.flat());
-}
-
-/** Pairwise union of regions in a connected bbox cluster using core/geo/combine.ts. */
-function unionCluster(list: readonly Region[]): Region[] {
-  let work: Region[] = [...list];
-  if (work.length <= 1) return work;
-  let changed = true;
-  let guard = 0;
-  while (changed && guard++ < 8) {
-    changed = false;
-    const next: Region[] = [];
-    const used = new Uint8Array(work.length);
-    const boxes = work.map(boxOfRegion);
-    for (let i = 0; i < work.length; i++) {
-      if (used[i]) continue;
-      let acc = work[i]!;
-      let bAcc = boxes[i]!;
-      let mergedAny = false;
-      for (let j = i + 1; j < work.length; j++) {
-        if (used[j]) continue;
-        if (!boxesOverlap(bAcc, boxes[j]!, 0.2)) continue;
-        const res = combine(acc, work[j]!, 'add');
-        if (res.length === 1) {
-          acc = res[0]!;
-          bAcc = boxOfRegion(acc);
-          used[j] = 1;
-          mergedAny = true;
-          changed = true;
-        }
-      }
-      next.push(acc);
-      if (mergedAny) used[i] = 1;
-    }
-    work = next;
-  }
-  return work;
-}
-
-/** Unites overlapping shadow regions into non-overlapping regions so shadows never double-darken. */
-function unionRegions(regions: readonly Region[]): Region[] {
-  if (regions.length <= 1) return [...regions];
-  // Group into bbox-connected components so disjoint shadows skip combine().
-  const n = regions.length;
-  const boxes = regions.map(boxOfRegion);
-  const visited = new Uint8Array(n);
-  const out: Region[] = [];
-  for (let i = 0; i < n; i++) {
-    if (visited[i]) continue;
-    const queue = [i];
-    visited[i] = 1;
-    const cluster: Region[] = [];
-    while (queue.length) {
-      const idx = queue.pop()!;
-      cluster.push(regions[idx]!);
-      const bi = boxes[idx]!;
-      for (let j = 0; j < n; j++) {
-        if (visited[j]) continue;
-        if (boxesOverlap(bi, boxes[j]!, 0.2)) {
-          visited[j] = 1;
-          queue.push(j);
-        }
-      }
-    }
-    out.push(...unionCluster(cluster));
-  }
-  return out;
-}
-
-/** Subtracts a list of regions from each region in base. */
-function subtractRegions(base: readonly Region[], cuts: readonly Region[]): Region[] {
-  let cur = [...base];
-  for (const cut of cuts) {
-    if (!cur.length) break;
-    const cBox = boxOfRegion(cut);
-    const next: Region[] = [];
-    for (const r of cur) {
-      if (!boxesOverlap(boxOfRegion(r), cBox, 0.2)) { next.push(r); continue; }
-      next.push(...combine(r, cut, 'cut'));
-    }
-    cur = next;
-  }
-  return cur;
-}
-
-/** Intersects a single region with a (possibly non-convex or holed) mask region using A \ (A \ B). */
-function intersectRegion(subject: Region, mask: Region): Region[] {
-  const sBox = boxOfRegion(subject), mBox = boxOfRegion(mask);
-  if (!boxesOverlap(sBox, mBox, 0.1)) return [];
-  const outside = combine(subject, mask, 'cut');
-  if (!outside.length) return [subject];
-  return subtractRegions([subject], outside);
 }
 
 /** Normalizes any Region so outer loop is CCW (area > 0) and holes are CW (area < 0). */
@@ -392,6 +249,12 @@ interface CasterSolid {
   readonly maxL: number;
 }
 
+/** Sizes in mm below which nothing is seen of a shadow on paper. */
+const STICK = 60, DECK = 300;
+/** How wide a region is, taken as a strip. */
+const widthOf = (r: Region) => { const around = r.flat().reduce((n, p) => n + Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]), 0); return around ? 2 * Math.abs(r.reduce((n, l) => n + loopArea(l), 0)) / around : 0; };
+/** Plants draw their own shadow: thousands of leaves would take minutes. Sticks throw none. */
+const casts = (s: Solid) => s.solid === 'mesh' ? !s.whole && !s.sheet : !(s.solid === 'prism' && s.z[1] - s.z[0] < STICK && widthOf(s.region) < STICK);
 function buildCasters(solids: readonly Solid[], L: P3): { casters: CasterSolid[]; sU: P3; sV: P3 } {
   const { u: sU, v: sV } = basisOf(L);
   const casters: CasterSolid[] = [];
@@ -406,6 +269,7 @@ function buildCasters(solids: readonly Solid[], L: P3): { casters: CasterSolid[]
     return { minU, maxU, minV, maxV, minL, maxL };
   };
   for (const s of solids) {
+    if (!casts(s)) continue;
     if (s.solid === 'prism') {
       const p = s as Prism;
       if (p.region.length === 1) {
@@ -509,6 +373,16 @@ export function faceShadows(
   const L = sunDir(shadow.from, shadow.up);
   const { casters, sU, sV } = buildCasters(solids, L);
   if (!casters.length) return out;
+  // Seen from the sun, only what lies in front of a face can shade it.
+  let u0 = Infinity, v0 = Infinity, u1 = -Infinity, v1 = -Infinity;
+  for (const c of casters) { u0 = Math.min(u0, c.minU); v0 = Math.min(v0, c.minV); u1 = Math.max(u1, c.maxU); v1 = Math.max(v1, c.maxV); }
+  const cell = Math.max(500, Math.max(u1 - u0, v1 - v0) / 64), wide = Math.floor((u1 - u0) / cell) + 1, grid = new Map<number, number[]>(), seen = new Int32Array(casters.length);
+  const over = (a: number, b: number, c: number, d: number, fn: (key: number) => void) => {
+    const x1 = Math.min(wide - 1, Math.floor((b - u0) / cell)), y1 = Math.floor((Math.min(d, v1) - v0) / cell);
+    for (let x = Math.max(0, Math.floor((a - u0) / cell)); x <= x1; x++) for (let y = Math.max(0, Math.floor((c - v0) / cell)); y <= y1; y++) fn(y * wide + x);
+  };
+  casters.forEach((c, i) => over(c.minU, c.maxU, c.minV, c.maxV, k => { const l = grid.get(k); if (l) l.push(i); else grid.set(k, [i]); }));
+  let turn = 0;
 
   for (const recv of receivers) {
     const rn = norm3(recv.n);
@@ -539,24 +413,23 @@ export function faceShadows(
 
     const recvRings2 = recv.rings3.map(rg => rg.map(to2));
     const outer2 = makeCCW(recvRings2[0]!);
-    if (polyArea2(outer2) < MIN_AREA) continue;
+    // On a face this narrow no shadow can be told from an edge.
+    if (polyArea2(outer2) * 2 < STICK / 2 * outer2.reduce((n, a, i) => { const b = outer2[(i + 1) % outer2.length]!; return n + Math.hypot(b[0] - a[0], b[1] - a[1]); }, 0)) continue;
     const simpleConvex = recvRings2.length === 1 && isConvex2(outer2);
-    const recvMask = simpleConvex ? null : ringsToRegion(recvRings2);
     const recvBox = boxOfPts(outer2);
 
     const pushPoly = (poly2: readonly Pt[]) => {
       if (poly2.length < 3 || !boxesOverlap(boxOfPts(poly2), recvBox, 0.1)) return;
-      if (simpleConvex) {
-        const reg = ptsToRegion(clipConvex2(makeCCW(poly2), outer2));
-        if (reg) projected.push(reg);
-      } else if (recvMask) {
-        const rawReg = ptsToRegion(poly2);
-        if (rawReg) projected.push(...intersectRegion(rawReg, recvMask));
-      }
+      const poly = makeCCW(poly2), kept = simpleConvex ? clipConvex2(poly, outer2) : poly;
+      if (kept.length > 2 && polyArea2(kept) >= MIN_AREA) projected.push(kept);
     };
 
-    const projected: Region[] = [];
-    for (const c of casters) {
+    const projected: Pt[][] = [];
+    const near: number[] = [];
+    turn++;
+    over(rMinU - 1, rMaxU + 1, rMinV - 1, rMaxV + 1, k => { for (const i of grid.get(k) ?? []) if (seen[i] !== turn) { seen[i] = turn; near.push(i); } });
+    for (const i of near) {
+      const c = casters[i]!;
       if (c.maxU < rMinU - 1 || c.minU > rMaxU + 1 || c.maxV < rMinV - 1 || c.minV > rMaxV + 1 || c.maxL <= rMinL + PLANE_GAP) continue;
       if (c.convexPts) {
         pushPoly(projectConvexHull2(c.convexPts, p0, rn, nl, L, to2));
@@ -574,7 +447,8 @@ export function faceShadows(
     }
 
     if (!projected.length) continue;
-    const united = unionRegions(projected);
+    const united = simpleConvex ? areas([projected], ([n]) => n! > 0)
+      : areas([projected, recvRings2.map((r, i) => (polyArea2(r) > 0) === (i > 0) ? [...r].reverse() : r)], ([n, on]) => n! > 0 && on! > 0);
     if (!united.length) continue;
     const rings3Out = united.map(reg => regionToPts(reg, 2).map(pts => pts.map(to3)));
     if (rings3Out.length) out.set(recv.id, rings3Out);
@@ -606,7 +480,7 @@ export function planShadows(
     // Skip steeply sloped tops (roofs still cast shadows as casters; only horizontal decks receive plan steps cleanly).
     if (p.top && (Math.abs(p.top.rise[0]) > 1e-3 || Math.abs(p.top.rise[1]) > 1e-3)) continue;
     const zTop = p.top ? p.top.z : p.z[1];
-    if (zTop <= groundZ + 1) continue;
+    if (zTop <= groundZ + 1 || widthOf(p.region) < DECK / 2) continue;
     const reg = normalizeRegion(p.region);
     horiz.push({ z: zTop, region: reg, box: boxOfRegion(reg) });
   }
@@ -643,74 +517,19 @@ export function planShadows(
     return out;
   };
 
-  // Group horizontal receivers by exact elevation (within 1 mm).
-  const elevMap = new Map<number, Region[]>();
-  for (const h of horiz) {
-    const key = Math.round(h.z);
-    const list = elevMap.get(key);
-    if (list) list.push(h.region);
-    else elevMap.set(key, [h.region]);
+  const lit = (rings: readonly Region[]) => rings.flatMap(r => regionToPts(r)), touching = <T extends { readonly box: Box }>(list: readonly T[], b: Box) => list.filter(x => boxesOverlap(x.box, b, 0.1));
+  const dark = shadow.insideRooms ? [] : (roomRegions ?? []).map(r => { const region = normalizeRegion(r); return { region, box: boxOfRegion(region) }; });
+  const out: Region[] = [], done: HorizRecv[] = [];
+  // From the highest floor down: what a higher one covers isn't seen on a lower one.
+  for (let i = 0; i < horiz.length;) {
+    const z = horiz[i]!.z, level: HorizRecv[] = [];
+    while (i < horiz.length && z - horiz[i]!.z < 1) level.push(horiz[i++]!);
+    const b = level.reduce<Box>((m, h) => [Math.min(m[0], h.box[0]), Math.min(m[1], h.box[1]), Math.max(m[2], h.box[2]), Math.max(m[3], h.box[3])], level[0]!.box);
+    const casts = touching(castOntoZ(z), b).map(c => c.poly);
+    if (casts.length) out.push(...areas([casts, lit(level.map(h => h.region)), lit(touching(done, b).map(h => h.region)), lit(touching(dark, b).map(h => h.region))], ([n, on, above, room]) => n! > 0 && on! > 0 && above! <= 0 && room! <= 0));
+    done.push(...level);
   }
-  const elevKeys = [...elevMap.keys()].sort((a, b) => b - a);
-  const covered: Region[] = [];
-  const allShadows: Region[] = [];
-
-  for (const z of elevKeys) {
-    const deckRegions = subtractRegions(unionRegions(elevMap.get(z)!), covered);
-    if (!deckRegions.length) continue;
-    const rawCasts = castOntoZ(z);
-    if (rawCasts.length) {
-      const onDeck: Region[] = [];
-      for (const dr of deckRegions) {
-        const dBox = boxOfRegion(dr);
-        const outerPts = regionToPts(dr, 2);
-        const simpleConvex = dr.length === 1 && outerPts.length === 1 && isConvex2(outerPts[0]!);
-        const convexPts = simpleConvex ? makeCCW(outerPts[0]!) : null;
-        for (const c of rawCasts) {
-          if (!boxesOverlap(c.box, dBox, 0.1)) continue;
-          if (convexPts) {
-            const reg = ptsToRegion(clipConvex2(c.poly, convexPts));
-            if (reg) onDeck.push(reg);
-          } else {
-            const reg = ptsToRegion(c.poly);
-            if (reg) onDeck.push(...intersectRegion(reg, dr));
-          }
-        }
-      }
-      if (onDeck.length) allShadows.push(...unionRegions(onDeck));
-    }
-    covered.push(...deckRegions);
-  }
-
-  // Ground plane at groundZ receives all casters, minus higher decks already covered.
-  const groundCasts = castOntoZ(groundZ).map(c => ptsToRegion(c.poly)).filter((r): r is Region => !!r);
-  if (groundCasts.length) {
-    const groundUnited = unionRegions(groundCasts);
-    const groundVisible = covered.length ? subtractRegions(groundUnited, covered) : groundUnited;
-    allShadows.push(...groundVisible);
-  }
-
-  if (!allShadows.length) return [];
-  // Subtract closed room regions unless insideRooms is true.
-  const roomsNorm = !shadow.insideRooms && roomRegions?.length ? roomRegions.map(normalizeRegion) : [];
-  const final = roomsNorm.length ? subtractRegions(allShadows, roomsNorm) : allShadows;
-  return final.filter(r => r.length > 0 && Math.abs(loopArea(r[0]!)) >= MIN_AREA);
-}
-
-/** Fast prism shadow helper: projects a single convex prism to its convex hull shadow on horizontal plane z. */
-export function prismShadowHull(s: Prism, z: Mm, shadow: DrawShadow): Pt[] {
-  const L = sunDir(shadow.from, shadow.up);
-  if (L[2] <= 0.01) return [];
-  const pts: Pt[] = [];
-  const top = slopeHeight(s.top, s.z[1]);
-  const bot = slopeHeight(s.bottom, s.z[0]);
-  for (const l of s.region) {
-    for (const p of ringPts2(l, 2)) {
-      const zt = top(p), zb = bot(p);
-      if (zt > z) { const t = (zt - z) / L[2]; pts.push([p[0] - t * L[0], p[1] - t * L[1]]); }
-      if (zb > z) { const t = (zb - z) / L[2]; pts.push([p[0] - t * L[0], p[1] - t * L[1]]); }
-      else if (zt > z) { pts.push(p); }
-    }
-  }
-  return convexHull2(pts);
+  const casts = castOntoZ(groundZ).map(c => c.poly);
+  if (casts.length) out.push(...areas([casts, lit(done.map(h => h.region)), lit(dark.map(h => h.region))], ([n, above, room]) => n! > 0 && above! <= 0 && room! <= 0));
+  return out.filter(r => loopArea(r[0]!) >= MIN_AREA);
 }

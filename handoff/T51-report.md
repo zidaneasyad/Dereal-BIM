@@ -17,9 +17,9 @@
   - Created `ui/look.tsx` + `ui/look.css` (unified `LookPicker` with 2-column live thumbnail grid + 5-group editor for Distance, Tone, Shadow, Cut, Colour/`only these` + Save as/Delete), wired into bottom dock (`ui/lists.tsx`, `ui/docks.tsx`), Navigator (`ui/nav-settings.tsx`), and Layout frame (`ui/sheet.tsx`, added `rev.value;` in `Frame` so active highlight follows `view.update`).
   - Updated `design/ui.md` and `design/tool-trees.md`.
   - Visual check on `http://localhost:5181` (browser subagent `2e9c79c2-2371-435f-960e-9aced820747f`): 0 console errors, all 8 SVG mini-previews rendered crisply; 5 screenshots captured of the same building (`Untitled 13`, sheet `A-101`):
-    1. Garis: `C:\Users\Zidane Asyad\.gemini\antigravity\brain\2e9c79c2-2371-435f-960e-9aced820747f\browser_sandbox\screenshots\step_34_shot_1.png`
-    2. Garis dan nada: `C:\Users\Zidane Asyad\.gemini\antigravity\brain\2e9c79c2-2371-435f-960e-9aced820747f\browser_sandbox\screenshots\step_41_shot_1.png`
-    3. Potongan merah: `C:\Users\Zidane Asyad\.gemini\antigravity\brain\2e9c79c2-2371-435f-960e-9aced820747f\browser_sandbox\screenshots\step_43_shot_1.png` (note: placed iso view had uncut walls so red cut appears in the picker thumbnail; sheet cut preservation belongs to `ui/to-layout.tsx`, outside T51)
-    4. Dua warna: `C:\Users\Zidane Asyad\.gemini\antigravity\brain\2e9c79c2-2371-435f-960e-9aced820747f\browser_sandbox\screenshots\step_49_shot_1.png`
-    5. Hitam: `C:\Users\Zidane Asyad\.gemini\antigravity\brain\310c0285-dadf-443d-abd5-ae7dfd0c5a28\browser_evidence\2e9c79c2-2371-435f-960e-9aced820747f\final_step_51.png`
+    1. Garis: `step_34_shot_1.png`
+    2. Garis dan nada: `step_41_shot_1.png`
+    3. Potongan merah: `step_43_shot_1.png` (note: placed iso view had uncut walls so red cut appears in the picker thumbnail; sheet cut preservation belongs to `ui/to-layout.tsx`, outside T51)
+    4. Dua warna: `step_49_shot_1.png`
+    5. Hitam: `final_step_51.png`
   - Verified after `Frame` `rev.value;` fix and killing port `5181`: `tests/t51.test.ts` (7/7), `npm run check` (`ok Types`, build `230.9 KB`, `Tests again, alone 50/50`, `All rules hold.`).

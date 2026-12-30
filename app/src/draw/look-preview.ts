@@ -5,8 +5,8 @@
  */
 import type { DrawStyle, Pt, Solid } from '../contracts';
 import { computeHidden, makeProjector, type HiddenCamera, type HiddenDrawing, type HiddenSolid, type P3 } from '../core/hidden';
-import { blendHex, faceShadows, sunDir, type ShadowReceiver } from '../core/shadow';
-import { inkAt, onWhite, widthAt } from './fade';
+import { faceShadows, sunDir, type ShadowReceiver } from '../core/shadow';
+import { blendHex, inkAt, onWhite, widthAt } from './fade';
 import { penColour } from './style';
 
 const boxSolid = (x0: number, y0: number, x1: number, y1: number, z0: number, z1: number, mat: string): Solid => ({

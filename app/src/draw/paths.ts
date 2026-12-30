@@ -2,8 +2,7 @@
 import type { DrawStyle, Fade, HatchId, HatchRecord, Id, PenRole, Piece, PlanItem, Pt, Box, Loop } from '../contracts';
 import { loopArea } from '../core/geo/region';
 import { GREYS, hatch, type Seg } from './hatch';
-import { onWhite } from './fade';
-import { blendHex } from '../core/shadow';
+import { blendHex, onWhite } from './fade';
 
 /** A: centre, radius, start and end angle in radians; end < start runs clockwise. C: cubic Bezier cp1, cp2, end. */
 export type Cmd =

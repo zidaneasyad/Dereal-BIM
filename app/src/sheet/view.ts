@@ -2,6 +2,7 @@
 import type { App } from '../app-types';
 import type { Box, Derived, DeriveApi, ElementRecord, Fade, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, DrawStyle, Mm, Orbit, PlacedView, Pt, Region, SheetRecord, Solid, Store, StoryRecord, ViewRecord } from '../contracts';
 import { planShadows } from '../core/shadow';
+import { planScene, type PlanScene } from '../core/shadow-scene';
 import { inkAt, onWhite, widthAt } from '../draw/fade';
 import { prepare, type Cmd, type Look, type Sheet } from '../draw/paths';
 import { fillColour, penColour, penOrder, fillOrder, fillPass, styleById } from '../draw/style';
@@ -113,25 +114,9 @@ function visible(app: App, s: Seen, id: Id): Derived | null {
 const styleOf = (app: App, v: ViewRecord) => styleById(v.style, app.store) ?? app.style.value;
 
 /** Collects solids, ground height, and room regions for casting plan shadows in a flat view. */
-export function planShadowData(app: App, v: ViewRecord): { readonly solids: readonly Solid[]; readonly groundZ: Mm; readonly rooms: readonly Region[] } {
+export function planShadowData(app: App, v: ViewRecord): PlanScene {
   const s = seen(app, v);
-  const storyRec = s.store.get(v.story) as StoryRecord | undefined;
-  const storyZ = storyRec?.level ?? 0;
-  const scene = [...s.store.project.records.values()].find(r => r.k === 'scene') as { set?: Record<string, unknown> } | undefined;
-  const groundCfg = Number(scene?.set?.['scene.groundLevel'] ?? -300);
-  const levels = [...s.store.project.records.values()].filter((r): r is StoryRecord => r.k === 'story').map(r => r.level);
-  const isLowest = !levels.length || storyZ <= Math.min(...levels) + 1;
-  const groundZ = isLowest ? Math.min(storyZ, groundCfg) : storyZ;
-  const solids: Solid[] = [], rooms: Region[] = [];
-  for (const e of shapes(s.store)) {
-    if (hidden(app, s.store, e) || s.store.element(e.story)) continue;
-    if (e.story !== v.story) continue;
-    const d = s.derive.of(e.id);
-    if (!d) continue;
-    if (d.built.offers.volume?.length) solids.push(...d.built.offers.volume);
-    if (d.built.offers.room?.region?.length) rooms.push(d.built.offers.room.region);
-  }
-  return { solids, groundZ, rooms };
+  return planScene(s.store, v.story, [...shapes(s.store)].filter(e => !hidden(app, s.store, e)), id => s.derive.of(id));
 }
 
 function shadowSheet(app: App, v: ViewRecord, scale: number, regions: readonly Region[]): Sheet | null {

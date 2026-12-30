@@ -6,10 +6,10 @@ import type { App } from '../app-types';
 import type { DrawShadow, DrawStyle, ElementRecord, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, Mm, Piece, PlacedView, PlanItem, Pt, Region, Solid, StoryRecord, ViewRecord } from '../contracts';
 import { clipLinesAgainstFaces, computeHidden, makeProjector, pointInFace, type HiddenCamera, type HiddenDrawing, type HiddenFace, type HiddenOptions, type HiddenSolid, type P3 } from '../core/hidden';
 import type { LookRequest, LookResponse } from '../core/look.worker';
-import { blendHex, faceShadows, planShadows, sunDir, type ShadowReceiver } from '../core/shadow';
+import { faceShadows, planShadows, sunDir, type ShadowReceiver } from '../core/shadow';
 import { behind, inSpace, joined, loopOf, patchesOf, planesOf, sliceItems, type Plane } from '../core/slice';
 import type { Picture } from '../core/section';
-import { inkAt, onWhite, STEPS, widthAt } from '../draw/fade';
+import { blendHex, inkAt, onWhite, STEPS, widthAt } from '../draw/fade';
 import { decimateStep, hatch } from '../draw/hatch';
 import { flatten, merged, prepare, type Cmd } from '../draw/paths';
 import { penColour, styleById } from '../draw/style';
@@ -517,6 +517,7 @@ export function requestHiddenDoc(app: App, v: ViewRecord, p: PlacedView, onReady
   return { ops: entry.ops?.list ?? [], pending: entry.pending };
 }
 
+const NONE: readonly Region[] = [];
 /** Offloads heavy plan shadow calculation to look.worker.ts, returning cached regions while recomputing. */
 export function requestPlanShadow(
   app: App,
@@ -547,5 +548,5 @@ export function requestPlanShadow(
       entry.pending = false;
     }
   }
-  return { regions: entry.regions ?? [], pending: entry.pending };
+  return { regions: entry.regions ?? NONE, pending: entry.pending };
 }
