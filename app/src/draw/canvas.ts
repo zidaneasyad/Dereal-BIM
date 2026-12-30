@@ -150,8 +150,14 @@ export function createCanvas(app: App): Canvas {
     scale: session.stage.value.at === 'master' ? 1 : session.view.value.scale,
     style: app.style.value,
     hatchOf(mat) {
+      if (mat.startsWith('h-')) return { id: mat as `h-${string}`, record: app.store.get(mat) as HatchRecord | undefined };
       const id = (app.store.get(mat) as MaterialRecord | undefined)?.hatch ?? 'diagonal';
       return { id, record: id.startsWith('h-') ? app.store.get(id) as HatchRecord | undefined : undefined };
+    },
+    surfaceOf(mat) {
+      const m = app.store.get(mat) as MaterialRecord | undefined;
+      if (!m?.surface || m.surface === 'none') return null;
+      return { id: m.surface, record: m.surface.startsWith('h-') ? app.store.get(m.surface) as HatchRecord | undefined : undefined, size: m.surfaceSize, dir: m.surfaceDir };
     },
   });
 

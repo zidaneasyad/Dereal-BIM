@@ -166,6 +166,7 @@ export function ViewSettings({ view, close }: { view: ViewRecord; close(): void 
       {is3d && <>
         <Row label="Looks"><Seg label="3D drawing look" value={view.look3d ?? 'shaded'} list={LOOK3D_LIST.map((l) => ({ v: l.v, name: l.name, draw: <LookCube top={l.top} left={l.left} right={l.right} /> }))} set={(look3d) => patch({ look3d })} /></Row>
         <Row label="Pattern"><Switch label="Material pattern" on={!!view.pattern3d} set={(pattern3d) => patch({ pattern3d })} /></Row>
+        <Row label="Cut faces"><Seg label="Cut face fill" value={view.cutFill3d ?? 'hatch'} list={[{ v: 'hatch', name: 'Hatch' }, { v: 'solid', name: 'Solid' }]} set={(cutFill3d) => patch({ cutFill3d })} /></Row>
         <CutRows id={view.id} view={view} set={(state) => patch(state as { readonly [k: string]: ArgValue })} />
       </>}
       {!is3d && <Row label="Rooms"><Switch label="Room labels" on={view.roomLabels !== false} set={(roomLabels) => patch({ roomLabels })} /></Row>}

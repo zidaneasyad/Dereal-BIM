@@ -7,7 +7,7 @@ const n = (v: number) => String(Math.round(v * 100) / 100 + 0);
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
 /** hatchOf: the hatch of a material. Without it every cut has plain 45 degree lines. */
-export function createSvg(hatchOf: Look['hatchOf'] = () => ({ id: 'diagonal' as HatchId })): SvgApi {
+export function createSvg(hatchOf: Look['hatchOf'] = () => ({ id: 'diagonal' as HatchId }), surfaceOf?: Look['surfaceOf']): SvgApi {
   return {
     picture(items: ReadonlyMap<Id, readonly PlanItem[]>, box, style, { scale, ids, widthPx }) {
       const [x0, y0, x1, y1] = box, w = x1 - x0, h = y1 - y0;
@@ -24,7 +24,7 @@ export function createSvg(hatchOf: Look['hatchOf'] = () => ({ id: 'diagonal' as 
       const stroke = (colour: string, width: number, dash?: readonly number[], more = '') =>
         `fill="none" stroke="${colour}" stroke-width="${n(Math.max(min, width * scale))}"${dash ? ` stroke-dasharray="${dash.map(v => n(v * scale)).join(' ')}"` : ''}${more}`;
 
-      const sheets = [...items].map(([id, list]): [Id, Sheet] => [id, prepare(list, { scale, style, hatchOf })]);
+      const sheets = [...items].map(([id, list]): [Id, Sheet] => [id, prepare(list, { scale, style, hatchOf, surfaceOf })]);
       const out: string[] = [`<rect width="${n(w)}" height="${n(h)}" fill="#ffffff"/>`];
       for (const kind of fillOrder)
         for (const [id, s] of sheets) for (const f of s.fills) if (fillPass(f) === kind && !f.over) out.push(path(id, f.cmds, `fill="${fillColour(f, 'light')}"`));

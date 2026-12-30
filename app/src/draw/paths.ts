@@ -48,9 +48,18 @@ export function commands(pieces: readonly Piece[], closed = false, out: Cmd[] = 
   return out;
 }
 
-export const segCommands = (segs: readonly Seg[]): Cmd[] =>
+export function segCommands(segs: readonly Seg[]): Cmd[] {
   // Pieces that go on from each other are one line, so curves have no seams.
-  segs.flatMap((s, i): Cmd[] => { const b = segs[i - 1]; return b && b[2] === s[0] && b[3] === s[1] ? [['L', s[2], s[3]]] : [['M', s[0], s[1]], ['L', s[2], s[3]]]; });
+  const out: Cmd[] = [];
+  let px = NaN, py = NaN;
+  for (let i = 0; i < segs.length; i++) {
+    const s = segs[i]!;
+    if (s[0] !== px || s[1] !== py) out.push(['M', s[0], s[1]]);
+    out.push(['L', s[2], s[3]]);
+    px = s[2]; py = s[3];
+  }
+  return out;
+}
 
 /** A canvas context, a Path2D or anything else that can be drawn on. */
 export interface PathTarget {
@@ -86,10 +95,17 @@ export interface Sheet {
   readonly box: Box;
 }
 
+export interface SurfaceLook {
+  readonly id: HatchId;
+  readonly record?: HatchRecord;
+  readonly size?: readonly [number] | readonly [number, number];
+  readonly dir?: 'level' | 'along';
+}
 export interface Look {
   readonly scale: number;
   readonly style: DrawStyle;
   readonly hatchOf: (mat: Id) => { readonly id: HatchId; readonly record?: HatchRecord };
+  readonly surfaceOf?: (mat: Id) => SurfaceLook | null;
 }
 
 /** True at 1:100 and smaller: finishes are not drawn apart. */
@@ -124,10 +140,17 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
   for (const item of items) {
     if (item.t !== 'fill') continue;
     let solid = false, empty = false, colour = item.colour;
-    if (item.hatch) {
-      const h = hatch(item.region, item.hatch, look.scale);
+    if (item.hatch && item.hatch !== 'none') {
+      const ownRec = item.hatch.startsWith('h-') ? look.hatchOf(item.hatch).record : undefined;
+      const h = hatch(item.region, item.hatch, look.scale, ownRec);
       colour = h.grey ?? colour;
       if (h.lines.length) hatches.push({ gap: h.gap, count: h.lines.length, cmds: segCommands(h.lines) });
+    } else if (item.fill === 'surface' && !item.hatch && item.mat && look.surfaceOf) {
+      const s = look.surfaceOf(item.mat);
+      if (s && s.id !== 'none') {
+        const h = hatch(item.region, s.id, look.scale, s.record, 1, { size: s.size, dir: s.dir, surface: true });
+        if (h.lines.length) hatches.push({ gap: h.gap, count: h.lines.length, cmds: segCommands(h.lines) });
+      }
     }
     if (item.fill === 'cut' && item.bare) {
       const m = look.hatchOf(item.mat), around = item.region.flat().reduce((sum, p) => sum + Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]), 0);

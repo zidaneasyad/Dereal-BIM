@@ -82,6 +82,7 @@ const spec: ModuleSpec = {
     { key: 'finish', type: 'text', initial: '', group: 'build-up' },
     { key: 'height', type: 'mm', initial: 3000, min: 1, max: 30000, group: 'shape' },
     { key: 'fill', type: 'yes-no', initial: false, group: 'look' },
+    { key: 'material', type: 'material', initial: null, group: 'look' },
     { key: 'textSize', type: 'mm', initial: 2.5, min: 1, max: 10, group: 'look' },
     sw('showName', true), sw('showNumber', false), sw('showFloor', true), sw('showCeiling', false),
     sw('showClear', false), sw('showArea', true), sw('showPerimeter', false), sw('showFinish', false),
@@ -126,7 +127,8 @@ const spec: ModuleSpec = {
     if (s.showArea !== false) lines.push({ text: r ? `${areaOf(r).toFixed(2)} m²` : '– m²' });
     if (s.showPerimeter && r) lines.push({ text: `${(perimOf(r) / 1000).toFixed(2)} m` });
     if (s.showFinish && String(s.finish)) lines.push({ text: String(s.finish) });
-    const out: PlanItem[] = r && s.fill ? [{ t: 'fill', fill: 'surface', mat: '', region: r, colour: '#eaf0fb' }] : [];
+    const zMat = typeof s.material === 'string' ? s.material : '';
+    const out: PlanItem[] = r && (s.fill || zMat) ? [{ t: 'fill', fill: 'surface', mat: zMat, region: r, ...(s.fill && { colour: '#eaf0fb' }) }] : [];
     lines.forEach((ln, i) => {
       const y = p[1] + ((lines.length - 1) / 2 - i) * size * 1.45 - size * 0.35;
       if (ln.sign === 'floor') {

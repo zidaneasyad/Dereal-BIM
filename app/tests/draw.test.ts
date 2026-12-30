@@ -87,9 +87,11 @@ test('new patterns: cut ones on paper, surfaces in real size', () => {
     for (const l of lines) expect(l.every((v, i) => v >= -1e-6 && v <= (i % 2 ? 3000 : 6000) + 1e-6), id).toBe(true);
   }
   expect(hatch(r, 'endgrain', 20).lines).toHaveLength(2);
-  // Tiles of 600 stay 600 at every scale; bricks at 1:200 would only be grey.
+  // Tiles of 600 stay 600 at every scale; bricks at 1:200 decimate to every 2nd row (120 mm >= 0.5 mm), and vanish at 1:500.
   for (const s of [20, 100]) expect(hatch(r, 'f-tile', s).gap).toBe(600);
-  expect(hatch(r, 'f-brick', 200).lines).toHaveLength(0);
+  expect(hatch(r, 'f-brick', 200).lines.length).toBeGreaterThan(0);
+  expect(hatch(r, 'f-brick', 200).gap).toBe(120);
+  expect(hatch(r, 'f-brick', 500).lines).toHaveLength(0);
   // Bricks: joints of the next row lie in the middle of this one.
   const up = hatch(r, 'f-brick', 20).lines.filter(l => Math.abs(l[0] - l[2]) < 1e-6), row = (y: number) => [...new Set(up.filter(l => Math.min(l[1], l[3]) < y && Math.max(l[1], l[3]) > y).map(l => Math.round(l[0])))].sort((a, b) => a - b);
   expect(row(30)[2]! - row(30)[1]!).toBe(240);

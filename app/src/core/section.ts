@@ -6,7 +6,9 @@
 import type { Box, DeriveApi, ElementRecord, Id, MaterialRecord, Mm, ModuleHost, Piece, PlanItem, Pt, Region, Solid, Store, StoryRecord, Vec } from '../contracts';
 import type { Looks } from '../abilities/looks';
 import type { Room } from '../abilities/room';
+import { decimateStep, hatch } from '../draw/hatch';
 import { formatCeiling, formatElev, sectionLevelSign } from '../draw/level-sign';
+import type { SurfaceLook } from '../draw/paths';
 import { boxOf, region } from './geo/region';
 import { looksOf } from './looks';
 import { joined, kinds, loopOf, sliceItems, straight, TOL, type Patch } from './slice';
@@ -42,7 +44,7 @@ export interface Picture {
 interface V { readonly x: number; readonly y: number; readonly d: number; readonly ink: 0 | 1 | 2 } // ink: of the edge that leaves this corner; 2 = soft
 /** Something that hides what is behind it. Its depth is A x + B y + C. */
 interface Cover { readonly rings: readonly (readonly V[])[]; readonly A: number; readonly B: number; readonly C: number; readonly near: number; readonly far: number; readonly box: Box; readonly convex: boolean; readonly slack: number }
-interface Face extends Cover { readonly id: Id; readonly mat: Id; readonly plane: string }
+interface Face extends Cover { readonly id: Id; readonly mat: Id; readonly plane: string; readonly n?: readonly [number, number, number]; readonly w3?: number; readonly rings3?: readonly (readonly (readonly [number, number, number])[])[] }
 interface Edge { readonly p: V; readonly q: V; readonly id: Id }
 
 const BEHIND = 1;
@@ -173,6 +175,8 @@ export interface Around {
   readonly rooms?: readonly RoomInput[];
   readonly roomLabelAt?: { readonly [id: Id]: Pt };
   readonly showRoomLabels?: boolean;
+  readonly scale?: number;
+  readonly surfaceOf?: (mat: Id) => SurfaceLook | null;
 }
 
 /** Room labels in a section/interior elevation: only where the line cuts the room, no outline, no area. */
@@ -258,7 +262,7 @@ function placeRoomLabels(
   return { items, hits };
 }
 
-export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Looks, 'line' | 'depth' | 'cropped'>, { priority, stories, ground, rooms, roomLabelAt, showRoomLabels }: Around): Picture {
+export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Looks, 'line' | 'depth' | 'cropped'>, { priority, stories, ground, rooms, roomLabelAt, showRoomLabels, scale = 100, surfaceOf }: Around): Picture {
   const [ax, ay] = line.a, L = Math.hypot(line.b[0] - ax, line.b[1] - ay) || 1, ux = (line.b[0] - ax) / L, uy = (line.b[1] - ay) / L, u: Vec = [ux, uy];
   const [lo, hi] = cropped ? [0, L] : [-1e7, 1e7];
 
@@ -295,8 +299,13 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
         const box = boxAround(seen[0]!);
         if (box[2] - box[0] < 0.2 || box[3] - box[1] < 0.2) continue;
         const o = seen[0]![0]!, A = -r / v, B = -nz / v, C = o.d - A * o.x - B * o.y, ds = seen.flat().map(w => w.d);
+        const surf = surfaceOf?.(s.mat);
+        const nUnit: readonly [number, number, number] = [nx / len, ny / len, nz / len];
+        const rings3 = surf && rings[0]?.[0] ? rings.map(rg => rg.map(c => c.p)) : undefined;
+        const w3 = rings3 ? nUnit[0] * rings3[0]![0]![0] + nUnit[1] * rings3[0]![0]![1] + nUnit[2] * rings3[0]![0]![2] : undefined;
         faces.push({ id, mat: s.mat, rings: seen, box, A, B, C, near: Math.min(...ds), far: Math.max(...ds), convex: seen.length === 1 && isConvex(seen[0]!), slack: TOL * (Math.abs(A) + Math.abs(B)),
-          plane: `${s.mat}/${Math.round(r / len * 2000 + 0.23)}/${Math.round(nz / len * 2000 + 0.23)}/${Math.round((r * o.x + nz * o.y + v * o.d) / len * 2 + 0.23)}` });
+          plane: `${s.mat}/${Math.round(r / len * 2000 + 0.23)}/${Math.round(nz / len * 2000 + 0.23)}/${Math.round((r * o.x + nz * o.y + v * o.d) / len * 2 + 0.23)}`,
+          ...(rings3 && { n: nUnit, w3, rings3 }) });
       }
     }
     return { raw, faces, thin };
@@ -336,11 +345,66 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   }
   for (const { r } of done) for (const p of r.flat()) { lines.push(p); points.push(p.a); }
 
+  // Surface pattern lines on visible faces behind the cut, drawn in the finest pen.
+  const surfaceLines: Piece[] = [];
+  if (surfaceOf) {
+    const dot3 = (a: readonly [number, number, number], b: readonly [number, number, number]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const toV = ([x, y, z]: readonly [number, number, number]): V => ({ x: (x - ax) * ux + (y - ay) * uy, y: z, d: (y - ay) * ux - (x - ax) * uy, ink: 1 });
+    for (const f of faces) {
+      if (!f.rings3 || !f.n || f.w3 === undefined) continue;
+      const surf = surfaceOf(f.mat);
+      if (!surf || surf.id === 'none') continue;
+      const n = f.n, flat = Math.hypot(n[0], n[1]);
+      const tU: readonly [number, number, number] = flat > 1e-3 ? [-n[1] / flat, n[0] / flat, 0] : [1, 0, 0];
+      const tV: readonly [number, number, number] = [n[1] * tU[2] - n[2] * tU[1], n[2] * tU[0] - n[0] * tU[2], n[0] * tU[1] - n[1] * tU[0]];
+      const w3 = f.w3;
+      const back = (su: number, sv: number): V => toV([tU[0] * su + tV[0] * sv + n[0] * w3, tU[1] * su + tV[1] * sv + n[1] * w3, tU[2] * su + tV[2] * sv + n[2] * w3]);
+      const reg = f.rings3.map(rg => loopOf(rg.map((p): Pt => [dot3(p, tU), dot3(p, tV)])));
+      const { lines: segs, gap } = hatch(reg, surf.id, scale, surf.record, 1, { size: surf.size, dir: surf.dir, surface: true });
+      for (const l of segs) {
+        const long = Math.hypot(l[2] - l[0], l[3] - l[1]) || 1, px = -(l[3] - l[1]) / long, py = (l[2] - l[0]) / long;
+        const mx = (l[0] + l[2]) / 2, my = (l[1] + l[3]) / 2;
+        const p0 = back(l[0], l[1]), p1 = back(l[2], l[3]), m = back(mx, my), o = back(mx + px * gap, my + py * gap);
+        const wide = Math.hypot(p1.x - p0.x, p1.y - p0.y) || 1;
+        const apart = Math.abs((o.x - m.x) * (p1.y - p0.y) - (o.y - m.y) * (p1.x - p0.x)) / wide;
+        const every = decimateStep(apart / scale);
+        if (every === 0 || (every > 1 && Math.round((mx * px + my * py) / gap) % every)) continue;
+        // Clip to view depth & bounds first.
+        let a = p0, b = p1;
+        if (depth) {
+          const g0 = depth - a.d, g1 = depth - b.d;
+          if (g0 <= 0 && g1 <= 0) continue;
+          if (g0 < 0) a = mix({ p: a, q: b }, g0 / (g0 - g1));
+          else if (g1 < 0) b = mix({ p: a, q: b }, g0 / (g0 - g1));
+        }
+        const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+        if (x1 < lo || x0 > hi) continue;
+        const far = Math.max(a.d, b.d) - BEHIND, seenCovers = new Set<Cover>(), i1 = slot(x1);
+        let left: [number, number][] = [[0, 1]];
+        for (let i = slot(x0); i <= i1 && left.length; i++) for (const c of slots[i]!) {
+          if (c === f) continue;
+          if (c.near >= far) break;
+          if (c.box[0] - TOL > x1 || c.box[2] + TOL < x0 || c.box[1] - TOL > y1 || c.box[3] + TOL < y0 || seenCovers.has(c)) continue;
+          seenCovers.add(c);
+          for (const [s0, s1] of hiddenBy(c, a, b)) left = left.flatMap(([s, t]): [number, number][] => s1 <= s || s0 >= t ? [[s, t]] : [...(s0 > s ? [[s, s0] as [number, number]] : []), ...(s1 < t ? [[s1, t] as [number, number]] : [])]);
+          if (!left.length) break;
+        }
+        for (const [s0, s1] of left) {
+          const u0 = mix({ p: a, q: b }, s0), u1 = mix({ p: a, q: b }, s1);
+          if (u0.x < lo && u1.x < lo) continue;
+          if (u0.x > hi && u1.x > hi) continue;
+          if (Math.hypot(u1.x - u0.x, u1.y - u0.y) >= 0.5 * scale) surfaceLines.push(straight([Math.max(lo, Math.min(hi, u0.x)), u0.y], [Math.max(lo, Math.min(hi, u1.x)), u1.y]));
+        }
+      }
+    }
+  }
+
   // ───────────── the drawing, from far to near
   const items: PlanItem[] = [], x = [...faces.map(f => f.box), ...done.map(d => d.box)];
   const box: Box = x.length ? [Math.min(...x.map(b => b[0])), Math.min(ground, ...x.map(b => b[1])), Math.max(...x.map(b => b[2])), Math.max(...x.map(b => b[3]))] : [0, ground, L, ground + 3000];
   // All of them turn left round, so one white shape covers the same as one for each.
   if (faces.length) items.push({ t: 'fill', fill: 'white', mat: '', region: faces.flatMap(f => f.rings.map(r => loopOf(r.map((v): Pt => [v.x, v.y])))) });
+  if (surfaceLines.length) items.push({ t: 'line', pieces: surfaceLines, pen: 'hatch' });
   for (const [, pieces] of seen) items.push({ t: 'line', pieces, pen: 'edge' });
   items.push(...sliceItems(done, priority));
 
@@ -387,13 +451,14 @@ const metres = (v: Mm) => `${Math.abs(v) < 5 ? '\u00b1' : v > 0 ? '+' : '\u2212'
 
 const known = new WeakMap<DeriveApi, Map<Id, { rev: number; readonly key: string; readonly input: readonly unknown[]; readonly picture: Picture }>>();
 /** The picture as the model is now. Worked out again only when something in it changed. */
-export function pictureOf(store: Store, derive: DeriveApi, host: ModuleHost, id: Id, opts?: { readonly roomLabels?: boolean; readonly labelAt?: { readonly [id: Id]: Pt } }): Picture | null {
+export function pictureOf(store: Store, derive: DeriveApi, host: ModuleHost, id: Id, opts?: { readonly roomLabels?: boolean; readonly labelAt?: { readonly [id: Id]: Pt }; readonly scale?: number }): Picture | null {
   const looks = looksOf(store, host, id);
   if (!looks) return null;
   const secEl = store.element(id);
+  const scale = opts?.scale ?? 100;
   const showRoomLabels = opts?.roomLabels ?? (secEl?.set?.roomLabels !== false);
   const roomLabelAt = opts?.labelAt ?? ((secEl?.set?.labelAt as { readonly [id: Id]: Pt } | undefined) ?? {});
-  const key = `${showRoomLabels ? 1 : 0}:${JSON.stringify(roomLabelAt)}`;
+  const key = `${showRoomLabels ? 1 : 0}:${scale}:${JSON.stringify(roomLabelAt)}`;
   let all = known.get(derive);
   if (!all) known.set(derive, all = new Map());
   const old = all.get(id);
@@ -419,7 +484,13 @@ export function pictureOf(store: Store, derive: DeriveApi, host: ModuleHost, id:
   if (old && old.key === key && old.input.length === input.length && old.input.every((x, i) => x === input[i])) { old.rev = store.rev; return old.picture; }
   const scene = [...records.values()].find(r => r.k === 'scene') as { set?: Record<string, unknown> } | undefined;
   stories.sort((a, b) => a.level - b.level);
-  const picture = draw(parts, looks, { priority: mat => (store.get(mat) as MaterialRecord | undefined)?.priority ?? 0, stories, ground: Number(scene?.set?.['scene.groundLevel'] ?? -300), rooms, roomLabelAt, showRoomLabels });
+  const surfaceOf = (mat: Id): SurfaceLook | null => {
+    const m = store.get(mat) as MaterialRecord | undefined;
+    if (!m?.surface || m.surface === 'none') return null;
+    const record = m.surface.startsWith('h-') ? store.get(m.surface) as import('../contracts').HatchRecord | undefined : undefined;
+    return { id: m.surface, record, size: m.surfaceSize, dir: m.surfaceDir };
+  };
+  const picture = draw(parts, looks, { priority: mat => (store.get(mat) as MaterialRecord | undefined)?.priority ?? 0, stories, ground: Number(scene?.set?.['scene.groundLevel'] ?? -300), rooms, roomLabelAt, showRoomLabels, scale, surfaceOf });
   all.set(id, { rev: store.rev, key, input, picture });
   return picture;
 }

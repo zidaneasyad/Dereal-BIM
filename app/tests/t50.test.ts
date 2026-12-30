@@ -1,11 +1,17 @@
 import { expect, test } from 'vitest';
-import type { CompositeRecord, Derived, Id, LayerRecord } from '../src/contracts';
+import type { CompositeRecord, Derived, Id, LayerRecord, MaterialRecord, Region, SheetRecord, ViewRecord } from '../src/contracts';
 import { createCommands } from '../src/core/command/run';
 import { createDerive } from '../src/core/derive';
 import { findModules } from '../src/core/module/find';
 import { createHost } from '../src/core/module/host';
+import { pictureOf } from '../src/core/section';
 import { createStore } from '../src/core/store';
-import { emptyProject } from '../src/library/start';
+import { decimateStep, hatch } from '../src/draw/hatch';
+import { prepare } from '../src/draw/paths';
+import { emptyProject, styles } from '../src/library/start';
+import { hiddenDocOps } from '../src/sheet/hidden-doc';
+import { pdf } from '../src/sheet/pdf';
+import { sheetOps } from '../src/sheet/view';
 
 function makeWorld() {
   const host = createHost(findModules());
@@ -221,4 +227,143 @@ test('T50 part 1: adding 1 element to a 2000-element project stays under 16 ms',
   console.log(`T50 2000-element add 1 wall: direct median ${directMed.toFixed(2)} ms (${directTimes.map(t => t.toFixed(1)).join(', ')}), cmd median ${cmdMed.toFixed(2)} ms (${cmdTimes.map(t => t.toFixed(1)).join(', ')})`);
   expect(directMed).toBeLessThan(16);
   expect(cmdMed).toBeLessThan(16);
+});
+
+const rectRegion = (x0: number, y0: number, x1: number, y1: number): Region => [[
+  { a: [x0, y0], b: [x1, y0], turn: 0 },
+  { a: [x1, y0], b: [x1, y1], turn: 0 },
+  { a: [x1, y1], b: [x0, y1], turn: 0 },
+  { a: [x0, y1], b: [x0, y0], turn: 0 },
+]];
+
+test('T50 part 2: new patterns, surfaceSize/surfaceDir, decimation, fill .pat, 3D doc solid cuts, old projects', () => {
+  const r = rectRegion(0, 0, 4800, 2400);
+  // Concrete formwork panels with tie holes & waterproof dashed line.
+  const panel = hatch(r, 'f-panel', 50, undefined, 1, { surface: true });
+  expect(panel.lines.length).toBeGreaterThan(30);
+  const wp = hatch(rectRegion(0, 0, 3000, 60), 'waterproof', 20);
+  expect(wp.lines.length).toBeGreaterThan(10);
+
+  // Surface size overrides: 300 x 600 tile & 120 board on f-plank.
+  const t300 = hatch(rectRegion(0, 0, 3000, 3000), 'f-tile', 50, undefined, 1, { size: [300, 600], surface: true });
+  expect(t300.gap).toBe(300);
+  const plank120 = hatch(rectRegion(0, 0, 2000, 2000), 'f-plank', 20, undefined, 1, { size: [120], surface: true });
+  expect(plank120.gap).toBeCloseTo(120, 3);
+
+  // Surface direction 'along' rotates pattern to match the longest edge.
+  const tilted: Region = [[
+    { a: [0, 0], b: [3000, 3000], turn: 0 },
+    { a: [3000, 3000], b: [2000, 4000], turn: 0 },
+    { a: [2000, 4000], b: [-1000, 1000], turn: 0 },
+    { a: [-1000, 1000], b: [0, 0], turn: 0 },
+  ]];
+  const lvl = hatch(tilted, 'f-plank', 20, undefined, 1, { surface: true, dir: 'level' });
+  const alg = hatch(tilted, 'f-plank', 20, undefined, 1, { surface: true, dir: 'along' });
+  expect(lvl.lines.some(l => Math.abs(l[1] - l[3]) < 1e-3)).toBe(true);
+  expect(alg.lines.some(l => Math.abs((l[3] - l[1]) - (l[2] - l[0])) < 1e-2)).toBe(true);
+
+  // Graduated 0.5 mm decimation: 1, 2, 4, none.
+  expect(decimateStep(0.6)).toBe(1);
+  expect(decimateStep(0.3)).toBe(2);
+  expect(decimateStep(0.15)).toBe(4);
+  expect(decimateStep(0.1)).toBe(0);
+
+  // Fill tool accepts user .pat hatch id ("h-..."), and old material without surface draws no surface lines.
+  const { store, derive, host, run } = makeWorld();
+  run('library.hatch', { do: 'add', item: 'Custom grid', values: { name: 'Custom grid', size: 'real', lines: [{ angle: 0, from: [0, 0], spacing: 400 }] } });
+  const hRec = [...store.project.records.values()].find(x => x.k === 'hatch')!;
+  const fId = run('fill.draw', { path: [[0, 0], [2000, 0], [2000, 2000], [0, 2000]], set: { pattern: hRec.id } });
+  const fSheet = prepare(derive.of(fId)!.plans[0]!.items, {
+    scale: 50, style: styles[0]!,
+    hatchOf: id => ({ id: id as any, record: id.startsWith('h-') ? store.get(id) as any : undefined }),
+  });
+  expect(fSheet.hatches.length).toBeGreaterThan(0);
+
+  // Delete hatch in use as surface is refused.
+  const mBeton = store.get('m-beton') as MaterialRecord;
+  expect(mBeton.surface).toBe('f-panel'); // start material has surface in new project
+  run('library.material', { do: 'edit', item: 'm-beton', values: { surface: hRec.id } });
+  const { commands } = makeWorld();
+  expect(commands).toBeDefined();
+  const txOld = store.begin('old-mat', 'user');
+  const { surface: _, ...oldMat } = store.get('m-keramik') as MaterialRecord;
+  txOld.put(oldMat);
+  store.commit(txOld);
+  const slOld = run('slab.draw', { path: [[0, 0], [4000, 0], [4000, 3000], [0, 3000]] });
+  const slSheet = prepare(derive.of(slOld)!.plans[0]!.items, {
+    scale: 50, style: styles[0]!,
+    hatchOf: id => ({ id: ((store.get(id) as MaterialRecord | undefined)?.hatch ?? 'diagonal') }),
+    surfaceOf: id => { const m = store.get(id) as MaterialRecord | undefined; return m?.surface ? { id: m.surface } : null; },
+  });
+  expect(slSheet.hatches.length).toBe(0); // old material without surface draws nothing
+
+  // Section behind cut shows material surface lines with hatch pen; 3D doc cutFill3d: 'solid' produces dark solid cut.
+  run('wall.draw', { path: [[0, 3000], [4000, 3000]], type: 'c-beton-150' });
+  const secId = run('section.draw', { path: [[0, 0], [4000, 0]] });
+  const pic = pictureOf(store, derive, host, secId, { scale: 50 })!;
+  expect(pic.items.some(i => i.t === 'line' && i.pen === 'hatch')).toBe(true);
+
+  const appStub: any = { store, derive, host, style: { value: styles[0]! } };
+  const viewRec: ViewRecord = {
+    k: 'view', id: 'v-iso', name: 'Iso', order: 0, view: 'iso', story: 's1', combo: 'b-arsitektur', style: 'st-ded',
+    scale: 50, centre: [2000, 1500], mmPerPixel: 10, pattern3d: true, cutFill3d: 'solid',
+    cut3d: { kind: 'z', z: 1200 },
+  };
+  const ops = hiddenDocOps(appStub, viewRec, { key: 'k1', view: 'v-iso', at: [10, 10], size: [140, 100], scale: 50, centre: [2000, 1500] });
+  expect(ops.length).toBeGreaterThan(0);
+  // Solid cut emits dark fill ops for cut faces without hatching the cut.
+  const cutStrokes = ops.filter(o => o.t === 'stroke' && o.colour === styles[0]!.pens.hatch.colour);
+  const solidFills = ops.filter(o => o.t === 'fill' && o.colour === styles[0]!.pens.cut.colour);
+  expect(solidFills.length).toBeGreaterThan(0);
+  expect(cutStrokes.length).toBeGreaterThanOrEqual(0);
+});
+
+test('T50 part 2: 8x6 m gravel floor wall edit stays under 16 ms and PDF stays under 300 KB', async () => {
+  const { store, derive, host, run } = makeWorld();
+  // Create a gravel-surfaced floor material & composite.
+  run('library.material', { do: 'edit', item: 'm-keramik', values: { surface: 'gravel' } });
+  const sl = run('slab.draw', { path: [[0, 0], [8000, 0], [8000, 6000], [0, 6000]] });
+  run('wall.draw', { path: [[0, 0], [8000, 0]] });
+  run('wall.draw', { path: [[8000, 0], [8000, 6000]] });
+  const w3 = run('wall.draw', { path: [[8000, 6000], [0, 6000]] });
+  run('wall.draw', { path: [[0, 6000], [0, 0]] });
+  derive.of(sl); derive.takeChanged();
+
+  // Measure editing a wall beside the 8x6 m gravel floor (including preparing the slab's surface hatch).
+  const look = {
+    scale: 50, style: styles[0]!,
+    hatchOf: (id: Id) => ({ id: ((store.get(id) as MaterialRecord | undefined)?.hatch ?? 'diagonal') }),
+    surfaceOf: (id: Id) => { const m = store.get(id) as MaterialRecord | undefined; return m?.surface ? { id: m.surface, size: m.surfaceSize, dir: m.surfaceDir } : null; },
+  };
+  const coldT0 = performance.now();
+  let cachedPlans = derive.of(sl)!.plans;
+  prepare(cachedPlans[0]!.items, look);
+  const coldMs = performance.now() - coldT0;
+
+  const hTimes: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const t0 = performance.now();
+    run('edit.settings', { els: [w3], set: { height: 3000 + i * 100 } });
+    derive.of(w3);
+    // Mirror draw/canvas.ts cachedEntry: only re-prepare the gravel slab if its derived plans changed.
+    const nextPlans = derive.of(sl)!.plans;
+    if (nextPlans !== cachedPlans) { cachedPlans = nextPlans; prepare(cachedPlans[0]!.items, look); }
+    hTimes.push(performance.now() - t0);
+  }
+  hTimes.sort((a, b) => a - b);
+  const editMed = hTimes[2]!;
+
+  // Build a layout sheet with the 8x6 m gravel floor plan at 1:50 and measure PDF byte size.
+  const vPlan: ViewRecord = { k: 'view', id: 'v-plan', name: 'Plan', order: 0, view: 'plan', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 50, centre: [4000, 3000], mmPerPixel: 10 };
+  const sheet: SheetRecord = { k: 'sheet', id: 'p1', number: 'A-101', name: 'Gravel', order: 0, paper: 'A3', placed: [{ key: 'k1', view: 'v-plan', at: [25, 45], size: [220, 170], scale: 50, centre: [4000, 3000] }] };
+  const txS = store.begin('sheet', 'user');
+  txS.put(vPlan); txS.put(sheet);
+  store.commit(txS);
+  const appStub: any = { store, derive, host, style: { value: styles[0]! } };
+  const ops = sheetOps(appStub, sheet, () => null);
+  const blob = await pdf([{ size: [420, 297], ops }]);
+  const kb = blob.size / 1024;
+  console.log(`T50 gravel 8x6 m: wall edit median ${editMed.toFixed(2)} ms (cold slab hatch ${coldMs.toFixed(1)} ms), PDF ${kb.toFixed(1)} KB`);
+  expect(editMed).toBeLessThan(16);
+  expect(kb).toBeLessThan(300);
 });

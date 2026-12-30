@@ -1,6 +1,6 @@
 import { computed } from '@preact/signals';
 import type { CompositeRecord, HatchId, HatchRecord, Id, Json, Kind, MaterialRecord, Pt } from '../contracts';
-import { GREYS, hatch as paint } from '../draw/hatch';
+import { GREYS, hatch as paint, type HatchOptions } from '../draw/hatch';
 import { patternOf } from '../draw/patterns';
 import { Option } from './fields';
 import { app, call, has, menu, openLibrary, rev, run, show } from './state';
@@ -11,14 +11,18 @@ const WIDE = 220;
 /** Screen px for a millimetre on paper. */
 const PX = 4.5;
 /** Pixels for a millimetre in the building, so that a sample shows a few bricks or boards whatever their size. */
-const realPx = (hatch: HatchId, own?: HatchRecord) => 48 / (patternOf(hatch)?.real ?? (own ? Math.max(...own.lines.map((l) => l.spacing)) * 4 : 48));
+const realPx = (hatch: HatchId, own?: HatchRecord, size?: readonly [number] | readonly [number, number]) => {
+  const unit = patternOf(hatch)?.unit;
+  const base = size?.[0] && unit ? Math.max(unit[0], unit[1]) * (size[0] / Math.min(unit[0], unit[1])) * 2 : patternOf(hatch)?.real ?? (own ? Math.max(...own.lines.map((l) => l.spacing)) * 4 : 48);
+  return 48 / Math.max(1, base);
+};
 /** The lines of a hatch in a band of w x h at height y. */
-export function hatchLines(hatch: HatchId, y: number, h: number, w: number): string {
+export function hatchLines(hatch: HatchId, y: number, h: number, w: number, opts?: HatchOptions): string {
   let p = '';
   const own = hatch.startsWith('h-') ? app.store.get(hatch) as HatchRecord | undefined : undefined;
   if (hatch === 'studs') for (let x = 14; x < w; x += 36) p += `M${x} ${y}v${h}M${x + 5} ${y}v${h}`;
   // The real hatch, upside down because the screen counts from the top.
-  else for (const [a, b, c, d] of paint([[[[0, 0], [w, 0]], [[w, 0], [w, h]], [[w, h], [0, h]], [[0, h], [0, 0]]].map(([a, b]) => ({ a: a as unknown as Pt, b: b as unknown as Pt, turn: 0 }))], hatch, PX, own, realPx(hatch, own)).lines) p += `M${a.toFixed(1)} ${(y + h - b).toFixed(1)}L${c.toFixed(1)} ${(y + h - d).toFixed(1)}`;
+  else for (const [a, b, c, d] of paint([[[[0, 0], [w, 0]], [[w, 0], [w, h]], [[w, h], [0, h]], [[0, h], [0, 0]]].map(([a, b]) => ({ a: a as unknown as Pt, b: b as unknown as Pt, turn: 0 }))], hatch, PX, own, realPx(hatch, own, opts?.size), opts).lines) p += `M${a.toFixed(1)} ${(y + h - b).toFixed(1)}L${c.toFixed(1)} ${(y + h - d).toFixed(1)}`;
   return p;
 }
 /** The build-up as a true section, outside on top. hot: the skin that is pointed at. */

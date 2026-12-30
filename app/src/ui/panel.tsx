@@ -124,7 +124,10 @@ function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null
   const choices = def.choices ?? (def.type === 'side' ? ['left', 'right'] : ['start', 'end']);
   if (choices.every((c) => c in EDGE)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: EDGES[c]!, draw: edgePicture(c) }))} set={set} />;
   if (choices.every((c) => c in REF)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: word(c), draw: refPicture(c) }))} set={set} />;
-  const list = choices.map((c) => ({ v: c, name: word(c) }));
+  const ownHatches = def.allowOwnHatch
+    ? [...app.store.project.records.values()].flatMap((r): Choice<string>[] => (r.k === 'hatch' ? [{ v: r.id, name: (r as { name: string }).name }] : []))
+    : [];
+  const list = [...choices.map((c) => ({ v: c, name: word(c) })), ...ownHatches];
   if (!tag && list.length < 4 && list.reduce((w, c) => w + c.name.length + 2, 0) <= 20) return <Seg label={label} value={t} list={list} set={set} />;
   const other = t !== null && !choices.includes(t) ? app.store.element(t) : undefined;
   return <Pick label={word(def.key)} tag={tag} value={t} list={other ? [...list, { v: t!, name: labelOf(other) }] : list} set={set} />;

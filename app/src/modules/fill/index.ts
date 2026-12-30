@@ -25,7 +25,7 @@ const draw = (k: ToolInput, path: readonly Pt[]) => {
 const spec: ModuleSpec = {
   kind: KIND, name: 'Fill', version: 1, api: 1, base: 'area', shapeRule: { curved: true }, idPrefix: 'f', labelPrefix: 'F', defaultLayer: 'l-arsiran', offers: [],
   settings: [
-    { key: 'pattern', type: 'choice', choices: ['solid', 'grey-25', 'grey-50', 'grey-75', 'diagonal', 'cross', 'brick', 'concrete', 'stone', 'gravel', 'dots', 'earth', 'wood', 'plywood', 'soft', 'rigid', 'steel', 'glass', 'reinforced', 'lightblock', 'pebbles', 'fill', 'screed', 'clay', 'endgrain', 'water', 'grass', 'f-brick', 'f-block', 'f-subway', 'f-tile', 'f-tile-small', 'f-hexagon', 'f-plank', 'f-herringbone', 'f-parquet', 'f-paving', 'f-roof', 'f-corrugated', 'f-slats', 'f-mesh'], initial: 'diagonal', group: 'look' },
+    { key: 'pattern', type: 'choice', choices: ['solid', 'grey-25', 'grey-50', 'grey-75', 'diagonal', 'cross', 'brick', 'concrete', 'stone', 'gravel', 'dots', 'earth', 'wood', 'plywood', 'soft', 'rigid', 'steel', 'glass', 'reinforced', 'lightblock', 'pebbles', 'fill', 'screed', 'clay', 'endgrain', 'water', 'waterproof', 'grass', 'f-brick', 'f-block', 'f-subway', 'f-tile', 'f-tile-small', 'f-hexagon', 'f-plank', 'f-herringbone', 'f-parquet', 'f-paving', 'f-roof', 'f-corrugated', 'f-slats', 'f-mesh', 'f-panel'], allowOwnHatch: true, initial: 'diagonal', group: 'look' },
     { key: 'material', type: 'material', initial: 'm-beton', group: 'look' },
     { key: 'outline', type: 'yes-no', initial: true, group: 'look' },
     { key: 'colour', type: 'text', initial: null, group: 'look', quiet: true },

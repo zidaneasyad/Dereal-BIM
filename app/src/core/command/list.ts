@@ -61,7 +61,7 @@ export function checkSet(spec: ModuleSpec, set: Settings): Refusal | void {
     for (const x of (d.per ? v : [v]) as Json[]) {
       if (number && (typeof x !== 'number' || !Number.isFinite(x))) return no('bad-argument', `${key} must be a number.`);
       if (number && ((x as number) < (d.min ?? -Infinity) || (x as number) > (d.max ?? Infinity))) return no('out-of-range', `${key} must be from ${d.min ?? 'any'} to ${d.max ?? 'any'}. ${x} is outside that.`);
-      if (d.type === 'choice' && !d.choices!.includes(x as string)) return no('bad-argument', `${key} must be one of: ${d.choices!.join(', ')}.`);
+      if (d.type === 'choice' && !d.choices!.includes(x as string) && !(d.allowOwnHatch && typeof x === 'string' && x.startsWith('h-'))) return no('bad-argument', `${key} must be one of: ${d.choices!.join(', ')}.`);
       if (d.type === 'yes-no' && typeof x !== 'boolean') return no('bad-argument', `${key} must be true or false.`);
     }
   }
@@ -127,10 +127,11 @@ function viewFrom(tx: Tx, look: ModelView, s: Args, name: string, old?: ViewReco
   const centreZ = typeof s.centreZ === 'number' && Number.isFinite(s.centreZ) ? s.centreZ : s.centreZ === null ? undefined : old?.centreZ;
   const stories3d = s.stories3d ?? old?.stories3d, showAbove = s.showAbove ?? old?.showAbove;
   const roomLabels = s.roomLabels ?? old?.roomLabels, labelAt = s.labelAt === null ? undefined : s.labelAt ?? old?.labelAt;
-  const look3d = s.look3d ?? old?.look3d, pattern3d = s.pattern3d ?? old?.pattern3d, cut3d = s.cut3d === null ? undefined : s.cut3d ?? old?.cut3d, fade = s.fade ?? old?.fade;
+  const look3d = s.look3d ?? old?.look3d, pattern3d = s.pattern3d ?? old?.pattern3d, cutFill3d = s.cutFill3d ?? old?.cutFill3d, cut3d = s.cut3d === null ? undefined : s.cut3d ?? old?.cut3d, fade = s.fade ?? old?.fade;
   if (cut3d && !isCut(cut3d)) return no('bad-argument', CUT);
+  if (cutFill3d && !['hatch', 'solid'].includes(cutFill3d)) return no('bad-argument', 'cutFill3d is hatch or solid.');
   if (fade && !['off', 'soft', 'strong'].includes(fade)) return no('bad-argument', 'fade is off, soft or strong.');
-  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, ...(view !== 'plan' && !section && centreZ !== undefined && { centreZ }), mmPerPixel, ...(view !== 'plan' && !section && orbit && { orbit }), ...(crop && { crop }), ...(section && { section }), ...(stories3d && { stories3d }), ...(showAbove !== undefined && { showAbove }), ...(roomLabels !== undefined && { roomLabels }), ...(labelAt && { labelAt }), ...(look3d && { look3d }), ...(pattern3d !== undefined && { pattern3d }), ...(cut3d && { cut3d }), ...(fade && { fade }) };
+  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, ...(view !== 'plan' && !section && centreZ !== undefined && { centreZ }), mmPerPixel, ...(view !== 'plan' && !section && orbit && { orbit }), ...(crop && { crop }), ...(section && { section }), ...(stories3d && { stories3d }), ...(showAbove !== undefined && { showAbove }), ...(roomLabels !== undefined && { roomLabels }), ...(labelAt && { labelAt }), ...(look3d && { look3d }), ...(pattern3d !== undefined && { pattern3d }), ...(cutFill3d && { cutFill3d }), ...(cut3d && { cut3d }), ...(fade && { fade }) };
 }
 /** Puts one record at a place in its list and numbers all of them again. */
 function reorder(tx: Tx, list: readonly (ViewRecord | SheetRecord)[], r: ViewRecord | SheetRecord, to: number): void {
@@ -584,23 +585,25 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
         for (const r of direct) put(tx, { ...r, set: Object.fromEntries(Object.entries(r.set).map(([k, v]) => [k, v === m.id ? a.replaceBy : v])) } as unknown as AnyRecord);
         return tx.remove(m.id);
       }
-      const v = { ...m, ...a.values, k: 'material', id: m.id } as MaterialRecord;
+      const merged: Record<string, unknown> = { ...m, ...a.values, k: 'material', id: m.id };
+      for (const k of ['surface', 'surfaceSize', 'surfaceDir']) if (merged[k] === null || merged[k] === undefined) delete merged[k];
+      const v = merged as unknown as MaterialRecord;
       if (!v.name || !Number.isFinite(v.priority) || !/^#[0-9a-f]{6}$/i.test(v.colour)) return no('bad-argument', 'A material needs a name, a priority as a number and a colour like #c98a6b.');
       put(tx, v);
     }),
-    // A hatch of my own. material: gets it at once, in the same step.
-    model('library.hatch', 'do:choice=add|edit|delete item:text values?:settings material?:material', (tx, a, look) => {
+    // A hatch of my own. material: gets it at once, in the same step. slot: 'hatch' (default) or 'surface'.
+    model('library.hatch', 'do:choice=add|edit|delete item:text values?:settings material?:material slot?:choice=hatch|surface', (tx, a, look) => {
       const h = a.do === 'add' ? { k: 'hatch', id: tx.newId('h-'), name: a.item, size: 'paper', lines: [] } as HatchRecord : find<HatchRecord>(look, 'hatch', a.item);
       if (failed(h)) return h;
       if (a.do === 'delete') {
-        const used = all<MaterialRecord>(look, 'material').filter(m => m.hatch === h.id);
+        const used = all<MaterialRecord>(look, 'material').filter(m => m.hatch === h.id || m.surface === h.id);
         return used.length ? no('in-use', `${used.map(m => m.name).join(', ')} still use${used.length === 1 ? 's' : ''} this hatch. Choose another one there first.`) : tx.remove(h.id);
       }
       const v = { ...h, ...a.values, k: 'hatch', id: h.id } as HatchRecord;
       if (!v.name || !['real', 'paper'].includes(v.size) || !v.lines?.length || v.lines.some(l => !(l.spacing > 0) || !Number.isFinite(l.angle) || !isPt(l.from))) return no('bad-argument', 'A hatch needs a name, size "real" or "paper", and lines with angle, from and a spacing above 0.');
       put(tx, v);
       const m = a.material && look.store.get(a.material) as MaterialRecord | undefined;
-      if (m) put(tx, { ...m, hatch: h.id } as MaterialRecord);
+      if (m) put(tx, { ...m, [a.slot === 'surface' ? 'surface' : 'hatch']: h.id } as MaterialRecord);
     }),
     model('library.composite', 'do:choice=add|edit|delete item:text values?:settings replaceBy?:composite', (tx, a, look) => {
       const c = a.do === 'add' ? { k: 'composite', id: tx.newId('c'), name: a.item, for: [], skins: [] } as CompositeRecord : find<CompositeRecord>(look, 'composite', a.item);

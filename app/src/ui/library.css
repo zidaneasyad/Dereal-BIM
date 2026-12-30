@@ -24,3 +24,10 @@
 .lib>.cap{padding-left:0}.pat{align-self:flex-start;margin:2px 0 8px;cursor:pointer}.hat .nm{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hat .sam{width:100%;height:28px;display:block;box-shadow:inset 0 0 0 1px var(--surface-line);background:var(--d-plaster)}.hat .sam path{stroke:var(--d-hatch)}
 .prio{display:flex;gap:8px;align-items:center}.prio .nf{flex:0 0 58px}
+.cs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 8px}
+.cs-card{display:flex;flex-direction:column;gap:4px;padding:6px;border-radius:var(--r-field);border:1px solid var(--surface-line);text-align:left;color:var(--ink-2)}
+.cs-card:hover{background:var(--hover)}.cs-card.on{border-color:var(--accent);background:var(--accent-soft);color:var(--ink)}
+.cs-card .sam{width:100%;height:42px;display:block;box-shadow:inset 0 0 0 1px var(--surface-line);background:var(--d-plaster)}.cs-card .sam path{stroke:var(--d-hatch)}
+.cs-lbl{font-size:var(--text-s);font-weight:600;color:var(--ink)}.cs-nm{font-size:var(--text-s);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.surf-opts{margin:2px 0 6px;padding:4px 0;border-top:1px solid var(--divider);border-bottom:1px solid var(--divider)}
+.surf-opts .row{gap:6px}.surf-opts .nf{flex:1 1 56px}

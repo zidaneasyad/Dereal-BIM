@@ -171,8 +171,8 @@ const spec: ModuleSpec = {
     if (cut.otherStory && top <= cut.z && cut.mode !== 'down') return [];
     const lines = (pen: 'edge' | 'above'): PlanItem[] => open.flat().map(l => ({ t: 'line', pieces: l, pen }));
     if (bottom >= cut.z) return lines('above');
-    const out: PlanItem[] = [...open.map(region => ({ t: 'fill' as const, fill: top > cut.z ? 'cut' as const : 'surface' as const, mat, region })), ...lines('edge')];
     const step = Number(el.set.pattern);
+    const out: PlanItem[] = [...open.map(region => ({ t: 'fill' as const, fill: top > cut.z ? 'cut' as const : 'surface' as const, mat, region, ...(step && top <= cut.z && { hatch: 'none' as const }) })), ...lines('edge')];
     if (step) for (const region of open) {
       const family = (angle: number) => ({ angle, from: [0, 0] as Pt, spacing: step });
       const h = hatch(region, 'h-tiles', 1, { k: 'hatch', id: 'h-tiles', name: 'Tiles', size: 'real', lines: [family(0), family(90)] });

@@ -5,6 +5,15 @@ import { patternOf, type Family } from './patterns';
 
 export type Seg = readonly [x0: number, y0: number, x1: number, y1: number];
 
+export interface HatchOptions {
+  /** Override real-mm size of one unit: [size] or [width, height]. */
+  readonly size?: readonly [number] | readonly [number, number];
+  /** Override orientation: 'level' (default) or 'along' the longest side. */
+  readonly dir?: 'level' | 'along';
+  /** True when used as a surface pattern (applies 0.5 mm decimation even to paper tiles like gravel). */
+  readonly surface?: boolean;
+}
+
 export interface Hatch {
   /** Fill the region instead of drawing lines. */
   readonly solid: boolean;
@@ -13,6 +22,15 @@ export interface Hatch {
   readonly lines: readonly Seg[];
   /** Smallest distance between lines in plan mm, so the screen can leave out what would turn grey. */
   readonly gap: number;
+}
+
+const MIN_PAPER_GAP = 0.5;
+/** Graduated decimation factor: 1, 2, 4, or 0 (none) so joints never collapse into black. */
+export function decimateStep(paperGap: number, minGap = MIN_PAPER_GAP): 0 | 1 | 2 | 4 {
+  if (paperGap >= minGap) return 1;
+  if (paperGap * 2 >= minGap) return 2;
+  if (paperGap * 4 >= minGap) return 4;
+  return 0;
 }
 
 export const GREYS: Partial<Record<HatchId, string>> = { 'grey-25': '#c4c4c6', 'grey-50': '#8c8c90', 'grey-75': '#525256' };
@@ -91,14 +109,52 @@ function longest(outline: Region[number]): number {
   return angle;
 }
 
+/** Waterproofing in a cut: a thick dashed line running along the middle of the layer. */
+function waterproof(loops: readonly (readonly Pt[])[], angle: number, k: number, out: Seg[]): number {
+  const a = angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const us = loops[0]!.map(p => p[0] * c + p[1] * s), vs = loops[0]!.map(p => p[1] * c - p[0] * s);
+  const u0 = Math.min(...us), u1 = Math.max(...us), vm = (Math.min(...vs) + Math.max(...vs)) / 2;
+  const dash = 3.2 * k, gap = 1.6 * k, period = dash + gap;
+  const half = Math.min(0.18 * k, (Math.max(...vs) - Math.min(...vs)) * 0.2);
+  const at = (u: number, v: number): Pt => [u * c - v * s, u * s + v * c];
+  for (let u = u0; u < u1; u += period) {
+    const uEnd = Math.min(u1, u + dash);
+    if (uEnd <= u + 1e-4) continue;
+    for (const dv of half > 1e-3 ? [-half, 0, half] : [0]) inside(loops, [at(u, vm + dv), at(uEnd, vm + dv)], out);
+  }
+  return period;
+}
+
+/** Fast check: true when rectangle [x0,y0]-[x1,y1] lies strictly inside outer loop and outside every hole loop. */
+function rectWhollyInside(loops: readonly (readonly Pt[])[], x0: number, y0: number, x1: number, y1: number): boolean {
+  for (const l of loops) {
+    for (let k = 0; k < l.length; k++) {
+      const p = l[k]!, q = l[(k + 1) % l.length]!;
+      if (Math.min(p[0], q[0]) <= x1 && Math.max(p[0], q[0]) >= x0 && Math.min(p[1], q[1]) <= y1 && Math.max(p[1], q[1]) >= y0) return false;
+    }
+  }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  let odd = false;
+  for (const l of loops) {
+    for (let k = 0; k < l.length; k++) {
+      const p = l[k]!, q = l[(k + 1) % l.length]!;
+      if (p[1] > cy !== q[1] > cy && cx < p[0] + (q[0] - p[0]) * (cy - p[1]) / (q[1] - p[1])) odd = !odd;
+    }
+  }
+  return odd;
+}
+
 /** scale: 50 means 1:50. record: needed for ids that start with "h-". real: length of a millimetre in the building, when the region isn't in plan millimetres. */
-export function hatch(region: Region, id: HatchId, scale: number, record?: HatchRecord, real = 1): Hatch {
+export function hatch(region: Region, id: HatchId, scale: number, record?: HatchRecord, real = 1, opts?: HatchOptions): Hatch {
   const none = { solid: false, lines: [], gap: Infinity };
+  if (id === 'none') return none;
   if (id === 'solid') return { ...none, solid: true };
   if (GREYS[id]) return { ...none, grey: GREYS[id] };
   const loops = region.map(l => flatten(l));
   const own = record ? undefined : patternOf(id);
-  let families = record?.lines ?? own?.lines, k = record?.size === 'real' || own?.real ? real : scale;
+  let families = record?.lines ?? own?.lines;
+  const isReal = record?.size === 'real' || !!own?.real;
+  let k = isReal ? real : scale;
   if (id === 'studs') {
     // Studs stand across the longest side of the outline, every 600 mm in the building.
     families = [{ angle: longest(region[0] ?? []) + 90, spacing: 600, from: [0, 0] }];
@@ -106,30 +162,128 @@ export function hatch(region: Region, id: HatchId, scale: number, record?: Hatch
   }
   // Too narrow on paper to show stones or fine lines: filled solid.
   if (((id === 'concrete' || id === 'reinforced') && meanWidth(loops) < 1.8 * scale) || (id === 'steel' && meanWidth(loops) < 1.5 * scale)) return { ...none, solid: true };
+  if (id === 'waterproof' && loops[0]?.length) {
+    const lines: Seg[] = [];
+    return { solid: false, gap: waterproof(loops, longest(region[0]!), scale, lines), lines };
+  }
+  if (id === 'endgrain' && loops[0]?.length) {
+    const lines: Seg[] = [];
+    across(loops, longest(region[0]!), lines);
+    return { solid: false, lines, gap: meanWidth(loops) / 2 };
+  }
+  if (loops[0]?.length && ['wood', 'plywood', 'soft', 'rigid'].includes(id)) {
+    const lines: Seg[] = [];
+    return { solid: false, gap: along(id, loops, longest(region[0]!), scale, lines), lines };
+  }
+
+  // Optional real-mm unit size override and longest-side rotation.
+  let kx = 1, ky = 1;
+  const size = opts?.size;
+  if (size && size[0] > 0) {
+    if (own?.unit) {
+      const [uw, uh] = own.unit;
+      if (size[1] && size[1] > 0) { kx = size[0] / uw; ky = size[1] / uh; }
+      else { const ref = Math.min(uw, uh); kx = ky = size[0] / ref; }
+    } else if (own?.tile) {
+      const tw = own.tile.w, th = own.tile.h;
+      k = real;
+      kx = size[0] / tw;
+      ky = size[1] && size[1] > 0 ? size[1] / th : kx;
+    } else if (record?.size === 'real' && families?.length) {
+      const base = Math.max(...families.map(f => f.spacing));
+      if (base > 0) { kx = size[0] / base; ky = size[1] && size[1] > 0 ? size[1] / base : kx; }
+    }
+  }
+  const rotDeg = opts?.dir === 'along' && region[0]?.length ? longest(region[0]!) : 0;
+  const rotRad = rotDeg * Math.PI / 180, rCos = Math.cos(rotRad), rSin = Math.sin(rotRad);
+  const checkDecimate = isReal || !!opts?.surface;
+
   const lines: Seg[] = [];
   let gap = Infinity;
   const tile = own?.tile;
   if (tile && loops[0]?.length) {
-    const xs = loops[0].map(p => p[0]), ys = loops[0].map(p => p[1]), [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const sx = k * kx, sy = k * ky;
+    let tk = k;
     // A whole site gets larger marks instead of a million small ones.
-    if (!own.real) { const each = tile.lines.reduce((n, l) => n + l.length - 1, 0); while ((x1 - x0) * (y1 - y0) / (tile.w * tile.h * k * k) * each > 70000) k *= 2; }
-    gap = Math.sqrt(tile.w * tile.h / tile.lines.length) * k * 0.6;
-    if (own.real && gap < 0.45 * scale) return none;
-    const w = tile.w * k, h = tile.h * k;
-    // Marks may reach over the side of their field, so one field more all around.
-    for (let i = Math.floor(x0 / w) - 1; i <= x1 / w + 1; i++) for (let j = Math.floor(y0 / h) - 1; j <= y1 / h + 1; j++) for (const l of tile.lines) {
-      const p = l.map((q): Pt => [q[0] * k + i * w, q[1] * k + j * h]);
-      if (p.every(q => q[0] < x0) || p.every(q => q[0] > x1) || p.every(q => q[1] < y0) || p.every(q => q[1] > y1)) continue;
-      inside(loops, p, lines);
+    const xs = loops[0].map(p => p[0]), ys = loops[0].map(p => p[1]);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    if (!own.real && !size) {
+      const each = tile.lines.reduce((n, l) => n + l.length - 1, 0);
+      while ((x1 - x0) * (y1 - y0) / (tile.w * tile.h * tk * tk) * each > 70000) tk *= 2;
+    }
+    const ux = size ? sx : tk, uy = size ? sy : tk;
+    const rawGap = Math.sqrt(tile.w * ux * tile.h * uy / Math.max(1, tile.lines.length)) * 0.6;
+    const step = checkDecimate ? decimateStep(rawGap / scale) : 1;
+    if (step === 0) return none;
+    gap = rawGap * step;
+    const w = tile.w * ux, h = tile.h * uy;
+    const keptLines = step === 1 ? tile.lines : tile.lines.filter((_, idx) => idx % step === 0);
+    // Transform bounds into tile space when rotated.
+    const corners: Pt[] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    const tpts = rotDeg ? corners.map(([px, py]): Pt => [px * rCos + py * rSin, -px * rSin + py * rCos]) : corners;
+    const tx0 = Math.min(...tpts.map(p => p[0])), tx1 = Math.max(...tpts.map(p => p[0]));
+    const ty0 = Math.min(...tpts.map(p => p[1])), ty1 = Math.max(...tpts.map(p => p[1]));
+    for (let i = Math.floor(tx0 / w) - 1; i <= tx1 / w + 1; i++) {
+      for (let j = Math.floor(ty0 / h) - 1; j <= ty1 / h + 1; j++) {
+        const bx = i * w, by = j * h;
+        if (!rotDeg && (bx + w < x0 || bx > x1 || by + h < y0 || by > y1)) continue;
+        if (!rotDeg && rectWhollyInside(loops, bx, by, bx + w, by + h)) {
+          for (let li = 0; li < keptLines.length; li++) {
+            const l = keptLines[li]!;
+            for (let m = 1; m < l.length; m++) {
+              const a = l[m - 1]!, b = l[m]!;
+              lines.push([a[0] * ux + bx, a[1] * uy + by, b[0] * ux + bx, b[1] * uy + by]);
+            }
+          }
+          continue;
+        }
+        for (let li = 0; li < keptLines.length; li++) {
+          const l = keptLines[li]!;
+          let allLoX = true, allHiX = true, allLoY = true, allHiY = true;
+          const p: Pt[] = new Array(l.length);
+          for (let m = 0; m < l.length; m++) {
+            const q = l[m]!, lx = q[0] * ux + bx, ly = q[1] * uy + by;
+            const px = rotDeg ? lx * rCos - ly * rSin : lx, py = rotDeg ? lx * rSin + ly * rCos : ly;
+            p[m] = [px, py];
+            if (px >= x0) allLoX = false;
+            if (px <= x1) allHiX = false;
+            if (py >= y0) allLoY = false;
+            if (py <= y1) allHiY = false;
+          }
+          if (allLoX || allHiX || allLoY || allHiY) continue;
+          inside(loops, p, lines);
+        }
+      }
     }
   }
-  if (id === 'endgrain' && loops[0]?.length) { across(loops, longest(region[0]!), lines); return { solid: false, lines, gap: meanWidth(loops) / 2 }; }
-  if (loops[0]?.length && ['wood', 'plywood', 'soft', 'rigid'].includes(id)) return { solid: false, gap: along(id, loops, longest(region[0]!), scale, lines), lines };
   if (!families) return tile ? { solid: false, lines, gap } : none;
-  // Joints closer than this on paper would run together into a grey area.
-  if (own?.real && Math.min(...families.map(f => f.spacing)) * k < 0.45 * scale) return none;
-  for (const f of families) {
-    if (!(f.spacing > 0)) continue;
+  if (checkDecimate) {
+    let minPaper = Infinity;
+    for (const rawFam of families) {
+      if (!(rawFam.spacing > 0)) continue;
+      const aNorm = ((rawFam.angle % 180) + 180) % 180;
+      const spScale = aNorm < 1 || aNorm > 179 ? ky : Math.abs(aNorm - 90) < 1 ? kx : (kx + ky) / 2;
+      minPaper = Math.min(minPaper, (rawFam.spacing * spScale * k) / scale);
+    }
+    if (decimateStep(minPaper) === 0) return none;
+  }
+  for (const rawFam of families) {
+    if (!(rawFam.spacing > 0)) continue;
+    // Scale axis-aligned families independently by kx/ky when size override differs in x vs y.
+    const aNorm = ((rawFam.angle % 180) + 180) % 180;
+    const isH = aNorm < 1 || aNorm > 179, isV = Math.abs(aNorm - 90) < 1;
+    const spScale = isH ? ky : isV ? kx : (kx + ky) / 2;
+    const alScale = isH ? kx : isV ? ky : (kx + ky) / 2;
+    const baseSpacing = rawFam.spacing * spScale;
+    const step = checkDecimate ? decimateStep((baseSpacing * k) / scale) : 1;
+    if (step === 0) continue;
+    const f: Family = {
+      angle: rawFam.angle + rotDeg,
+      spacing: baseSpacing * step,
+      from: [rawFam.from[0] * kx, rawFam.from[1] * ky],
+      ...(rawFam.shift !== undefined && { shift: rawFam.shift * alScale * step }),
+      ...(rawFam.dash && { dash: rawFam.dash.map(d => d * alScale) }),
+    };
     gap = Math.min(gap, f.spacing * k);
     scan(loops, f, k, lines);
   }

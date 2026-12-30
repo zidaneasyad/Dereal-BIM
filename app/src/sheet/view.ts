@@ -101,8 +101,14 @@ function plan(app: App, v: ViewRecord, scale: number): readonly Sheet[] {
   const look: Look = {
     scale, style: styleOf(app, v),
     hatchOf(mat) {
+      if (mat.startsWith('h-')) return { id: mat as `h-${string}`, record: s.store.get(mat) as HatchRecord | undefined };
       const id = (s.store.get(mat) as MaterialRecord | undefined)?.hatch ?? 'diagonal';
       return { id, record: id.startsWith('h-') ? s.store.get(id) as HatchRecord | undefined : undefined };
+    },
+    surfaceOf(mat) {
+      const m = s.store.get(mat) as MaterialRecord | undefined;
+      if (!m?.surface || m.surface === 'none') return null;
+      return { id: m.surface, record: m.surface.startsWith('h-') ? s.store.get(m.surface) as HatchRecord | undefined : undefined, size: m.surfaceSize, dir: m.surfaceDir };
     },
   };
   entries = shapes(s.store).flatMap(e => {
@@ -118,7 +124,7 @@ function plan(app: App, v: ViewRecord, scale: number): readonly Sheet[] {
     }
     return [];
   });
-  if (v.view === 'section') { const p = pictureOf(s.store, s.derive, app.host, v.section ?? '', { roomLabels: v.roomLabels, labelAt: v.labelAt }); entries = p ? [prepare(p.items, look), ...entries] : []; }
+  if (v.view === 'section') { const p = pictureOf(s.store, s.derive, app.host, v.section ?? '', { roomLabels: v.roomLabels, labelAt: v.labelAt, scale }); entries = p ? [prepare(p.items, look), ...entries] : []; }
   s.plans.set(scale, entries);
   return entries;
 }
@@ -459,8 +465,14 @@ export function sheetOps(
         const look: Look = {
           scale, style: styleOf(app, v),
           hatchOf(mat) {
+            if (mat.startsWith('h-')) return { id: mat as `h-${string}`, record: s.store.get(mat) as HatchRecord | undefined };
             const id = (s.store.get(mat) as MaterialRecord | undefined)?.hatch ?? 'diagonal';
             return { id, record: id.startsWith('h-') ? s.store.get(id) as HatchRecord | undefined : undefined };
+          },
+          surfaceOf(mat) {
+            const m = s.store.get(mat) as MaterialRecord | undefined;
+            if (!m?.surface || m.surface === 'none') return null;
+            return { id: m.surface, record: m.surface.startsWith('h-') ? s.store.get(m.surface) as HatchRecord | undefined : undefined, size: m.surfaceSize, dir: m.surfaceDir };
           },
         };
         const sheets = notes.flatMap(e => { const d = s.derive.of(e.id); return d ? [prepare(d.plans.flatMap(pl => pl.items), look)] : []; });

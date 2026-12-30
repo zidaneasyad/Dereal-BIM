@@ -177,6 +177,10 @@ export interface MaterialRecord {
   readonly colour: string;
   /** What its faces show in 3D documents, in real size, such as boards or tiles. Left out = nothing. */
   readonly surface?: HatchId;
+  /** Optional real-mm size of one surface unit: [size] or [width, height]. Left out = pattern default. */
+  readonly surfaceSize?: readonly [Mm] | readonly [Mm, Mm];
+  /** Optional direction of surface pattern: 'level' (default) or 'along' the longest side. */
+  readonly surfaceDir?: 'level' | 'along';
   /** Picture of the surface, for 3D. Missing file = the colour is used. */
   readonly picture?: AssetRef;
   readonly product?: ProductInfo;
@@ -256,6 +260,8 @@ export interface ViewRecord {
   readonly look3d?: View3dLook;
   /** Material hatch patterns on 3D/isometric faces. Left out = false. */
   readonly pattern3d?: boolean;
+  /** 3D/isometric cut face fill. Left out = 'hatch'. */
+  readonly cutFill3d?: 'hatch' | 'solid';
   /** 3D/isometric cut plane. Left out = off. */
   readonly cut3d?: View3dCut;
   /** Left out = off. */
@@ -437,9 +443,9 @@ export interface PartRef {
 export type PartName = string;
 
 /** A built-in hatch, or the id of a HatchRecord, which starts with "h-". */
-export type HatchId = 'none' | 'solid' | 'diagonal' | 'cross' | 'concrete' | 'brick' | 'studs' | 'dots' | 'stone' | 'gravel' | 'earth' | 'wood' | 'plywood' | 'soft' | 'rigid' | 'steel' | 'glass' | 'reinforced' | 'lightblock' | 'pebbles' | 'fill' | 'screed' | 'clay' | 'endgrain' | 'water' | 'grass'
+export type HatchId = 'none' | 'solid' | 'diagonal' | 'cross' | 'concrete' | 'brick' | 'studs' | 'dots' | 'stone' | 'gravel' | 'earth' | 'wood' | 'plywood' | 'soft' | 'rigid' | 'steel' | 'glass' | 'reinforced' | 'lightblock' | 'pebbles' | 'fill' | 'screed' | 'clay' | 'endgrain' | 'water' | 'waterproof' | 'grass'
   /** Surfaces, in millimetres in the building. */
-  | 'f-brick' | 'f-block' | 'f-tile' | 'f-tile-small' | 'f-subway' | 'f-plank' | 'f-herringbone' | 'f-paving' | 'f-parquet' | 'f-hexagon' | 'f-roof' | 'f-corrugated' | 'f-slats' | 'f-mesh'
+  | 'f-brick' | 'f-block' | 'f-tile' | 'f-tile-small' | 'f-subway' | 'f-plank' | 'f-herringbone' | 'f-paving' | 'f-parquet' | 'f-hexagon' | 'f-roof' | 'f-corrugated' | 'f-slats' | 'f-mesh' | 'f-panel'
   | 'grey-25' | 'grey-50' | 'grey-75' | `h-${string}`;
 
 // ───────────────────────────────────────────────────────────── 3. Project file
@@ -800,6 +806,8 @@ export interface SettingDef {
   readonly min?: number;
   readonly max?: number;
   readonly choices?: readonly string[];
+  /** With type 'choice': also accepts user-defined HatchRecord ids ("h-..."). */
+  readonly allowOwnHatch?: true;
   /** 'end': the value is [atStart, atEnd]. 'side': [left, right]. Reverse, mirror and split then handle it without the module's help. */
   readonly per?: 'end' | 'side';
   /** The value is an object by part name, such as { "edge.2": ... }. Mirror and plus and minus area then keep it at the right part, and it isn't copied to other elements. */
@@ -1127,6 +1135,8 @@ export interface ArgDef {
   readonly optional?: true;
   readonly many?: true;
   readonly choices?: readonly string[];
+  /** With type 'choice': also accepts user-defined HatchRecord ids ("h-..."). */
+  readonly allowOwnHatch?: true;
   readonly min?: number;
   readonly max?: number;
 }

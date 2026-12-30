@@ -9,7 +9,7 @@ import type { HiddenResponse } from '../core/hidden.worker';
 import { behind, inSpace, joined, loopOf, patchesOf, planesOf, sliceItems, type Plane } from '../core/slice';
 import type { Picture } from '../core/section';
 import { inkAt, onWhite, STEPS, widthAt } from '../draw/fade';
-import { hatch } from '../draw/hatch';
+import { decimateStep, hatch } from '../draw/hatch';
 import { flatten, merged, prepare, type Cmd } from '../draw/paths';
 import { styles } from '../library/start';
 import { EYE } from '../view3d/orbit';
@@ -60,7 +60,7 @@ export function hiddenDocCacheKey(app: App, v: ViewRecord, p: PlacedView): strin
   const cam = cameraOf(app, v, p);
   return JSON.stringify([
     app.store.rev, v.id, v.view, v.combo, v.style, v.stories3d ?? 'all',
-    v.look3d ?? 'shaded', !!v.pattern3d, v.cut3d ?? null, v.fade ?? 'off',
+    v.look3d ?? 'shaded', !!v.pattern3d, v.cutFill3d ?? 'hatch', v.cut3d ?? null, v.fade ?? 'off',
     cam.orbit.around, cam.orbit.up, cam.centre[0], cam.centre[1], cam.centreZ,
     cam.scale, cam.size[0], cam.size[1],
   ]);
@@ -91,21 +91,22 @@ const hatchIn = (app: App, id: Id) => id.startsWith('h-') ? app.store.get(id) as
 const dot = (a: P3, b: P3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** Lines of a pattern keep at least this distance on paper. */
-const CLOSE = 0.45;
+const CLOSE = 0.5;
 /** The pattern of the material, lying on its face in real size: joints run on over the corner of two faces in one plane. */
 function patternOn(app: App, face: HiddenFace, all: readonly HiddenFace[], mode: 'iso' | '3d', to: (p: P3) => Pt, scale: number): (readonly [Pt, Pt])[] {
   const mat = app.store.get(face.mat) as MaterialRecord | undefined, id = mat?.surface ?? (mat?.hatch.startsWith('f-') || mat?.hatch.startsWith('h-') ? mat.hatch : undefined), n = face.normal;
   if (!id || id === 'none' || !face.rings3) return [];
   const flat = Math.hypot(n[0], n[1]), u: P3 = flat > 1e-3 ? [-n[1] / flat, n[0] / flat, 0] : [1, 0, 0], v: P3 = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
   const w = dot(face.rings3[0]![0]!, n), back = (x: number, y: number) => to([u[0] * x + v[0] * y + n[0] * w, u[1] * x + v[1] * y + n[1] * w, u[2] * x + v[2] * y + n[2] * w]);
-  const { lines, gap } = hatch(face.rings3.map(r => loopOf(r.map((p): Pt => [dot(p, u), dot(p, v)]))), id, scale, hatchIn(app, id));
-  // Seen at a sharp angle or from afar the lines would run together into black: then only every second, fourth ... one stays.
+  const { lines, gap } = hatch(face.rings3.map(r => loopOf(r.map((p): Pt => [dot(p, u), dot(p, v)]))), id, scale, hatchIn(app, id), 1, { size: mat?.surfaceSize, dir: mat?.surfaceDir, surface: true });
+  // Seen at a sharp angle or from afar the lines would run together into black: then only every second, fourth ... one stays, then none.
   const kept = lines.flatMap((l): (readonly [Pt, Pt])[] => {
     const long = Math.hypot(l[2] - l[0], l[3] - l[1]) || 1, x = -(l[3] - l[1]) / long, y = (l[2] - l[0]) / long, mx = (l[0] + l[2]) / 2, my = (l[1] + l[3]) / 2;
     const a = back(l[0], l[1]), b = back(l[2], l[3]), m = back(mx, my), o = back(mx + x * gap, my + y * gap), wide = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const apart = Math.abs((o[0] - m[0]) * (b[1] - a[1]) - (o[1] - m[1]) * (b[0] - a[0])) / wide, every = 2 ** Math.ceil(Math.log2(Math.max(1, CLOSE / Math.max(apart, 1e-3))));
+    const apart = Math.abs((o[0] - m[0]) * (b[1] - a[1]) - (o[1] - m[1]) * (b[0] - a[0])) / wide;
+    const every = decimateStep(apart, CLOSE);
     // A joint shorter than that would only be a dot.
-    return wide < CLOSE || every > 1 && Math.round((mx * x + my * y) / gap) % every ? [] : [[a, b]];
+    return wide < CLOSE || every === 0 || (every > 1 && Math.round((mx * x + my * y) / gap) % every) ? [] : [[a, b]];
   });
   return clipLinesAgainstFaces(kept, face.plane, all, mode);
 }
@@ -181,13 +182,14 @@ export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDr
   strokes(byKind.cut, cut.colour, cut.width);
 
   // Nothing that stays lies before a cut, so their order doesn't matter.
+  const cutStyle: DrawStyle = v.cutFill3d === 'solid' ? { ...style, poche: 'solid' } : style;
   for (const plane of open) {
     // The same drawing as a section makes of it, laid on the plane.
     const priority = (id: Id) => (app.store.get(id) as MaterialRecord | undefined)?.priority ?? 0;
     const level = (l: readonly Piece[]) => l.flatMap(x => x.turn ? loopOf(flatten([x, { a: x.b, b: x.a, turn: 0 }])).slice(0, -1) : [x]);
     const items = sliceItems(joined(patchesOf(solids, plane, planes.filter(p => p !== plane)), priority).map(j => ({ ...j, r: j.r.map(level) })), priority);
-    const sheet = prepare(items, { scale, style, hatchOf: id => { const h = (app.store.get(id) as MaterialRecord | undefined)?.hatch ?? 'diagonal'; return { id: h, record: hatchIn(app, h) }; } });
-    ops.push(...planOps([sheet], style, scale, [0, 0], mid, undefined, (x, y) => onPaper(inSpace(plane, x, y))));
+    const sheet = prepare(items, { scale, style: cutStyle, hatchOf: id => { const h = (app.store.get(id) as MaterialRecord | undefined)?.hatch ?? 'diagonal'; return { id: h, record: hatchIn(app, h) }; } });
+    ops.push(...planOps([sheet], cutStyle, scale, [0, 0], mid, undefined, (x, y) => onPaper(inSpace(plane, x, y))));
   }
   return ops;
 }

@@ -9,6 +9,8 @@ export interface Pattern {
   readonly tile?: Tile;
   /** Millimetres in the building instead of on paper. The number is the width a small sample shows. */
   readonly real?: number;
+  /** Nominal unit size [w, h] in real mm, so surfaceSize can override it. */
+  readonly unit?: readonly [w: number, h: number];
 }
 
 /** Line k of a family runs through k * spacing + side, sideways; each next line starts `shift` further along. */
@@ -80,6 +82,12 @@ const pantile = (): Tile => {
   return { w, h, lines: [curve(0), [[w * 0.75, -22], [w * 0.75, h - 22]]] };
 };
 const tufts: Mark = ({ p: [x, y] }) => [[x - 0.6, y + 0.7], [x - 0.15, y], [x, y + 1], [x + 0.15, y], [x + 0.6, y + 0.7]];
+/** Exposed concrete formwork panels (1200 x 600) with crisp tie holes. */
+const concretePanels = (): Tile => {
+  const w = 1200, h = 600, r = 16;
+  const holes = [[150, 120], [1050, 120], [150, 480], [1050, 480]].map(([x, y]) => ring([x!, y!], r, 8));
+  return { w, h, lines: [[[0, 0], [w, 0]], [[0, 0], [0, h]], ...holes] };
+};
 
 const make: Partial<Record<HatchId, () => Pattern>> = {
   // What is cut, in millimetres on paper.
@@ -100,23 +108,25 @@ const make: Partial<Record<HatchId, () => Pattern>> = {
   steel: () => ({ lines: [fam(45, 1.5), fam(45, 1.5, 0.4)] }),
   glass: () => ({ tile: { w: 7, h: 5, lines: [0, 3.5].flatMap((x, j) => [0, 0.55, 1.1].map((d, i): Pt[] => { const y = 0.6 + j * 2.5, k = i === 1 ? 0.35 : 0; return [[x + d + 0.4 - k, y - k], [x + d + 1.8 + k, y + 1.4 + k]]; })) } }),
   water: () => ({ lines: [fam(0, 1.6, 0, 3.5, [4.5, 2.5])] }),
+  waterproof: () => ({ lines: [fam(0, 3.6, 0, 0, [3.2, 1.6]), fam(0, 3.6, 0.22, 0, [3.2, 1.6])] }),
   grass: () => ({ tile: scatter(7, 11, 9, tufts) }),
   // What is seen, in millimetres in the building.
-  'f-brick': () => ({ real: 720, lines: bond(240, 60) }),
-  'f-block': () => ({ real: 1500, lines: bond(600, 200) }),
-  'f-tile': () => ({ real: 2000, lines: [fam(0, 600), fam(90, 600)] }),
-  'f-tile-small': () => ({ real: 700, lines: [fam(0, 200), fam(90, 200)] }),
-  'f-subway': () => ({ real: 700, lines: bond(200, 100) }),
+  'f-brick': () => ({ real: 720, unit: [240, 60], lines: bond(240, 60) }),
+  'f-block': () => ({ real: 1500, unit: [600, 200], lines: bond(600, 200) }),
+  'f-tile': () => ({ real: 2000, unit: [600, 600], lines: [fam(0, 600), fam(90, 600)] }),
+  'f-tile-small': () => ({ real: 700, unit: [200, 200], lines: [fam(0, 200), fam(90, 200)] }),
+  'f-subway': () => ({ real: 700, unit: [200, 100], lines: bond(200, 100) }),
   // Joints 600 further on in each next row.
-  'f-plank': () => ({ real: 1500, lines: [fam(0, 150), fam(90, 600, 0, 150, [150, 300])] }),
-  'f-herringbone': () => ({ real: 1100, lines: herring(100, 5, 45) }),
-  'f-paving': () => ({ real: 700, lines: herring(100, 2, 45) }),
-  'f-parquet': () => ({ real: 1000, lines: woven(300, 4, 0, true) }),
-  'f-hexagon': () => ({ real: 700, lines: hexagon(115) }),
-  'f-roof': () => ({ real: 1200, tile: pantile() }),
-  'f-corrugated': () => ({ real: 600, lines: [fam(90, 76), fam(90, 76, 20)] }),
-  'f-slats': () => ({ real: 700, lines: [fam(90, 60), fam(90, 60, 20)] }),
-  'f-mesh': () => ({ real: 260, lines: [fam(26, 28), fam(154, 28)] }),
+  'f-plank': () => ({ real: 1500, unit: [600, 150], lines: [fam(0, 150), fam(90, 600, 0, 150, [150, 300])] }),
+  'f-herringbone': () => ({ real: 1100, unit: [100, 100], lines: herring(100, 5, 45) }),
+  'f-paving': () => ({ real: 700, unit: [100, 100], lines: herring(100, 2, 45) }),
+  'f-parquet': () => ({ real: 1000, unit: [300, 300], lines: woven(300, 4, 0, true) }),
+  'f-hexagon': () => ({ real: 700, unit: [115, 115], lines: hexagon(115) }),
+  'f-roof': () => ({ real: 1200, unit: [220, 320], tile: pantile() }),
+  'f-corrugated': () => ({ real: 600, unit: [76, 76], lines: [fam(90, 76), fam(90, 76, 20)] }),
+  'f-slats': () => ({ real: 700, unit: [60, 60], lines: [fam(90, 60), fam(90, 60, 20)] }),
+  'f-mesh': () => ({ real: 260, unit: [28, 28], lines: [fam(26, 28), fam(154, 28)] }),
+  'f-panel': () => ({ real: 2400, unit: [1200, 600], tile: concretePanels() }),
 };
 const made = new Map<HatchId, Pattern | undefined>();
 /** Worked out when it's first used, then kept. */
