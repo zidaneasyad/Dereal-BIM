@@ -15,18 +15,16 @@ You build BIM Studio, Claude Code reviews and merges. Gemini in the cloud built 
 3. The task file, its review if there is one, and only the code you need. From T4 on also `handoff/COMPLEX.md`.
 
 ## Now
-**Package 3: T47, T46, T48, T7 and T10.** The rules for a package are in `CLOUD.md` under "The queue". Each task has its own commits, push and short report. No waiting in between, stop after T10.
+**Package D: drawings of the best quality.** The user wants it before package 3. Read `design/drawing-quality.md` first, once, and look at the pictures in `handoff/refs/` (only on this PC, never commit them).
 
-1. **[P2-review.md](P2-review.md):** read what Claude changed and added since. The four small points are done; there is nothing left to build in it.
-2. **T47, icons instead of words** ([T47.md](T47.md)). Small.
-3. **T46, the grid in every view** ([T46.md](T46.md)).
-4. **T48, everything is an alignment** ([T48.md](T48.md)). Builds on T46.
-5. **T7, schedules and the mezzanine cut-out** ([T7.md](T7.md)). The largest one.
-6. **T10, properties you can see** ([T10.md](T10.md)). Taste: take time for the look.
+1. **[P2-review.md](P2-review.md):** read what Claude changed and added since. Nothing left to build in it.
+2. **T50, true cut and surface, crisp hatches** ([T50.md](T50.md)).
+3. **T51, the look: distance, tone, shadow, colour** ([T51.md](T51.md)). **Then stop,** and tell the user in one line that Claude can review.
+4. After that review: **T52** ([T52.md](T52.md)), **T53** ([T53.md](T53.md)), **T54** ([T54.md](T54.md)). In T54 the first people and trees go to Claude before you draw more.
 
-At most 188 KB in the first download after T10; 185.3 are used. So nearly everything new loads later. No example names of people, titles or roles anywhere in the app.
+Then package 3: T47, T46, T48, T7, T10.
 
-`npm run check` once at the end of each part or small task. After T10: stop, and tell the user in one line that Claude can review.
+The rules for a package are in `CLOUD.md` under "The queue". There is no fixed size limit any more, see "Light" in `AGENTS.md`. No example names of people, titles or roles anywhere in the app. `npm run check` once at the end of each part.
 
 ## Afterwards
 Look for `handoff/<task>-review.md` after the merge. Something to repair comes first, then the next package in `CLOUD.md`. Ask the user only when a step needs their own hands or a choice is really theirs.

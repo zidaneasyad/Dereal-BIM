@@ -48,7 +48,8 @@ export function commands(pieces: readonly Piece[], closed = false, out: Cmd[] = 
 }
 
 export const segCommands = (segs: readonly Seg[]): Cmd[] =>
-  segs.flatMap((s): Cmd[] => [['M', s[0], s[1]], ['L', s[2], s[3]]]);
+  // Pieces that go on from each other are one line, so curves have no seams.
+  segs.flatMap((s, i): Cmd[] => { const b = segs[i - 1]; return b && b[2] === s[0] && b[3] === s[1] ? [['L', s[2], s[3]]] : [['M', s[0], s[1]], ['L', s[2], s[3]]]; });
 
 /** A canvas context, a Path2D or anything else that can be drawn on. */
 export interface PathTarget {

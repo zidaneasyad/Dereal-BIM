@@ -32,7 +32,7 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 
 - No new packages. No new config files. No code for later features.
 - Shortest clear code. No wrapper classes, unused options, commented-out code or second way to do the same thing. A comment only where a rule isn't obvious.
-- First download under 188 KB compressed (180 until 30 December 2026). The task says how much it may add.
+- No fixed limit for the size (user, 30 December 2026): a useful feature that is light may come in. What counts is that the app opens at once and editing stays under 16 ms. What isn't needed for the first plan on screen loads later. A task that adds more than 10 KB to the first download says why in its report. "At most ... KB" in older task files is a guide, not a limit.
 - `three` only in `src/view3d/`, loaded with `import()`. Big or rare parts load when they're used.
 - No timers or loops that keep running. Paint and calculate only when something changed.
 

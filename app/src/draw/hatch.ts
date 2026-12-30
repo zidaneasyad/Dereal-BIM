@@ -63,8 +63,13 @@ function pebble(i: number, j: number, gap: number, line: (...p: readonly Pt[]) =
     const x = p[0] + (q[0] - p[0]) * 0.22, y = p[1] + (q[1] - p[1]) * 0.22;
     return [x + (m[0] - x) * gap * 2, y + (m[1] - y) * gap * 2];
   }));
-  line(...out, out[0]!);
+  // Every corner cut twice more: round enough at any zoom.
+  const ring = coarse ? round(out) : round(round(out));
+  line(...ring, ring[0]!);
 }
+/** Thousands of small stones: fewer points on each. */
+let coarse = false;
+const round = (l: readonly Pt[]): Pt[] => l.flatMap((p, k) => { const q = l[(k + 1) % l.length]!; return [[p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25], [p[0] * 0.25 + q[0] * 0.75, p[1] * 0.25 + q[1] * 0.75]] as Pt[]; });
 /** The part of each line that lies in the region. */
 function inside(loops: readonly (readonly Pt[])[], path: readonly Pt[], out: Seg[]): void {
   for (let i = 1; i < path.length; i++) {
@@ -78,16 +83,17 @@ function inside(loops: readonly (readonly Pt[])[], path: readonly Pt[], out: Seg
       if (t > 0 && t < 1 && u >= 0 && u < 1) ts.push(t);
     });
     ts.sort((a, b) => a - b);
-    for (let k = 0; k + 1 < ts.length; k++, odd = !odd) if (odd && ts[k + 1]! > ts[k]!) out.push([ax + dx * ts[k]!, ay + dy * ts[k]!, ax + dx * ts[k + 1]!, ay + dy * ts[k + 1]!]);
+    for (let k = 0; k + 1 < ts.length; k++, odd = !odd) if (odd && ts[k + 1]! > ts[k]!) { const t = ts[k]!, e = ts[k + 1]!; out.push([ax + dx * t, ay + dy * t, e === 1 ? bx : ax + dx * e, e === 1 ? by : ay + dy * e]); }
   }
 }
 /** Layers that run along the longest side: grain, plies, insulation. */
 function along(id: HatchId, loops: readonly (readonly Pt[])[], angle: number, k: number, out: Seg[]): number {
   const a = angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), us = loops[0]!.map(p => p[0] * c + p[1] * s), vs = loops[0]!.map(p => p[1] * c - p[0] * s);
   const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs), fill = id === 'soft' || id === 'rigid', most = (fill ? 8 : id === 'wood' ? 0.9 : 1.1) * k;
-  const rows = Math.max(1, Math.ceil((v1 - v0) / most - 1e-6)), h = (v1 - v0) / rows, step = id === 'rigid' ? h / 1.7 : id === 'soft' ? h / 14 : 1.5 * k;
-  const n = Math.ceil((u1 - u0) / step);
-  if (!(h > 0) || rows * n > 40000) return Infinity;
+  const rows = Math.max(1, Math.ceil((v1 - v0) / most - 1e-6)), h = (v1 - v0) / rows;
+  // A very large floor gets longer steps, never an empty area.
+  const step = id === 'rigid' ? h / 1.7 : id === 'soft' ? h / 48 : Math.max(0.5 * k, (u1 - u0) * rows / 60000), n = Math.ceil((u1 - u0) / step);
+  if (!(h > 0) || rows * n > 150000) return Infinity;
   for (let r = 0; r < rows; r++) {
     const path: Pt[] = [], put = (u: number, v: number) => { path.push([(u0 + u) * c - (v0 + v) * s, (u0 + u) * s + (v0 + v) * c]); };
     if (id === 'plywood') { if (r) { put(0, r * h); put(u1 - u0, r * h); } }
@@ -95,7 +101,7 @@ function along(id: HatchId, loops: readonly (readonly Pt[])[], angle: number, k:
       const u = i * step;
       if (id === 'rigid') put(u, (r + 0.01 + i % 2 * 0.98) * h);
       // A rounded loop that leans over at every turn, as wool is drawn.
-      else if (id === 'soft') { const t = i / 14 * Math.PI * 2; put(u + Math.sin(2 * t) * h * 0.13, (r + 0.5 - 0.48 * Math.cos(t)) * h); }
+      else if (id === 'soft') { const t = i / 48 * Math.PI * 2; put(u + Math.sin(2 * t) * h * 0.13, (r + 0.5 - 0.48 * Math.cos(t)) * h); }
       else put(u, (r + 0.5 + 0.28 * Math.sin(u / (5 * k) + chance(r, 0, 1) * 1.5) + 0.12 * Math.sin(u / (1.9 * k) + r)) * h);
     }
     inside(loops, path, out);
@@ -136,7 +142,8 @@ export function hatch(region: Region, id: HatchId, scale: number, record?: Hatch
     // In a thin slab the stones are smaller, so it still reads as concrete.
     let size = marks[0] * scale * (meanWidth(loops) < 4 * scale ? 0.7 : 1);
     // A whole site at a large scale gets larger marks instead of a million small ones.
-    while ((x1 - x0) * (y1 - y0) / size / size > 30000) size *= 2;
+    while ((x1 - x0) * (y1 - y0) / size / size > 12000) size *= 2;
+    coarse = (x1 - x0) * (y1 - y0) / size / size > 3000;
     for (let i = Math.floor(x0 / size) - 1; i <= x1 / size + 1; i++) for (let j = Math.floor(y0 / size) - 1; j <= y1 / size + 1; j++)
       marks[1](i, j, (...p) => inside(loops, p.map(q => [q[0] * size, q[1] * size]), lines));
     return { solid: false, lines, gap: size * 0.7 };

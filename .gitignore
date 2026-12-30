@@ -3,3 +3,6 @@ dist/
 *.log
 .vite/
 handoff/shots/
+
+# Pictures by others, only on this PC: never in the public repository.
+handoff/refs/
