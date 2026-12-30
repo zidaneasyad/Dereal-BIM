@@ -5,6 +5,7 @@ Short briefs. **`COMPLEX.md` has the method and the test numbers for the hard on
 **For all of them**
 - **Each is an extra tool as in T44:** off at the start, loaded when it's switched on, never in the first download.
 - **Never make up a standard, a price or a rating.** SNI, AHSP, rainfall, bolt and bar rules, steel sizes, wind: only from a source you really opened, with name, edition, date and link stored beside the number. No source: leave the field empty for the user, and say so on screen. Results that concern safety carry one quiet line: "Check by an engineer".
+- **Relations** as in `design/relations.md`: each tool says what it holds to, and what holds to it.
 - Heavy parts load with `import()`. From T16 on the first download may be 200 KB; change that number in `app/scripts/size.mjs` and `AGENTS.md` once.
 - Plan first, then section and elevation, then 3D. Light solids.
 - Everything can be modified afterwards. That is the point of this app.
