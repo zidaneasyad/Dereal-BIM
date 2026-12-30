@@ -31,7 +31,7 @@ test('duplicate built-in master, draw line/fill/text on it, resize drawing area,
   // Draw line, fill, and text directly on master in paper mm
   must('line.draw', { path: [[350, 10], [350, 287]], story: m.id, set: { width: 0.25, colour: '#161617', anchor: ['right', 'bottom'] } });
   must('fill.draw', { path: [[352, 12], [408, 12], [408, 285], [352, 285]], story: m.id, set: { colour: '#f2f2f5', outline: false, anchor: ['right', 'bottom'] } });
-  must('text.place', { at: [355, 270], story: m.id, text: '{Dosen}', set: { size: 3.5, anchor: ['right', 'top'] } });
+  must('text.place', { at: [355, 270], story: m.id, text: '{Konsultan}', set: { size: 3.5, anchor: ['right', 'top'] } });
 
   // Resize drawing area clear of right column
   must('master.update', { master: m.id, area: [25, 15, 320, 267] });
@@ -42,7 +42,7 @@ test('duplicate built-in master, draw line/fill/text on it, resize drawing area,
   must('sheet.new', { name: 'S1', master: m.id });
   must('sheet.new', { name: 'S2', master: m.id });
   must('sheet.new', { name: 'S3', master: m.id });
-  must('sheet.project', { values: { Dosen: 'Prof. Budi' } });
+  must('sheet.project', { values: { Konsultan: 'Prof. Budi' } });
   const sheets = [...store.project.records.values()].filter((r): r is SheetRecord => r.k === 'sheet');
   expect(sheets.length).toBe(3);
   for (const s of sheets) {
@@ -192,9 +192,9 @@ test('own fields with spaces and accents expand cleanly across master and layout
   const { store, must } = open();
   must('master.new', { name: 'Akademik' });
   const m = [...store.project.records.values()].find((r): r is MasterRecord => r.k === 'master')!;
-  must('text.place', { at: [30, 30], story: m.id, text: '{Dosen Pembimbing}', set: { size: 3 } });
+  must('text.place', { at: [30, 30], story: m.id, text: '{Konsultan Struktur}', set: { size: 3 } });
   must('sheet.new', { name: 'Denah', master: m.id });
-  must('sheet.project', { values: { 'Dosen Pembimbing': 'Dr. Ir. Café' } });
+  must('sheet.project', { values: { 'Konsultan Struktur': 'Dr. Ir. Café' } });
   const s = [...store.project.records.values()].find((r): r is SheetRecord => r.k === 'sheet')!;
   const ops = masterOps(store.project, m, s, '1:100');
   expect(ops.some(o => o.t === 'text' && o.text === 'Dr. Ir. Café')).toBe(true);

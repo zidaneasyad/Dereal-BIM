@@ -529,7 +529,7 @@ export function MasterPanel() {
         {FIELD_CHOICES.map(([key, label]) => <button key={key} class="act g2 field-chip" onClick={() => insertField(key)}>{label}</button>)}
       </div>
       <Row label="Own field">
-        <input class="fld g2" placeholder="Dosen Pembimbing" value={customField} onInput={(e) => setCustomField(e.currentTarget.value)}
+        <input class="fld g2" placeholder="Name of the field" value={customField} onInput={(e) => setCustomField(e.currentTarget.value)}
           onKeyDown={(e) => { if (e.key === 'Enter' && customField.trim()) insertField(customField.trim()); }} />
         <button class="act g2" onClick={() => customField.trim() && insertField(customField.trim())}>Add</button>
       </Row>

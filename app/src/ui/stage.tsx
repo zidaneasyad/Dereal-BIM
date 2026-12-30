@@ -37,16 +37,18 @@ export const pixel = (p: Pt): readonly [number, number] => {
   const v = session.view.value, [w, h] = size.value;
   return [w / 2 + (p[0] - v.centre[0]) / v.mmPerPixel, h / 2 - (p[1] - v.centre[1]) / v.mmPerPixel];
 };
+/** Millimetres per pixel, closest and farthest. Paper is small: a layout and a master go to a hair line, and never out of sight. */
+const zoomRange = (): readonly [min: number, max: number] => onSheet.value || onMaster.value ? [0.02, 6] : isFlatView(session.view.value) ? [0.1, 3000] : [0.67, 1500];
 function zoomAt(px: number, py: number, k: number) {
-  const v = session.view.value, min = onSheet.value ? 0.02 : 0.67;
+  const v = session.view.value, [min, max] = zoomRange();
   if (isFlatView(v)) {
-    const m = clamp(v.mmPerPixel * k, min, 1500), [w, h] = size.value;
+    const m = clamp(v.mmPerPixel * k, min, max), [w, h] = size.value;
     if (m === v.mmPerPixel) return;
     const s = v.mmPerPixel - m;
     session.setView({ mmPerPixel: m, centre: [v.centre[0] + (px - w / 2) * s, v.centre[1] + (h / 2 - py) * s] });
     return;
   }
-  const next = space?.zoomAt(v, px, py, k, size.value, min, 1500);
+  const next = space?.zoomAt(v, px, py, k, size.value, min, max);
   if (next && next.mmPerPixel !== v.mmPerPixel) session.setView({ mmPerPixel: next.mmPerPixel, centre: next.centre, ...(next.centreZ !== v.centreZ && { centreZ: next.centreZ }) });
 }
 export function pan(dx: number, dy: number) {
@@ -68,7 +70,7 @@ export function fit() {
   const [w, h] = size.value, openW = sizes.value.panel + 32, shutW = 40;
   const propW = isOpen('props') ? openW : shutW, navW = isOpen('nav') ? openW : shutW, right = setting('workspace.panelSide') === 'right';
   const room = [right ? navW : propW, bands.value.top + 8, w - (right ? propW : navW), h - bands.value.bottom - 8] as const;
-  const min = sheet ? 0.02 : chosen.length ? 2 : 0.67;
+  const min = sheet || onMaster.value ? 0.02 : chosen.length ? 2 : 0.67;
   if (!inPlan.value && !sheet) {
     const next = space?.fitView(room, min);
     if (next) session.setView(next);

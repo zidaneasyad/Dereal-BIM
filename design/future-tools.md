@@ -135,6 +135,10 @@ Looked at on 29 December 2026: [BimCraft](https://github.com/getcadcraft/bimcraf
 
 **Read, don't take:** `res-stair.js`, `model-curtain.js`, `res-terrain.js`, walls and rooms. Each pulls in 373 files with 86,000 lines, because everything there writes to one shared IFC model. Useful to read before we build the same thing: which cases exist, which limits, what goes wrong. For example spiral stairs, winders, curtain wall corners, terrain cut by a building.
 
+**Ideas only, no code:** [Puter's Everything](https://github.com/HeyPuter/everything), looked at on 30 December 2026. Its front page says MIT, but CAD, Building Design, Parametric, Circuits and 3D carry their own AGPL licence. Copied or rewritten code would put our whole app under it. So: don't open its code, don't let an AI translate it. What a tool *does* is free to learn from; the ideas are in `handoff/LATER.md`.
+
+**Before taking anything from anywhere:** read the licence in the folder itself, not only on the front page. MIT, BSD, ISC and Apache 2.0 are fine, with their notice. GPL, AGPL, "non-commercial" or no licence: no.
+
 ## 3D sandbox: its own window (idea of 29 December, not in the queue)
 
 The user: "do simple thing that rhino or sketchup do, push n pull etc, and i want true curve, it can also do parametric, can it be executable, and it can connect directly to the DBIM but its separate, in case i just want to play around in 3d not the actual BIM-ing, its just like Morph tool but expand, but its open a dedicated window and UI".

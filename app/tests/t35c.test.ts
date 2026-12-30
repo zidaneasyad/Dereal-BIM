@@ -35,7 +35,7 @@ test('built-in + custom fields expand across sheets, empty fields stay blank & f
   addText(30, 30, '{architect}');
   addText(30, 40, '{checked}');
   addText(30, 50, '{revision}');
-  addText(30, 60, '{Dosen}');
+  addText(30, 60, '{Konsultan}');
   addText(30, 70, '{sheetOf}');
   addText(350, 250, '{north}');
   addText(350, 230, '{scaleBar}');
@@ -46,16 +46,16 @@ test('built-in + custom fields expand across sheets, empty fields stay blank & f
   const sheets = [...store.project.records.values()].filter((r): r is SheetRecord => r.k === 'sheet').sort((a, b) => a.order - b.order);
 
   // Before filling: empty fields are flagged and NOT rendered as raw tokens
-  expect(fieldsInMaster(store.project, m)).toEqual(expect.arrayContaining(['address', 'architect', 'checked', 'revision', 'Dosen', 'sheetOf']));
-  expect(missingFields(store.project, m, sheets[0]!, '1:100')).toEqual(expect.arrayContaining(['address', 'architect', 'checked', 'revision', 'Dosen']));
+  expect(fieldsInMaster(store.project, m)).toEqual(expect.arrayContaining(['address', 'architect', 'checked', 'revision', 'Konsultan', 'sheetOf']));
+  expect(missingFields(store.project, m, sheets[0]!, '1:100')).toEqual(expect.arrayContaining(['address', 'architect', 'checked', 'revision', 'Konsultan']));
   const beforeOps = masterOps(store.project, m, sheets[0]!, '1:100');
-  expect(beforeOps.some(o => o.t === 'text' && o.text.includes('{Dosen}'))).toBe(false);
+  expect(beforeOps.some(o => o.t === 'text' && o.text.includes('{Konsultan}'))).toBe(false);
   expect(beforeOps.some(o => o.t === 'text' && o.text === '1 of 3')).toBe(true);
   expect(beforeOps.some(o => o.t === 'text' && o.text === 'N')).toBe(true);
   expect(beforeOps.some(o => o.t === 'text' && o.text === '0')).toBe(true);
 
   // Fill once via sheet.project -> all 3 sheets reflect every field + sheetOf
-  must('sheet.project', { values: { address: 'Jl. Setiabudhi', architect: 'Ars. Ani', checked: 'Ars. Riko', revision: 'R1', Dosen: 'Dr. Hendra' } });
+  must('sheet.project', { values: { address: 'Jl. Setiabudhi', architect: 'Ars. Ani', checked: 'Ars. Riko', revision: 'R1', Konsultan: 'Dr. Hendra' } });
   expect(missingFields(store.project, m, sheets[0]!, '1:100')).toEqual([]);
   sheets.forEach((s, i) => {
     const texts = masterOps(store.project, m, s, '1:100').filter((o): o is Extract<Op, { t: 'text' }> => o.t === 'text').map(o => o.text);
@@ -89,7 +89,7 @@ test('master.import copies master and elements into a new project with new ids (
   const p1 = open('Source');
   p1.must('master.new', { name: 'Office', numbering: { prefix: 'A-', start: 201, step: 1, pad: 3 } });
   const m1 = [...p1.store.project.records.values()].find((r): r is MasterRecord => r.k === 'master')!;
-  p1.must('text.place', { at: [40, 25], story: m1.id, text: '{Dosen}', set: { size: 3 } });
+  p1.must('text.place', { at: [40, 25], story: m1.id, text: '{Konsultan}', set: { size: 3 } });
   const els1 = masterElements(p1.store.project, m1);
 
   const p2 = open('Target');

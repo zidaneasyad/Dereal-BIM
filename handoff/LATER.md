@@ -31,3 +31,23 @@ Short briefs. **`COMPLEX.md` has the method and the test numbers for the hard on
 | T30 | **Steel connections** (1): profiles, end plate, fin plate, base plate, bolts, as details with dimensions | Follows both members. Sizes typed by the user, no strength claimed |
 | T31 | **Rebar in 2D** (2): bars and stirrups in beam, column, slab and footing, details and bending list. No 3D | Follows the section and cover. Rules as fields, empty until given |
 | T32 | **IFC out, then in**: storeys, walls, openings, slabs, columns, beams, roofs, stairs, rooms. BimCraft's `ifc/` may be taken | Read back: same counts and sizes. The user opens it in Archicad |
+
+## The layout editor comes first
+**T49**, masters and layouts like InDesign or Figma: see `T49.md`. Before T16. It isn't an extra tool: it is always there.
+
+## Ideas from other apps (30 December, all for later)
+Seen in the feature list of Puter's Building Design. **Only the idea: never open or copy its code, see "Parts from others" in `design/future-tools.md`.** Not in an order yet, and no task file. Claude writes one when the user picks it.
+
+| Idea | What it gives |
+|---|---|
+| **Distances I can type** | A selected element shows its distance to its neighbours. Type a new one: it moves. Claude's first choice |
+| **Equal and locked spacing** | Three windows stay evenly spaced, a corridor stays 1500, also when walls move. Builds on the relations of T11 |
+| **Section box in 3D** | Cut the model open with a box, pull its sides |
+| **Existing, demolished, new** | For renovation: a status per element with its own look, a filter per view |
+| **Problems list** | Everything that is wrong in one list, one click goes there. T22 joins it |
+| **Rooms coloured by use** | By type, storey or size, with a legend, in plan and section |
+| **Select all of the same type** | On this storey or everywhere. Saved selections |
+| **Design options** | Two or three variants beside each other in one project, choose one |
+| **Revision clouds** | A cloud, a number and a list on the layout |
+| **Truss** | Between two points, by type, height and number of fields |
+| **Terrain** | From points or contour lines, cut and filled by the building |

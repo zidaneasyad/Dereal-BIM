@@ -45,7 +45,7 @@ Done: T8, T33, T34, T34b, T39, T40, and package 1: T35 with T35b, T37, T9.
 | **4. Everything connects** | **T11** missing connections. **T36** stairs on beam, slab and foundation. **T19** ramp. **T13** properties you can see: the rest | `T11.md`, `T36.md`, `T19.md`, `T13.md` |
 | **5. Last of the essentials** | **T12** editing in 3D. **T45** slanted column, beam, wall and slab that catch what they reach, sizes that keep their ratio. **T14** CAD in and out; take the files from `github.com/getcadcraft/bimcraft`, folder `app/`, the release 0.17. **T15** leftovers | `T12.md`, `T45.md`, `T14.md`, `T15.md` |
 | **6. Open for everybody** | **T43** AI with full control through MCP, a folder for own tools, a guide with which any AI builds one. **T44** tools as modules: pick them in the dock | `T43.md`, `T44.md` |
-| Afterwards | T16 to T32 and T41, my own tools and the last big ones, in the order of the table there | `LATER.md` |
+| Afterwards | **T49** layout editor for masters, then T16 to T32 and T41, my own tools and the last big ones, in the order of the table there | `T49.md`, `LATER.md` |
 
 **Rules for a package**
 - One task after the other, never two at once. Each has its own commits (`T9: ...`), its own push and its own report, so Claude can accept one and send back another.
