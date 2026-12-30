@@ -131,6 +131,7 @@ interface RawFace {
   readonly cut?: boolean;
   /** Between two pieces of one bent surface: never seen, but the cut needs it to close. */
   readonly inner?: true;
+  readonly fine?: true;
   /** Where the cut plane runs over this face. */
   readonly cutSegs?: readonly (readonly [P3, P3])[];
   readonly solidIdx: number;
@@ -192,7 +193,7 @@ function prismFaces(s: Prism, el: Id, layer: Id | undefined, solidIdx: number): 
       quad.push({ p: [u, w, b1], ...(d.soft && { soft: true }) });
       if (t1 - b1 > 0.05) quad.push({ p: [u, w, t1] });
       if (t0 - b0 > 0.05) quad.push({ p: [x, y, t0], ...(c.soft && { soft: true }) });
-      if (quad.length >= 3) out.push({ el, layer, mat: s.mat, n, rings: [quad], solidIdx, ...inner });
+      if (quad.length >= 3) out.push({ el, layer, mat: s.mat, n, rings: [quad], solidIdx, ...inner, ...(s.fine && { fine: true as const }) });
     }
   }
 
@@ -200,7 +201,7 @@ function prismFaces(s: Prism, el: Id, layer: Id | undefined, solidIdx: number): 
     const rx = pl?.rise[0] ?? 0, ry = pl?.rise[1] ?? 0;
     const n = norm3([-rx * up, -ry * up, up]);
     return {
-      el, layer, mat: s.mat, n, solidIdx,
+      el, layer, mat: s.mat, n, solidIdx, ...(s.fine && { fine: true as const }),
       rings: rings.map((r, k) => { const n = r.length; return (up > 0 ? r : [...r].reverse()).map((c, i): V3 => ({ p: [c.p[0], c.p[1], zFn(c.p)], ...(!k && s.seams?.includes(up > 0 ? i : (2 * n - 2 - i) % n) && { seam: true }) })); }),
     };
   };
@@ -1040,6 +1041,7 @@ export function computeHidden(
     back: number;
     soft: boolean;
     seam?: boolean;
+    fine?: boolean;
     cut: boolean;
     n1?: P3;
     n2?: P3;
@@ -1085,6 +1087,7 @@ export function computeHidden(
               if (v.soft) rec.soft = true;
               if (v.seam) rec.seam = true;
               if (f.cut) rec.cut = true;
+              if (f.fine) rec.fine = true;
             }
             if (isFront) {
               rec.front++;
@@ -1134,14 +1137,14 @@ export function computeHidden(
         if (rec.seam && !rec.cut) { const a = ptKey(rec.a3), b = ptKey(rec.b3), key = a < b ? `${a}|${b}` : `${b}|${a}`; seams.set(key, seams.has(key) || rec.front > 1 ? null : { rec, idx }); continue; }
         let kind: HiddenLine['kind'] | null = null;
         if (rec.cut && rec.front >= 1) kind = 'cut';
-        else if (rec.front >= 1 && rec.back >= 1) kind = 'silhouette';
+        else if (rec.front >= 1 && rec.back >= 1) kind = rec.fine ? 'edge' : 'silhouette';
         else if (rec.front >= 2 && !rec.soft && (!rec.n1 || !rec.n2 || dot3(rec.n1, rec.n2) < 0.999)) kind = 'edge';
         if (!kind) continue;
         draw(rec, kind, idx);
       }
     }
   }
-  for (const s of seams.values()) if (s) draw(s.rec, 'silhouette', s.idx);
+  for (const s of seams.values()) if (s) draw(s.rec, s.rec.fine ? 'edge' : 'silhouette', s.idx);
 
   // Spatial grid over front-facing faces
   const fBoxes = frontFaces.map(f => f.box);
