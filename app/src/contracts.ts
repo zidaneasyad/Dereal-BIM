@@ -1283,7 +1283,8 @@ export interface ToolRunner {
   /** grip: the tool begins at this place of an element, without asking for it again. Another tool started from the same grip begins at the same place. */
   start(tool: string | ToolSpec, preset?: Partial<ToolInput>, grip?: Grip): void;
   /** value: what the pointer means for a step that asks for a number, such as a height in 3D. */
-  move(p: Pt, keys: { readonly shift: boolean; readonly value?: number }): void;
+  /** caught: p is exactly a corner or on an edge that is seen in 3D, perhaps on another storey. */
+  move(p: Pt, keys: { readonly shift: boolean; readonly value?: number; readonly caught?: 'corner' | 'edge' }): void;
   click(keys?: { readonly ctrl?: boolean }): void;
   /** Ctrl held or tapped while moving, rotating or mirroring. */
   setCtrl?(down: boolean, tap?: boolean): void;

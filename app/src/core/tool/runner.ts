@@ -69,6 +69,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   let rest: { at: Pt; as: Pt; r: number } | null = null; // after a repeat with a typed distance, a resting pointer keeps to the same side
   let grip: Grip | null = null, pointed: number | null = null; // where the tool was taken up, and what the pointer says to a question for a number
   let aside: Vec | null = null; // taken well beside the place that moves, such as a door beside its middle: it keeps that distance
+  let caught: 'corner' | 'edge' | undefined;
   let moving = new Set<Id>(); // goes with the pointer, so it can't be snapped to
   let ctrlHeld = false, copyLatched = false, placed: CommandCall[] = [];
   const COPY_CMDS: readonly string[] = ['edit.move', 'edit.rotate', 'edit.mirror'];
@@ -207,6 +208,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
         if (!found) { const b = backdrop?.(pointer, r); if (b) found = { at: b, kind: 'guide' }; }
       }
     }
+    // A corner seen in 3D holds, also when the plan of this storey has nothing there.
+    if (caught === 'corner' && on && !lock && !(found?.of && POINTS.includes(found.kind))) found = { at: pointer, kind: 'corner' };
     lastAlign = found && !found.of && found.kind !== 'edge' && found.kind !== 'crossing' ? found : null;
     let at = found?.at ?? pointer;
     const v = typed(), side = edgeOf(s), turned = turnFrom(s);
@@ -352,7 +355,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   function stop(): void {
     if (placed.length) commitPlaced();
     stopWatching?.(); stopSnapWatch?.();
-    stopWatching = stopSnapWatch = null; spec = null; shown = null; refusal = null; held = null; lock = null; rest = null; grip = null; aside = null; pointed = null; moving = new Set(); attachedOver = undefined;
+    stopWatching = stopSnapWatch = null; spec = null; shown = null; refusal = null; held = null; lock = null; rest = null; grip = null; aside = null; pointed = null; caught = undefined; moving = new Set(); attachedOver = undefined;
     ctrlHeld = false; copyLatched = false; placed = [];
     chain = []; sides = new Set(); made = [];
     clearMarks();
@@ -532,10 +535,11 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       ready = true;
       show();
     },
-    move(p, { shift, value }) {
+    move(p, { shift, value, caught: seen }) {
       if (!spec) return;
       pointed = value ?? null;
-      if (aside) p = plus(p, aside);
+      caught = seen;
+      if (aside && !seen) p = plus(p, aside);
       const s = now(), from = origin(s);
       if (shift && !lock && from) {
         const at = state.value.snap?.at ?? pointer ?? p, d = minus(at, from), L = Math.hypot(...d);
@@ -551,7 +555,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
           dwellTimer = setTimeout(() => {
             dwellTimer = undefined;
             if (!spec || !pointer || now()?.ask !== 'point' || !(session()?.snapOn.value ?? true)) return;
-            const m = markAt(pointer, radius(), look, [...moving]);
+            const m = markAt(pointer, radius(), look, [...moving]) ?? (caught === 'corner' ? { what: 'point' as const, at: pointer } : null);
             if (!m) return;
             const i = hoverMarks.findIndex(x => sameMark(x, m));
             if (i >= 0) hoverMarks.splice(i, 1);
