@@ -1,9 +1,11 @@
 import { expect, test } from 'vitest';
 import { createCommands } from '../src/core/command/run';
+import cutOf from '../src/core/cut/mesh';
 import { createDerive } from '../src/core/derive';
 import { findModules } from '../src/core/module/find';
 import { createHost } from '../src/core/module/host';
 import { createStore } from '../src/core/store';
+import type { Mesh } from '../src/contracts';
 import { emptyProject } from '../src/library/start';
 import { grow, SPECIES } from '../src/modules/plant/grow';
 
@@ -11,11 +13,12 @@ const s = SPECIES['ketapang-kencana']!;
 test('the same number grows the same tree, another number another one, within its size', () => {
   const a = grow(s, 7000, 5800, 7), b = grow(s, 7000, 5800, 7), c = grow(s, 7000, 5800, 8);
   expect(b).toEqual(a);
-  expect(c.wood).not.toEqual(a.wood);
+  expect(c.limbs).not.toEqual(a.limbs);
   for (const t of [a, c]) {
-    expect(Math.max(...t.leaves.map((l) => l.at[2]))).toBeLessThan(7400);
-    expect(Math.max(...t.reach)).toBeLessThan(5800 / 2 * 1.3);
-    expect(Math.min(...t.leaves.map((l) => l.at[2]))).toBeGreaterThan(1500);
+    const z = t.rosettes.map((r) => r.at[2]);
+    expect(Math.max(...z)).toBeLessThan(7400);
+    expect(Math.min(...z)).toBeGreaterThan(1500);
+    expect(Math.max(...t.crown.map((p) => Math.hypot(...p)))).toBeLessThan(5800 / 2 * 1.35);
   }
 });
 test('plants placed one after the other differ, and another one can be grown', () => {
@@ -28,4 +31,13 @@ test('plants placed one after the other differ, and another one can be grown', (
   expect((store.element(a!.id)!.set as { seed: number }).seed).not.toBe(a!.set.seed);
   store.undo();
   expect(derive.of(a!.id)!.built.offers.volume).toEqual(volume);
+  // A plane through the foot cuts the trunk as one closed piece, level and upright; leaves are never cut.
+  const [trunk] = volume as unknown as Mesh[], leaves = volume!.filter((s) => (s as unknown as Mesh).sheet) as unknown as Mesh[];
+  expect(cutOf.level(trunk!, 1000)).toHaveLength(1);
+  // The trunk leans, so an upright plane leaves it where its axis is further away than its radius.
+  const { trunk: t } = grow(s, 7000, 5800, a!.set.seed), out = t.path.findIndex((p, i) => Math.abs(p[1]) > t.r[i]!), top = Math.max(...cutOf.cut(trunk!, [0, 0], [1, 0])[0]!.map((p) => p[1]));
+  expect(top).toBeGreaterThan(t.path[out - 2]![2]);
+  expect(top).toBeLessThan(t.path[out + 1]![2]);
+  expect(leaves.length).toBeGreaterThan(2);
+  for (const l of leaves) expect(cutOf.level(l, 3000)).toEqual([]);
 });

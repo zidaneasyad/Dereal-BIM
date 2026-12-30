@@ -38,15 +38,12 @@ export function build(s: Prism): Body {
     }
     r.forEach((c, i) => {
       const d = r[(i + 1) % r.length]!, before = r[(i - 1 + r.length) % r.length]!, p = c.p, q = d.p;
-      // A leaf has no sides.
-      if (s.fine && top(p) - bottom(p) < 0.01 && top(q) - bottom(q) < 0.01) return;
       const side = (v: Pt, z: number, n: Pt) => vertex(v, z, n[0], n[1], 0);
       side(p, bottom(p), c.out); side(q, bottom(q), c.in); side(q, top(q), c.in);
       side(p, bottom(p), c.out); side(q, top(q), c.in); side(p, top(p), c.out);
       const same = (a: Pt, b: Pt) => a[0] * b[0] + a[1] * b[1] > 0.999; // no corner here, so no line
       const u: Upright = { a: p, b: q, za: [bottom(p), top(p)], zb: [bottom(q), top(q)], smoothA: same(before.in, c.out), smoothB: same(c.in, d.out) };
-      // Lines around every leaf and twig would turn a tree black.
-      if (!s.fine) body.uprights.push(u);
+      body.uprights.push(u);
     });
   });
 

@@ -14,6 +14,7 @@ export const isElement = (r: AnyRecord | undefined): r is ElementRecord => !!r &
 export function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((v, i) => same(v, (b as unknown[])[i]));
   const ka = Object.keys(a);
   return ka.length === Object.keys(b).length && ka.every(k => same((a as Obj)[k], (b as Obj)[k]));
 }

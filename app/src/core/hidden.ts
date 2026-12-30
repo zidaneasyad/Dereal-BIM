@@ -2,7 +2,8 @@
  * Pure hidden-line engine for isometric and perspective views.
  * Zero three.js, zero DOM, zero element names. Coordinates come out in paper mm around the camera target.
  */
-import type { Box, Id, Loop, Mm, Orbit, Piece, Prism, Pt, SlopePlane, Solid } from '../contracts';
+import type { Box, Id, Loop, Mesh, Mm, Orbit, Piece, Prism, Pt, SlopePlane, Solid } from '../contracts';
+import { flatsOfMesh } from './geo/mesh';
 import { at as bandAt, track } from './geo/band';
 import { loopArea } from './geo/region';
 import { axes } from '../view3d/orbit';
@@ -193,7 +194,7 @@ function prismFaces(s: Prism, el: Id, layer: Id | undefined, solidIdx: number): 
       quad.push({ p: [u, w, b1], ...(d.soft && { soft: true }) });
       if (t1 - b1 > 0.05) quad.push({ p: [u, w, t1] });
       if (t0 - b0 > 0.05) quad.push({ p: [x, y, t0], ...(c.soft && { soft: true }) });
-      if (quad.length >= 3) out.push({ el, layer, mat: s.mat, n, rings: [quad], solidIdx, ...inner, ...(s.fine && { fine: true as const }) });
+      if (quad.length >= 3) out.push({ el, layer, mat: s.mat, n, rings: [quad], solidIdx, ...inner });
     }
   }
 
@@ -201,7 +202,7 @@ function prismFaces(s: Prism, el: Id, layer: Id | undefined, solidIdx: number): 
     const rx = pl?.rise[0] ?? 0, ry = pl?.rise[1] ?? 0;
     const n = norm3([-rx * up, -ry * up, up]);
     return {
-      el, layer, mat: s.mat, n, solidIdx, ...(s.fine && { fine: true as const }),
+      el, layer, mat: s.mat, n, solidIdx,
       rings: rings.map((r, k) => { const n = r.length; return (up > 0 ? r : [...r].reverse()).map((c, i): V3 => ({ p: [c.p[0], c.p[1], zFn(c.p)], ...(!k && s.seams?.includes(up > 0 ? i : (2 * n - 2 - i) % n) && { seam: true }) })); }),
     };
   };
@@ -211,7 +212,8 @@ function prismFaces(s: Prism, el: Id, layer: Id | undefined, solidIdx: number): 
 }
 
 const SOLID_BUILDERS: Record<string, (s: Solid, el: Id, layer: Id | undefined, idx: number) => RawFace[]> = {
-  prism: (s, el, layer, idx) => prismFaces(s, el, layer, idx),
+  prism: (s, el, layer, idx) => prismFaces(s as Prism, el, layer, idx),
+  mesh: (s, el, layer, idx) => flatsOfMesh(s as Mesh).map(f => ({ el, layer, mat: s.mat, n: norm3(f.n), rings: f.rings, solidIdx: idx, ...((s as Mesh).fine && { fine: true as const }) })),
 };
 
 // ───────────── 3D plane clipping & cut cap loops
@@ -1081,13 +1083,12 @@ export function computeHidden(
             const ek = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
             let rec = edgeMap.get(ek);
             if (!rec) {
-              rec = { a3: v.p, b3: w.p, front: 0, back: 0, soft: !!v.soft, ...(v.seam && { seam: true }), cut: !!f.cut, el: f.el, layer: f.layer, mat: f.mat, planeKey: pk };
+              rec = { a3: v.p, b3: w.p, front: 0, back: 0, soft: !!v.soft, ...(v.seam && { seam: true }), cut: !!f.cut, ...(f.fine && { fine: true }), el: f.el, layer: f.layer, mat: f.mat, planeKey: pk };
               edgeMap.set(ek, rec);
             } else {
               if (v.soft) rec.soft = true;
               if (v.seam) rec.seam = true;
               if (f.cut) rec.cut = true;
-              if (f.fine) rec.fine = true;
             }
             if (isFront) {
               rec.front++;
@@ -1139,12 +1140,14 @@ export function computeHidden(
         if (rec.cut && rec.front >= 1) kind = 'cut';
         else if (rec.front >= 1 && rec.back >= 1) kind = rec.fine ? 'edge' : 'silhouette';
         else if (rec.front >= 2 && !rec.soft && (!rec.n1 || !rec.n2 || dot3(rec.n1, rec.n2) < 0.999)) kind = 'edge';
+        // The rim of a mark on a surface.
+        else if (rec.fine && !rec.soft && rec.front === 1) kind = 'edge';
         if (!kind) continue;
         draw(rec, kind, idx);
       }
     }
   }
-  for (const s of seams.values()) if (s) draw(s.rec, s.rec.fine ? 'edge' : 'silhouette', s.idx);
+  for (const s of seams.values()) if (s) draw(s.rec, 'silhouette', s.idx);
 
   // Spatial grid over front-facing faces
   const fBoxes = frontFaces.map(f => f.box);

@@ -641,6 +641,7 @@ export interface Face {
  */
 export interface SolidMap {
   prism: Prism;
+  mesh: Mesh;
 }
 export type Solid = { readonly [K in keyof SolidMap]: { readonly solid: K } & SolidMap[K] }[keyof SolidMap];
 
@@ -655,7 +656,19 @@ export interface Prism {
   readonly seams?: readonly number[];
   /** The slope of a bent surface at each corner of the outline, so the light runs on smoothly over the pieces. */
   readonly bend?: readonly Vec[];
-  /** A leaf or a twig: in 3D documents its outline is never heavy. */
+}
+/** A body of any form, as flat faces between points: a trunk that bends, or all leaves of a tree in one. */
+export interface Mesh {
+  readonly mat: Id;
+  /** x, y, z of each point, one after the other. */
+  readonly at: readonly Mm[];
+  /** Points by number, left round seen from outside. */
+  readonly faces: readonly (readonly number[])[];
+  /** Round: a side shows only where it turns out of sight. */
+  readonly smooth?: true;
+  /** Without thickness, such as leaves: seen from both sides, never cut. */
+  readonly sheet?: true;
+  /** In sections and 3D documents its outline is never heavy. */
   readonly fine?: true;
 }
 /** Height z at point at, rising by rise[0] per mm of x and rise[1] per mm of y. */

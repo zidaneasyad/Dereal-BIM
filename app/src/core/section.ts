@@ -295,7 +295,7 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
         const box = boxAround(seen[0]!);
         if (box[2] - box[0] < 0.2 || box[3] - box[1] < 0.2) continue;
         const o = seen[0]![0]!, A = -r / v, B = -nz / v, C = o.d - A * o.x - B * o.y, ds = seen.flat().map(w => w.d);
-        faces.push({ id, mat: s.mat, ...(s.fine && { fine: s.fine }), rings: seen, box, A, B, C, near: Math.min(...ds), far: Math.max(...ds), convex: seen.length === 1 && isConvex(seen[0]!), slack: TOL * (Math.abs(A) + Math.abs(B)),
+        faces.push({ id, mat: s.mat, ...(s.solid === 'mesh' && s.fine && { fine: true as const }), rings: seen, box, A, B, C, near: Math.min(...ds), far: Math.max(...ds), convex: seen.length === 1 && isConvex(seen[0]!), slack: TOL * (Math.abs(A) + Math.abs(B)),
           plane: `${s.mat}/${Math.round(r / len * 2000 + 0.23)}/${Math.round(nz / len * 2000 + 0.23)}/${Math.round((r * o.x + nz * o.y + v * o.d) / len * 2 + 0.23)}` });
       }
     }

@@ -1,14 +1,20 @@
 /** Plant: grown from a species and a number. Its shape point is the foot of the trunk. */
-import type { LayerRecord, Loop, ModuleSpec, PlanItem, Prism, Pt, ResolvedElement, Solid } from '../../contracts';
+import type { LayerRecord, Loop, Mesh, ModuleSpec, Piece, PlanItem, Pt, Region, ResolvedElement, Solid } from '../../contracts';
 import { checkSet, idsOf, model } from '../../core/command/list';
 import { no, piecesOf } from '../../core/edit/transform';
+import { combine } from '../../core/geo/combine';
 import { isPt } from '../../core/where';
 import { ensureDefaults } from '../../library/start';
-import { grow, leafAt, SPECIES, topLeaves, type Leaf, type Plant } from './grow';
+import { grow, leafAt, SPECIES, type Leaf, type Limb, type Plant, type Rosette } from './grow';
 
 const KIND = 'plant', BARK = 'm-kulit-pohon', LEAF = 'm-daun';
 
-interface Grown extends Plant { readonly top: readonly Leaf[] }
+/** Colours of its own: bark, marks in the bark, leaves, young ones, old ones that fall. */
+const OWN = [[BARK, 'Kulit pohon', 20, 'solid', '#93806f'], ['m-kulit-gelap', 'Alur kulit pohon', 20, 'none', '#6a594b'], [LEAF, 'Daun', 5, 'none', '#6f9a4e'], ['m-daun-muda', 'Daun muda', 5, 'none', '#a3c063'], ['m-daun-gugur', 'Daun gugur', 5, 'none', '#c8743a']] as const;
+const AGE = { full: LEAF, young: 'm-daun-muda', old: 'm-daun-gugur' } as const;
+
+/** Its bodies around the foot of the trunk, ready to be put in place. */
+interface Grown extends Plant { readonly bodies: readonly { readonly what: 'wood' | 'leaf' | 'fallen'; readonly mesh: Mesh }[]; readonly drawn: readonly Limb[]; readonly marks: readonly Rosette[]; readonly shade: Map<number, Region[]> }
 /** Plants grown last, so moving one or drawing it again doesn't grow it again. */
 const kept = new Map<string, Grown>();
 function plantOf(el: ResolvedElement): { plant: Grown; height: number; crown: number } {
@@ -17,10 +23,79 @@ function plantOf(el: ResolvedElement): { plant: Grown; height: number; crown: nu
   let plant = kept.get(key);
   if (!plant) {
     const g = grow(s, height, crown, el.set.seed as number);
-    if (kept.size > 200) kept.delete(kept.keys().next().value!);
-    kept.set(key, plant = { ...g, top: topLeaves(g.leaves) });
+    if (kept.size > 100) kept.delete(kept.keys().next().value!);
+    kept.set(key, plant = { ...g, bodies: bodiesOf(g), ...symbolOf(g, crown / 2), shade: new Map() });
   }
   return { plant, height, crown };
+}
+type P3 = readonly [number, number, number];
+/** Leaves as one body: a tree is a handful of bodies, not thousands. */
+function leafy(leaves: readonly Leaf[], mat: string): Mesh {
+  const at: number[] = [], faces: number[][] = [];
+  for (const l of leaves) { const k = at.length / 3, pts = leafAt(l); for (const p of pts) at.push(...p); faces.push(pts.map((_, i) => k + i)); }
+  return { mat, at, faces, sheet: true, fine: true };
+}
+/** Rings of points along a limb. The trunk's lie level, so it stands on the ground. */
+function tubes(limbs: readonly Limb[], sides: (l: Limb) => number, round?: (z: number, turn: number) => number): Omit<Mesh, 'mat'> {
+  const at: number[] = [], faces: number[][] = [];
+  for (const l of limbs) {
+    const n = sides(l), first = at.length / 3, last = l.path.length - 1;
+    l.path.forEach((p, i) => {
+      const a = l.path[Math.max(0, i - 1)]!, b = l.path[Math.min(last, i + 1)]!, w = [b[0] - a[0], b[1] - a[1], b[2] - a[2]] as const, L = Math.hypot(w[0], w[1]) || 1, D = Math.hypot(...w) || 1;
+      const u: P3 = round ? [1, 0, 0] : [-w[1] / L, w[0] / L, 0], v: P3 = round ? [0, 1, 0] : [-w[0] * w[2] / L / D, -w[1] * w[2] / L / D, L / D];
+      for (let k = 0; k < n; k++) { const t = k * 2 * Math.PI / n, r = l.r[i]! * (round?.(p[2], t) ?? 1), c = Math.cos(t) * r, s = Math.sin(t) * r; at.push(p[0] + u[0] * c + v[0] * s, p[1] + u[1] * c + v[1] * s, p[2] + u[2] * c + v[2] * s); }
+    });
+    // Seen along the limb the points of a branch run right round, those of the trunk left round.
+    for (let i = 0; i < last; i++) for (let k = 0; k < n; k++) { const a = first + i * n + k, b = first + i * n + (k + 1) % n; if (round) faces.push([a, b, b + n], [a, b + n, a + n]); else faces.push([a, a + n, b + n, b]); }
+    if (last > 0) { const end = Array.from({ length: n }, (_, k) => first + last * n + k); faces.push(round ? end : end.reverse()); }
+  }
+  return { at, faces, smooth: true };
+}
+function bodiesOf(g: Plant): Grown['bodies'] {
+  const [roots, turn] = g.roots, r0 = g.trunk.r.at(5) ?? 50;
+  // At the ground the trunk spreads into roots; higher up it is nearly round.
+  const round = (z: number, t: number) => 1 + 0.34 * Math.exp(-z / (r0 * 2)) * Math.cos(roots * (t - turn)) + 0.05 * Math.cos(3 * t + z / 400);
+  const marks: number[] = [], sides: number[][] = [];
+  for (const { z, turn: t, long } of g.bark) {
+    const on = (h: number, a: number): P3 => { const i = Math.max(1, g.trunk.path.findIndex((p) => p[2] > h)), p = g.trunk.path[i - 1]!, q = g.trunk.path[i]!, k = (h - p[2]) / (q[2] - p[2]), r = (g.trunk.r[i - 1]! + (g.trunk.r[i]! - g.trunk.r[i - 1]!) * k) * round(h, a) + 2; return [p[0] + (q[0] - p[0]) * k + Math.cos(a) * r, p[1] + (q[1] - p[1]) * k + Math.sin(a) * r, h]; };
+    const k = marks.length / 3;
+    marks.push(...on(z, t), ...on(z + long * 0.4, t + 0.09), ...on(z + long, t + 0.03), ...on(z + long * 0.5, t - 0.05));
+    sides.push([k, k + 1, k + 2, k + 3]);
+  }
+  const leaves = (['full', 'young', 'old'] as const).map((age) => ({ what: 'leaf' as const, mesh: leafy(g.rosettes.filter((r) => r.age === age).flatMap((r) => r.leaves), AGE[age]) }));
+  return [
+    { what: 'wood', mesh: { ...tubes([g.trunk], () => 14, round), mat: BARK } },
+    { what: 'wood', mesh: { ...tubes(g.limbs, (l) => (l.order ? 3 : 5)), mat: BARK, fine: true } },
+    { what: 'wood', mesh: { mat: 'm-kulit-gelap', at: marks, faces: sides, fine: true } },
+    ...leaves, { what: 'fallen', mesh: leafy(g.fallen, 'm-daun-gugur') },
+  ];
+}
+/** Light falls from the upper left, as everywhere in drawings: 1 in full light, 0 in full shade. */
+const lit = (x: number, y: number, R: number) => Math.max(0, Math.min(1, 0.5 + (y - x) / R * 0.5));
+/** Whether two paths cross in plan. Where one grows out of the other doesn't count. */
+function cross(a: Limb, b: Limb): boolean {
+  const side = (p: P3, q: P3, r: P3) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  for (let i = 1; i < a.path.length; i++) for (let k = 1; k < b.path.length; k++) {
+    const p = a.path[i - 1]!, q = a.path[i]!, u = b.path[k - 1]!, v = b.path[k]!;
+    if (side(p, q, u) * side(p, q, v) < -1 && side(u, v, p) * side(u, v, q) < -1) return true;
+  }
+  return false;
+}
+/** What a plan shows: the lowest branches, only twigs that cross nothing, and leaves at their ends, close together in the shade. */
+function symbolOf(g: Plant, R: number): Pick<Grown, 'drawn' | 'marks'> {
+  const drawn: Limb[] = [], marks: Rosette[] = [], ends = new Set<P3>(), far = (p: P3) => Math.hypot(p[0], p[1]), way = (l: Limb) => Math.atan2(l.path.at(-1)![1], l.path.at(-1)![0]);
+  const from = g.limbs.filter((l) => l.tier >= 0 && l.tier < 3 && l.path.length > 1).sort((a, b) => a.order - b.order || a.tier - b.tier || far(b.path.at(-1)!) - far(a.path.at(-1)!));
+  for (const l of from) {
+    // Branches keep apart around the trunk; a twig needs the branch it grows from.
+    if (l.order ? !ends.has(l.path[0]!) || drawn.some((d) => cross(d, l)) : drawn.some((d) => Math.cos(way(d) - way(l)) > 0.88)) continue;
+    drawn.push(l);
+    for (const p of l.path.slice(1)) ends.add(p);
+  }
+  for (const r of g.rosettes.filter((r) => ends.has(r.at)).sort((a, b) => far(b.at) - far(a.at))) {
+    const gap = 190 + 640 * lit(r.at[0], r.at[1], R) ** 1.5;
+    if (far(r.at) > R * 0.35 && marks.every((o) => Math.hypot(o.at[0] - r.at[0], o.at[1] - r.at[1]) > gap)) marks.push(r);
+  }
+  return { drawn, marks };
 }
 function around(el: ResolvedElement) {
   const { at, angle = 0 } = el.shape as { at: Pt; angle?: number }, r = angle * Math.PI / 180, c = Math.cos(r), n = Math.sin(r);
@@ -37,26 +112,20 @@ const spec: ModuleSpec = {
     { key: 'crown', type: 'mm', zero: 'Usual', initial: 0, min: 0, max: 40000, group: 'shape' },
     { key: 'seed', type: 'count', initial: 1, min: 1, max: 9999, group: 'shape' },
     { key: 'leaves', type: 'yes-no', initial: true, group: 'look' },
+    { key: 'fallen', type: 'yes-no', initial: true, group: 'look' },
     { key: 'offset', type: 'mm', initial: 0, min: -30000, max: 30000, group: 'position' },
   ],
   place(el, ask) {
-    const { plant, height } = plantOf(el), { at } = around(el), z0 = ask.story.level + (el.set.offset as number), R = Math.max(...plant.reach) * 1.1;
-    return { box: [at[0] - R, at[1] - R, at[0] + R, at[1] + R], z: [z0, z0 + height * 1.02], offers: { footprint: { region: [circle(at, plant.trunk[0]!.r)], z: z0 } } };
+    const { plant, height, crown } = plantOf(el), { at } = around(el), z0 = ask.story.level + (el.set.offset as number), R = Math.max(...plant.crown.map((p) => Math.hypot(...p)), el.set.fallen ? crown * 0.75 : 0) * 1.1;
+    return { box: [at[0] - R, at[1] - R, at[0] + R, at[1] + R], z: [z0, z0 + height * 1.02], offers: { footprint: { region: [circle(at, plant.trunk.r[0]!)], z: z0 } } };
   },
   build(el, placed) {
-    const { plant } = plantOf(el), { at, r, put } = around(el), z0 = placed.z[0], volume: Solid[] = [];
-    for (const t of plant.trunk) volume.push({ solid: 'prism', region: [circle(at, t.r)], z: [z0 + t.z0, z0 + t.z1], mat: BARK });
-    for (const { a, b, ra, rb } of plant.wood) {
-      const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L, p = put(a[0], a[1]), q = put(b[0], b[1]), u: Pt = [(q[0] - p[0]) / L, (q[1] - p[1]) / L];
-      const pts = [put(a[0] - nx * ra, a[1] - ny * ra), put(b[0] - nx * rb, b[1] - ny * rb), put(b[0] + nx * rb, b[1] + ny * rb), put(a[0] + nx * ra, a[1] + ny * ra)];
-      const plane = (k: 1 | -1) => { const rise = (b[2] + k * rb - a[2] - k * ra) / L; return { at: p, z: z0 + a[2] + k * ra, rise: [u[0] * rise, u[1] * rise] as const }; };
-      volume.push({ solid: 'prism', region: [piecesOf({ pts }, true)], z: [z0 + Math.min(a[2] - ra, b[2] - rb), z0 + Math.max(a[2] + ra, b[2] + rb)], top: plane(1), bottom: plane(-1), fine: true, mat: BARK });
-    }
-    if (el.set.leaves) for (const l of plant.leaves) {
-      const pts = leafAt(l).map(([x, y]) => put(x, y)), z = z0 + l.at[2], plane = { at: put(l.at[0], l.at[1]), z, rise: [Math.cos(l.dir + r) * l.rise, Math.sin(l.dir + r) * l.rise] as const };
-      // Without thickness: only its two faces count.
-      volume.push({ solid: 'prism', region: [piecesOf({ pts }, true)], z: [z, z + l.rise * l.long], top: plane, bottom: plane, seams: SEAMS, fine: true, mat: LEAF } satisfies { solid: 'prism' } & Prism);
-    }
+    const { plant } = plantOf(el), { at, r } = around(el), z0 = placed.z[0], c = Math.cos(r), n = Math.sin(r);
+    const volume = plant.bodies.filter((b) => b.mesh.faces.length && (b.what === 'wood' || el.set[b.what === 'leaf' ? 'leaves' : 'fallen'])).map(({ mesh }): Solid => {
+      const pts = new Array<number>(mesh.at.length);
+      for (let i = 0; i < pts.length; i += 3) { const x = mesh.at[i]!, y = mesh.at[i + 1]!; pts[i] = at[0] + x * c - y * n; pts[i + 1] = at[1] + x * n + y * c; pts[i + 2] = z0 + mesh.at[i + 2]!; }
+      return { solid: 'mesh', ...mesh, at: pts };
+    });
     return {
       offers: { ...placed.offers, volume },
       parts: [{ name: 'centre', at }], handles: [{ name: 'centre', at, kind: 'middle' }],
@@ -64,18 +133,37 @@ const spec: ModuleSpec = {
     };
   },
   plan(el, placed, _joined, cut) {
-    const { plant } = plantOf(el), { at, put } = around(el), n = plant.reach.length, h = cut.z - placed.z[0], out: PlanItem[] = [];
+    const { plant, crown } = plantOf(el), { at, put } = around(el), h = cut.z - placed.z[0], out: PlanItem[] = [], R = crown / 2;
     if (h < 0) return out;
-    const ray = (i: number, k = 1): Pt => { const a = i * 2 * Math.PI / n; return put(Math.cos(a) * plant.reach[i % n]! * k, Math.sin(a) * plant.reach[i % n]! * k); };
-    const crown: Loop = plant.reach.map((_, i) => ({ a: ray(i, 0.97), b: ray(i + 1, 0.97), turn: 80 }));
-    const line = (w: Plant['wood'][number]) => [{ a: put(w.a[0], w.a[1]), b: put(w.b[0], w.b[1]), turn: 0 }];
-    // Only the branches of the two lowest storeys: all of them would be a ball of wool.
-    const low = plant.trunk[1]!.z1 + 1, wood = plant.wood.filter((w) => w.a[2] < low);
-    out.push({ t: 'line', pieces: crown, pen: 'edge' });
-    for (const w of wood) if (w.ra > 9) out.push({ t: 'line', pieces: line(w), pen: 'skin', ...(el.set.leaves && { when: 'merged' as const }) });
-    if (el.set.leaves) for (const l of plant.top) out.push({ t: 'line', pieces: piecesOf({ pts: leafAt(l).map(([x, y]) => put(x, y)) }, true), pen: 'skin', when: 'fine' });
-    const stem = plant.trunk.find((t) => h <= t.z1) ?? plant.trunk.at(-1)!, foot = circle(at, Math.max(stem.r, 45));
-    out.push({ t: 'fill', region: [foot], fill: 'cut', mat: BARK, over: true }, { t: 'line', pieces: foot, pen: 'cut', over: true });
+    const edge = plant.crown.map(([x, y]) => put(x, y)), n = edge.length, over = true as const;
+    const bump = (i: number): Piece => { const a = edge[i]!, b = edge[(i + 1) % n]!; return { a, b, turn: Math.hypot(b[0] - a[0], b[1] - a[1]) > 180 ? 95 + (i * 37) % 45 : 40 }; };
+    const loop = edge.map((_, i) => bump(i));
+    // The side away from the light: the crown once more, moved a little, without the crown itself. It is the same wherever the tree stands.
+    const turn = (el.shape as { angle?: number }).angle ?? 0, away = (l: Loop, x: number, y: number): Loop => l.map((p) => ({ ...p, a: [p.a[0] + x, p.a[1] + y] as Pt, b: [p.b[0] + x, p.b[1] + y] as Pt }));
+    let shade = plant.shade.get(turn);
+    if (!shade) { const home = away(loop, -at[0], -at[1]); plant.shade.clear(); plant.shade.set(turn, shade = combine([away(home, R * 0.075, -R * 0.075)], [home], 'cut')); }
+    for (const region of shade) out.push({ t: 'fill', fill: 'surface', region: region.map((l) => away(l, at[0], at[1])), mat: LEAF, colour: '#b9b9bc' });
+    // In the light the edge has openings.
+    let open = 0;
+    const seen = loop.filter(({ a }, i) => { const l = lit(a[0] - at[0], a[1] - at[1], R); if (open > 0) { open--; return false; } if (l > 0.55 && (i * 7919 + n * 31) % 100 < 13 + l * 12) { open = 1; return false; } return true; });
+    out.push({ t: 'line', pieces: seen, pen: 'edge' });
+    // Branches as an ink stroke would draw them: strong at the trunk, running out to nothing.
+    const stroke = (l: Limb, k: number): Loop => {
+      const pts = l.path.map((p) => put(p[0], p[1])), m = pts.length - 1, left: Pt[] = [], right: Pt[] = [];
+      pts.forEach((p, i) => { const a = pts[Math.max(0, i - 1)]!, b = pts[Math.min(m, i + 1)]!, L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, w = Math.max(3, l.r[0]! * k * (1 - i / m) ** 0.8 * (i ? 1 : 1.25)), x = -(b[1] - a[1]) / L * w, y = (b[0] - a[0]) / L * w; left.push([p[0] - x, p[1] - y]); right.unshift([p[0] + x, p[1] + y]); });
+      return piecesOf({ pts: [...left, ...right] }, true);
+    };
+    for (const l of plant.drawn) {
+      if (!l.order) out.push({ t: 'fill', fill: 'cut', region: [stroke(l, 1)], mat: BARK, over });
+      else out.push({ t: 'line', pieces: piecesOf({ pts: l.path.map((p) => put(p[0], p[1])) }, false), pen: l.order === 1 ? 'edge' : 'skin', ...(l.order === 2 && { when: 'fine' as const }) });
+    }
+    if (el.set.leaves) for (const r of plant.marks) for (const leaf of r.leaves) {
+      const ring = piecesOf({ pts: leafAt({ ...leaf, rise: 0.2 }).map((p) => put(p[0], p[1])) }, true);
+      out.push({ t: 'fill', fill: 'white', region: [ring], mat: LEAF, over, when: 'fine' }, { t: 'line', pieces: ring, pen: 'skin', over, when: 'fine' });
+    }
+    if (el.set.fallen) for (const leaf of plant.fallen) if (leaf.at[2] < 50 && Math.hypot(leaf.at[0], leaf.at[1]) > R * 0.95) out.push({ t: 'line', pieces: piecesOf({ pts: leafAt(leaf).map((p) => put(p[0], p[1])) }, true), pen: 'skin', when: 'fine' });
+    const i = Math.max(0, plant.trunk.path.findIndex((p) => p[2] >= Math.min(h, plant.trunk.path.at(-1)![2]))), p = plant.trunk.path[i]!, foot = circle(put(p[0], p[1]), Math.max(plant.trunk.r[i]!, 50));
+    out.push({ t: 'fill', region: [foot], fill: 'cut', mat: BARK, over }, { t: 'line', pieces: foot, pen: 'cut', over });
     return out;
   },
   commands: [
@@ -87,8 +175,7 @@ const spec: ModuleSpec = {
       const points = a.at as Pt[];
       if (!points.length || !points.every(isPt)) return no('bad-argument', 'Give at (points).');
       ensureDefaults(tx, spec);
-      if (!tx.get(BARK)) tx.put({ k: 'material', id: BARK, name: 'Kulit pohon', priority: 20, hatch: 'solid', colour: '#8a7461' });
-      if (!tx.get(LEAF)) tx.put({ k: 'material', id: LEAF, name: 'Daun', priority: 5, hatch: 'none', colour: '#86ab5c' });
+      for (const [id, name, priority, hatch, colour] of OWN) if (!tx.get(id)) tx.put({ k: 'material', id, name, priority, hatch, colour });
       const story = a.story as string ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
       // Every plant grows from its own number, so no two are the same, and the preview is the plant that will stand there.
       for (const p of points) {
@@ -110,5 +197,4 @@ const spec: ModuleSpec = {
     },
   }],
 };
-const SEAMS = [0, 1, 2, 3, 4, 5];
 export default spec;
