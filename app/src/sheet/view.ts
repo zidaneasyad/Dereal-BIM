@@ -436,7 +436,12 @@ export function problemsOn(app: App, sheets: readonly SheetRecord[]): ElementRec
 }
 
 /** Everything on a sheet, on white paper. picture: what stands in the frame of a 3D view. */
-export function sheetOps(app: App, sheet: SheetRecord, picture: (p: PlacedView, v: ViewRecord) => Op | null): Op[] {
+export function sheetOps(
+  app: App,
+  sheet: SheetRecord,
+  picture: (p: PlacedView, v: ViewRecord) => Op | null,
+  logoImage?: (logo: import('../contracts').MasterLogo) => ImageBitmap | HTMLImageElement | undefined,
+): Op[] {
   const scales = new Set<number>(), body: Op[] = [];
   for (const p of sheet.placed) {
     const v = app.store.get(p.view) as ViewRecord | undefined;
@@ -465,5 +470,5 @@ export function sheetOps(app: App, sheet: SheetRecord, picture: (p: PlacedView, 
     if (v.view !== '3d') body.push({ t: 'text', at: [p.at[0] + textWidth(name, 3.2, true) + 3, p.at[1] - 4.5], text: `1:${scale}`, size: 2.5, colour: '#55555b' });
   }
   const scale = scales.size > 1 ? 'As shown' : scales.size ? `1:${[...scales][0]}` : '';
-  return [...masterOps(app.store.project, resolveMaster(app.store.project, sheet), sheet, scale), ...body];
+  return [...masterOps(app.store.project, resolveMaster(app.store.project, sheet), sheet, scale, { style: app.style.value, modules: app.host.modules, ...(logoImage && { logoImage }) }), ...body];
 }

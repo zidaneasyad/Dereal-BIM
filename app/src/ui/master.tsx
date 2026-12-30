@@ -3,20 +3,20 @@ import { signal } from '@preact/signals';
 import { useRef, useState } from 'preact/hooks';
 import type { ArgValue, Id, MasterAnchor, MasterAnchorY, MasterLogo, MasterRecord, Mm, Pt, SheetRecord } from '../contracts';
 import { node } from '../draw/canvas';
-import { BUILTIN_ELEMENTS, BUILTIN_MASTER, BUILTIN_MASTER_ID, ensureMasterCommands, fieldsInMaster, loadStandardMaster, masterBaseSize, masterDrawingArea, masterElements, masterFrameRect, STD_MASTER_KEY } from '../sheet/master';
-import { PAPER } from '../sheet/paper';
+import { masterHooks } from '../draw/hooks';
+import { BUILTIN_ELEMENTS, BUILTIN_MASTER, BUILTIN_MASTER_ID, ensureMasterCommands, fieldsInMaster, loadStandardMaster, logoSource, masterBaseSize, masterDrawingArea, masterElements, masterFrameRect, masterOps, STD_MASTER_KEY } from '../sheet/master';
+import { paintOps, PAPER } from '../sheet/paper';
 import { Num, Pick, Row, Seg } from './fields';
 import { Icon } from './icons';
 import { NameLine } from './lists';
-import { app, call, fold, masterHooks, masters, onMaster, openMaster, parseDeg, returnToPlan, rev, run, say, selected, session, setting, sheets } from './state';
+import { app, call, fold, masters, onMaster, openMaster, parseDeg, returnToPlan, rev, run, say, selected, session, setting, sheets } from './state';
 import './sheet.css';
 
 const deletingMaster = signal<Id | null>(null);
 const renamingMaster = signal<Id | null>(null);
-const logoImgs = new Map<string, HTMLImageElement>();
 let areaDrag: readonly [number, number] | null = null;
 
-masterHooks.paintBase = (ctx, m, v, dpr, ask) => {
+masterHooks.paintBase = (ctx, m, v, dpr, repaint, exclude) => {
   const [mw, mh] = masterBaseSize(m);
   ctx.save();
   ctx.shadowColor = 'rgb(0 0 0 / 0.22)'; ctx.shadowBlur = 24 * dpr; ctx.shadowOffsetY = 6 * dpr;
@@ -25,15 +25,17 @@ masterHooks.paintBase = (ctx, m, v, dpr, ask) => {
   ctx.strokeStyle = 'rgb(120 120 128 / 0.45)'; ctx.lineWidth = v.mmPerPixel; ctx.setLineDash([3 * v.mmPerPixel, 3 * v.mmPerPixel]);
   ctx.strokeRect(m.margins.left, m.margins.bottom, mw - m.margins.left - m.margins.right, mh - m.margins.top - m.margins.bottom);
   ctx.setLineDash([]);
-  for (const lg of m.logos ?? []) {
-    let img = logoImgs.get(lg.key);
-    if (!img) { img = new Image(); img.onload = () => ask(); img.src = lg.data; logoImgs.set(lg.key, img); }
-    if (img.complete && img.naturalWidth) {
-      ctx.save(); ctx.translate(lg.at[0], lg.at[1] + lg.size[1]); ctx.scale(1, -1);
-      ctx.drawImage(img, 0, 0, lg.size[0], lg.size[1]);
-      ctx.restore();
-    }
-  }
+  const paper = m.paper === 'custom' ? 'A3' : m.paper;
+  const dummy: SheetRecord = { k: 'sheet', id: '__m', number: '', name: '', order: 0, paper, ...(m.portrait && { portrait: true }), placed: [] };
+  const ops = masterOps(app.store.project, m, dummy, '1:100', {
+    rawFields: true,
+    style: app.style.value,
+    modules: app.host.modules,
+    targetSize: [mw, mh],
+    exclude,
+    logoImage: (lg) => logoSource(lg, repaint),
+  });
+  paintOps(ctx, ops, v.mmPerPixel);
 };
 masterHooks.paintLive = (ctx, m, v, p, X, Y, tool) => {
   const [ax, ay, aw, ah] = m.area, mpp = v.mmPerPixel;

@@ -2,7 +2,7 @@ import { masterDrawingArea, masterFrameRect, resolveMaster } from './master';
 
 /** Paper sizes, margins, frame and title block. All in paper mm, y up from the lower left corner of the sheet. */
 import type { DataRecord, Mm, Project, Pt, SheetRecord } from '../contracts';
-import type { Cmd } from '../draw/paths';
+import { toPath2D, type Cmd } from '../draw/paths';
 
 /** What a sheet is made of. The screen and the PDF paint the same list. */
 export type Op =
@@ -11,7 +11,44 @@ export type Op =
   | { readonly t: 'stroke'; readonly cmds: readonly Cmd[]; readonly colour: string; readonly width: Mm; readonly dash?: readonly Mm[]; readonly cap?: 0 | 1 | 2; readonly gap?: Mm }
   | { readonly t: 'clip'; readonly cmds: readonly Cmd[]; readonly ops: readonly Op[] }
   | { readonly t: 'text'; readonly at: Pt; readonly text: string; readonly size: Mm; readonly colour: string; readonly align?: 'left' | 'centre' | 'right'; readonly angle?: number; readonly bold?: boolean }
-  | { readonly t: 'image'; readonly at: Pt; readonly size: readonly [Mm, Mm]; readonly jpeg?: Uint8Array; readonly px?: readonly [number, number]; readonly bitmap?: ImageBitmap };
+  | { readonly t: 'image'; readonly at: Pt; readonly size: readonly [Mm, Mm]; readonly jpeg?: Uint8Array; readonly px?: readonly [number, number]; readonly bitmap?: ImageBitmap | HTMLImageElement };
+
+const opPaths = new WeakMap<object, Path2D>();
+const opPath = (cmds: readonly Cmd[]) => { let p = opPaths.get(cmds); if (!p) opPaths.set(cmds, p = toPath2D(cmds)); return p; };
+
+/** Paints sheet/master ops onto a Canvas2D context in paper mm (shared by layout and master screen). */
+export function paintOps(ctx: CanvasRenderingContext2D, ops: readonly Op[], mmpp: number): void {
+  for (const op of ops) {
+    if (op.t === 'fill') { ctx.fillStyle = op.colour; ctx.fill(opPath(op.cmds)); }
+    else if (op.t === 'stroke') {
+      if (op.gap !== undefined && op.gap / mmpp < 2.5) continue;
+      ctx.strokeStyle = op.colour;
+      ctx.lineWidth = Math.max(op.width, 0.6 * mmpp);
+      ctx.lineCap = (['butt', 'round', 'square'] as const)[op.cap ?? 0];
+      ctx.setLineDash(op.dash ? [...op.dash] : []);
+      ctx.stroke(opPath(op.cmds));
+      ctx.setLineDash([]);
+    } else if (op.t === 'clip') {
+      ctx.save();
+      ctx.clip(opPath(op.cmds));
+      paintOps(ctx, op.ops, mmpp);
+      ctx.restore();
+    } else if (op.t === 'text' ? op.size / mmpp >= 3 : op.bitmap && (!(op.bitmap instanceof HTMLImageElement) || (op.bitmap.complete && op.bitmap.naturalWidth > 0))) {
+      ctx.save();
+      ctx.translate(op.at[0], op.at[1] + (op.t === 'image' ? op.size[1] : 0));
+      ctx.scale(1, -1);
+      if (op.t === 'image') ctx.drawImage(op.bitmap!, 0, 0, op.size[0], op.size[1]);
+      else {
+        ctx.rotate(-(op.angle ?? 0) * Math.PI / 180);
+        ctx.fillStyle = op.colour;
+        ctx.font = `${op.bold ? 'bold ' : ''}${op.size}px Helvetica, Arial, sans-serif`;
+        ctx.textAlign = op.align === 'centre' ? 'center' : op.align ?? 'left';
+        ctx.fillText(op.text, 0, 0);
+      }
+      ctx.restore();
+    }
+  }
+}
 
 /** x, y of the lower left corner, width, height. */
 export type Rect = readonly [x: Mm, y: Mm, w: Mm, h: Mm];

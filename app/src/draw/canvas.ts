@@ -4,7 +4,7 @@ import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, 
 import { attachedFor, followersOf } from '../core/edit/stretch';
 import { outer, whole } from '../core/group';
 import { resolveTrace } from '../core/stories';
-import { masterHooks } from '../ui/state';
+import { masterHooks } from './hooks';
 import { createBackdrop } from './backdrop';
 import type { Picture } from '../core/section';
 import { commands, prepare, toPath2D, type Cmd, type Look, type Sheet } from './paths';
@@ -226,8 +226,8 @@ export function createCanvas(app: App): Canvas {
   }
 
   /** Every pass over all elements before the next, so joints and crossings stack the same way everywhere. */
-  function draw(ctx: CanvasRenderingContext2D, list: readonly Entry[], v: ViewState, selected: boolean): void {
-    const style: DrawStyle = app.style.value, t = theme(), p = palettes[t], mpp = v.mmPerPixel, sc = activeMaster() ? 1 : v.scale;
+  function draw(ctx: CanvasRenderingContext2D, list: readonly Entry[], v: ViewState, selected: boolean, forcedTheme?: Theme): void {
+    const style: DrawStyle = app.style.value, t = forcedTheme ?? theme(), p = palettes[t], mpp = v.mmPerPixel, sc = activeMaster() ? 1 : v.scale;
     const width = (mm: number) => penPx(mm, sc, mpp, dpr) * mpp;
     const alpha = ctx.globalAlpha;
     for (const kind of fillOrder) {
@@ -313,8 +313,7 @@ export function createCanvas(app: App): Canvas {
     const m = activeMaster();
     if (m) {
       planView(ctx, v);
-      masterHooks.paintBase?.(ctx, m, v, dpr, ask);
-      draw(ctx, [...entries.values()].filter(e => !away.has(e.id)), v, false);
+      masterHooks.paintBase?.(ctx, m, v, dpr, () => { dirty = 'all'; ask(); }, away);
       ctx.restore();
       if (areas === 'all') { cost = performance.now() - start; count = entries.size; }
       return;
@@ -399,8 +398,8 @@ export function createCanvas(app: App): Canvas {
         (selection.includes(id) || !app.store.get(id) ? blue : ink).push(entry(id, d.plans, l));
       }
       ctx.globalAlpha = 0.85;
-      draw(ctx, ink, v, false);
-      draw(ctx, blue, v, true);
+      draw(ctx, ink, v, false, activeMaster() ? 'light' : undefined);
+      draw(ctx, blue, v, true, activeMaster() ? 'light' : undefined);
       refLines(state.preview, blue);
       ctx.globalAlpha = 1;
     }

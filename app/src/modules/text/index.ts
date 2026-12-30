@@ -22,10 +22,10 @@ const spec: ModuleSpec = {
     { key: 'size', type: 'mm', initial: 2.5, min: 1, max: 50, group: 'look' },
     { key: 'align', type: 'choice', choices: ['left', 'centre', 'right'], initial: 'left', group: 'look' },
     { key: 'bold', type: 'yes-no', initial: false, group: 'look' },
-    { key: 'colour', type: 'text', initial: '#161617', group: 'look' },
-    { key: 'anchor', type: 'object', initial: '', group: 'shape' },
-    { key: 'fitTo', type: 'object', initial: '', group: 'shape' },
-    { key: 'onPaper', type: 'yes-no', initial: false, group: 'shape' },
+    { key: 'colour', type: 'text', initial: null, group: 'look', quiet: true },
+    { key: 'anchor', type: 'object', initial: null, group: 'shape', quiet: true },
+    { key: 'fitTo', type: 'object', initial: null, group: 'shape', quiet: true },
+    { key: 'onPaper', type: 'yes-no', initial: false, group: 'shape', quiet: true },
   ],
   place(el) {
     const c = corners(el), xs = c.map(p => p[0]), ys = c.map(p => p[1]);

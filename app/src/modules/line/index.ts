@@ -25,10 +25,10 @@ const spec: ModuleSpec = {
   settings: [
     { key: 'pen', type: 'choice', choices: Object.keys(PENS), initial: 'thin', group: 'look' },
     { key: 'divides', type: 'yes-no', initial: false, group: 'shape' },
-    { key: 'width', type: 'mm', initial: 0.18, min: 0.05, max: 10, group: 'look' },
-    { key: 'colour', type: 'text', initial: '#161617', group: 'look' },
-    { key: 'anchor', type: 'object', initial: '', group: 'shape' },
-    { key: 'anchors', type: 'object', initial: null, group: 'shape' },
+    { key: 'width', type: 'mm', initial: null, min: 0.05, max: 10, group: 'look', quiet: true },
+    { key: 'colour', type: 'text', initial: null, group: 'look', quiet: true },
+    { key: 'anchor', type: 'object', initial: null, group: 'shape', quiet: true },
+    { key: 'anchors', type: 'object', initial: null, group: 'shape', quiet: true },
   ],
   place(el) {
     const p = piecesIn(el.shape);

@@ -1,7 +1,7 @@
 import { batch, computed, effect, signal, Signal, type ReadonlySignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import type { App } from '../app-types';
-import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Grip, Id, LayerComboRecord, LayerRecord, MasterRecord, Mm, Pt, PublisherRecord, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, ViewRecord, ViewState, Watchable } from '../contracts';
+import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Grip, Id, LayerComboRecord, LayerRecord, MasterRecord, Mm, PublisherRecord, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, ViewRecord, ViewState, Watchable } from '../contracts';
 import { outer } from '../core/group';
 import { allLooks } from '../core/looks';
 import { sum } from '../core/num';
@@ -101,13 +101,6 @@ export const viewName = computed(() => live(session.view).value.name);
 export const scale = computed(() => live(session.view).value.scale);
 export const storyId = computed(() => live(session.view).value.story);
 export const onSheet = computed(() => { const s = live(session.stage).value; return s.at === 'sheet' ? s.sheet : null; });
-/** Lazy hooks filled when ui/master.tsx loads, keeping master editor code out of the first download. */
-export const masterHooks: {
-  paintBase?: (ctx: CanvasRenderingContext2D, m: MasterRecord, v: ViewState, dpr: number, ask: () => void) => void;
-  paintLive?: (ctx: CanvasRenderingContext2D, m: MasterRecord, v: ViewState, p: { readonly accent: string; readonly handle: string }, X: (x: number) => number, Y: (y: number) => number, tool: boolean) => void;
-  within?: (m: MasterRecord) => { readonly points: readonly Pt[]; readonly lines: readonly never[]; at(): readonly never[] };
-  press?: (m: MasterRecord, p: Pt, r: number) => boolean;
-} = {};
 export const onMaster = computed(() => { const s = live(session.stage).value; return s.at === 'master' ? s.master : null; });
 export const BUILTIN_MASTER_ID: Id = 'm-default';
 const DEFAULT_MASTER: MasterRecord = { k: 'master', id: BUILTIN_MASTER_ID, name: 'Built-in', order: 0, paper: 'A3', margins: { left: 20, right: 10, top: 10, bottom: 10 }, area: [25, 39, 380, 243] };

@@ -24,6 +24,41 @@ async function greyPicture(jpeg: Blob, [w, h]: readonly [number, number]): Promi
   return canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
 }
 
+/** Rasterizes a PNG logo image onto white background to JPEG bytes so PDF embedding always succeeds. */
+async function pngLogoToJpeg(img: HTMLImageElement | ImageBitmap, px: readonly [number, number]): Promise<Uint8Array | undefined> {
+  try {
+    const canvas = new OffscreenCanvas(px[0], px[1]), g = canvas.getContext('2d')!;
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, px[0], px[1]);
+    g.drawImage(img, 0, 0, px[0], px[1]);
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
+    return new Uint8Array(await blob.arrayBuffer());
+  } catch { return undefined; }
+}
+
+async function resolveLogoJpegs(ops: readonly Op[], app: App, sheet: SheetRecord): Promise<Op[]> {
+  const { resolveMaster, isValidLogoData } = await import('./master');
+  const m = resolveMaster(app.store.project, sheet);
+  const pngs = (m.logos ?? []).filter(l => isValidLogoData(l.data) && l.data.startsWith('data:image/png;base64,'));
+  if (!pngs.length) return [...ops];
+  const converted = new Map<string, Uint8Array>();
+  for (const lg of pngs) {
+    if (typeof Image === 'undefined') continue;
+    const img = new Image();
+    img.src = lg.data;
+    await img.decode().catch(() => {});
+    if (img.naturalWidth > 0) {
+      const bytes = await pngLogoToJpeg(img, [img.naturalWidth, img.naturalHeight]);
+      if (bytes) converted.set(`${lg.px[0]}x${lg.px[1]}:${lg.size[0]}x${lg.size[1]}`, bytes);
+    }
+  }
+  return ops.map(op => {
+    if (op.t !== 'image' || op.jpeg || !op.px) return op;
+    const jpeg = converted.get(`${op.px[0]}x${op.px[1]}:${op.size[0]}x${op.size[1]}`);
+    return jpeg ? { ...op, jpeg } : op;
+  });
+}
+
 export async function publish(app: App, sheetIds: readonly Id[], colour: PublisherRecord['colour'] = 'style'): Promise<Blob> {
   const pages: Page[] = [];
   for (const id of sheetIds) {
@@ -38,7 +73,7 @@ export async function publish(app: App, sheetIds: readonly Id[], colour: Publish
       if (colour === 'grey') jpeg = await greyPicture(jpeg, px);
       pictures.set(p.key, { t: 'image', at: p.at, size: p.size, px, jpeg: new Uint8Array(await jpeg.arrayBuffer()) });
     }
-    const ops = sheetOps(app, sheet, p => pictures.get(p.key) ?? null);
+    const ops = await resolveLogoJpegs(sheetOps(app, sheet, p => pictures.get(p.key) ?? null), app, sheet);
     pages.push({ size: paperSize(sheet), ops: colour === 'grey' ? greyOps(ops) : ops });
   }
   return pdf(pages);

@@ -28,8 +28,8 @@ const spec: ModuleSpec = {
     { key: 'pattern', type: 'choice', choices: ['solid', 'diagonal', 'cross', 'concrete', 'brick', 'dots'], initial: 'diagonal', group: 'look' },
     { key: 'material', type: 'material', initial: 'm-beton', group: 'look' },
     { key: 'outline', type: 'yes-no', initial: true, group: 'look' },
-    { key: 'colour', type: 'text', initial: '', group: 'look' },
-    { key: 'anchor', type: 'object', initial: '', group: 'shape' },
+    { key: 'colour', type: 'text', initial: null, group: 'look', quiet: true },
+    { key: 'anchor', type: 'object', initial: null, group: 'shape', quiet: true },
   ],
   place(el) { return { box: boxOf(regionOf(el.shape)[0]!), z: [0, 0], offers: {} }; },
   build(el) {

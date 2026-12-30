@@ -5,12 +5,12 @@
 import { effect, signal } from '@preact/signals';
 import type { App } from '../app-types';
 import type { Id, Mm, PlacedView, Pt, SheetRecord, ViewRecord } from '../contracts';
-import { toPath2D } from '../draw/paths';
 import { palettes, type Theme } from '../draw/style';
 import { context } from '../ui/later';
 import { call, gear, menu, modelView, openSaved, pendingFrame, run, setting } from '../ui/state';
 import { placedAt } from './layout';
-import { drawingArea, frameRect, paperSize, type Op, type Rect } from './paper';
+import { logoSource } from './master';
+import { drawingArea, frameRect, paintOps, paperSize, type Op, type Rect } from './paper';
 import { centreOf, centreZOf, defaultFrame, isFlat, panned, scaleOf, sheetOps, shot } from './view';
 
 /** The key of the selected frame, and the view waiting to be placed. */
@@ -22,42 +22,6 @@ export const panning = signal(false);
 /** Moving (no side) or resizing (hx, hy: the side that follows the pointer). */
 interface Drag { readonly key: string; readonly from: Pt; readonly start: Rect; readonly hx: -1 | 0 | 1; readonly hy: -1 | 0 | 1 }
 interface Picture { key: string; bitmap?: ImageBitmap; busy?: boolean; wait?: ReturnType<typeof setTimeout> }
-
-const paths = new WeakMap<object, Path2D>();
-const path = (cmds: Extract<Op, { t: 'fill' }>['cmds']) => { let p = paths.get(cmds); if (!p) paths.set(cmds, p = toPath2D(cmds)); return p; };
-
-function paint(ctx: CanvasRenderingContext2D, ops: readonly Op[], mmpp: number): void {
-  for (const op of ops) {
-    if (op.t === 'fill') { ctx.fillStyle = op.colour; ctx.fill(path(op.cmds)); }
-    else if (op.t === 'stroke') {
-      if (op.gap !== undefined && op.gap / mmpp < 2.5) continue;
-      ctx.strokeStyle = op.colour;
-      ctx.lineWidth = Math.max(op.width, 0.6 * mmpp);
-      ctx.lineCap = (['butt', 'round', 'square'] as const)[op.cap ?? 0];
-      ctx.setLineDash(op.dash ? [...op.dash] : []);
-      ctx.stroke(path(op.cmds));
-      ctx.setLineDash([]);
-    } else if (op.t === 'clip') {
-      ctx.save();
-      ctx.clip(path(op.cmds));
-      paint(ctx, op.ops, mmpp);
-      ctx.restore();
-    } else if (op.t === 'text' ? op.size / mmpp >= 3 : op.bitmap) {
-      ctx.save();
-      ctx.translate(op.at[0], op.at[1] + (op.t === 'image' ? op.size[1] : 0));
-      ctx.scale(1, -1);
-      if (op.t === 'image') ctx.drawImage(op.bitmap!, 0, 0, op.size[0], op.size[1]);
-      else {
-        ctx.rotate(-(op.angle ?? 0) * Math.PI / 180);
-        ctx.fillStyle = op.colour;
-        ctx.font = `${op.bold ? 'bold ' : ''}${op.size}px Helvetica, Arial, sans-serif`;
-        ctx.textAlign = op.align === 'centre' ? 'center' : op.align ?? 'left';
-        ctx.fillText(op.text, 0, 0);
-      }
-      ctx.restore();
-    }
-  }
-}
 
 export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLCanvasElement) {
   const session = app.session;
@@ -151,8 +115,10 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
       const images = new Map<string, Op>();
       for (const x of s.placed) { const view = app.store.get(x.view) as ViewRecord | undefined; if (view && !isFlat(view)) images.set(x.key, picture(x, view)); }
       const of = `${s.id} ${app.store.rev}`;
-      if (!preview && ops?.of !== of) ops = { of, list: sheetOps(app, s, x => images.get(x.key) ?? null) };
-      paint(ctx, preview ? sheetOps(app, preview, x => images.get(x.key) ?? null) : ops!.list, mmpp);
+      const onLogoLoad = () => { ops = null; ask(true); };
+      const getLogo = (lg: import('../contracts').MasterLogo) => logoSource(lg, onLogoLoad);
+      if (!preview && ops?.of !== of) ops = { of, list: sheetOps(app, s, x => images.get(x.key) ?? null, getLogo) };
+      paintOps(ctx, preview ? sheetOps(app, preview, x => images.get(x.key) ?? null, getLogo) : ops!.list, mmpp);
       ctx.restore();
     }
 

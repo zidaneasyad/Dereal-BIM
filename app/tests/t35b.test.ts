@@ -7,6 +7,7 @@ import { createHost } from '../src/core/module/host';
 import { createStore } from '../src/core/store';
 import { emptyProject } from '../src/library/start';
 import { BUILTIN_ELEMENTS, BUILTIN_MASTER_ID, masterCommands, masterDrawingArea, masterElements, masterOps } from '../src/sheet/master';
+import type { Op } from '../src/sheet/paper';
 
 function open() {
   const host = createHost(findModules()), store = createStore(emptyProject('T35B'), k => host.modules.get(k));
@@ -79,4 +80,81 @@ test('sheet.master clamps out-of-bounds views into new drawing area (1 undo); ma
   must('master.delete', { master: m.id, replace: BUILTIN_MASTER_ID });
   expect(store.get(m.id)).toBeUndefined();
   expect((store.get(sh.id) as SheetRecord).master).toBeUndefined();
+});
+
+const TINY_JPEG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
+
+test('master screen and layout emit identical ops for curves, pens, fill patterns, holes, rotated multiline text, and logo', () => {
+  const { store, must } = open();
+  must('master.new', { name: 'Parity' });
+  const m0 = [...store.project.records.values()].find((r): r is MasterRecord => r.k === 'master')!;
+
+  // Curved line + all 4 pens without explicit width override
+  must('line.draw', { path: [[30, 30], [80, 30]], turns: [60], story: m0.id, set: { pen: 'medium' } });
+  must('line.draw', { path: [[30, 45], [80, 45]], story: m0.id, set: { pen: 'thin' } });
+  must('line.draw', { path: [[30, 55], [80, 55]], story: m0.id, set: { pen: 'dashed' } });
+  must('line.draw', { path: [[30, 65], [80, 65]], story: m0.id, set: { pen: 'dash-dot' } });
+
+  // Fills for every pattern
+  const patterns = ['solid', 'diagonal', 'cross', 'concrete', 'brick', 'dots'] as const;
+  patterns.forEach((pattern, i) => {
+    const x = 30 + i * 35;
+    must('fill.draw', { path: [[x, 80], [x + 25, 80], [x + 25, 105], [x, 105]], story: m0.id, set: { pattern, outline: true } });
+  });
+
+  // Fill with a hole (added directly so shape includes hole loop)
+  const tx = store.begin('Add hole fill', 'user');
+  tx.add({
+    k: 'fill', id: tx.newId('f'), story: m0.id,
+    shape: {
+      base: 'area',
+      outline: { pts: [[30, 120], [100, 120], [100, 160], [30, 160]] },
+      holes: [{ pts: [[45, 130], [85, 130], [85, 150], [45, 150]] }],
+    },
+    set: { pattern: 'diagonal', outline: true, material: 'm-beton' },
+  });
+  store.commit(tx);
+
+  // Two-row rotated text
+  must('text.place', { at: [140, 140], story: m0.id, text: 'Baris satu|Baris dua', angle: 30, set: { size: 4 } });
+
+  // JPEG logo
+  must('master.update', {
+    master: m0.id,
+    logos: [{ key: 'lg-1', at: [300, 40], size: [24, 24], px: [1, 1], data: TINY_JPEG, name: 'logo.jpg' }],
+  });
+
+  must('sheet.new', { name: 'A3', paper: 'A3', master: m0.id });
+  const m = store.get(m0.id) as MasterRecord;
+  const s = [...store.project.records.values()].find((r): r is SheetRecord => r.k === 'sheet')!;
+
+  const onMaster = masterOps(store.project, m, s, '1:100', { rawFields: true });
+  const onLayout = masterOps(store.project, m, s, '1:100', { rawFields: false });
+
+  // No fields here, so master and layout ops must be identical
+  expect(onMaster).toEqual(onLayout);
+
+  const strokes = onLayout.filter((o): o is Extract<Op, { t: 'stroke' }> => o.t === 'stroke');
+  const fills = onLayout.filter((o): o is Extract<Op, { t: 'fill' }> => o.t === 'fill');
+  const texts = onLayout.filter((o): o is Extract<Op, { t: 'text' }> => o.t === 'text');
+  const images = onLayout.filter((o): o is Extract<Op, { t: 'image' }> => o.t === 'image');
+
+  // Curve emitted as arc command
+  expect(strokes.some(st => st.cmds.some(c => c[0] === 'A'))).toBe(true);
+  // Distinct pen widths and dashes (medium > thin; dashed & dash-dot have dash arrays)
+  const widths = new Set(strokes.map(st => st.width));
+  expect(widths.size).toBeGreaterThanOrEqual(2);
+  expect(strokes.some(st => st.dash && st.dash.length === 2)).toBe(true);
+  expect(strokes.some(st => st.dash && st.dash.length === 4)).toBe(true);
+  // Hatched fills emit hatch strokes (gap set)
+  expect(strokes.some(st => st.gap !== undefined)).toBe(true);
+  // Fill with hole contains 2 closed loops (2 Z commands)
+  expect(fills.some(fl => fl.cmds.filter(c => c[0] === 'Z').length === 2)).toBe(true);
+  // Two-row rotated text splits into two separate ops with no pipe character
+  expect(texts.filter(t => t.text === 'Baris satu' && t.angle === 30)).toHaveLength(1);
+  expect(texts.filter(t => t.text === 'Baris dua' && t.angle === 30)).toHaveLength(1);
+  expect(texts.some(t => t.text.includes('|'))).toBe(false);
+  // Logo emitted with JPEG bytes
+  expect(images).toHaveLength(1);
+  expect(images[0]!.jpeg?.length).toBeGreaterThan(0);
 });
