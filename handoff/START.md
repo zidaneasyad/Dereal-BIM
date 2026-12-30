@@ -1,32 +1,58 @@
 # Start here, Antigravity
 
-You build BIM Studio, Claude Code reviews and merges. Gemini in the cloud built from 29 December until its credit was used up; **you go on from there.** The user is an architect, not a programmer, and doesn't relay messages: everything goes through files.
+You build BIM Studio. Claude Code reviews and merges. The user is an architect, not a programmer, and doesn't carry messages between you: everything goes through files.
 
-## Where
-- **Folder:** only `scratch\bim-studio-antigravity`. Never `personal-bim-pitch`, `bim-studio-claude`, `bim-studio-fix` or `bim-studio-publish`.
-- **Branch:** `agy/next`. It is ready and starts from the newest `cloud`, with everything that is accepted. Your old branch `agy/T2` (the AI connection) isn't in it yet: it comes back in T43. Leave it as it is, never delete it.
-- **Newest version, before every task:** `git fetch github`, then `git merge github/cloud`.
-- **Push only your own branch:** `git push github agy/next`. Never `cloud` or `main`, never with force. Claude takes your work over into `cloud`.
-- **App:** `npm run dev:agy` in `app/`, port 5181. Never open 5180 (the user's own drawings) or 5173. Test with new, empty projects only. Stop your server when you're finished.
+## 1. Where you work
+| | |
+|---|---|
+| Folder | only `scratch\bim-studio-antigravity`. Never `personal-bim-pitch`, `bim-studio-claude`, `bim-studio-fix`, `bim-studio-publish` |
+| Branch | `agy/next`. Never `cloud` or `main`, never with force. Leave the old branch `agy/T2` alone: it comes back in T43 |
+| App | `npm run dev:agy` in `app/`, port 5181. Never open 5180 (the user's own drawings), 5183 or 5173 |
+| Test projects | new and empty ones only. Stop your server when you're finished |
 
-## What to read, once
-1. `AGENTS.md`.
-2. `handoff/CLOUD.md`: the queue and the rules on working lightly. **They count for you too:** the user's limit is small. Where it says branch `cloud`, you use `agy/next`; what it says about the cloud container and AI Studio isn't for you.
-3. The task file, its review if there is one, and only the code you need. From T4 on also `handoff/COMPLEX.md`.
+**Before every part:** `git status` is clean, then `git fetch github` and `git merge github/cloud`.
 
-## Now
-**Package D: drawings of the best quality.** The user wants it before package 3. Read `design/drawing-quality.md` first, once, and look at the pictures in `handoff/refs/` (only on this PC, never commit them).
+## 2. What you read
+1. `AGENTS.md`, once.
+2. `handoff/CLOUD.md`, once: the part "The user pays for every step you take" and "The rhythm". They count for you too. For "branch `cloud`" read `agy/next`. When it says something else than `STANDARD.md` about testing or the report, `CLOUD.md` counts.
+3. `design/drawing-quality.md`, once, for this package. The pictures in `handoff/refs/` are on this PC only: look, never commit or copy them.
+4. Each task file when you begin that task, not earlier. Then only the code it names.
 
-1. **[P2-review.md](P2-review.md):** read what Claude changed and added since. Nothing left to build in it.
-2. **T50, parts B, D and E** ([T50.md](T50.md)). A and C are done. Begin with E.
-3. **T51, the look: distance, tone, shadow, colour** ([T51.md](T51.md)). Distance is half done, the file says what is left. **Then stop,** and tell the user in one line that Claude can review.
+## 3. What you do now: package D, first half
 
-**The cut planes in 3D are finished** and in `cloud`: merge before you begin. How they work: "Cut planes" in `design/ui.md`. Merge `github/cloud` after every part, not only before a task.
-4. After that review: **T52** ([T52.md](T52.md)), **T53** ([T53.md](T53.md)), **T54** ([T54.md](T54.md)). In T54 the first people and trees go to Claude before you draw more.
+| Order | Task | In one line |
+|---|---|---|
+| 1 | [T55.md](T55.md) | Pipette and syringe: take settings from one element, put them on others |
+| 2 | [T50.md](T50.md), part 1 | Adding an element stays under 16 ms with 2000 elements |
+| 3 | [T50.md](T50.md), part 2 | Choosing the surface of a material, seen in every drawing |
+| 4 | [T50.md](T50.md), part 3 | Curves without lines in between |
+| 5 | [T51.md](T51.md) | The look: distance, tone, shadow, colour, five ready-made looks |
+| | **Stop** | Tell the user in one line that Claude can review |
 
-Then package 3: T47, T46, T48, T7, T10.
+T52, T53 and T54 come after that review. Don't begin them.
 
-The rules for a package are in `CLOUD.md` under "The queue". There is no fixed size limit any more, see "Light" in `AGENTS.md`. No example names of people, titles or roles anywhere in the app. `npm run check` once at the end of each part.
+New since your last work, all by Claude: hatches, roofs with nodes, cut faces and several cut planes in 3D, fading with distance. What changed in your own work is in [P2-review.md](P2-review.md). The cut planes are described under "Cut planes" in `design/ui.md`. Use these, don't build them again.
 
-## Afterwards
-Look for `handoff/<task>-review.md` after the merge. Something to repair comes first, then the next package in `CLOUD.md`. Ask the user only when a step needs their own hands or a choice is really theirs.
+## 4. How each part goes
+1. A plan of at most ten lines. Then build it whole.
+2. While building, only the test file of what you change.
+3. Try "Must hold" at its two or three most important points in the running app, once.
+4. `npm run check` once. If "Tests again, alone" passes, all is well.
+5. Add to `handoff/<task>-report.md`, at most 15 lines for the task: what works and you saw, what you didn't try, what is half done.
+6. Commit with the task's name first, such as `T55: ...`, and `git push github agy/next`.
+7. Go on with the next one, without waiting.
+
+## 5. When something is in the way
+- The same thing fails twice: undo that piece, write one line in the report, go on. When the next part needs it, stop there.
+- You need a file the task doesn't allow: leave it, write why in the report.
+- Limit nearly used up: finish or undo what is open, push, stop. In the next session `git log` and the reports say where to go on.
+- `handoff/<task>-review.md` has something to repair: that comes first.
+- Ask the user only when their own hands are needed or the choice is really theirs.
+
+## 6. What this user always wants
+- Icons instead of words. The name shows on hover.
+- First click selects, second acts. No hold and drag.
+- The next step is one click away, and nothing is hidden.
+- What is drawn can be changed afterwards, alone and with others.
+- No sample drawings, and no example names of people, titles or roles anywhere in the app.
+- "Not tried" is a good answer. "Works" for something you haven't seen isn't.
