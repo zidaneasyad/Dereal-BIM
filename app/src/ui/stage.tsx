@@ -116,7 +116,7 @@ function load3d(el: HTMLCanvasElement, top: HTMLCanvasElement) {
 /** Hands the pointer to the running tool. False when it points at nothing, such as the sky. */
 function follow(shift: boolean): boolean {
   const p = inPlan.value && ground(mouse.x, mouse.y), a = p ? { p } : space?.aim(mouse.x, mouse.y);
-  if (a) app.tools.move(a.p, { shift, ...('value' in a && { value: a.value }) });
+  if (a) app.tools.move(a.p, { shift, ...('value' in a && { value: a.value }), ...('caught' in a && { caught: a.caught }) });
   return !!a;
 }
 

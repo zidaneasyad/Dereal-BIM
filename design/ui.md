@@ -354,8 +354,9 @@ The same drawing, standing up. It is made from the same walls and openings as th
 - Edges keep about 1 px at any zoom and get thinner when far away.
 
 **Heights.** Pulling the top edge or top face changes the height, or the level when there is no height to change. Pulling the bottom moves the base and leaves the top. A setting says with `rises` that it does this, so new elements get it by themselves.
-- A node moves flat, in the level plane it lies in. `V` switches to up and down and back in the same action, without a jump, and both changes are one undo step. On a wall that slopes its top or bottom; on a beam it is the height of that point.
-- Heights catch the tops, bottoms and ends of everything else and the stories, named beside the marker ("Top of W-003"). Otherwise they round to 10 mm. From almost straight above the pointer says nothing about height: type it.
+- A node moves flat, in the level plane it lies in. `V` or its button switches to up and down and back. **Only one of them runs:** switching puts the node back where it was, so going to the button never moves it sideways. On a wall that slopes its top or bottom; on a beam it is the height of that point.
+- **Point at any corner or edge to take it over**, however high or far it is: pulling up takes its height, drawing and moving come straight above or below it. A dotted line shows from where.
+- Straight up, heights catch the tops, bottoms and ends of everything else, the stories and the top of the last story, named beside the marker ("Top of W-003"). Otherwise they round to 10 mm. From almost straight above the pointer says nothing about height: type it.
 - While something is in the air: a dashed line down to the floor, a small cross there, and the way it went in plan. The height stands beside the marker.
 - A new element is drawn at the level it will have. A door or window follows the wall face under the pointer, and its swing is drawn on the floor.
 

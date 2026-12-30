@@ -62,7 +62,7 @@ export function nearest({ ray }: Aim, shown: Iterable<readonly [Id, { readonly b
   return hit;
 }
 
-export interface Snap3 { readonly p: P3; readonly kind: 'corner' | 'edge' }
+export interface Snap3 { readonly p: P3; readonly kind: 'corner' | 'edge'; readonly id?: Id }
 
 /** Snaps to visible solid corners first (within 12 px), then visible solid edges (within 10 px), skipping occluded geometry behind `hit`. */
 export function snapSolidEdge(
@@ -72,31 +72,45 @@ export function snapSolidEdge(
   x: number,
   y: number,
   hit: Hit3 | null,
+  idOf?: (segment: object) => Id | undefined,
 ): Snap3 | null {
   const ox = aim.ray.origin.x, oy = aim.ray.origin.y, oz = aim.ray.origin.z;
   const dx = aim.ray.direction.x, dy = aim.ray.direction.y, dz = aim.ray.direction.z;
   const depth = (p: P3) => (p[0] - ox) * dx + (p[1] - oy) * dy + (p[2] - oz) * dz;
   const hitDepth = hit ? depth(hit.at) : Infinity;
-  let bestCorner: { p: P3; dPx: number; z: number } | null = null;
-  let bestEdge: { p: P3; dPx: number; z: number } | null = null;
+  type Best = { p: P3; dPx: number; z: number; s: object };
+  let bestCorner: Best | null = null, bestEdge: Best | null = null;
   const better = (cur: { dPx: number; z: number } | null, dPx: number, z: number) =>
     !cur || dPx < cur.dPx - 2.5 || (Math.abs(dPx - cur.dPx) <= 2.5 && z < cur.z);
 
+  // Thousands of edges, and few are near the pointer: one matrix sorts out the rest without making anything.
+  const e = lens.camera.projectionMatrix.clone().multiply(lens.camera.matrixWorldInverse).elements, { left, top, width, height } = lens.at;
+  const away = (s: readonly number[]) => {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const i of [0, 3]) {
+      const u = s[i]!, v = s[i + 1]!, z = s[i + 2]!, w = e[3]! * u + e[7]! * v + e[11]! * z + e[15]!;
+      if (w <= 0) return true;
+      const px = left + ((e[0]! * u + e[4]! * v + e[8]! * z + e[12]!) / w + 1) / 2 * width, py = top + (1 - (e[1]! * u + e[5]! * v + e[9]! * z + e[13]!) / w) / 2 * height;
+      x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
+    }
+    return x < x0 - 12 || x > x1 + 12 || y < y0 - 12 || y > y1 + 12;
+  };
   for (const s of segments) {
+    if (away(s)) continue;
     const a: P3 = [s[0], s[1], s[2]], b: P3 = [s[3], s[4], s[5]];
     const sa = project(lens, a), sb = project(lens, b);
     if (sa) {
       const dPx = Math.hypot(sa[0] - x, sa[1] - y);
       if (dPx <= 12) {
         const z = depth(a);
-        if ((!hit || z <= hitDepth + 35) && better(bestCorner, dPx, z)) bestCorner = { p: a, dPx, z };
+        if ((!hit || z <= hitDepth + 35) && better(bestCorner, dPx, z)) bestCorner = { p: a, dPx, z, s };
       }
     }
     if (sb) {
       const dPx = Math.hypot(sb[0] - x, sb[1] - y);
       if (dPx <= 12) {
         const z = depth(b);
-        if ((!hit || z <= hitDepth + 35) && better(bestCorner, dPx, z)) bestCorner = { p: b, dPx, z };
+        if ((!hit || z <= hitDepth + 35) && better(bestCorner, dPx, z)) bestCorner = { p: b, dPx, z, s };
       }
     }
     if (sa && sb) {
@@ -115,10 +129,11 @@ export function snapSolidEdge(
           const t = denom > 1e-6 ? Math.max(0, Math.min(1, (ew - de * dw) / denom)) : s2;
           const p: P3 = [a[0] + t * ex, a[1] + t * ey, a[2] + t * ez];
           const z = depth(p);
-          if ((!hit || z <= hitDepth + 35) && better(bestEdge, dPx, z)) bestEdge = { p, dPx, z };
+          if ((!hit || z <= hitDepth + 35) && better(bestEdge, dPx, z)) bestEdge = { p, dPx, z, s };
         }
       }
     }
   }
-  return bestCorner ? { p: bestCorner.p, kind: 'corner' } : bestEdge ? { p: bestEdge.p, kind: 'edge' } : null;
+  const best = bestCorner ?? bestEdge, id = best && idOf?.(best.s);
+  return best && { p: best.p, kind: bestCorner ? 'corner' : 'edge', ...(id && { id }) };
 }

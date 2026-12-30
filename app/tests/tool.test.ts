@@ -296,6 +296,9 @@ test('P1 measure fixes: outward dims (CCW & CW), Z sync, 3D solid snap, and no 2
   expect(occludedBack).toBeNull();
   const mid = project(lens, [4260, -130, 1500])!;
   const hitOnMid = { id: 'w1', at: [4260, -130, 1500] as const, normal: [0, -1, 0] as const, side: 'upright' as const };
+  // The body it belongs to, and an edge far outside the picture is left alone.
+  const named = snapSolidEdge(rayAt(lens, sf[0], sf[1]), lens, [[90000, 0, 0, 90000, 0, 3000], front], sf[0], sf[1], null, (s) => (s === front ? 'w1' : 'far'));
+  expect(named).toEqual({ p: [4260, -130, 3000], kind: 'corner', id: 'w1' });
   const onEdge = snapSolidEdge(rayAt(lens, mid[0] + 3, mid[1]), lens, [front], mid[0] + 3, mid[1], hitOnMid);
   expect(onEdge?.kind).toBe('edge');
   expect(onEdge?.p[0]).toBeCloseTo(4260, 1);
@@ -315,4 +318,20 @@ test('P1 measure fixes: outward dims (CCW & CW), Z sync, 3D solid snap, and no 2
   '2000'.split('').forEach((ch) => r3.key(ch));
   r3.key('Enter');
   expect(r3.state.value.marks).toEqual([[4260, -130], [6260, -130]]);
+});
+
+test('a corner seen in 3D holds while drawing, also when this storey has nothing there', () => {
+  const { store, derive, commands, session } = open(), host = createHost(findModules());
+  session.setView({ name: '3d', mmPerPixel: 20 });
+  const r = createRunner({ store, derive, host, commands, session: () => session, specs: [...host.modules.values()].flatMap((m) => m.tools ?? []) });
+  r.start('wall.chain');
+  r.move([0, 0], { shift: false });
+  r.click();
+  // 23 mm off the straight line: without the corner it is pulled onto it.
+  r.move([5000, 23], { shift: false });
+  expect(r.state.value.snap?.at[1]).toBeCloseTo(0);
+  r.move([5000, 23], { shift: false, caught: 'corner' });
+  expect(r.state.value.snap).toMatchObject({ at: [5000, 23], kind: 'corner' });
+  session.setSnap(false);
+  expect(r.state.value.snap?.kind).not.toBe('corner');
 });

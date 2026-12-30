@@ -460,15 +460,18 @@ export function pickAt(clientX: number, clientY: number, among?: readonly Id[]):
   // Solid ground covers what lies under it when viewed from above; see-through, off, or below-ground views pick through it.
   return nearest(rayAt(l, clientX, clientY), shown, !among && groundMode(look?.ground) === 'solid' && l.camera.position.z > look!.groundLevel ? look!.groundLevel - 0.1 : undefined);
 }
-/** Snaps to the nearest visible solid corner or edge under client coordinates. */
-export function snapSolid(clientX: number, clientY: number, hit?: Hit3 | null): Snap3 | null {
+/** The nearest visible corner or edge of a body that stands still: what is being edited goes with the pointer. skip: not this one. level: no upright edges, for a height. */
+export function snapSolid(clientX: number, clientY: number, { hit, skip, level }: { readonly hit?: Hit3 | null; readonly skip?: Id; readonly level?: boolean } = {}): Snap3 | null {
   const l = lens();
   if (!l) return null;
-  const segs: (readonly [number, number, number, number, number, number])[] = [];
-  for (const p of planes.values()) for (const seg of linesOf(p)) {
-    if (!off.has(seg.id)) segs.push(seg.at as unknown as readonly [number, number, number, number, number, number]);
+  const segs: (readonly [number, number, number, number, number, number])[] = [], ids = new Map<object, Id>();
+  for (const p of planes.values()) for (const { id, at } of linesOf(p)) {
+    if (off.has(id) || drafts.has(id) || id === skip || (level && Math.abs(at[5]! - at[2]!) > Math.hypot(at[3]! - at[0]!, at[4]! - at[1]!))) continue;
+    segs.push(at as unknown as typeof segs[number]);
+    ids.set(at, id);
   }
-  return snapSolidEdge(rayAt(l, clientX, clientY), l, segs, clientX, clientY, hit === undefined ? pickAt(clientX, clientY) : hit);
+  const still = () => pickAt(clientX, clientY, [...items.keys()].filter((id) => id !== skip && !drafts.has(id) && !off.has(id)));
+  return snapSolidEdge(rayAt(l, clientX, clientY), l, segs, clientX, clientY, hit !== undefined ? hit : skip || drafts.size ? still() : pickAt(clientX, clientY), (s) => ids.get(s));
 }
 /** Client pixels of a point in the model. Null behind the camera. */
 export function toScreen(p: P3): readonly [x: number, y: number] | null {

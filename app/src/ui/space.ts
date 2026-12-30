@@ -188,11 +188,11 @@ function snapCorner3d(x: number, y: number): { readonly p: Pt; readonly z: Mm } 
   return best ? { p: best.p, z: best.z } : null;
 }
 /** The pointer for the running tool. Null on the sky. */
-export function aim(x: number, y: number): { readonly p: Pt; readonly value?: number } | null {
+export function aim(x: number, y: number): { readonly p: Pt; readonly value?: number; readonly caught?: 'corner' | 'edge' } | null {
   const state = app.tools.state.value, item = itemOf(state.tool), step = item?.specs.find((s) => s.id === state.tool)?.steps[state.step], g = palette.value?.grip;
   if (state.tool === 'measure') {
     const h = pickAt(x, y);
-    const s3 = session.snapOn.value ? snapSolid(x, y, h) : null;
+    const s3 = session.snapOn.value ? snapSolid(x, y, { hit: h }) : null;
     const fallback = !s3 && !h ? snapCorner3d(x, y) : null;
     snap3d = s3;
     const baseZ = measureUi.value?.lastMarkZ() ?? story();
@@ -210,18 +210,23 @@ export function aim(x: number, y: number): { readonly p: Pt; readonly value?: nu
     plane = h && step?.ask === 'point' ? h.at[2] : story();
     last = h ? [h.at[0], h.at[1]] : onPlane(x, y, plane);
   } else {
-    if (g) plane = free?.g === g && state.tool === 'edit.stretch' ? free.z : g.z ?? 0;
+    if (g) plane = g.z ?? 0;
     else if (item?.draws) plane = drawnAt(item.id);
     last = onPlane(x, y, plane);
   }
-  return last && { p: last };
+  // Any corner or edge I point at counts, however high it stands: what is drawn or moved comes straight above or below it.
+  snap3d = step?.ask === 'point' && !step.only && !hole && session.snapOn.value ? snapSolid(x, y, g && !state.copying ? { skip: g.id } : {}) : null;
+  if (!snap3d) return last && { p: last };
+  if (!g && !item?.draws && !fixed) plane = snap3d.p[2];
+  last = [snap3d.p[0], snap3d.p[1]];
+  return { p: last, caught: snap3d.kind };
 }
 
 // ───────────── up and down
 
 interface Mark { readonly z: Mm; readonly at: Pt; readonly name: string }
 /** z0, v0: height and value at the start. off: from the pointer to the place, so nothing jumps. */
-interface Rising { readonly through: Pt; readonly z0: Mm; readonly v0: number; readonly way: number; readonly off: Mm; readonly marks: readonly Mark[] }
+interface Rising { readonly id: Id; readonly through: Pt; readonly z0: Mm; readonly v0: number; readonly way: number; readonly off: Mm; readonly marks: readonly Mark[] }
 let rising: Rising | null = null, caught: string | null = null, height = 0, value = 0;
 
 /** The tops, bottoms and ends of everything else, and the stories. */
@@ -234,11 +239,21 @@ function marksAround(id: Id): Mark[] {
     out.push({ z: d.placed.z[1], at, name: `Top of ${name}` }, { z: d.placed.z[0], at, name: `Bottom of ${name}` });
     if (heightsOf(model(), el)) for (const n of nodesOf(el.id)) out.push({ z: n.z[0]!, at: n.at, name: `End of ${name}` });
   }
-  for (const s of app.store.project.records.values()) if (s.k === 'story') out.push({ z: (s as StoryRecord).level, at: [0, 0], name: (s as StoryRecord).name });
+  const stories = [...app.store.project.records.values()].filter((r): r is StoryRecord => r.k === 'story');
+  for (const s of stories) {
+    out.push({ z: s.level, at: [0, 0], name: s.name });
+    if (!stories.some((o) => Math.abs(o.level - s.level - s.height) < 1)) out.push({ z: s.level + s.height, at: [0, 0], name: `Top of ${s.name}` });
+  }
   return out;
 }
-/** The value for where the pointer is. From almost straight above it says nothing, and the last one stays. */
+const heightName = (id: Id | undefined, z: Mm): string | null => {
+  const el = id && app.store.element(id), d = el && visible(el.id);
+  return el && d ? `${Math.abs(d.placed.z[1] - z) < 1 ? 'Top of ' : Math.abs(d.placed.z[0] - z) < 1 ? 'Bottom of ' : ''}${labelOf(el)}` : null;
+};
+/** The value for where the pointer is: the height of the corner or edge it points at, or how far it went up. From almost straight above the way up says nothing, and the last one stays. */
 function climb(x: number, y: number, r: Rising): number {
+  snap3d = session.snapOn.value ? snapSolid(x, y, { skip: r.id, level: true }) : null;
+  if (snap3d) { caught = heightName(snap3d.id, snap3d.p[2]); return value = r.v0 + (snap3d.p[2] - r.z0) * r.way; }
   const raw = onUpright(x, y, r.through), scale = px(at3(r.through, r.z0), at3(r.through, r.z0 + 100)) / 100;
   if (raw === null || !(scale > 0.002) || scale === Infinity) return value;
   let z = raw + r.off;
@@ -289,27 +304,19 @@ function pullNode(el: ElementRecord, g: Grip): Pull | null {
   } };
 }
 
-/** A node goes flat and up and down in one action: what the one way gave is kept while the other runs. */
-let free: { readonly g: Grip; to: Pt | null; v: number | null; z: Mm; att: Attached; readonly pull: Pull | null } | null = null;
-const freeOf = (g: Grip) => (free?.g === g ? free : (free = { g, to: null, v: null, z: g.z!, att: attachedFor(app.store, g.id, session.suspended.value), pull: pullNode(app.store.element(g.id)!, g) }));
-const moved = (g: Grip, to: Pt | null, attached: Attached): readonly CommandCall[] => (to && gap(to, g.at) > 0.05 ? [call('edit.stretch', { part: `${g.id}:${g.part}`, to, attached })] : []);
-function flat(g: Grip, attached?: Attached) {
-  const f = freeOf(g);
-  f.att = attached ?? attachedFor(app.store, g.id, session.suspended.value);
-  const own = app.toolSpecs.find((s) => s.id === 'edit.stretch')!, at = f.to ?? g.at, by = (mouse.over && onPlane(mouse.x, mouse.y, f.z)) || at;
-  const spec: ToolSpec = { ...own, calls(k, c) {
-    f.to = k.points.to ?? c ?? f.to;
-    const both = [...moved(g, f.to, f.att), ...(f.v !== null && f.pull ? f.pull.calls(f.v) : [])];
-    return both.length ? both : own.calls(k, c);
-  } };
-  return { spec, grip: { ...g, at, by } };
+/** What brings the node that is held up and down. */
+let free: { readonly g: Grip; readonly pull: Pull | null } | null = null;
+const freeOf = (g: Grip) => (free?.g === g ? free : (free = { g, pull: pullNode(app.store.element(g.id)!, g) }));
+/** Flat, or up and down, never both: each begins at the place itself, so what the pointer did on its way to the other one is gone. */
+function flat(g: Grip) {
+  return { spec: app.toolSpecs.find((s) => s.id === 'edit.stretch')!, grip: { ...g, by: (mouse.over && onPlane(mouse.x, mouse.y, g.z!)) || g.at } };
 }
 function raise(g: Grip, which?: 'top' | 'base') {
-  const f = which ? null : freeOf(g), pull = f ? f.pull : pullOf(app.store.element(g.id)!, which!);
+  const pull = which ? pullOf(app.store.element(g.id)!, which) : freeOf(g).pull;
   if (!pull) return null;
   // On a slope the place itself counts, not the highest one.
-  const base = which === g.what ? g.z! : pull.z0, v = f?.v ?? pull.v0, through = f?.to ?? g.at, z0 = base + (v - pull.v0) * pull.way, now = mouse.over ? onUpright(mouse.x, mouse.y, through) : null;
-  rising = { through, z0, v0: v, way: pull.way, off: now === null ? 0 : z0 - now, marks: marksAround(g.id) };
+  const base = which === g.what ? g.z! : pull.z0, v = pull.v0, through = g.at, z0 = base, now = mouse.over ? onUpright(mouse.x, mouse.y, through) : null;
+  rising = { id: g.id, through, z0, v0: v, way: pull.way, off: now === null ? 0 : z0 - now, marks: marksAround(g.id) };
   value = v;
   height = z0;
   const spec: ToolSpec = {
@@ -318,8 +325,7 @@ function raise(g: Grip, which?: 'top' | 'base') {
       const to = k.numbers.to;
       if (to === undefined) return null;
       height = base + (to - pull.v0) * pull.way;
-      if (f) { f.v = to; f.z = height; }
-      return [...(f ? moved(g, f.to, f.att) : []), ...pull.calls(to)];
+      return pull.calls(to);
     },
   };
   return { spec, grip: { ...g, at: through, by: through, value: v } };
@@ -328,7 +334,7 @@ function raise(g: Grip, which?: 'top' | 'base') {
 extras.of = (g, list) => {
   const up = (name: string, which?: 'top' | 'base'): Action => ({ name, icon: 'updown', tool: HEIGHT, from: (x) => raise(x, which) });
   if (g.what === 'node') {
-    const mapped = list.map((a) => (a.tool === 'edit.stretch' ? { ...a, from: (x: Grip) => flat(x, a.attached) } : a));
+    const mapped = list.map((a) => (a.tool === 'edit.stretch' ? { ...a, from: flat } : a));
     const after = mapped[1]?.tool === 'edit.stretch' ? 2 : 1;
     return [...mapped.slice(0, after), ...(freeOf(g).pull ? [up('Up and down')] : []), ...mapped.slice(after)];
   }
@@ -447,6 +453,8 @@ function paintOver() {
   };
   if (state.tool === HEIGHT && rising) {
     shadow(rising.through, height);
+    // From what gives the height to the place that takes it.
+    if (snap3d) line(1, p.accent, [2, 4], snap3d.p, at3(rising.through, snap3d.p[2]));
     const s = toScreen(at3(rising.through, height));
     if (s) marker(ctx, p, s[0], s[1], [show(height - level), ...(caught ? [caught] : [])].join('   '), true);
     return;
@@ -459,6 +467,7 @@ function paintOver() {
   }
   const at = state.snap?.at ?? last;
   if (at && Math.abs(plane - level) > 1) shadow(at, plane);
+  if (snap3d && Math.abs(snap3d.p[2] - plane) > 1) line(1, p.accent, [2, 4], snap3d.p, at3([snap3d.p[0], snap3d.p[1]], plane));
   for (const m of state.hoverMarks ?? []) {
     if (m.what === 'line') { ctx.globalAlpha = 0.55; line(1.5, p.accent, [4, 4], ...bent(m.line, () => plane)); ctx.globalAlpha = 1; }
     else { const ms = toScreen(at3(m.at, plane)); if (ms) { ctx.strokeStyle = p.accent; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(ms[0], ms[1], 6, 0, Math.PI * 2); ctx.stroke(); } }
