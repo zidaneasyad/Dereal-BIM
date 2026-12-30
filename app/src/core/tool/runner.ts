@@ -108,7 +108,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   }
 
   /** A line the element works out itself, such as a ridge. It moves sideways like an edge. */
-  const ownLine = (el: ElementRecord, part: string | undefined) => { const b = el.shape.base === 'area' && part ? derive.of(el.id)?.built : null, at = b?.handles.some(h => h.kind === 'edge' && h.name === part) && b.parts.find(x => x.name === part)?.at; return at && 'turn' in at ? at : null; };
+  const ownLine = (el: ElementRecord, part: string | undefined) => { const b = el.shape.base === 'area' && part ? derive.of(el.id)?.built : null, held = b?.handles.find(h => h.name === part)?.line; if (held) return held; const at = b?.handles.some(h => h.kind === 'edge' && h.name === part) && b.parts.find(x => x.name === part)?.at; return at && 'turn' in at ? at : null; };
   /** The edge a point step measures from, and how far the clicked part lies beside the drawn line. */
   function edgeOf(s: ToolStep): { el: ElementRecord; line: ReturnType<typeof piecesOf>[number]; t: number; all: boolean } | null {
     const p = s.from ? parts[s.from] : undefined, el = p && store.element(p.el), all = !!el && !p.part && grip?.id === p.el, spot = el ? spotOf(el, all ? grip!.part : p.part) : null, ring = el && spot?.at === 'edge' ? ringOf(el, spot.ring) : null;

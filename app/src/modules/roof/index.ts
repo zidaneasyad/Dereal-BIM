@@ -1,7 +1,7 @@
 /** Roof: an outline above the walls with a slope or a gable on every side. planes.ts finds the faces; this file turns them into drawing, solids and numbers. */
 import '../../abilities/eaves';
 import { heightAt } from '../../abilities/underside';
-import type { AreaShape, CompositeRecord, ElementRecord, Id, Json, LayerRecord, ModuleSpec, Part, PartRef, Piece, Placed, PlanItem, Prism, Pt, ResolvedElement, Ring, SettingDef, Settings, SlopePlane, StoryRecord, ToolInput, ToolSpec, Tx } from '../../contracts';
+import type { AreaShape, CompositeRecord, ElementRecord, Handle, Id, Json, LayerRecord, ModuleSpec, Part, PartRef, Piece, Placed, PlanItem, Prism, Pt, Refusal, Region, ResolvedElement, Ring, SettingDef, Settings, SlopePlane, StoryRecord, ToolInput, ToolSpec, Tx } from '../../contracts';
 import { checkSet, idsOf, model } from '../../core/command/list';
 import { areaSpots } from '../../core/edit/stretch';
 import { elementsOf, gap, nameOf, no, piecesOf, plus, valueOf } from '../../core/edit/transform';
@@ -9,13 +9,14 @@ import { combine } from '../../core/geo/combine';
 import { boxOf, centroid, inLoop, loopArea, region } from '../../core/geo/region';
 import { cross, dot, left, sub, unit } from '../../core/geo/vec';
 import { ensureDefaults } from '../../library/start';
-import { type Roof, type RoofFace, type RoofSide, solve } from './planes';
+import { type EdgeCut, facesAt, type HornSet, hornTop, LEVEL_FROM, meeting, over, ridgeEnds, type Shape, shapeOf } from './bend';
+import { type Roof, type RoofSide, solve } from './planes';
 
 const KIND = 'roof', TILES = 'c-atap-genteng';
 type Form = 'hip' | 'gable' | 'shed' | 'flat';
-interface Own { /** The side a shed slopes from, or one of the two a gable roof slopes from. */ readonly first?: true; readonly gable?: boolean; readonly pitch?: number; readonly overhang?: number }
-interface Values { readonly form: Form; readonly pitch: number; readonly overhang: number; readonly eaves: number; readonly thickness: number; readonly sides: { readonly [part: string]: Own }; readonly showAs: 'above' | 'roof plan'; readonly arrows: boolean }
-type Solved = Placed & { readonly roof: Roof | null };
+interface Own extends HornSet { /** The side a shed slopes from, or one of the two a gable roof slopes from. */ readonly first?: true; readonly gable?: boolean; readonly pitch?: number; readonly overhang?: number }
+interface Values { readonly form: Form; readonly pitch: number; readonly overhang: number; readonly eaves: number; readonly plane: 'bottom' | 'core bottom' | 'core top' | 'top'; readonly edge: EdgeCut; readonly thickness: number; readonly sides: { readonly [part: string]: Own }; readonly showAs: 'above' | 'roof plan'; readonly arrows: boolean }
+type Solved = Placed & { readonly form: Shape | null };
 const values = (el: ResolvedElement) => el.set as unknown as Values;
 const outlineOf = (el: { readonly shape: unknown }) => (el.shape as AreaShape).outline;
 
@@ -55,9 +56,17 @@ function sidesOf(ring: Ring, v: Values): RoofSide[] {
   });
 }
 const loopsOf = (r: Ring) => { const l = piecesOf(r, true); return loopArea(l) < 0 ? piecesOf({ pts: [...r.pts].reverse() }, true) : l; };
-/** Measured upright: every face gets the same, so tops and undersides meet on the same lines. */
-const upright = (v: Values) => 1 / Math.cos((v.form === 'flat' ? 0 : v.pitch) * Math.PI / 180);
 const total = (v: Values, c: CompositeRecord | null) => v.thickness || (c?.skins.reduce((n, s) => n + s.t, 0) ?? 200);
+/** The layers from the top down. A typed thickness is that of the whole: the core takes what the other layers leave. */
+function skinsOf(v: Values, c: CompositeRecord | null): readonly { readonly mat: Id; readonly t: number; readonly role?: string }[] {
+  const t = total(v, c), core = c?.skins.findIndex(s => s.role === 'core') ?? -1, room = t - (c?.skins.reduce((n, s, i) => n + (i === core ? 0 : s.t), 0) ?? 0);
+  return c && !v.thickness ? c.skins : c && core >= 0 && room > 0 ? c.skins.map((s, i) => i === core ? { ...s, t: room } : s) : [{ mat: c?.skins[core]?.mat ?? 'm-kayu', t }];
+}
+/** How far the reference plane lies above the underside, square to the roof. */
+function planeOver(v: Values, c: CompositeRecord | null): number {
+  const skins = skinsOf(v, c), up = (n: number) => skins.slice(n).reduce((n, s) => n + s.t, 0), first = skins.findIndex(s => s.role === 'core'), last = skins.findLastIndex(s => s.role === 'core');
+  return v.plane === 'top' ? up(0) : v.plane === 'core top' ? up(Math.max(0, first)) : v.plane === 'core bottom' && last >= 0 ? up(last + 1) : 0;
+}
 
 const draw = (k: ToolInput, path: readonly Pt[]) => {
   const { type, layer, set } = k.settings;
@@ -96,10 +105,6 @@ const notRoof = (tx: Tx, id: Id) => no('not-for-this-element', `${nameOf(tx.elem
 
 const INNER = ['ridge', 'hip', 'valley'] as const;
 const middle = (p: Piece): Pt => [(p.a[0] + p.b[0]) / 2, (p.a[1] + p.b[1]) / 2];
-/** Height of the underside over the wall line. */
-const over = (f: RoofFace, p: Pt) => dot(f.rise, sub(p, f.at));
-/** The faces that lie at a point. */
-const facesAt = (roof: Roof, p: Pt) => roof.faces.filter(f => inLoop(f.loop, p[0], p[1]) || f.loop.some(l => { const u = unit(sub(l.b, l.a)), v = sub(p, l.a), s = dot(u, v); return s > -1 && s < gap(l.a, l.b) + 1 && Math.abs(cross(u, v)) < 1; }));
 /** Named lines inside the roof, and the nodes where they end above the walls. */
 function innerOf(roof: Roof): { readonly lines: readonly { readonly name: string; readonly at: Piece }[]; readonly peaks: readonly Pt[] } {
   const seen = { ridge: 0, hip: 0, valley: 0 }, lines = roof.lines.flatMap(l => INNER.some(k => k === l.kind) ? [{ name: `${l.kind}.${seen[l.kind as 'ridge']++}`, at: l.piece }] : []), peaks: Pt[] = [];
@@ -112,13 +117,28 @@ function placeOf(ring: Ring, roof: Roof, part: string): Pt | Piece | null {
   return (what === 'peak' ? peaks[i] : what === 'corner' ? ring.pts[i] : what === 'edge' ? piecesOf(ring, true)[i] : lines.find(l => l.name === part)?.at) ?? null;
 }
 
+/** Writes what one ridge end does by itself. */
+function setHorn(tx: Tx, el: ElementRecord, v: Values, part: string, set: HornSet): Refusal | void {
+  const form = shapeOf(sidesOf(outlineOf(el), v), {}, 'vertical', 0, 0), end = form && ridgeEnds(form.roof).find(e => e.part === part), own = { ...v.sides[part], ...set };
+  if (!end) return no('not-for-this-element', `No ridge of ${nameOf(el)} ends at that side, so it can't get a horn.`);
+  if (end.high + (own.up ?? 0) < 1) return no('out-of-range', `That brings the end of the ridge of ${nameOf(el)} below its walls. Move it less.`);
+  if (own.up! > 30000 || own.out! > 30000) return no('out-of-range', 'A horn goes up and out 30 m at most.');
+  const { up, out, from, straight, ...rest } = own, horn = !!up || !!out;
+  const next = { ...rest, ...(up && { up }), ...(out && { out }), ...(horn && from !== undefined && { from }), ...(horn && straight && { straight }) }; const { [part]: _, ...others } = v.sides;
+  tx.patchSettings(el.id, { sides: { ...others, ...(Object.keys(next).length && { [part]: next }) } as Json });
+}
+/** A short line square to a ridge: what sits on it moves along the ridge only. */
+const across = (p: Pt, u: Pt): Piece => { const n = left(u); return { a: plus(p, n, -500), b: plus(p, n, 500), turn: 0 }; };
+
 const spec: ModuleSpec = {
   kind: KIND, name: 'Roof', version: 1, api: 1, base: 'area', shapeRule: { curved: false }, idPrefix: 'r', labelPrefix: 'R', defaultLayer: 'l-atap',
   typeFrom: { library: 'composite', first: TILES }, offers: ['volume', 'underside', 'eaves'],
   settings: [
     { key: 'eaves', type: 'mm', initial: 3500, min: -30000, max: 60000, group: 'position', rises: true },
     FORM, SIDES,
+    { key: 'plane', type: 'choice', choices: ['top', 'core top', 'core bottom', 'bottom'], initial: 'bottom', group: 'position' },
     { key: 'pitch', type: 'deg', initial: 30, min: 0, max: 80, group: 'shape' },
+    { key: 'edge', type: 'choice', choices: ['perpendicular', 'horizontal', 'vertical'], initial: 'vertical', group: 'shape' },
     { key: 'overhang', type: 'mm', initial: 800, min: 0, max: 5000, group: 'shape' },
     { key: 'thickness', type: 'mm', initial: 200, min: 0, max: 2000, zero: 'as composite', group: 'build-up' },
     { key: 'showAs', type: 'choice', choices: ['above', 'roof plan'], initial: 'above', group: 'look' },
@@ -126,70 +146,85 @@ const spec: ModuleSpec = {
   ],
 
   place(el, ask): Solved {
-    const v = values(el), ring = outlineOf(el), low = ask.story.level + v.eaves, t = total(v, el.type ? ask.composite(el.type) : null) * upright(v);
-    const roof = ring.turns?.some(x => x) ? null : solve(sidesOf(ring, v));
-    if (!roof) return { roof, box: boxOf(piecesOf(ring, true)), z: [low, low + t], offers: {} };
-    const under = roof.faces.map(f => ({ region: [f.loop], plane: { at: f.at, z: low, rise: f.rise } }));
-    const zs = under.flatMap(u => u.region[0]!.map(p => heightAt(u.plane, p.a))), flat = !roof.faces.some(f => f.rise[0] || f.rise[1]);
+    const v = values(el), ring = outlineOf(el), c = el.type ? ask.composite(el.type) : null, t = total(v, c), base = -planeOver(v, c), refZ = ask.story.level + v.eaves, drawnBy = piecesOf(ring, true);
+    const form = ring.turns?.some(x => x) ? null : shapeOf(sidesOf(ring, v), v.sides, v.edge, base, base + t);
+    if (!form) return { form, box: boxOf(drawnBy), z: [refZ + base, refZ + base + t], refZ, drawnBy, offers: {} };
+    const { roof } = form, on = (p: SlopePlane): SlopePlane => ({ ...p, z: p.z + refZ }), under = form.layer(base).map(u => ({ region: u.region, plane: on(u.plane) }));
+    const heights = (all: typeof under) => all.flatMap(u => u.region[0]!.map(p => heightAt(u.plane, p.a))), flat = !roof.faces.some(f => f.rise[0] || f.rise[1]);
     const lines = roof.lines.filter(l => l.kind === 'eaves'), length = (p: Piece) => gap(p.a, p.b);
     return {
-      roof, box: boxOf(roof.outline), z: [Math.min(...zs), Math.max(...zs) + t],
+      form, box: boxOf(form.outline), z: [Math.min(...heights(under)), Math.max(...heights(form.layer(base + t).map(u => ({ region: u.region, plane: on(u.plane) }))))], refZ, drawnBy,
       offers: {
         underside: under,
         eaves: flat ? [] : lines.map(l => {
-          const f = roof.faces[l.face]!, z = heightAt(under[l.face]!.plane, l.piece.a), all = lines.filter(o => o.face === l.face).reduce((n, o) => n + length(o.piece), 0);
-          return { part: l.part, line: l.piece, z: [z, z + t] as const, drains: loopArea(f.loop) * length(l.piece) / all, pitch: f.side.pitch };
+          const f = roof.faces[l.face]!, k = Math.hypot(1, ...f.rise), z = refZ + over(f, l.piece.a) + base * k, all = lines.filter(o => o.face === l.face).reduce((n, o) => n + length(o.piece), 0);
+          return { part: l.part, line: l.piece, z: [z, z + t * k] as const, drains: loopArea(f.loop) * length(l.piece) / all, pitch: f.side.pitch };
         }),
       },
     };
   },
 
   build(el, placed, _joined, ask) {
-    const v = values(el), { roof } = placed as Solved, spots = areaSpots(el.shape as AreaShape), c = el.type ? ask.composite(el.type) : null, name = el.label ?? el.id;
-    if (!roof) {
+    const v = values(el), { form } = placed as Solved, spots = areaSpots(el.shape as AreaShape), c = el.type ? ask.composite(el.type) : null, name = el.label ?? el.id;
+    if (!form) {
       const say = outlineOf(el).turns?.some(x => x) ? `${name} has a curved side, so only its outline is shown. Make that side straight.`
         : !sidesOf(outlineOf(el), v).some(s => s.slope) ? `${name} has only gables, so only its outline is shown. Let at least one side slope.`
         : `The sides of ${name} don't close to one roof, so only its outline is shown. Use the same pitch and overhang on all sides, a smaller overhang, or fewer gables.`;
       return { offers: { volume: [] }, ...spots, quantities: [], issues: [{ code: 'roof:open', level: 'warning', els: [el.id], say }] };
     }
-    const k = upright(v), t = total(v, c), low = ask.story.level + v.eaves, holes = (el.shape as AreaShape).holes ?? [], volume: ({ solid: 'prism' } & Prism)[] = [];
-    // A typed thickness is that of the whole: the core takes what the other layers leave.
-    const core = c?.skins.findIndex(s => s.role === 'core') ?? -1, room = t - (c?.skins.reduce((n, s, i) => n + (i === core ? 0 : s.t), 0) ?? 0);
-    const skins = c && !v.thickness ? c.skins : c && core >= 0 && room > 0 ? c.skins.map((s, i) => i === core ? { ...s, t: room } : s) : [{ mat: c?.skins[core]?.mat ?? 'm-kayu', t }];
-    let plan = 0, sloped = 0;
-    for (const f of roof.faces) for (const r of holes.reduce((all, h) => all.flatMap(x => combine(x, [loopsOf(h)], 'cut')), [[f.loop]] as (readonly Piece[])[][] as ReturnType<typeof combine>)) {
-      const zs = r[0]!.map(p => heightAt({ at: f.at, z: low, rise: f.rise }, p.a)), lo = Math.min(...zs), hi = Math.max(...zs), a = region.area(r);
-      const plane = (up: number): SlopePlane => ({ at: f.at, z: low + up, rise: f.rise });
-      plan += a;
-      sloped += a * Math.hypot(1, f.rise[0], f.rise[1]);
-      let up = t * k;
-      for (const s of skins) { const down = up - s.t * k; volume.push({ solid: 'prism', region: r, z: [lo + down, hi + up], top: plane(up), bottom: plane(down), mat: s.mat }); up = down; }
+    const { roof } = form, t = total(v, c), base = -planeOver(v, c), refZ = ask.story.level + v.eaves, holes = ((el.shape as AreaShape).holes ?? []).map(loopsOf), volume: ({ solid: 'prism' } & Prism)[] = [];
+    const open = (r: Region): readonly Region[] => holes.reduce<readonly Region[]>((all, h) => all.flatMap(x => combine(x, [h], 'cut')), [r]);
+    let up = base + t, plan = 0, sloped = 0, solid = 0;
+    for (const u of form.layer(base)) for (const r of open(u.region)) { const a = region.area(r); plan += a; sloped += a * Math.hypot(1, ...u.plane.rise); }
+    for (const s of skinsOf(v, c)) {
+      const down = up - s.t;
+      for (const p of form.between(down, up)) for (const r of open(p.region)) {
+        const top = { ...p.top, z: p.top.z + refZ }, bottom = { ...p.bottom, z: p.bottom.z + refZ }, m = centroid(r);
+        volume.push({ solid: 'prism', region: r, z: [Math.min(...r[0]!.map(q => heightAt(bottom, q.a))), Math.max(...r[0]!.map(q => heightAt(top, q.a)))], top, bottom, mat: s.mat, ...(p.seams && !holes.length && { seams: p.seams, bend: p.bend! }) });
+        solid += region.area(r) * (heightAt(top, m) - heightAt(bottom, m));
+      }
+      up = down;
     }
-    const { lines, peaks } = innerOf(roof), top = (p: Pt) => { const f = facesAt(roof, p); return low + t * k + (f.length ? Math.min(...f.map(x => over(x, p))) : 0); };
-    const raised = (x: Part): Part => 'turn' in x.at && !x.name.startsWith('hole') ? { ...x, ends: [top(x.at.a), top(x.at.b)] } : x;
+    const { peaks, ...inner } = innerOf(roof), top = (p: Pt) => refZ + form.at(p, base + t), ends = ridgeEnds(roof), moved = (p: Piece): Piece => ({ ...p, a: form.moved(p.a, base + t), b: form.moved(p.b, base + t) });
+    const lines = inner.lines.map(l => ({ name: l.name, at: moved(l.at) }));
+    /** A ridge end moves along its ridge, takes the ridge sideways, or goes up by itself: each its own button. */
+    const peak = (p: Pt, i: number): Handle => {
+      const at = form.moved(p, base + t), end = ends.find(e => gap(e.at, p) < 1), horn = form.horns.find(h => h.part === end?.part), ridge = end && inner.lines.find(l => l.name.startsWith('ridge') && (gap(l.at.a, p) < 1 || gap(l.at.b, p) < 1));
+      return { name: `peak.${i}`, at, kind: 'corner', z: top(at), ...(end && {
+        line: across(at, end.u),
+        acts: [{ name: 'Along the ridge', icon: 'along', part: `peak.${i}` }, { name: 'Up and down', icon: 'updown', rises: true }, ...(ridge ? [{ name: 'Ridge sideways', icon: 'push', part: ridge.name }] : []),
+          ...(horn ? [{ name: horn.straight ? 'Curve this horn' : 'Straighten this horn', icon: horn.straight ? 'arcm' : 'line', call: { cmd: 'roof.horn', args: { part: `${el.id}:${end.part}`, straight: !horn.straight } } },
+            { name: 'Take the horn away', icon: 'nodeout', call: { cmd: 'roof.horn', args: { part: `${el.id}:${end.part}`, up: 0, out: 0 } } }] : [])],
+      }) };
+    };
+    const raised = (x: Part): Part => 'turn' in x.at && !x.name.startsWith('hole') ? { ...x, ends: [top(x.at.a), top(x.at.b)], ...(form.horns.length && x.name.startsWith('ridge') && { steps: Array.from({ length: 13 }, (_, i) => { const { a, b } = x.at as Piece; return top([a[0] + (b[0] - a[0]) * i / 12, a[1] + (b[1] - a[1]) * i / 12]); }) }) } : x;
     const sum = (kind: string) => roof.lines.reduce((n, l) => n + (l.kind === kind ? gap(l.piece.a, l.piece.b) * Math.hypot(1, dot(roof.faces[l.face]!.rise, unit(sub(l.piece.b, l.piece.a)))) : 0), 0);
     return {
-      offers: { volume }, parts: [...spots.parts, ...lines].map(raised), issues: [],
+      offers: { volume }, parts: [...spots.parts, ...lines].map(raised),
+      issues: v.edge === 'horizontal' && roof.faces.some(f => f.side.slope && f.side.pitch < LEVEL_FROM) ? [{ code: 'roof:edge', level: 'warning', els: [el.id], say: `${name} slopes less than ${LEVEL_FROM} degrees, so its edge stays upright. Make it steeper, or choose the edge square to the roof.` }] : [],
       handles: [
         ...spots.handles.map(h => h.name.startsWith('hole') ? h : { ...h, z: top(h.at) }),
         ...lines.map(l => ({ name: l.name, at: middle(l.at), kind: 'edge' as const, z: top(middle(l.at)) })),
-        ...peaks.map((at, i) => ({ name: `peak.${i}`, at, kind: 'corner' as const, z: top(at) })),
+        ...peaks.map(peak),
+        // Where a horn begins, further back on the ridge.
+        ...form.horns.filter(h => h.up).map((h): Handle => { const at = form.moved(plus(h.at, h.u, -h.from), base + t); return { name: `horn.${h.part.slice(5)}`, at, kind: 'corner', z: top(at), line: across(at, h.u), acts: [{ name: 'Where the horn begins', icon: 'along', part: `horn.${h.part.slice(5)}` }] }; }),
       ],
       quantities: [
-        { key: 'area', unit: 'm2', value: sloped / 1e6 }, { key: 'area.plan', unit: 'm2', value: plan / 1e6 }, { key: 'volume', unit: 'm3', value: plan * t * k / 1e9 },
+        { key: 'area', unit: 'm2', value: sloped / 1e6 }, { key: 'area.plan', unit: 'm2', value: plan / 1e6 }, { key: 'volume', unit: 'm3', value: solid / 1e9 },
         ...(['ridge', 'hip', 'valley', 'eaves'] as const).map(key => ({ key, unit: 'mm' as const, value: sum(key) })),
       ],
     };
   },
 
   plan(el, placed, _joined, cut) {
-    const v = values(el), { roof } = placed as Solved, above = cut.mode === 'top' ? false : cut.otherStory ? true : v.showAs === 'above', holes = ((el.shape as AreaShape).holes ?? []).map(loopsOf), pen = above ? 'above' : 'edge', over = above ? {} : { over: true as const };
-    if (!roof) return [{ t: 'line', pieces: piecesOf(outlineOf(el), true), pen: 'problem' }];
+    const v = values(el), { form } = placed as Solved, above = cut.mode === 'top' ? false : cut.otherStory ? true : v.showAs === 'above', holes = ((el.shape as AreaShape).holes ?? []).map(loopsOf), pen = above ? 'above' : 'edge', over = above ? {} : { over: true as const };
+    if (!form) return [{ t: 'line', pieces: piecesOf(outlineOf(el), true), pen: 'problem' }];
+    const { roof } = form;
     const line = (pieces: readonly Piece[]): PlanItem => ({ t: 'line', pieces, pen, ...over });
-    const out: PlanItem[] = [line(roof.outline), ...holes.map(line), ...roof.lines.filter(l => l.kind !== 'eaves' && l.kind !== 'gable').map(l => line([l.piece]))];
+    const out: PlanItem[] = [line(form.outline), ...holes.map(line), ...form.lines.filter(l => l.kind !== 'eaves' && l.kind !== 'gable').map(l => line([l.piece]))];
     if (above) return out;
     // Seen from above, the roof hides what is under it.
-    for (const r of holes.reduce((all, h) => all.flatMap(x => combine(x, [h], 'cut')), [[roof.outline]] as ReturnType<typeof combine>)) out.unshift({ t: 'fill', fill: 'white', mat: 'm-kayu', region: r, over: true });
+    for (const r of holes.reduce((all, h) => all.flatMap(x => combine(x, [h], 'cut')), [[form.outline]] as ReturnType<typeof combine>)) out.unshift({ t: 'fill', fill: 'white', mat: 'm-kayu', region: r, over: true });
     if (v.arrows) for (const f of roof.faces) {
       if (!f.rise[0] && !f.rise[1]) continue;
       // In paper millimetres around the face middle, pointing down the slope.
@@ -222,29 +257,64 @@ const spec: ModuleSpec = {
     }
   },
 
-  /** The faces that meet at a place get the pitch that takes them through its new place, so ridge, hips and nodes stay together. */
+  /** A ridge end goes up and out by itself, as a horn. Anywhere else the faces that meet get the pitch that takes them through the new place, so ridge, hips and nodes stay together. */
   pull(tx, el, part, { at: to, z }, look) {
-    const ring = outlineOf(el), was = look.derive.of(el.id), roof = (was?.placed as Solved | undefined)?.roof;
+    const ring = outlineOf(el), was = look.derive.of(el.id), form = (was?.placed as Solved | undefined)?.form;
     if (part.startsWith('hole') || (to && /^(corner|edge)/.test(part))) return false;
-    const place = roof && placeOf(ring, roof, part);
-    if (!roof || !place) return no('not-found', `${nameOf(el)} has no ${part}. Its nodes are peak.0, corner.0 and so on, its lines ridge.0, hip.0, valley.0 and edge.0.`);
-    const now = 'turn' in place ? middle(place) : place, faces = facesAt(roof, now), h = Math.min(...faces.map(f => over(f, now)));
-    let p = now;
-    // A line moves square to itself.
-    if (to) { if ('turn' in place) { const n = left(unit(sub(place.b, place.a))); p = plus(now, n, dot(sub(to, now), n)); } else p = to; }
-    const far = (s: RoofSide) => dot(sub(p, s.a), left(unit(sub(s.b, s.a))));
-    const v = Object.fromEntries((look.modules.get(KIND)?.settings ?? []).map(d => [d.key, valueOf(tx, el, d)])) as unknown as Values, all = sidesOf(ring, v);
-    const up = z === undefined ? 0 : z - was!.built.handles.find(x => x.name === part)!.z!, meet = faces.filter(f => f.side.slope && f.side.pitch && far(f.side) > 1);
-    // At the wall line, or on a flat roof, only the whole roof can go up and down.
-    if (!meet.length) { if (z === undefined) return no('zero-size', `There is no room to move this node of ${nameOf(el)} so far. Keep it inside the walls.`); tx.patchSettings(el.id, { eaves: v.eaves + up }); return; }
-    if (to && meet.length < faces.length) return no('zero-size', `There is no room to move this part of ${nameOf(el)} so far. Keep it inside the walls.`);
-    const sides: { [part: string]: Own } = { ...v.sides };
-    for (const f of meet) {
-      const pitch = Math.atan((h + up) / far(f.side)) * 180 / Math.PI, u = unit(sub(f.side.b, f.side.a));
-      if (!(pitch >= 1 && pitch <= 80)) return no('out-of-range', `That makes a side of ${nameOf(el)} ${pitch > 80 ? 'steeper than 80 degrees' : 'flatter than 1 degree'}. Move it less.`);
-      for (const s of all) if (s.slope && s.pitch === f.side.pitch && dot(u, unit(sub(s.b, s.a))) > 0.9999 && Math.abs(cross(u, sub(s.a, f.side.a))) < 1) sides[s.part] = { ...sides[s.part], pitch };
+    const v = Object.fromEntries((look.modules.get(KIND)?.settings ?? []).map(d => [d.key, valueOf(tx, el, d)])) as unknown as Values, sidesNow = sidesOf(ring, v);
+    if (part.startsWith('horn') && form && to) {
+      const h = form.horns.find(h => h.part === `edge.${part.slice(5)}`);
+      if (!h) return no('not-found', `${nameOf(el)} has no ${part}.`);
+      return setHorn(tx, el, v, h.part, { from: Math.max(100, Math.min(h.reach, dot(sub(h.at, to), h.u))) });
     }
-    if (!solve(sidesOf(ring, { ...v, sides }))) return no('zero-size', `The sides of ${nameOf(el)} don't close to one roof there. Move it less.`);
+    const roof = form?.roof, place = roof && placeOf(ring, roof, part);
+    if (!roof || !place) return no('not-found', `${nameOf(el)} has no ${part}. Its nodes are peak.0, corner.0 and so on, its lines ridge.0, hip.0, valley.0 and edge.0.`);
+    const now = 'turn' in place ? middle(place) : place, faces = facesAt(roof, now), h = Math.min(...faces.map(f => over(f, now))), end = part.startsWith('peak') ? ridgeEnds(roof).find(e => gap(e.at, now) < 1) : undefined;
+    const c = el.type ? look.store.get(el.type) as CompositeRecord | undefined ?? null : null, high = total(v, c) - planeOver(v, c), lvl = (look.store.get(el.story) as StoryRecord).level;
+    if (end && (z !== undefined || end.gable)) {
+      const own = v.sides[end.part] ?? {}, from = Math.min(end.reach, own.from ?? end.reach / 2);
+      if (to) {
+        const out = dot(sub(to, end.at), end.u);
+        return out < -from * 0.9 ? no('zero-size', `The ridge of ${nameOf(el)} can't go back that far. Let the horn begin further back, or move it less.`) : setHorn(tx, el, v, end.part, { out });
+      }
+      // A steeper roof is thicker upright, so what the top is still off after a try goes into the next one.
+      let up = (own.up ?? 0) + z! - was!.built.handles.find(x => x.name === part)!.z!;
+      for (let i = 0; i < 3; i++) {
+        const got = hornTop(roof, { ...v.sides, [end.part]: { ...own, up } }, end, high);
+        if (got === null) break;
+        const off = z! - (lvl + v.eaves + got);
+        up += off;
+        if (Math.abs(off) < 0.5) break;
+      }
+      return setHorn(tx, el, v, end.part, { up });
+    }
+    let p = now;
+    // A line moves square to itself, a ridge end along its ridge.
+    if (to) { if ('turn' in place) { const n = left(unit(sub(place.b, place.a))); p = plus(now, n, dot(sub(to, now), n)); } else p = end ? plus(now, end.u, dot(sub(to, now), end.u)) : to; }
+    const far = (s: RoofSide) => dot(sub(p, s.a), left(unit(sub(s.b, s.a)))), meet = faces.filter(f => f.side.slope && f.side.pitch && far(f.side) > 1);
+    // At the wall line, or on a flat roof, only the whole roof can go up and down.
+    if (!meet.length) { if (z === undefined) return no('zero-size', `There is no room to move this node of ${nameOf(el)} so far. Keep it inside the walls.`); tx.patchSettings(el.id, { eaves: v.eaves + z - was!.built.handles.find(x => x.name === part)!.z! }); return; }
+    if (to && meet.length < faces.length) return no('zero-size', `There is no room to move this part of ${nameOf(el)} so far. Keep it inside the walls.`);
+    const pitched = (up: number): Values['sides'] | Refusal => {
+      const sides: { [part: string]: Own } = { ...v.sides };
+      for (const f of meet) {
+        const pitch = Math.atan((h + up) / far(f.side)) * 180 / Math.PI, u = unit(sub(f.side.b, f.side.a));
+        if (!(pitch >= 1 && pitch <= 80)) return no('out-of-range', `That makes a side of ${nameOf(el)} ${pitch > 80 ? 'steeper than 80 degrees' : 'flatter than 1 degree'}. Move it less.`);
+        for (const s of sidesNow) if (s.slope && s.pitch === f.side.pitch && dot(u, unit(sub(s.b, s.a))) > 0.9999 && Math.abs(cross(u, sub(s.a, f.side.a))) < 1) sides[s.part] = { ...sides[s.part], pitch };
+      }
+      return sides;
+    };
+    // The top is what is taken and what has to end up there, so the reference surface goes a little further or less far.
+    const top = (sides: Values['sides'] | null) => meeting(faces.map((f): Pt => { const w = left(unit(sub(f.side.b, f.side.a))), t = Math.tan((sides?.[f.side.part]?.pitch ?? f.side.pitch) * Math.PI / 180); return [w[0] * t, w[1] * t]; }), high);
+    const before = top(null), rise = z === undefined ? 0 : z - was!.built.handles.find(x => x.name === part)!.z!, way = 'turn' in place ? left(unit(sub(place.b, place.a))) : end?.u, goal = p;
+    let sides = pitched(rise);
+    for (let i = 0; i < 4 && !('refused' in sides); i++) {
+      const t = top(sides as Values['sides']), d = sub(before.by, t.by), by = way ? plus([0, 0], way, dot(d, way)) : d;
+      p = [goal[0] + by[0], goal[1] + by[1]];
+      sides = pitched(z === undefined ? 0 : rise + before.up - t.up);
+    }
+    if ('refused' in sides) return sides as unknown as Refusal;
+    if (!solve(sidesOf(ring, { ...v, sides: sides as Values['sides'] }))) return no('zero-size', `The sides of ${nameOf(el)} don't close to one roof there. Move it less.`);
     tx.patchSettings(el.id, { sides: sides as Json });
   },
 
@@ -286,6 +356,15 @@ const spec: ModuleSpec = {
       if (valueOf(tx, el, FORM) === 'flat' && a.overhang === undefined) return no('not-for-this-element', `${nameOf(el)} is flat. Choose hip, gable or shed first.`);
       const sides = valueOf(tx, el, SIDES) as Values['sides'], gable = a.gable ?? (a.slope !== undefined ? !a.slope : a.pitch !== undefined ? false : undefined);
       tx.patchSettings(id, { sides: { ...sides, [part]: { ...sides[part], ...(gable !== undefined && { gable }), ...(a.pitch !== undefined && { pitch: a.pitch }), ...(a.overhang !== undefined && { overhang: a.overhang }) } } as Json });
+    }),
+    model('roof.horn', 'part:part up?:mm out?:mm from?:mm straight?:yes-no', (tx, a, look) => {
+      const { el: id, part } = a.part as PartRef, el = roofOf(tx, id);
+      if (!el) return notRoof(tx, id);
+      const { up, out, from, straight } = a;
+      if (up === undefined && out === undefined && from === undefined && straight === undefined) return no('bad-argument', 'Give up, out, from or straight.');
+      if (from !== undefined && from < 100) return no('out-of-range', 'A horn begins at least 100 back from the end of the ridge.');
+      const v = Object.fromEntries((look.modules.get(KIND)?.settings ?? []).map(d => [d.key, valueOf(tx, el, d)])) as unknown as Values;
+      return setHorn(tx, el, v, part ?? '', { ...(up !== undefined && { up }), ...(out !== undefined && { out }), ...(from !== undefined && { from }), ...(straight !== undefined && { straight }) });
     }),
     model('roof.turn', 'els:elements', (tx, a) => {
       for (const id of idsOf(a.els)) {

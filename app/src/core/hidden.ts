@@ -112,6 +112,8 @@ interface V3 {
   readonly soft?: boolean;
   /** True when the edge leaving this vertex was created by the cut plane. */
   readonly cut?: boolean;
+  /** True when the surface goes on over the edge leaving this vertex: only drawn where it turns out of sight. */
+  readonly seam?: boolean;
 }
 
 interface RawFace {
@@ -121,6 +123,8 @@ interface RawFace {
   readonly n: P3;
   readonly rings: readonly (readonly V3[])[];
   readonly cut?: boolean;
+  /** Between two pieces of one bent surface: never seen, but the cut needs it to close. */
+  readonly inner?: true;
   /** Where the cut plane runs over this face. */
   readonly cutSegs?: readonly (readonly [P3, P3])[];
   readonly solidIdx: number;
@@ -168,7 +172,7 @@ function prismFaces(s: Prism, el: Id, layer: Id | undefined, solidIdx: number): 
 
   for (const r of rings) {
     for (let i = 0; i < r.length; i++) {
-      const c = r[i]!, d = r[(i + 1) % r.length]!;
+      const inner = r === rings[0] && s.seams?.includes(i) && { inner: true as const }, c = r[i]!, d = r[(i + 1) % r.length]!;
       const [x, y] = c.p, [u, w] = d.p;
       const dx = u - x, dy = w - y;
       if (dx * dx + dy * dy < 1e-4) continue;
@@ -182,7 +186,7 @@ function prismFaces(s: Prism, el: Id, layer: Id | undefined, solidIdx: number): 
       quad.push({ p: [u, w, b1], ...(d.soft && { soft: true }) });
       if (t1 - b1 > 0.05) quad.push({ p: [u, w, t1] });
       if (t0 - b0 > 0.05) quad.push({ p: [x, y, t0], ...(c.soft && { soft: true }) });
-      if (quad.length >= 3) out.push({ el, layer, mat: s.mat, n, rings: [quad], solidIdx });
+      if (quad.length >= 3) out.push({ el, layer, mat: s.mat, n, rings: [quad], solidIdx, ...inner });
     }
   }
 
@@ -191,7 +195,7 @@ function prismFaces(s: Prism, el: Id, layer: Id | undefined, solidIdx: number): 
     const n = norm3([-rx * up, -ry * up, up]);
     return {
       el, layer, mat: s.mat, n, solidIdx,
-      rings: rings.map(r => (up > 0 ? r : [...r].reverse()).map(c => ({ p: [c.p[0], c.p[1], zFn(c.p)] as P3 }))),
+      rings: rings.map((r, k) => { const n = r.length; return (up > 0 ? r : [...r].reverse()).map((c, i): V3 => ({ p: [c.p[0], c.p[1], zFn(c.p)], ...(!k && s.seams?.includes(up > 0 ? i : (2 * n - 2 - i) % n) && { seam: true }) })); }),
     };
   };
   out.push(cap(s.top, top, 1));
@@ -228,7 +232,7 @@ function clipRingByPlane(ring: readonly V3[], at: P3, normal: P3): { ring: V3[];
       if (aIn) {
         out.push({ p: q, cut: true });
       } else {
-        out.push({ p: q, ...(v.soft && { soft: true }) });
+        out.push({ p: q, ...(v.soft && { soft: true }), ...(v.seam && { seam: true }) });
       }
     }
   }
@@ -998,7 +1002,25 @@ export function computeHidden(
   const tol = options.tol ?? DEFAULT_TOL;
   const proj = makeProjector(camera), iso = camera.mode === 'iso';
   const frontFaces: ProjFace[] = [];
-  const rawEdges: CandEdge[] = [];
+  const rawEdges: CandEdge[] = [], seams = new Map<string, { readonly rec: EdgeRec; readonly idx: number } | null>();
+  const draw = (rec: EdgeRec, kind: CandEdge['kind'], solidIdx: number) => {
+    let a3 = rec.a3, b3 = rec.b3;
+    if (proj.mode === '3d') {
+      const C: P3 = [camera.centre[0], camera.centre[1], camera.centreZ];
+      const da = proj.far - dot3(sub3(a3, C), proj.back) - proj.near;
+      const db = proj.far - dot3(sub3(b3, C), proj.back) - proj.near;
+      if (da < 0 && db < 0) return;
+      if (da < 0) a3 = lerp3(a3, b3, da / (da - db));
+      else if (db < 0) b3 = lerp3(a3, b3, da / (da - db));
+    }
+    rawEdges.push({
+      el: rec.el, layer: rec.layer, mat: rec.mat, kind,
+      p: proj.projectPoint(a3), q: proj.projectPoint(b3),
+      solidIdx,
+      planeKey: rec.pk1 ?? rec.planeKey,
+      planeKey2: rec.pk2,
+    });
+  };
 
   interface EdgeRec {
     readonly a3: P3;
@@ -1006,6 +1028,7 @@ export function computeHidden(
     front: number;
     back: number;
     soft: boolean;
+    seam?: boolean;
     cut: boolean;
     n1?: P3;
     n2?: P3;
@@ -1030,7 +1053,7 @@ export function computeHidden(
       const edgeMap = new Map<string, EdgeRec>();
       for (const f of faces) {
         const p0 = f.rings[0]?.[0]?.p;
-        if (!p0) continue;
+        if (!p0 || f.inner) continue;
         const isFront = proj.frontFacing(f.n, p0);
         const pk = planeKeyOf(f.n, p0);
 
@@ -1044,10 +1067,11 @@ export function computeHidden(
             const ek = ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
             let rec = edgeMap.get(ek);
             if (!rec) {
-              rec = { a3: v.p, b3: w.p, front: 0, back: 0, soft: !!v.soft, cut: !!f.cut, el: f.el, layer: f.layer, mat: f.mat, planeKey: pk };
+              rec = { a3: v.p, b3: w.p, front: 0, back: 0, soft: !!v.soft, ...(v.seam && { seam: true }), cut: !!f.cut, el: f.el, layer: f.layer, mat: f.mat, planeKey: pk };
               edgeMap.set(ek, rec);
             } else {
               if (v.soft) rec.soft = true;
+              if (v.seam) rec.seam = true;
               if (f.cut) rec.cut = true;
             }
             if (isFront) {
@@ -1094,30 +1118,18 @@ export function computeHidden(
       // Classify solid edges into silhouette / edge / cut
       for (const rec of edgeMap.values()) {
         if (rec.front === 0) continue;
+        // A seam shows once the piece at its other side looks away: then only one of the two comes by here.
+        if (rec.seam && !rec.cut) { const a = ptKey(rec.a3), b = ptKey(rec.b3), key = a < b ? `${a}|${b}` : `${b}|${a}`; seams.set(key, seams.has(key) || rec.front > 1 ? null : { rec, idx }); continue; }
         let kind: HiddenLine['kind'] | null = null;
         if (rec.cut && rec.front >= 1) kind = 'cut';
         else if (rec.front >= 1 && rec.back >= 1) kind = 'silhouette';
         else if (rec.front >= 2 && !rec.soft && (!rec.n1 || !rec.n2 || dot3(rec.n1, rec.n2) < 0.999)) kind = 'edge';
         if (!kind) continue;
-        let a3 = rec.a3, b3 = rec.b3;
-        if (proj.mode === '3d') {
-          const C: P3 = [camera.centre[0], camera.centre[1], camera.centreZ];
-          const da = proj.far - dot3(sub3(a3, C), proj.back) - proj.near;
-          const db = proj.far - dot3(sub3(b3, C), proj.back) - proj.near;
-          if (da < 0 && db < 0) continue;
-          if (da < 0) a3 = lerp3(a3, b3, da / (da - db));
-          else if (db < 0) b3 = lerp3(a3, b3, da / (da - db));
-        }
-        rawEdges.push({
-          el: rec.el, layer: rec.layer, mat: rec.mat, kind,
-          p: proj.projectPoint(a3), q: proj.projectPoint(b3),
-          solidIdx: idx,
-          planeKey: rec.pk1 ?? rec.planeKey,
-          planeKey2: rec.pk2,
-        });
+        draw(rec, kind, idx);
       }
     }
   }
+  for (const s of seams.values()) if (s) draw(s.rec, 'silhouette', s.idx);
 
   // Spatial grid over front-facing faces
   const fBoxes = frontFaces.map(f => f.box);

@@ -131,11 +131,13 @@ function rest(gone: readonly (readonly [number, number])[]): [number, number][] 
 }
 
 /** Edges of flush faces of one material that lie against each other the other way round, and curves seen from the front, get no line. */
-function edgesOf(faces: readonly Face[]): Edge[] {
+function edgesOf(faces: readonly Face[], thin: readonly (readonly [V, V])[]): Edge[] {
   const out: Edge[] = [], groups = new Map<string, Face[]>(), soft = new Map<string, Edge | null>(), seen = new Set<string>();
   for (const f of faces) { const g = groups.get(f.plane); if (g) g.push(f); else groups.set(f.plane, [f]); }
   const place = ({ x, y, d }: V) => `${Math.round(x * 5 + 0.23)},${Math.round(y * 5 + 0.23)},${Math.round(d + 0.23)}`;
   const add = (e: Edge) => { const a = place(e.p), b = place(e.q), key = a < b ? a + b : b + a; if (!seen.has(key)) { seen.add(key); out.push(e); } };
+  // Beside a piece seen exactly from the side a curve doesn't end.
+  for (const [p, q] of thin) { const a = place(p), b = place(q); soft.set(a < b ? a + b : b + a, null); }
   for (const list of groups.values()) {
     const own = list.flatMap(f => f.rings.flatMap(r => r.flatMap((p, i) => {
       const q = r[(i + 1) % r.length]!, L = Math.hypot(q.x - p.x, q.y - p.y);
@@ -164,7 +166,7 @@ const mix = ({ p, q }: { readonly p: V; readonly q: V }, t: number): V => t === 
 
 interface Cut { readonly id: Id; readonly mat: Id; readonly r: Region; readonly box: Box }
 /** What one element shows from the line it was seen from last, so a change in one place leaves the rest as it is. */
-const views = new WeakMap<readonly Solid[], { readonly from: string; readonly raw: readonly Cut[]; readonly faces: readonly Face[] }>();
+const views = new WeakMap<readonly Solid[], { readonly from: string; readonly raw: readonly Cut[]; readonly faces: readonly Face[]; readonly thin: readonly (readonly [V, V])[] }>();
 
 export interface Part { readonly id: Id; readonly solids: readonly Solid[] }
 export interface RoomInput { readonly id: Id; readonly room: Room }
@@ -266,14 +268,15 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   const strong = (mat: Id) => priority(mat) >= STRONG;
 
   // ───────────── what the plane cuts
-  const raw: Cut[] = [], faces: Face[] = [], from0 = [...line.a, ...line.b, depth, cropped].join();
+  const raw: Cut[] = [], faces: Face[] = [], thin: (readonly [V, V])[] = [], from0 = [...line.a, ...line.b, depth, cropped].join();
   for (const { id, solids } of parts) {
     let own = views.get(solids);
     if (own?.from !== from0) views.set(solids, own = { from: from0, ...look(id, solids) });
-    raw.push(...own.raw); faces.push(...own.faces);
+    raw.push(...own.raw); faces.push(...own.faces); thin.push(...own.thin);
   }
   function look(id: Id, solids: readonly Solid[]) {
-    const raw: Cut[] = [], faces: Face[] = [];
+    const raw: Cut[] = [], faces: Face[] = [], thin: [V, V][] = [];
+    const place = ([x, y, z]: Corner['p']): V => ({ x: (x - ax) * ux + (y - ay) * uy, y: z, d: (y - ay) * ux - (x - ax) * uy, ink: 2 });
     for (const s of solids) {
       for (const loop of kinds.get(s.solid)?.cut(s, line.a, u) ?? []) {
         const kept = clip(clip(loop.map(([x, y]): V => ({ x, y, d: 0, ink: 1 })), v => v.x - lo), v => hi - v.x);
@@ -283,7 +286,10 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
       // ───────────── what is behind it and faces this way
       for (const { rings, n: [nx, ny, nz] } of flatsOf(s)) {
         const r = nx * ux + ny * uy, v = ny * ux - nx * uy, len = Math.hypot(nx, ny, nz);
-        if (v > -1e-3 * len) continue;
+        if (v > -1e-3 * len) {
+          if (v < 1e-3 * len) for (const r of rings) r.forEach((c, i) => { if (c.soft) thin.push([place(c.p), place(r[(i + 1) % r.length]!.p)]); });
+          continue;
+        }
         const seen = rings.map(ring => {
           let c: readonly V[] = ring.map(({ p: [x, y, z], soft }) => ({ x: (x - ax) * ux + (y - ay) * uy, y: z, d: (y - ay) * ux - (x - ax) * uy, ink: soft ? 2 : 1 }));
           c = clip(c, w => w.d);
@@ -298,7 +304,7 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
           plane: `${s.mat}/${Math.round(r / len * 2000 + 0.23)}/${Math.round(nz / len * 2000 + 0.23)}/${Math.round((r * o.x + nz * o.y + v * o.d) / len * 2 + 0.23)}` });
       }
     }
-    return { raw, faces };
+    return { raw, faces, thin };
   }
 
   // Same materials that touch become one; where two different ones overlap, the stronger runs through.
@@ -348,7 +354,7 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   for (const c of covers) for (let i = slot(c.box[0] - TOL); i <= slot(c.box[2] + TOL); i++) slots[i]!.push(c);
 
   const seen = new Map<Id, Piece[]>(), points: Pt[] = [], lines: Piece[] = [];
-  for (const e of edgesOf(faces)) {
+  for (const e of edgesOf(faces, thin)) {
     const x0 = Math.min(e.p.x, e.q.x), x1 = Math.max(e.p.x, e.q.x), y0 = Math.min(e.p.y, e.q.y), y1 = Math.max(e.p.y, e.q.y), far = Math.max(e.p.d, e.q.d) - BEHIND;
     const done = new Set<Cover>(), i1 = slot(x1);
     let left: [number, number][] = [[0, 1]];

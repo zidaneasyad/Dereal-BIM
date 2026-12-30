@@ -4,8 +4,8 @@ import { inLoop, loopArea } from '../../core/geo/region';
 import { cross, dist, dot, left, sub, unit } from '../../core/geo/vec';
 
 /** One side of the wall outline, material on its left. */
-export interface RoofSide { readonly part: string; readonly a: Pt; readonly b: Pt; readonly slope: boolean; readonly pitch: Deg; readonly overhang: Mm }
-/** Height above the wall line: 0 at `at`, then `rise` per mm. */
+export interface RoofSide { readonly part: string; readonly a: Pt; readonly b: Pt; readonly slope: boolean; readonly pitch: Deg; readonly overhang: Mm; /** Height of its plane at the wall line, for a layer above or below the reference surface. */ readonly lift?: Mm }
+/** Height above the wall line: the lift of its side at `at`, then `rise` per mm. */
 export interface RoofFace { readonly side: RoofSide; readonly loop: Loop; readonly at: Pt; readonly rise: Vec }
 export interface RoofLine { readonly kind: 'ridge' | 'hip' | 'valley' | 'eaves' | 'gable'; readonly piece: Piece; /** The face on its left. */ readonly face: number; /** The side it lies on; empty inside the roof. */ readonly part: string }
 export interface Roof { readonly outline: Loop; readonly faces: readonly RoofFace[]; readonly lines: readonly RoofLine[] }
@@ -48,7 +48,7 @@ export function solve(given: readonly RoofSide[]): Roof | null {
   }
   const n = all.length, S = all.map(side => {
     const u = unit(sub(side.b, side.a)), w = left(u), t = side.slope ? Math.tan(side.pitch * Math.PI / 180) : 0, d = -dot(side.a, w);
-    return { side, u, rise: [w[0] * t, w[1] * t] as Vec, z: [w[0] * t, w[1] * t, d * t] as Linear, edge: [w[0], w[1], d + side.overhang] as Linear };
+    return { side, u, rise: [w[0] * t, w[1] * t] as Vec, z: [w[0] * t, w[1] * t, d * t + (side.lift ?? 0)] as Linear, edge: [w[0], w[1], d + side.overhang] as Linear };
   });
   type S = typeof S[0];
   const next = (i: number, by: 1 | -1) => (i + by + n) % n;

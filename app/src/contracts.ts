@@ -641,6 +641,10 @@ export interface Prism {
   readonly top?: SlopePlane;
   readonly bottom?: SlopePlane;
   readonly mat: Id;
+  /** Sides of its outline, by number, where a bent surface goes on in the next piece: a line only where it turns out of sight. */
+  readonly seams?: readonly number[];
+  /** The slope of a bent surface at each corner of the outline, so the light runs on smoothly over the pieces. */
+  readonly bend?: readonly Vec[];
 }
 /** Height z at point at, rising by rise[0] per mm of x and rise[1] per mm of y. */
 export interface SlopePlane {
@@ -866,6 +870,8 @@ export interface Part {
   readonly z?: ZRange;
   /** Heights where the piece begins and ends, when it lies somewhere else than at the bottom and the top. */
   readonly ends?: readonly [Mm, Mm];
+  /** Heights at equal steps from begin to end, when it bends up or down between them. */
+  readonly steps?: readonly Mm[];
 }
 export interface Handle {
   readonly name: PartName;
@@ -873,6 +879,10 @@ export interface Handle {
   readonly kind: 'end' | 'corner' | 'edge' | 'middle';
   /** Height of the place, when it has one of its own. It can then be pulled up and down too. */
   readonly z?: Mm;
+  /** It only moves square to this line. */
+  readonly line?: Piece;
+  /** The buttons for this place, instead of the usual ones: pulling this or another part, or a command. The first one runs at once. */
+  readonly acts?: readonly { readonly name: string; readonly icon: string; readonly part?: PartName; readonly call?: CommandCall; /** Up and down, only in 3D. */ readonly rises?: true }[];
 }
 export interface Quantity {
   readonly key: string;

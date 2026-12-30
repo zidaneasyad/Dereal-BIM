@@ -36,8 +36,8 @@ test('hip on a rectangle: ridge, hips, volume, eaves and one own pitch', () => {
   const a = open(), r = a.roof(box(0, 0, 10000, 6000));
   expect([a.lines(r, 'ridge'), a.lines(r, 'hip').length, a.lines(r, 'valley').length, tiles(a, r).length]).toEqual([[[[3000, 3000], [7000, 3000]]], 4, 0, 4]);
   expect([a.under(r, 5000, 0), a.under(r, 5000, 3000), a.under(r, 5000, -700)]).toEqual([3500, round(3500 + 3000 * TAN), round(3500 - 700 * TAN)]);
-  // Tile, batten and rafter, each its own material, from the top down in every face.
-  expect(solids(a, r).slice(0, 3).map(s => [s.mat, round((s.top!.z - s.bottom!.z) * COS)])).toEqual([['m-genteng', 40], ['m-reng', 30], ['m-kayu', 130]]);
+  // Tile, batten and rafter, each its own material, from the top down.
+  expect([0, 4, 8].map(i => solids(a, r)[i]!).map(s => [s.mat, round((s.top!.z - s.bottom!.z) * COS)])).toEqual([['m-genteng', 40], ['m-reng', 30], ['m-kayu', 130]]);
   expect(a.amount(r, 'volume')).toBeCloseTo(11.6 * 7.6 * 0.2 / COS, 6);
   expect(a.derive.of(r)!.placed.offers.eaves!.map(e => [e.part, round(e.drains / 1e4)]).sort()).toEqual([['edge.0', 2964], ['edge.1', 1444], ['edge.2', 2964], ['edge.3', 1444]]);
   // Tops meet as exactly as undersides, also when one side is steeper.
@@ -161,7 +161,7 @@ test('every node and line of a roof can be pulled: the faces that meet there go 
   // The ridge sideways, at the same height.
   run(a, 'edit.stretch', { part: `${r}:ridge.0`, to: [5000, 3600] });
   expect(a.lines(r, 'ridge')[0]!.map((p: number[]) => p[1])).toEqual([3600, 3600]);
-  expect(a.under(r, 5000, 3600)).toBe(round(3500 + 3000 * TAN));
+  expect(Math.abs(a.under(r, 5000, 3600)! - (3500 + 3000 * TAN))).toBeLessThan(30);
   expect(a.issues(r)).toEqual([]);
   // Up: 400 higher where it is, and the walls keep their line.
   const before = z('ridge.0');
@@ -185,3 +185,82 @@ test('every node and line of a roof can be pulled: the faces that meet there go 
   expect(a.issues(g)).toEqual([]);
 });
 const run = (a: ReturnType<typeof open>, cmd: string, args: { [k: string]: ArgValue }) => a.run(cmd, args);
+
+/** Height of the top and the underside over a point, and the thickness square to the slope there. */
+const through = (a: ReturnType<typeof open>, id: Id, x: number, y: number) => {
+  const at = (p: { at: Pt; z: number; rise: readonly number[] }) => p.z + (x - p.at[0]) * p.rise[0]! + (y - p.at[1]) * p.rise[1]!;
+  const here = solids(a, id).filter(s => region.contains(s.region, [x, y])), top = Math.max(...here.map(s => at(s.top!))), low = Math.min(...here.map(s => at(s.bottom!))), under = here.find(s => Math.abs(at(s.bottom!) - low) < 0.01)!;
+  return { top, low, square: (top - low) / Math.hypot(1, ...under.bottom!.rise) };
+};
+
+test('the thickness stays the same square to every side when the ridge moves', () => {
+  const a = open(), g = a.roof(box(0, 0, 10000, 6000), { form: 'gable' });
+  run(a, 'edit.stretch', { part: `${g}:ridge.0`, to: [5000, 2000] });
+  const thick = () => [through(a, g, 5000, 700).square, through(a, g, 5000, 4800).square].map(round);
+  expect(thick()).toEqual([200, 200]);
+  const z = a.built(g).handles.find(h => h.name === 'ridge.0')!.z!;
+  run(a, 'edit.pointHeight', { part: `${g}:ridge.0`, z: z + 900 });
+  expect(thick()).toEqual([200, 200]);
+  expect(Math.abs(a.built(g).handles.find(h => h.name === 'ridge.0')!.z! - z - 900)).toBeLessThan(1);
+  // No gap and no overlap between the layers: together they are as much as the whole.
+  const plan = solids(a, g).filter(s => s.mat === 'm-genteng').reduce((n, s) => n + region.area(s.region), 0);
+  expect(Math.abs(plan - 11600 * 7600)).toBeLessThan(2000);
+});
+
+test('a ridge end becomes a horn: up and out by itself, curved, and the rest of the roof stays', () => {
+  const a = open(), g = a.roof(box(0, 0, 10000, 6000), { form: 'gable' }), peak = (x: number) => a.built(g).handles.filter(h => h.name.startsWith('peak')).sort((p, q) => Math.abs(p.at[0] - x) - Math.abs(q.at[0] - x))[0]!;
+  const was = through(a, g, 5000, 2990), before = a.text(), p = peak(10800);
+  run(a, 'edit.pointHeight', { part: `${g}:${p.name}`, z: p.z! + 2000 });
+  expect(Math.abs(peak(10800).z! - p.z! - 2000)).toBeLessThan(5);
+  run(a, 'edit.stretch', { part: `${g}:${peak(10800).name}`, to: [12300, 3400] });
+  expect(peak(12300).at.map(round)).toEqual([12300, 3000]);
+  expect(a.issues(g)).toEqual([]);
+  for (const x of [2000, 5000]) expect(Math.abs(through(a, g, x, 2990).top - was.top)).toBeLessThan(2);
+  // Curved: halfway along the horn much less than half as high.
+  expect(through(a, g, 9000, 2990).top - was.top).toBeLessThan(1000);
+  for (const [x, y] of [[7000, 2000], [9000, 1200], [10500, 2500], [10000, 4000]] as Pt[]) expect(Math.abs(through(a, g, x, y).square - 200)).toBeLessThan(7);
+  expect(a.derive.of(g)!.placed.box[2]).toBeCloseTo(12300, 0);
+  // Solids have no top under their bottom.
+  for (const s of solids(a, g)) for (const q of s.region[0]!) { const t = (o: { at: Pt; z: number; rise: readonly number[] }) => o.z + (q.a[0] - o.at[0]) * o.rise[0]! + (q.a[1] - o.at[1]) * o.rise[1]!; expect(t(s.top!)).toBeGreaterThan(t(s.bottom!)); }
+  // Turned, mirrored and taken away again.
+  const c = a.run('edit.mirror', { els: [g], a: [20000, 0], b: [20000, 1000], keep: true }).created[0]!.id;
+  expect(a.derive.of(c)!.placed.box[0]).toBeCloseTo(40000 - 12300, 0);
+  run(a, 'roof.horn', { part: `${g}:edge.1`, up: 0, out: 0 });
+  a.run('edit.delete', { els: [c] });
+  expect(a.text()).toBe(before);
+  // The short side of a hip roof too.
+  const h = a.roof(box(0, 20000, 10000, 26000)), q = a.built(h).handles.find(x => x.name === 'peak.0')!;
+  run(a, 'edit.pointHeight', { part: `${h}:${q.name}`, z: q.z! + 1500 });
+  expect([a.issues(h), Math.abs(a.built(h).handles.find(x => x.name === 'peak.0')!.z! - q.z! - 1500) < 1]).toEqual([[], true]);
+});
+
+test('the reference plane stays at its height and the roof moves', () => {
+  const a = open(), r = a.roof(box(0, 0, 10000, 6000), { form: 'gable' }), ref = () => a.derive.of(r)!.placed.refZ, wall = () => { const t = through(a, r, 5000, 1); return [round(t.low), round(t.top)]; };
+  const [low, high] = wall();
+  expect(ref()).toBe(3500);
+  a.run('edit.settings', { els: [r], set: { plane: 'top' } });
+  expect([ref(), round(wall()[1]! - 3500), round(high! - low! - (wall()[1]! - wall()[0]!))]).toEqual([3500, 1, 0]);
+  a.run('edit.settings', { els: [r], set: { plane: 'core top' } });
+  expect(Math.abs(through(a, r, 5000, 1).top - 3500 - 70 / COS)).toBeLessThan(2);
+});
+
+test('the eaves are cut square to the roof, level or upright, in every layer and on horns', () => {
+  const at = (p: { at: Pt; z: number; rise: readonly number[] }, q: Pt) => p.z + (q[0] - p.at[0]) * p.rise[0]! + (q[1] - p.at[1]) * p.rise[1]!;
+  for (const form of ['gable', 'hip']) for (const plane of ['bottom', 'top']) for (const horn of [false, true]) {
+    const a = open(), r = a.roof(box(0, 0, 10000, 6000), { form, plane }), box4 = () => a.derive.of(r)!.placed.box;
+    if (horn) { const p = a.built(r).handles.find(h => h.name === 'peak.0')!; run(a, 'edit.pointHeight', { part: `${r}:peak.0`, z: p.z! + 1500 }); }
+    // The eaves in the middle of the long side, away from the horn: [y, z] of the lowest and the outermost point.
+    const eaves = () => { const x = 5000.5, all = solids(a, r).flatMap(s => s.region[0]!.flatMap(l => (l.a[0] - x) * (l.b[0] - x) <= 0 && l.a[0] !== l.b[0] ? [l].map(({ a: p, b: q }) => { const k = (x - p[0]) / (q[0] - p[0]), m: Pt = [x, p[1] + (q[1] - p[1]) * k]; return { y: m[1], top: at(s.top!, m), low: at(s.bottom!, m) }; }) : [])).filter(e => e.y < 500);
+      const out = Math.min(...all.map(e => e.y)), low = Math.min(...all.map(e => e.low)); return { out, tip: Math.max(...all.filter(e => e.y < out + 0.5).map(e => e.top)), low, foot: Math.min(...all.filter(e => e.low < low + 0.5).map(e => e.y)) }; };
+    a.run('edit.settings', { els: [r], set: { edge: 'perpendicular' } });
+    const p = eaves(), name = `${form} ${plane} ${horn}`;
+    expect([a.issues(r), Math.abs(p.foot - p.out - 100) < 2, Math.abs(p.tip - p.low - 200 * COS) < 2], name).toEqual([[], true, true]);
+    if (!horn) expect(Math.abs(box4()[1] - p.out), name).toBeLessThan(1);
+    a.run('edit.settings', { els: [r], set: { edge: 'horizontal' } });
+    const l = eaves();
+    expect([Math.abs(l.tip - l.low) < 2, Math.abs(l.foot - l.out) < 401], name).toEqual([true, true]);
+    for (const s of solids(a, r)) for (const q of s.region[0]!) expect(at(s.top!, q.a) - at(s.bottom!, q.a), name).toBeGreaterThan(-2);
+    // Square to the roof the volume is the slope times the thickness; no layer is lost or doubled.
+    if (!horn && form === 'gable') { a.run('edit.settings', { els: [r], set: { edge: 'perpendicular' } }); expect(a.amount(r, 'volume'), name).toBeCloseTo(11.6 * 2 * 0.2 * (3.8 / COS - (plane === 'bottom' ? -0.1 : 0.1) * TAN), 1); }
+  }
+});

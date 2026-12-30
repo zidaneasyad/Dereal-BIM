@@ -92,6 +92,13 @@ const refPicture = (c: string) => <svg width="28" height="18" viewBox="0 0 28 18
   <path d="M3 5.5h22v7H3z" fill="currentColor" opacity=".22" /><path d="M3 3h22M3 15h22" stroke="currentColor" stroke-width=".9" opacity=".7" />
   <path d={`M1 ${REF[c]}h26`} stroke="var(--accent)" stroke-width="2" /></svg>;
 
+/** How a roof ends at the eaves: square to the slope, level or plumb. */
+const EDGE: Record<string, string> = { perpendicular: 'M26 2.5L7 9l2.3 6L26 9.3', horizontal: 'M26 2.5L2 14.5h12.5L26 9.3', vertical: 'M26 2.5L6 11v4.5L26 8' };
+const EDGES: Record<string, string> = { perpendicular: 'Square to the roof', horizontal: 'Level', vertical: 'Upright' };
+const CUT: Record<string, string> = { perpendicular: 'M7 9l2.3 6', horizontal: 'M2 14.5h12.5', vertical: 'M6 11v4.5' };
+const edgePicture = (c: string) => <svg width="28" height="18" viewBox="0 0 28 18" aria-hidden="true">
+  <path d={`${EDGE[c]}z`} fill="currentColor" opacity=".22" /><path d={EDGE[c]} fill="none" stroke="currentColor" stroke-width=".9" opacity=".7" /><path d={CUT[c]} stroke="var(--accent)" stroke-width="2" stroke-linecap="round" /></svg>;
+
 const EDITABLE = new Set(['mm', 'deg', 'number', 'count', 'choice', 'yes-no', 'text', 'material', 'composite', 'layer', 'story', 'side', 'end']);
 
 function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null; set(v: Json): boolean; tag?: string }) {
@@ -115,6 +122,7 @@ function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null
     }
   }
   const choices = def.choices ?? (def.type === 'side' ? ['left', 'right'] : ['start', 'end']);
+  if (choices.every((c) => c in EDGE)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: EDGES[c]!, draw: edgePicture(c) }))} set={set} />;
   if (choices.every((c) => c in REF)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: word(c), draw: refPicture(c) }))} set={set} />;
   const list = choices.map((c) => ({ v: c, name: word(c) }));
   if (!tag && list.length < 4 && list.reduce((w, c) => w + c.name.length + 2, 0) <= 20) return <Seg label={label} value={t} list={list} set={set} />;

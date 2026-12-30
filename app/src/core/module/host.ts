@@ -17,8 +17,10 @@ function outline(s: Shape): Piece[] {
 /** False as soon as one number inside isn't finite. */
 function finite(v: unknown): boolean {
   if (typeof v === 'number') return Number.isFinite(v);
-  if (Array.isArray(v)) return v.every(finite);
-  if (v && typeof v === 'object') for (const k in v) if (!finite((v as Record<string, unknown>)[k])) return false;
+  if (!v || typeof v !== 'object') return true;
+  // Plain loops: this runs over every body of every element that changed.
+  const all: readonly unknown[] = Array.isArray(v) ? v : Object.values(v);
+  for (let i = 0; i < all.length; i++) { const x = all[i]; if (typeof x === 'number' ? !Number.isFinite(x) : x && typeof x === 'object' && !finite(x)) return false; }
   return true;
 }
 

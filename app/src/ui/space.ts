@@ -336,10 +336,11 @@ function raise(g: Grip, which?: 'top' | 'base') {
 /** The palette in 3D: what the plan offers, and heights. */
 extras.of = (g, list) => {
   const up = (name: string, which?: 'top' | 'base'): Action => ({ name, icon: 'updown', tool: HEIGHT, from: (x) => raise(x, which) });
-  if (g.what === 'node' || (g.what === 'side' && freeOf(g).pull)) {
-    const mapped = list.map((a) => (a.tool === 'edit.stretch' ? { ...a, from: flat } : a));
-    const after = mapped[1]?.tool === 'edit.stretch' ? 2 : 1;
-    return [...mapped.slice(0, after), ...(freeOf(g).pull ? [up('Up and down')] : []), ...mapped.slice(after)];
+  const acts = g.what === 'node' && app.derive.of(g.id)?.built.handles.find((h) => h.name === g.part)?.acts, lifts = acts ? acts.some((a) => a.rises) : !!freeOf(g).pull;
+  if (g.what === 'node' || (g.what === 'side' && lifts)) {
+    const mapped = list.map((a) => (a.tool === 'edit.stretch' ? { ...a, from: (x: Grip) => flat(a.from?.(x)?.grip ?? x) } : a));
+    const after = acts ? 1 : mapped[1]?.tool === 'edit.stretch' ? 2 : 1;
+    return [...mapped.slice(0, after), ...(lifts && freeOf(g).pull ? [up('Up and down')] : []), ...mapped.slice(after)];
   }
   if (!risers(app.store.element(g.id)!).length) return list;
   return g.what === 'top' ? [up('Height', 'top'), ...list] : g.what === 'base' ? [up('Base', 'base'), ...list] : [list[0]!, up('Height', 'top'), ...list.slice(1)];
@@ -413,11 +414,12 @@ function paintOver() {
     ctx.setLineDash([]);
   };
   const bent = (l: Piece, z: (p: Pt) => Mm): P3[] => { const n = Math.max(1, Math.ceil(Math.abs(l.turn) / 6)), L = band.length(l); return Array.from({ length: n + 1 }, (_, i) => { const q = band.at(l, L * i / n, 0); return at3(q, z(q)); }); };
+  const sloped = ({ a, b }: Piece, zs: readonly Mm[]): P3[] => zs.map((z, i) => { const k = i / (zs.length - 1); return at3([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], z); });
   const outline = (id: Id, width: number, edges: readonly (0 | 1)[]) => {
     const el = app.store.element(id), d = el && visible(id);
     if (!d) return;
     const own = d.built.parts.filter((x) => x.ends);
-    if (own.length) { for (const { at, ends } of own) if ('turn' in at) line(width, p.accent, [], at3(at.a, ends![0]), at3(at.b, ends![1])); return; }
+    if (own.length) { for (const { at, ends, steps } of own) if ('turn' in at) line(width, p.accent, [], ...sloped(at, steps ?? ends!)); return; }
     for (const l of d.built.offers.faces?.map((f) => f.line) ?? d.built.parts.flatMap((x) => ('turn' in x.at ? [x.at] : []))) for (const k of edges) line(width, p.accent, [], ...bent(l, (q) => reach(el, d, q)[k]));
   };
 
@@ -434,7 +436,7 @@ function paintOver() {
       if (mates.length) { ctx.globalAlpha = 0.38; for (const id of mates) outline(id, 2.5, [0, 1]); ctx.globalAlpha = 1; }
       if (held.what === 'top' || held.what === 'base') outline(held.id, 3, [held.what === 'top' ? 1 : 0]);
       const own = held.what === 'side' && d.built.parts.find((x) => x.name === held!.part), ends = own && own.ends;
-      if (own && ends && 'turn' in own.at) line(3, p.accent, [], at3(own.at.a, ends[0]), at3(own.at.b, ends[1]));
+      if (own && ends && 'turn' in own.at) line(3, p.accent, [], ...sloped(own.at, own.steps ?? ends));
       else if (held.what === 'side') { const low = bent(held.line!, (q) => reach(el, d, q)[0]), high = bent(held.line!, (q) => reach(el, d, q)[1]); line(3, p.accent, [], ...low, ...high.reverse(), low[0]!); }
     }
     const ids = session.selection.value;

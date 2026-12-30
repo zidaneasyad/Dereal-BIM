@@ -1082,6 +1082,9 @@ Roof
 │   │   └── Outline follows walls (on) or free
 │   ├── Shape
 │   │   ├── Per edge: slope or gable end
+│   │   ├── Edge: square to the roof, level, upright (upright)
+│   │   ├── Horn per ridge end: up, out, where it begins, curved or straight
+│   │   ├── Reference plane: top, core top, core bottom, bottom (bottom); it stays, the roof moves
 │   │   ├── Pitch per edge (30) (check); flat roof fall 2 percent (check)
 │   │   ├── Overhang per edge (800) (check)
 │   │   ├── Ridge: calculated; its height shown, can be typed to change the pitch
@@ -1512,6 +1515,7 @@ The toolbar, shortcuts and AI all use these names. Modify commands are shared: `
 | `gate.flip` | Flip which way a gate opens | 4 |
 | `roof.draw` | Draw a roof | 4 |
 | `roof.edge` | Set slope or gable, pitch, overhang per edge | 4 |
+| `roof.horn` | One ridge end up, out, curved or straight, by itself | 4 |
 | `roof.hole` | Add or remove a roof hole | 4 |
 | `roof.trimWall` | Turn trimming on or off for a wall | 4 |
 | `curtainwall.draw` | Draw a curtain wall | 6 |

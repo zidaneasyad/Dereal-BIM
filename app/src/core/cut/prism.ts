@@ -29,13 +29,15 @@ const prism: CutKind<Prism> = {
     const top = height(s.top, s.z[1]), bottom = height(s.bottom, s.z[0]), out: Flat[] = [];
     const rings = s.region.map((l, i) => { const r = ring(l, 2); return (loopArea(l) > 0) === (i > 0) ? r.map((c, k) => ({ p: r[r.length - 1 - k]!.p, soft: r[r.length - 1 - k]!.soft })) : r; }).filter(r => r.length > 2);
     for (const r of rings) r.forEach((c, i) => {
+      // Between two pieces of one bent surface there is nothing to see.
+      if (r === rings[0] && s.seams?.includes(i)) return;
       const d = r[(i + 1) % r.length]!, [x, y] = c.p, [u, w] = d.p;
       out.push({ n: [w - y, x - u, 0], rings: [[{ p: [x, y, bottom(c.p)] }, { p: [u, w, bottom(d.p)], soft: d.soft }, { p: [u, w, top(d.p)] }, { p: [x, y, top(c.p)], soft: c.soft }]] });
     });
     // A level top or bottom is seen as a line, which its sides already draw.
     const cap = (plane: SlopePlane, z: (p: Pt) => number, up: 1 | -1): Flat => ({
       n: [-plane.rise[0] * up, -plane.rise[1] * up, up],
-      rings: rings.map(r => (up > 0 ? r : [...r].reverse()).map((c): Corner => ({ p: [c.p[0], c.p[1], z(c.p)] }))),
+      rings: rings.map((r, k) => { const n = r.length; return (up > 0 ? r : [...r].reverse()).map((c, i): Corner => ({ p: [c.p[0], c.p[1], z(c.p)], ...(!k && s.seams?.includes(up > 0 ? i : (2 * n - 2 - i) % n) && { soft: true }) })); }),
     });
     if (s.top) out.push(cap(s.top, top, 1));
     if (s.bottom) out.push(cap(s.bottom, bottom, -1));

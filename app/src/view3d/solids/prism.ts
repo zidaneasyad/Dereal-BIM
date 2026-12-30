@@ -54,7 +54,10 @@ export function build(s: Prism): Body {
     for (const [i, j, k] of faces as [number, number, number][]) {
       let a = all[i]!, b = all[j]!, c = all[k]!;
       if (((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 0) !== (sign > 0)) [b, c] = [c, b];
-      for (const v of [a, b, c]) vertex([v.x, v.y], z([v.x, v.y]), -sign * rx / m, -sign * ry / m, sign / m);
+      for (const v of [a, b, c]) {
+        const own = s.bend?.length === all.length ? s.bend[all.indexOf(v)] : undefined, [x, y] = own ?? [rx, ry], l = own ? Math.hypot(x, y, 1) : m;
+        vertex([v.x, v.y], z([v.x, v.y]), -sign * x / l, -sign * y / l, sign / l);
+      }
     }
   }
   return body;
