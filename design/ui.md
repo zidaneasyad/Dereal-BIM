@@ -663,3 +663,9 @@ Sheets is `F6`. It was `F4`, which now belongs to Isometric. `F5` stays free bec
 - Only the Wall tool draws, in straight chains. Other tools show their panel. Modify tools, palettes and lists mostly show how things look; Delete works on walls I drew.
 - Typed numbers are remembered but don't change the house. One exception shows the warning: select door P3 and make it wider than 970.
 - Walls I drew join simply. They don't cut the older walls, and room areas stay the same.
+
+## 10. Drawing looks (T51)
+
+One unified Look picker and editor (`ui/look.tsx`) is used at the bottom dock style button, in Navigator saved view settings, and in the layout frame panel. Each card renders a small live SVG preview using the real hidden-line, shadow, fade, tone, cut, and colour code on a small building corner (`draw/look-preview.ts`).
+
+Beside the three classic styles (`DED hitam-putih`, `Presentasi`, `Sketsa`), five ready-made looks ship out of the box: `Garis`, `Garis dan nada`, `Potongan merah`, `Dua warna`, and `Hitam`. Users can edit Distance, Tone, Shadow, Cut, and Colour (including `"only these"` from the current selection) and save custom looks into the project via `style.save` / `style.delete`.

@@ -12,13 +12,12 @@ import type { Picture } from '../core/section';
 import { inkAt, onWhite, STEPS, widthAt } from '../draw/fade';
 import { decimateStep, hatch } from '../draw/hatch';
 import { flatten, merged, prepare, type Cmd } from '../draw/paths';
-import { penColour } from '../draw/style';
-import { styles } from '../library/start';
+import { penColour, styleById } from '../draw/style';
 import { EYE } from '../view3d/orbit';
 import type { Op } from './paper';
 import { centreOf, centreZOf, planOps, scaleOf } from './view';
 
-const styleOf = (app: App, v: ViewRecord): DrawStyle => styles.find(x => x.id === v.style) ?? app.style.value;
+const styleOf = (app: App, v: ViewRecord): DrawStyle => styleById(v.style, app.store) ?? app.style.value;
 const orbitOf = (v: ViewRecord) => v.orbit ?? (v.view === 'iso' ? { around: 225, up: 35.264 } : { around: 238, up: 32 });
 
 /** What the 3D view shows see-through as well. */

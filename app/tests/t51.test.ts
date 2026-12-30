@@ -13,6 +13,8 @@ import { sheetOps } from '../src/sheet/view';
 import { inkAt, onWhite, widthAt } from '../src/draw/fade';
 import { prepare } from '../src/draw/paths';
 import { createSvg } from '../src/draw/svg';
+import { lookPreviewSvg } from '../src/draw/look-preview';
+import { allStyles, ensureStyleCommands, styleById, styleLabel } from '../src/draw/style';
 import { emptyProject, styles } from '../src/library/start';
 import { hiddenDocOps } from '../src/sheet/hidden-doc';
 import { pdf } from '../src/sheet/pdf';
@@ -350,4 +352,59 @@ test('T51 part 3: 60-wall test house on a layout with tone and shadow stays unde
   expect(ms).toBeLessThan(1000);
   // Prevent unused import lint on loopArea.
   expect(typeof loopArea).toBe('function');
+});
+
+test('T51 part 4: five ready-made looks, real-code SVG previews, custom look save/delete', () => {
+  const { host, store, derive, commands, run } = makeWorld();
+  const ids = styles.map(s => s.id);
+  expect(ids).toEqual(['st-ded', 'st-presentasi', 'st-sketsa', 'st-garis', 'st-nada', 'st-merah', 'st-dua', 'st-hitam']);
+  // DED hitam-putih stays untouched.
+  const ded = styles[0]!;
+  expect(ded.fade).toBeUndefined();
+  expect(ded.tone).toBeUndefined();
+  expect(ded.shadow).toBeUndefined();
+  expect(ded.colour).toBeUndefined();
+  expect(ded.poche).toBe('hatch');
+
+  // Every look generates a valid, distinct live SVG thumbnail from the real drawing code.
+  const svgs = new Map(styles.slice(3).map(s => [s.id, lookPreviewSvg(s)]));
+  for (const [, svg] of svgs) {
+    expect(svg.startsWith('<svg')).toBe(true);
+    expect(svg.endsWith('</svg>')).toBe(true);
+    expect(svg.length).toBeGreaterThan(200);
+  }
+  expect(new Set(svgs.values()).size).toBe(5);
+  expect(svgs.get('st-merah')).toContain('#c63b32');
+  expect(svgs.get('st-dua')).toContain('#264b8a');
+  expect(svgs.get('st-dua')).toContain('#f5efe4');
+  expect(svgs.get('st-hitam')).toContain('#ececef');
+  expect(svgs.get('st-hitam')).toContain('#48484e');
+  expect(svgs.get('st-nada')).toContain('#e2e2e0');
+
+  // Custom look saved via style.save persists in store and renders through sheetOps + hiddenDocOps.
+  ensureStyleCommands(commands.specs);
+  const custom: DrawStyle = {
+    ...styles.find(s => s.id === 'st-merah')!,
+    id: 'st-custom-teal',
+    name: 'Teal Cut',
+    cutColour: '#1e7f74',
+  };
+  run('style.save', { id: custom.id, name: custom.name!, style: custom as never });
+  expect(styleById('st-custom-teal', store)?.cutColour).toBe('#1e7f74');
+  expect(styleLabel('st-custom-teal', store)).toBe('Teal Cut');
+  expect(allStyles(store).some(s => s.id === 'st-custom-teal')).toBe(true);
+
+  run('wall.draw', { path: [[0, 0], [3000, 0]] });
+  const vIso: ViewRecord = {
+    k: 'view', id: 'v-custom', name: 'Custom Iso', order: 0, view: 'iso', story: 's1', combo: 'b-arsitektur', style: 'st-custom-teal',
+    scale: 50, centre: [1500, 0], mmPerPixel: 10, cut3d: { kind: 'z', z: 1200 },
+  };
+  const ops = hiddenDocOps({ store, derive, host, style: { value: ded } } as any, vIso, { key: 'kc', view: 'v-custom', at: [10, 10], size: [140, 100], scale: 50, centre: [1500, 0] });
+  expect(ops.some(o => o.t === 'fill' && o.colour === '#1e7f74')).toBe(true);
+
+  // Built-in looks cannot be overwritten or deleted; custom looks delete cleanly.
+  const bad = commands.run([{ cmd: 'style.delete', args: { id: 'st-ded' } }], { by: 'user' });
+  expect(bad.ok).toBe(false);
+  run('style.delete', { id: 'st-custom-teal' });
+  expect(styleById('st-custom-teal', store)).toBeUndefined();
 });

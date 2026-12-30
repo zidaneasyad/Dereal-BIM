@@ -3,11 +3,12 @@ import { signal } from '@preact/signals';
 import type { ArgValue, Fade, Id, Json, SheetRecord, StoryRecord, StoryType, CutPlane, View3dCut, View3dLook, ViewRecord } from '../contracts';
 import { cutsOf, isOpen } from '../core/slice';
 import { storyComboOf, storyTypeOf } from '../core/stories';
-import { STORY_DEFAULTS, STORY_TYPES, styles } from '../library/start';
+import { STORY_DEFAULTS, STORY_TYPES } from '../library/start';
 import { Field, Num, Option, Row, Seg, Switch } from './fields';
 import { Icon } from './icons';
+import { LookPicker } from './look';
 import { cut3d } from './stage';
-import { SCALES, lookNow, styleName } from './lists';
+import { SCALES, lookNow } from './lists';
 import { app, call, combos, cutChosen, has, inSection, live, menu, onSheet, openView, rev, run, say, sections, session, show, stories } from './state';
 
 const openPick = signal<string | null>(null);
@@ -160,8 +161,9 @@ export function ViewSettings({ view, close }: { view: ViewRecord; close(): void 
       <InlinePick id={`${view.id}.cb`} label="Layers" value={view.combo} list={combos.value.map((c) => ({ v: c.id, name: c.name }))} set={(combo) => {
         run(call('layer.combination', { do: 'apply', name: combo }), call('view.update', { ...ref, state: { combo } as unknown as Json }));
       }} />
-      <InlinePick id={`${view.id}.st`} label="Style" value={view.style} list={styles.map((s) => ({ v: s.id, name: styleName(s.id) }))} set={(style) => {
-        if (patch({ style }) && openView.value === view.id && has('view.style')) run(call('view.style', { style }));
+      <LookPicker value={view.style} onPick={(s) => {
+        if (s.id !== view.style) patch({ style: s.id });
+        if (openView.value === view.id) (app.style as { value: typeof s }).value = s;
       }} />
       {is3d && <>
         <Row label="Looks"><Seg label="3D drawing look" value={view.look3d ?? 'shaded'} list={LOOK3D_LIST.map((l) => ({ v: l.v, name: l.name, draw: <LookCube top={l.top} left={l.left} right={l.right} /> }))} set={(look3d) => patch({ look3d })} /></Row>

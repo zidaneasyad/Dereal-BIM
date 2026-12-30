@@ -5,7 +5,7 @@
 import { effect, signal } from '@preact/signals';
 import type { App } from '../app-types';
 import type { Id, Mm, PlacedView, Pt, SheetRecord, ViewRecord } from '../contracts';
-import { palettes, type Theme } from '../draw/style';
+import { palettes, styleById, type Theme } from '../draw/style';
 import { context } from '../ui/later';
 import { call, gear, menu, modelView, openSaved, openSection, pendingFrame, run, setting } from '../ui/state';
 import { requestHiddenDoc, requestPlanShadow } from './hidden-doc';
@@ -13,7 +13,6 @@ import { placedAt } from './layout';
 import { logoSource } from './master';
 import { drawingArea, frameRect, paintOps, paperSize, type Op, type Rect } from './paper';
 import { centreOf, defaultFrame, isFlat, panned, planShadowData, sheetOps } from './view';
-import { styles } from '../library/start';
 
 /** The key of the selected frame, and the view waiting to be placed. */
 export const chosen = signal<string | null>(null);
@@ -99,7 +98,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
         const view = app.store.get(x.view) as ViewRecord | undefined;
         if (!view) continue;
         if (!isFlat(view)) { vectors.set(x.key, vector3d(x, view)); continue; }
-        const st = styles.find(st => st.id === view.style) ?? app.style.value;
+        const st = styleById(view.style, app.store) ?? app.style.value;
         if (view.view === 'plan' && st.shadow?.on && st.shadow.strength > 0) {
           const data = planShadowData(app, view);
           const res = requestPlanShadow(app, x.key, data.solids, data.groundZ, st.shadow, data.rooms, () => { ops = null; ask(true); });

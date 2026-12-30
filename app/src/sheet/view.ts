@@ -4,9 +4,8 @@ import type { Box, Derived, DeriveApi, ElementRecord, Fade, HatchRecord, Id, Lay
 import { planShadows } from '../core/shadow';
 import { inkAt, onWhite, widthAt } from '../draw/fade';
 import { prepare, type Cmd, type Look, type Sheet } from '../draw/paths';
-import { fillColour, penColour, penOrder, fillOrder, fillPass } from '../draw/style';
+import { fillColour, penColour, penOrder, fillOrder, fillPass, styleById } from '../draw/style';
 import { pictureOf } from '../core/section';
-import { styles } from '../library/start';
 import { axes, EYE, FOV } from '../view3d/orbit';
 import { masterOps, resolveMaster } from './master';
 import { drawingArea, rectCmds, textWidth, type Op, type Rect } from './paper';
@@ -111,7 +110,7 @@ function visible(app: App, s: Seen, id: Id): Derived | null {
   const e = s.store.element(id);
   return e && !hidden(app, s.store, e) ? s.derive.of(id) : null;
 }
-const styleOf = (app: App, v: ViewRecord) => styles.find(x => x.id === v.style) ?? app.style.value;
+const styleOf = (app: App, v: ViewRecord) => styleById(v.style, app.store) ?? app.style.value;
 
 /** Collects solids, ground height, and room regions for casting plan shadows in a flat view. */
 export function planShadowData(app: App, v: ViewRecord): { readonly solids: readonly Solid[]; readonly groundZ: Mm; readonly rooms: readonly Region[] } {

@@ -1,5 +1,6 @@
 /** Turns pen roles and fills into width and colour, for a drawing style, a paper scale and a theme. */
-import type { DrawStyle, Mm, PenRole } from '../contracts';
+import type { CommandSpec, DataRecord, DrawStyle, Id, Json, Mm, PenRole, Store } from '../contracts';
+import { styles } from '../library/start';
 import { GREYS } from './hatch';
 
 export type Theme = 'light' | 'dark';
@@ -56,3 +57,80 @@ export const fillPass = (f: { fill: 'cut' | 'surface' | 'white'; colour?: string
 
 /** Lines from bottom to top. */
 export const penOrder: readonly PenRole[] = ['below', 'hatch', 'skin', 'edge', 'above', 'cut', 'reference', 'placeholder', 'problem'];
+
+const BUILTIN_NAMES: Record<string, string> = {
+  'st-ded': 'DED hitam-putih',
+  'st-presentasi': 'Presentasi',
+  'st-sketsa': 'Sketsa',
+};
+
+const isLookRecord = (r: unknown): r is DataRecord =>
+  !!r && typeof r === 'object' && (r as DataRecord).k === 'data' && (r as DataRecord).for === 'look';
+
+/** Built-in styles plus any user-saved looks stored as DataRecord(for='look') in the project. */
+export function allStyles(store?: Store): readonly DrawStyle[] {
+  if (!store) return styles;
+  const custom: DrawStyle[] = [];
+  for (const r of store.project.records.values()) {
+    if (!isLookRecord(r)) continue;
+    const d = r.set as unknown as DrawStyle | undefined;
+    if (d && typeof d.id === 'string' && d.pens) custom.push(d);
+  }
+  return custom.length ? [...styles, ...custom] : styles;
+}
+
+export function styleById(id: Id, store?: Store): DrawStyle | undefined {
+  const builtin = styles.find(s => s.id === id);
+  if (builtin) return builtin;
+  if (!store) return undefined;
+  const rec = store.get(id);
+  if (isLookRecord(rec)) {
+    const d = rec.set as unknown as DrawStyle | undefined;
+    if (d && typeof d.id === 'string' && d.pens) return d;
+  }
+  return undefined;
+}
+
+export function styleLabel(id: Id, store?: Store): string {
+  const s = styleById(id, store);
+  if (s?.name) return s.name;
+  if (BUILTIN_NAMES[id]) return BUILTIN_NAMES[id]!;
+  return id.replace(/^st-/, '').replace(/-/g, ' ').replace(/^./, c => c.toUpperCase());
+}
+
+/** Registers style.save and style.delete lazily so UI edits go through undoable commands. */
+export function ensureStyleCommands(specs: ReadonlyMap<string, CommandSpec>): void {
+  if (specs.has('style.save')) return;
+  const map = specs as Map<string, CommandSpec>;
+  map.set('style.save', {
+    name: 'style.save',
+    scope: 'model',
+    ai: 'yes',
+    args: [
+      { name: 'id', type: 'text' },
+      { name: 'name', type: 'text' },
+      { name: 'style', type: 'object' },
+    ],
+    run(tx, args) {
+      const id = String(args.id ?? '').trim() as Id;
+      const name = String(args.name ?? '').trim();
+      const raw = args.style as unknown as DrawStyle | undefined;
+      if (!id || !name || !raw || !raw.pens) return { refused: 'bad-argument', say: 'Style id, name, and pens are required.' };
+      if (styles.some(s => s.id === id)) return { refused: 'bad-argument', say: 'Built-in looks cannot be overwritten. Save under a new name.' };
+      const saved: DrawStyle = { ...raw, id, name };
+      tx.put({ k: 'data', id, for: 'look', name, set: saved as unknown as Record<string, Json> });
+    },
+  });
+  map.set('style.delete', {
+    name: 'style.delete',
+    scope: 'model',
+    ai: 'yes',
+    args: [{ name: 'id', type: 'text' }],
+    run(tx, args) {
+      const id = String(args.id ?? '').trim() as Id;
+      if (!id || styles.some(s => s.id === id)) return { refused: 'bad-argument', say: 'Only saved custom looks can be deleted.' };
+      if (!tx.get(id)) return { refused: 'not-found', say: 'That look does not exist.' };
+      tx.remove(id);
+    },
+  });
+}

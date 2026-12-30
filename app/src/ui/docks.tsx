@@ -225,7 +225,7 @@ export function ViewDock() {
     {open && <>
       <span class="gap" />
       {opt('layers', `${c.is?.name ?? 'Layers'}${c.changed ? ', changed' : ''}`, 'Layers', { icon: 'stack', k: 'Ctrl+L' }, (e) => openLayers(e.currentTarget))}
-      {opt('style', styleName(live(app.style).value.id), 'Drawing style', { icon: 'style' }, (e) => toggleMenu({ id: 'style', by: e.currentTarget, place: 'up', body: () => <StyleList /> }))}
+      {opt('style', styleName(live(app.style).value.id), 'Drawing style', { icon: 'style' }, (e) => toggleMenu({ id: 'style', by: e.currentTarget, place: 'up', width: 304, keys: false, body: () => <StyleList /> }))}
       {!onSheet.value && has('sheet.place') && opt('tolayout', 'To layout', 'Send to layout', { icon: 'tolayout' }, (e) => toggleMenu({
         id: 'tolayout', by: e.currentTarget, place: 'up', width: 272,
         body: () => { const m = toLayout.value; return m ? <m.ToLayoutList items={[{ kind: 'current' }]} /> : <div class="cap">Loading layouts…</div>; },

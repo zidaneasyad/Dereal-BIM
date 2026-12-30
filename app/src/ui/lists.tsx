@@ -1,10 +1,12 @@
 import { signal } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { ArgValue, Id } from '../contracts';
+import { styleLabel } from '../draw/style';
 import { styles } from '../library/start';
 import { Option } from './fields';
 import { Icon } from './icons';
-import { app, applyCombo, call, combo, combos, has, human, layers, live, menu, run, scale, session } from './state';
+import { LookPicker } from './look';
+import { app, applyCombo, call, combo, combos, has, layers, live, menu, run, scale, session } from './state';
 
 /** A name typed in place. Enter keeps it, Esc doesn't. Clicking away keeps it only when something was typed. */
 export function NameLine({ start, label, done }: { start: string; label: string; done(name: string | null): void }) {
@@ -17,12 +19,11 @@ export function NameLine({ start, label, done }: { start: string; label: string;
 
 // ───────────── drawing style & scale
 
-const STYLE: Record<string, string> = { 'st-ded': 'DED hitam-putih', 'st-presentasi': 'Presentasi', 'st-sketsa': 'Sketsa' };
-export const styleName = (id: Id) => STYLE[id] ?? human(id.replace(/^st-/, ''));
-export const StyleList = () => <>{styles.map((s) => {
-  const now = live(app.style).value.id;
-  return <Option key={s.id} name={styleName(s.id)} on={s.id === now} off={s.id !== now && !has('view.style')} run={() => { menu.value = null; run(call('view.style', { style: s.id })); }} />;
-})}</>;
+export const styleName = (id: Id) => styleLabel(id, app.store);
+export const StyleList = () => <LookPicker value={live(app.style).value.id} onPick={(s) => {
+  if (styles.some((b) => b.id === s.id) && has('view.style')) run(call('view.style', { style: s.id }));
+  (app.style as { value: typeof s }).value = s;
+}} />;
 
 export const SCALES = [20, 50, 100, 200];
 export const ScaleList = () => <>{SCALES.map((s) => <Option key={s} name={`1:${s}`} on={s === scale.value} run={() => { menu.value = null; session.setView({ scale: s }); }} />)}</>;

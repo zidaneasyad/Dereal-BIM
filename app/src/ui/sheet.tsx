@@ -9,6 +9,7 @@ import { extent, fit3dFrame, problemsOn, scaleOf } from '../sheet/view';
 import { Field, Num, Option, Pick, Row, Seg, Switch } from './fields';
 import { Icon } from './icons';
 import { masterUi, toLayout } from './later';
+import { LookPicker } from './look';
 import { app, BUILTIN_MASTER_ID, call, fold, labelOf, masters, menu, onSheet, openMaster, parseDeg, rev, run, say, sections, setting, sheets, stories, toggleMenu, views } from './state';
 import './sheet.css';
 
@@ -43,6 +44,7 @@ const publishPdf = (sheet: SheetRecord) => making(async () => {
 });
 
 function Frame({ sheet, frameKey }: { sheet: SheetRecord; frameKey: string }) {
+  rev.value;
   const p = sheet.placed.find((x) => x.key === frameKey), v = p && app.store.get(p.view) as ViewRecord | undefined;
   if (!p || !v) return null;
   const set = (args: { readonly [arg: string]: ArgValue }) => !!run(call('sheet.setPlaced', { sheet: sheet.id, key: p.key, ...args }))?.ok;
@@ -56,6 +58,10 @@ function Frame({ sheet, frameKey }: { sheet: SheetRecord; frameKey: string }) {
     {p.caption !== '' && <Words key={p.key} label="Words" value={p.caption ?? v.name} set={(caption) => set({ caption: caption || null })} />}
     <Row label="Width"><Num label="Width" value={p.size[0]} min={10} set={(w) => set({ size: [w, p.size[1]] })} show={(n) => String(Math.round(n * 10) / 10)} parse={parseDeg} step={1} unit="mm" /></Row>
     <Row label="Height"><Num label="Height" value={p.size[1]} min={10} set={(h) => set({ size: [p.size[0], h] })} show={(n) => String(Math.round(n * 10) / 10)} parse={parseDeg} step={1} unit="mm" /></Row>
+    <LookPicker value={v.style} onPick={(s) => {
+      if (s.id !== v.style) run(call('view.update', { view: v.id, state: { style: s.id } as never }));
+      (app.style as { value: typeof s }).value = s;
+    }} />
     <button class="act g2" aria-pressed={panning.value} onClick={() => { panning.value = !panning.value; }}>{panning.value ? 'Stop moving' : 'Move drawing'}</button>{' '}
     <button class="act g2" onClick={() => {
       if (v.view === '3d') {

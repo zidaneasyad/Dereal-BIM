@@ -113,4 +113,30 @@ export const styles: readonly DrawStyle[] = [
   { id: 'st-ded', poche: 'hatch', mergeFinishFrom: 100, pens: pens(0.35, 0.18, 0.09, { cut: '#161617', edge: '#45454a', fine: '#8b8b91', hatch: '#55555b' }) },
   { id: 'st-presentasi', poche: 'solid', mergeFinishFrom: 100, pens: pens(0.3, 0.13, 0.09, { cut: '#161617', edge: '#55555b', fine: '#a0a0a6', hatch: '#8b8b91' }) },
   { id: 'st-sketsa', poche: 'white', mergeFinishFrom: 100, pens: pens(0.5, 0.25, 0.1, { cut: '#3a3a3e', edge: '#55555b', fine: '#8b8b91', hatch: '#8b8b91' }) },
+  {
+    id: 'st-garis', name: 'Garis', poche: 'hatch', fade: 'strong', surface3d: true, mergeFinishFrom: 100,
+    pens: pens(0.32, 0.16, 0.08, { cut: '#1b1b1d', edge: '#3f3f44', fine: '#7c7c82', hatch: '#5e5e64' }),
+  },
+  {
+    id: 'st-nada', name: 'Garis dan nada', poche: 'hatch', fade: 'soft', mergeFinishFrom: 100,
+    tone: { top: '#f5f5f4', light: '#e2e2e0', dark: '#c6c6c8', roomBand: true },
+    shadow: { on: true, from: 135, up: 45, colour: '#222428', strength: 0.24 },
+    pens: pens(0.34, 0.16, 0.08, { cut: '#161617', edge: '#3a3a3f', fine: '#808086', hatch: '#5a5a60' }),
+  },
+  {
+    id: 'st-merah', name: 'Potongan merah', poche: 'colour', cutColour: '#c63b32', cutHatch: false, fade: 'soft', mergeFinishFrom: 100,
+    pens: pens(0.28, 0.14, 0.08, { cut: '#222020', edge: '#444140', fine: '#8b8785', hatch: '#7a7573' }),
+  },
+  {
+    id: 'st-dua', name: 'Dua warna', poche: 'hatch', fade: 'soft', mergeFinishFrom: 100,
+    colour: { lines: '#264b8a', paper: '#f5efe4', only: ['object', 'stair'] },
+    pens: pens(0.3, 0.15, 0.08, { cut: '#264b8a', edge: '#264b8a', fine: '#5c78a8', hatch: '#4b6b9e' }),
+  },
+  {
+    id: 'st-hitam', name: 'Hitam', poche: 'solid', mergeFinishFrom: 100,
+    tone: { top: '#d4d4d6', light: '#9a9aa0', dark: '#48484e' },
+    shadow: { on: true, from: 135, up: 45, colour: '#111113', strength: 0.85 },
+    colour: { lightOnDark: '#ececef' },
+    pens: pens(0.32, 0.16, 0.09, { cut: '#111113', edge: '#2c2c30', fine: '#686870', hatch: '#505056' }),
+  },
 ];
