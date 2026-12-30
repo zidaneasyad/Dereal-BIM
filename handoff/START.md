@@ -18,19 +18,17 @@ You build BIM Studio. Claude Code reviews and merges. The user is an architect, 
 3. `design/drawing-quality.md`, once, for this package. The pictures in `handoff/refs/` are on this PC only: look, never commit or copy them.
 4. Each task file when you begin that task, not earlier. Then only the code it names.
 
-## 3. What you do now: package D, first half
+## 3. What you do now: one repair, then package D, second half
 
 | Order | Task | In one line |
 |---|---|---|
-| 1 | [T55.md](T55.md) | Pipette and syringe: take settings from one element, put them on others |
-| 2 | [T50.md](T50.md), part 1 | Adding an element stays under 16 ms with 2000 elements |
-| 3 | [T50.md](T50.md), part 2 | Choosing the surface of a material, seen in every drawing |
-| 4 | [T50.md](T50.md), part 3 | Curves without lines in between |
-| 5 | [T51.md](T51.md) | The look: distance, tone, shadow, colour, five ready-made looks |
-| 6 | [T56.md](T56.md), part 1 | Planting: eight famous trees and plants, grown from rules |
+| 1 | [D1-review.md](D1-review.md) | `git fetch github`, `git merge github/review/d1`, then the repair: a section with shadows |
+| 2 | [T52.md](T52.md) | Section perspective, cut open, lifted apart |
+| 3 | [T53.md](T53.md) | Earth and sky |
+| 4 | [T54.md](T54.md) | People, vehicles, furniture |
 | | **Stop** | Tell the user in one line that Claude can review |
 
-T52, T53, T54 and the other parts of T56 come after that review. Don't begin them.
+Planting (T56), gutter (T25) and foundation (T17) come after the essentials. Don't begin them.
 
 New since your last work, all by Claude: the Plant tool with its first tree (how to merge it with your T50 is in [T56.md](T56.md), under "Now"), hatches, roofs with nodes, cut faces and several cut planes in 3D, fading with distance. What changed in your own work is in [P2-review.md](P2-review.md). The cut planes are described under "Cut planes" in `design/ui.md`. Use these, don't build them again.
 

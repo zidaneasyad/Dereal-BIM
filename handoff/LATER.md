@@ -15,7 +15,7 @@ Short briefs. **`COMPLEX.md` has the method and the test numbers for the hard on
 | Task | Tool | Done when |
 |---|---|---|
 | T16 | **Plinth** (9): follows the walls of a room, stops at doors, profile and height | Move a wall or door: it follows. Length per room in the schedule |
-| T17 | **Foundation**: footplate under columns, continuous stone footing and sloof under walls, on the Pondasi storey | Move a column or wall: its footing follows. Section shows depth and layers. **Also carries the foot of a stair (T36)** |
+| T17 | **Foundation** ([T17.md](T17.md)): pads with pedestal and piles, strips, raft; footplate under columns, continuous stone footing and sloof under walls, on the Pondasi storey | Move a column or wall: its footing follows. Section shows depth and layers. **Also carries the foot of a stair (T36)** |
 | T18 | **Ceiling** (plafon): from a room, height, drop with cove, grid or panels, ceiling plan as a view | Follows the room. Section shows it. m² in the schedule |
 | T24 | **Electrical** (5), with the shared base for installations. Two or three commits. Read `design/installations.md` | Needs T7 and T18. A lamp without switch or power is flagged. Cable: 6000 in the example there, 6.60 m with waste |
 | T41 | **Plumbing** on the same base: clean water, waste, soil; WC and basin are objects with connections. Read `design/installations.md` | Needs T24. A WC without soil pipe is flagged. Diagram and pipe schedule by themselves. No 3D |
@@ -23,7 +23,9 @@ Short briefs. **`COMPLEX.md` has the method and the test numbers for the hard on
 | T21 | **Cladding and paint areas** (8): an area drawn on a wall face, in elevation or 3D, around openings, with its own finish | Move the window: the area adapts. m² per finish |
 | T22 | **Clash audit** (13): list of elements that run through each other, one click goes there, "intended" is remembered | Wall in wall joint isn't reported; a beam through a window is |
 | T23 | **Library of assets** (6): materials, blocks, products with brand, size, price, date, link and picture, in the Drive folder that already works | Works without Drive too. A project opens without the library |
-| T25 | **Rainwater** (4), a visible part of the design with a real 3D body, not plumbing: gutter with its own profiles on the eaves, fall, outlets, downpipe, drain. `abilities/eaves.ts` knows how much roof drains there | Change the roof: gutter and area follow. Size warning only with a source |
+| T25 | **Gutter and downpipe** (4), a visible part of the design, not plumbing: complex profiles on roof edges, between roofs, on slabs; downpipe with its own route ([T25.md](T25.md)). No fall; water in drawings, never in 3D | Change the roof: gutter and pipe follow. The section shows the water |
+| T56 | **Planting** ([T56.md](T56.md)): eight famous trees and plants first, then shrubs, beds and hedges, grown from rules | Limits and checks are in the task |
+| T57 | **Working together,** in steps. A: "in use by" when a project in a shared folder (NAS or Drive) is open elsewhere, with "open to look". B: each person writes their own changes in the shared folder, the app joins them per element, the same element changed twice is asked. C: live with cursors through a small room on the Cloudflare account that hosts the app; needs a sign-in and a look at its prices first | Two people on two computers in one project: nothing is ever lost, and no server for A and B |
 | T26 | **Parametric walls** (7): stepped and wavy by numbers (leaning is an essential now, T45), with openings and joints at the ends | Straight again with value 0. Plan is the true cut at 1100 |
 | T27 | **Curtain wall**: grid by spacing or number, mullions, panels glass, solid or door; edit one line or panel. BimCraft's `curtain/layout.js` may be taken | 6 x 3 m at 1500 gives 8 panels. Schedule of glass |
 | T28 | **Spiral and curved stairs**, with winders | Comfortable at the walking line, sentence when the inner end is too narrow |
