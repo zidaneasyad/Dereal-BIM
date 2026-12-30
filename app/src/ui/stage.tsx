@@ -208,7 +208,7 @@ function press(e: PointerEvent) {
     if (m && m.id === 'm-default' && !app.store.get('m-default')) return;
   }
   if (twice && viewName.value === 'plan' && openLine()) return;
-  if (toolId.value) { if (follow(e.shiftKey)) { if (toolId.value === 'measure' && !inPlan.value) space?.markMeasureZ?.(mouse.x, mouse.y); app.tools.click({ ctrl: e.ctrlKey }); space?.settle(); focusWords(); } return; }
+  if (toolId.value) { if (follow(e.shiftKey)) { app.tools.click({ ctrl: e.ctrlKey }); space?.settle(); focusWords(); } return; }
   if (!inPlan.value) {
     const at = space?.over(e.clientX, e.clientY, e.shiftKey || e.altKey);
     if (e.altKey) { if (at?.other) (e.ctrlKey ? applyTo : pickUp)(at.other); }
@@ -327,8 +327,17 @@ export function Stage() {
     // When an action ends, or the selection changes, the resting mouse shows what the next click does.
     effect(() => { toolId.value; live(session.selection).value; live(session.suspended).value; rev.value; untracked(() => hover(false)); });
     effect(() => { if (onSheet.value && sheet.value) untracked(() => { sheetCanvas ??= sheet.value!.createSheetCanvas(app, base.current!, top.current!); }); });
-    // A layout or master opens fitted.
-    effect(() => { if (onSheet.value || onMaster.value) queueMicrotask(fit); });
+    // A layout or master opens fitted and refits when its paper size or orientation changes.
+    let paperKey = '';
+    effect(() => {
+      const sid = onSheet.value, mid = onMaster.value;
+      if (!sid && !mid) { paperKey = ''; return; }
+      const s = sid ? sheets.value.find((x) => x.id === sid) : null;
+      const m = mid ? masters.value.find((x) => x.id === mid) : null;
+      const dims = s ? paperSize(s) : m ? (m.paper === 'custom' && m.size ? m.size : paperSize({ paper: m.paper === 'custom' ? 'A3' : m.paper, portrait: m.portrait })) : null;
+      const key = `${sid ?? mid}:${dims ? `${dims[0]}x${dims[1]}` : ''}`;
+      if (key !== paperKey) { paperKey = key; queueMicrotask(fit); }
+    });
   }, []);
   return <div ref={box} id="stage" class={toolId.value ? 'drawing' : ''}
     onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onPointerLeave={() => { mouse.over = false; hover(false); }} onContextMenu={(e) => e.preventDefault()}>

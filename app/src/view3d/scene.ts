@@ -6,7 +6,7 @@ import {
 import type { Id, Mm, Pt, SceneApi, SceneLook, Solid, SolidInput, ViewState } from '../contracts';
 import { cameraFor } from './cameras';
 import type { Size } from './orbit';
-import { meetPlane, meetUpright, nearest, project, rayAt, type Hit3, type Lens, type P3 } from './pointer';
+import { meetPlane, meetUpright, nearest, project, rayAt, snapSolidEdge, type Hit3, type Lens, type P3, type Snap3 } from './pointer';
 import { groundMode, sky, surroundings, THEME, type Theme } from './surroundings';
 
 /** An upright face for the edge lines: the open air is right of a to b. za and zb are [bottom, top] at each end. */
@@ -459,6 +459,16 @@ export function pickAt(clientX: number, clientY: number, among?: readonly Id[]):
   const shown = [...(among ?? new Set([...items.keys(), ...drafts.keys()]))].flatMap((id) => { const s = drafts.get(id) ?? items.get(id); return s ? [[id, s] as const] : []; });
   // Solid ground covers what lies under it when viewed from above; see-through, off, or below-ground views pick through it.
   return nearest(rayAt(l, clientX, clientY), shown, !among && groundMode(look?.ground) === 'solid' && l.camera.position.z > look!.groundLevel ? look!.groundLevel - 0.1 : undefined);
+}
+/** Snaps to the nearest visible solid corner or edge under client coordinates. */
+export function snapSolid(clientX: number, clientY: number, hit?: Hit3 | null): Snap3 | null {
+  const l = lens();
+  if (!l) return null;
+  const segs: (readonly [number, number, number, number, number, number])[] = [];
+  for (const p of planes.values()) for (const seg of linesOf(p)) {
+    if (!off.has(seg.id)) segs.push(seg.at as unknown as readonly [number, number, number, number, number, number]);
+  }
+  return snapSolidEdge(rayAt(l, clientX, clientY), l, segs, clientX, clientY, hit === undefined ? pickAt(clientX, clientY) : hit);
 }
 /** Client pixels of a point in the model. Null behind the camera. */
 export function toScreen(p: P3): readonly [x: number, y: number] | null {

@@ -61,3 +61,64 @@ export function nearest({ ray }: Aim, shown: Iterable<readonly [Id, { readonly b
   }
   return hit;
 }
+
+export interface Snap3 { readonly p: P3; readonly kind: 'corner' | 'edge' }
+
+/** Snaps to visible solid corners first (within 12 px), then visible solid edges (within 10 px), skipping occluded geometry behind `hit`. */
+export function snapSolidEdge(
+  aim: Aim,
+  lens: Lens,
+  segments: Iterable<readonly [number, number, number, number, number, number]>,
+  x: number,
+  y: number,
+  hit: Hit3 | null,
+): Snap3 | null {
+  const ox = aim.ray.origin.x, oy = aim.ray.origin.y, oz = aim.ray.origin.z;
+  const dx = aim.ray.direction.x, dy = aim.ray.direction.y, dz = aim.ray.direction.z;
+  const depth = (p: P3) => (p[0] - ox) * dx + (p[1] - oy) * dy + (p[2] - oz) * dz;
+  const hitDepth = hit ? depth(hit.at) : Infinity;
+  let bestCorner: { p: P3; dPx: number; z: number } | null = null;
+  let bestEdge: { p: P3; dPx: number; z: number } | null = null;
+  const better = (cur: { dPx: number; z: number } | null, dPx: number, z: number) =>
+    !cur || dPx < cur.dPx - 2.5 || (Math.abs(dPx - cur.dPx) <= 2.5 && z < cur.z);
+
+  for (const s of segments) {
+    const a: P3 = [s[0], s[1], s[2]], b: P3 = [s[3], s[4], s[5]];
+    const sa = project(lens, a), sb = project(lens, b);
+    if (sa) {
+      const dPx = Math.hypot(sa[0] - x, sa[1] - y);
+      if (dPx <= 12) {
+        const z = depth(a);
+        if ((!hit || z <= hitDepth + 35) && better(bestCorner, dPx, z)) bestCorner = { p: a, dPx, z };
+      }
+    }
+    if (sb) {
+      const dPx = Math.hypot(sb[0] - x, sb[1] - y);
+      if (dPx <= 12) {
+        const z = depth(b);
+        if ((!hit || z <= hitDepth + 35) && better(bestCorner, dPx, z)) bestCorner = { p: b, dPx, z };
+      }
+    }
+    if (sa && sb) {
+      const vx = sb[0] - sa[0], vy = sb[1] - sa[1], len2 = vx * vx + vy * vy;
+      if (len2 > 1e-4) {
+        const s2 = Math.max(0, Math.min(1, ((x - sa[0]) * vx + (y - sa[1]) * vy) / len2));
+        const dPx = Math.hypot(sa[0] + s2 * vx - x, sa[1] + s2 * vy - y);
+        if (dPx <= 10) {
+          const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2];
+          const wx = ox - a[0], wy = oy - a[1], wz = oz - a[2];
+          const ee = ex * ex + ey * ey + ez * ez;
+          const de = dx * ex + dy * ey + dz * ez;
+          const dw = dx * wx + dy * wy + dz * wz;
+          const ew = ex * wx + ey * wy + ez * wz;
+          const denom = ee - de * de;
+          const t = denom > 1e-6 ? Math.max(0, Math.min(1, (ew - de * dw) / denom)) : s2;
+          const p: P3 = [a[0] + t * ex, a[1] + t * ey, a[2] + t * ez];
+          const z = depth(p);
+          if ((!hit || z <= hitDepth + 35) && better(bestEdge, dPx, z)) bestEdge = { p, dPx, z };
+        }
+      }
+    }
+  }
+  return bestCorner ? { p: bestCorner.p, kind: 'corner' } : bestEdge ? { p: bestEdge.p, kind: 'edge' } : null;
+}

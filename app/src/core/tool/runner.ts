@@ -169,25 +169,35 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     // After a place in a host only the side of the pointer counts.
     if (inHost(spec!.steps[0]) && !s.fields) return { at: pointer, snap: null };
     const from = origin(s), r = radius(), on = !still() && (session()?.snapOn.value ?? true), ways = grip?.what === 'node' && CARRIES.includes(spec!.command) ? sidesAt(store.element(grip.id)!, grip.part) : [], many = !!spec!.steps[0]!.many, prev = !many && chain.length > 1 ? minus(chain.at(-1)!, chain.at(-2)!) : null, L = prev && Math.hypot(...prev);
-    let found = snap.find(pointer, r, from, look, { on, lockDirection: lock, skip: isCopy() ? [] : [...moving], lastDirection: prev && L ? [prev[0] / L, prev[1] / L] : null, ...(ways.length && { along: ways }), ...(hoverMarks.length && { marks: hoverMarks }), prefer: lastAlign });
-    if (on && !lock && !many) {
-      // The first point of a chain can be clicked to close it, also before anything is there.
-      if (chain.length > 1 && gap(pointer, chain[0]!) <= r && !(found && POINTS.includes(found.kind) && gap(pointer, found.at) < gap(pointer, chain[0]!))) found = { at: chain[0]!, kind: 'end' };
-      // Along a direction, the place straight above or beside the first point is caught, so the last corner closes square.
-      const ray = found && from && !found.of && chain.length > 2 && found.guide ? minus(found.at, from) : null, far = ray ? Math.hypot(...ray) : 0;
-      if (ray && far > r) for (const i of [0, 1] as const) {
-        const u = ray[i] / far, off = chain[0]![i] - found!.at[i];
-        if (Math.abs(u) < 0.5 || Math.abs(off) > r) continue;
-        const at = plus(found!.at, ray, off / u / far);
-        found = { at, kind: 'guide', guide: { a: chain[0]!, b: at, turn: 0 } };
-        break;
+    const vName = session()?.view.value.name, in3dMeasure = spec!.id === 'measure' && (vName === '3d' || vName === 'iso');
+    let found: SnapHit | null;
+    if (in3dMeasure) {
+      if (lock && from) {
+        const t = (pointer[0] - from[0]) * lock[0] + (pointer[1] - from[1]) * lock[1], q = plus(from, lock, t);
+        found = { at: q, kind: 'locked', guide: { a: from, b: q, turn: 0 } };
+      } else found = null;
+      if (on && !lock && chain.length > 1 && gap(pointer, chain[0]!) <= r) found = { at: chain[0]!, kind: 'end' };
+    } else {
+      found = snap.find(pointer, r, from, look, { on, lockDirection: lock, skip: isCopy() ? [] : [...moving], lastDirection: prev && L ? [prev[0] / L, prev[1] / L] : null, ...(ways.length && { along: ways }), ...(hoverMarks.length && { marks: hoverMarks }), prefer: lastAlign });
+      if (on && !lock && !many) {
+        // The first point of a chain can be clicked to close it, also before anything is there.
+        if (chain.length > 1 && gap(pointer, chain[0]!) <= r && !(found && POINTS.includes(found.kind) && gap(pointer, found.at) < gap(pointer, chain[0]!))) found = { at: chain[0]!, kind: 'end' };
+        // Along a direction, the place straight above or beside the first point is caught, so the last corner closes square.
+        const ray = found && from && !found.of && chain.length > 2 && found.guide ? minus(found.at, from) : null, far = ray ? Math.hypot(...ray) : 0;
+        if (ray && far > r) for (const i of [0, 1] as const) {
+          const u = ray[i] / far, off = chain[0]![i] - found!.at[i];
+          if (Math.abs(u) < 0.5 || Math.abs(off) > r) continue;
+          const at = plus(found!.at, ray, off / u / far);
+          found = { at, kind: 'guide', guide: { a: chain[0]!, b: at, turn: 0 } };
+          break;
+        }
+        // A caught point holds until the pointer is clearly gone, or another point is clearly closer.
+        const realPoint = found && POINTS.includes(found.kind) && !!found.of;
+        const away = held ? gap(pointer, held.at) : Infinity;
+        if (held && away <= r * 1.5 && !(realPoint && !held.of) && !(found && POINTS.includes(found.kind) && gap(pointer, found.at) < away / 2)) found = held;
+        held = found && POINTS.includes(found.kind) ? found : null;
+        if (!found) { const b = backdrop?.(pointer, r); if (b) found = { at: b, kind: 'guide' }; }
       }
-      // A caught point holds until the pointer is clearly gone, or another point is clearly closer.
-      const realPoint = found && POINTS.includes(found.kind) && !!found.of;
-      const away = held ? gap(pointer, held.at) : Infinity;
-      if (held && away <= r * 1.5 && !(realPoint && !held.of) && !(found && POINTS.includes(found.kind) && gap(pointer, found.at) < away / 2)) found = held;
-      held = found && POINTS.includes(found.kind) ? found : null;
-      if (!found) { const b = backdrop?.(pointer, r); if (b) found = { at: b, kind: 'guide' }; }
     }
     lastAlign = found && !found.of && found.kind !== 'edge' && found.kind !== 'crossing' ? found : null;
     let at = found?.at ?? pointer;

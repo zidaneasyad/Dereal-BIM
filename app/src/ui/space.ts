@@ -10,7 +10,7 @@ import { footOn, sidesOf } from '../core/tool/grip';
 import { distTo } from '../core/tool/hit';
 import { marker, node, plusBadge } from '../draw/canvas';
 import { palettes } from '../draw/style';
-import { onPlane, onUpright, pickAt, preview, scene, toScreen, type Hit3, type P3 } from '../view3d/index';
+import { onPlane, onUpright, pickAt, preview, scene, snapSolid, toScreen, type Hit3, type P3, type Snap3 } from '../view3d/index';
 import { angles, axes } from '../view3d/orbit';
 export { groundAt, nextCorner, orbit, pan, turnTo, zoomAt } from '../view3d/orbit';
 import { extras, type Action } from './palette';
@@ -176,7 +176,7 @@ function drawnAt(kind: string): Mm {
 /** The level plane of the running tool, and where the pointer meets it. fixed: the first click has settled it. */
 let plane = 0, fixed = false, last: Pt | null = null;
 export const settle = () => { fixed = true; };
-let lastZ3 = 0;
+let lastZ3 = 0, snap3d: Snap3 | null = null;
 function snapCorner3d(x: number, y: number): { readonly p: Pt; readonly z: Mm } | null {
   let best: { p: Pt; z: Mm; d: number } | null = null;
   if (session.snapOn.value) for (const el of elements()) for (const n of nodesOf(el.id)) for (const z of shownAt(n)) {
@@ -187,21 +187,18 @@ function snapCorner3d(x: number, y: number): { readonly p: Pt; readonly z: Mm } 
   }
   return best ? { p: best.p, z: best.z } : null;
 }
-export function markMeasureZ(x: number, y: number): void {
-  const c = snapCorner3d(x, y);
-  const h = c ? null : pickAt(x, y);
-  const z = c ? c.z : h ? h.at[2] : lastZ3;
-  measureUi.call((m) => m.pushZ(z));
-}
 /** The pointer for the running tool. Null on the sky. */
 export function aim(x: number, y: number): { readonly p: Pt; readonly value?: number } | null {
   const state = app.tools.state.value, item = itemOf(state.tool), step = item?.specs.find((s) => s.id === state.tool)?.steps[state.step], g = palette.value?.grip;
   if (state.tool === 'measure') {
-    const c = snapCorner3d(x, y);
-    const h = c ? null : pickAt(x, y);
-    plane = c ? c.z : h ? h.at[2] : story();
+    const h = pickAt(x, y);
+    const s3 = session.snapOn.value ? snapSolid(x, y, h) : null;
+    const fallback = !s3 && !h ? snapCorner3d(x, y) : null;
+    snap3d = s3;
+    const baseZ = measureUi.value?.lastMarkZ() ?? story();
+    plane = s3 ? s3.p[2] : h ? h.at[2] : fallback ? fallback.z : baseZ;
     lastZ3 = plane;
-    last = c ? c.p : h ? [h.at[0], h.at[1]] : onPlane(x, y, plane);
+    last = s3 ? [s3.p[0], s3.p[1]] : h ? [h.at[0], h.at[1]] : fallback ? fallback.p : onPlane(x, y, plane);
     measureUi.value?.setHoverZ(plane);
     return last && { p: last };
   }
@@ -456,8 +453,8 @@ function paintOver() {
   }
   if (state.tool === 'measure') {
     measureUi.value?.paintMeasure3D(ctx, state.marks ?? [], state.snap?.at ?? state.cursor ?? last, p, toScreen);
-    const s = state.snap && toScreen(at3(state.snap.at, lastZ3));
-    if (s) marker(ctx, p, s[0], s[1], state.snap!.label ?? state.snap!.kind, false);
+    const s = snap3d ? toScreen(snap3d.p) : state.snap && toScreen(at3(state.snap.at, lastZ3));
+    if (s) marker(ctx, p, s[0], s[1], snap3d ? snap3d.kind : (state.snap!.label ?? state.snap!.kind), false);
     return;
   }
   const at = state.snap?.at ?? last;
@@ -490,7 +487,7 @@ export async function open(el: HTMLCanvasElement, top: HTMLCanvasElement) {
   await scene.prepare(el);
   app.store.onCommit((c) => { if ([...c.changes.values()].some((x) => (x.after ?? x.before)?.k === 'material')) seen = new Map(); });
   effect(() => { rev.value; LOOK.forEach(setting); dirty = true; });
-  effect(() => { if (!toolId.value) free = rising = null; fixed = false; });
+  effect(() => { if (!toolId.value) free = rising = snap3d = null; fixed = false; });
   let last3dMode = '', last3dStory = '';
   effect(() => {
     const v = live(session.view).value;
