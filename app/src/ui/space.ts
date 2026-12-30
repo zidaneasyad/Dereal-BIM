@@ -21,7 +21,7 @@ import { extras, type Action } from './palette';
 import { measureUi } from './later';
 import { hoverAgain, model, mouse } from './stage';
 import { app, call, cutChosen, cutting, inPlan, labelOf, live, onSheet, palette, rev, say, session, setting, show, size, toolId } from './state';
-import { itemOf } from './tools';
+import { itemOf, syringePreview } from './tools';
 
 export const visibleBoxes = (ids?: readonly Id[]): (readonly [Box, number, number])[] => {
   const boxes: (readonly [Box, number, number])[] = [];
@@ -387,7 +387,7 @@ function refresh() {
 const touched = new WeakMap<DeriveApi, readonly Id[]>();
 function paint() {
   whole = false;
-  const view = session.view.value, ids = session.selection.value, { preview: draft } = app.tools.state.value;
+  const view = session.view.value, ids = session.selection.value, draft = app.tools.state.value.preview ?? syringePreview.value;
   if (inPlan.value || onSheet.value) return;
   const solids = (id: Id, d: Derived | null | undefined) => (d ? { id, solids: d.built.offers.volume ?? [] } : null), now = (id: Id) => solids(id, seen.get(id));
   const stood = !shown || dirty;

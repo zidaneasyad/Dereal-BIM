@@ -15,7 +15,7 @@ import { actionsAt, runAction } from './palette';
 import { cut3d, fit, highlight, hitsAt, model, mouse, over3d, pointAt, roomLabelAt } from './stage';
 import { app, applyCombo, BUILTIN_MASTER_ID, call, combo, combos, cutChosen, fold, gear, group, has, human, inPlan, inSection, isOpen, labelOf, layers, leave, live, menu, onSheet, openMaster, openSaved, openSection, rev, run, sections, selected, session, sheets, stories, toolId, views } from './state';
 import { addViewToOpenSheet, sendToLayout, type LayoutItem } from './to-layout';
-import { allItems, itemOf, lastDrawTool, lastSettings, nameOfKind, pickUp, regroup, remove, runQuick, stop, usable, use } from './tools';
+import { allItems, applyTo, itemOf, lastDrawTool, nameOfKind, pickUp, regroup, remove, runQuick, stop, usable, use } from './tools';
 import './context.css';
 
 type Paper = SheetRecord['paper'];
@@ -110,11 +110,11 @@ export function selectSame(el: ElementRecord, by: 'type' | 'kind' | 'layer', all
   if (ids.length) session.select(ids, 'replace');
 }
 
-/** Applies copied settings for a kind onto all given elements in one undo step. */
-export function pasteSettings(kind: ElementRecord['k'], ids: readonly Id[]): boolean {
-  const s = lastSettings(kind);
-  if (!s || !ids.length) return false;
-  return !!run(call('edit.settings', { els: ids, ...s }))?.ok;
+/** Applies copied settings onto all given elements in one undo step via edit.apply. */
+function pasteSettings(ids: readonly Id[]): boolean {
+  if (!session.picked.value?.kind || !ids.length) return false;
+  applyTo(ids[0]!, ids);
+  return true;
 }
 
 // ───────────── menu model
@@ -522,7 +522,7 @@ function elementMenu(el: ElementRecord, clickedId: Id, worldPt: Pt | null, grip:
   let selectItems: CtxItem[] = [{ label: 'Select the same', sub: sameSub }];
   const copySub: CtxItem[] = [
     { label: 'Copy settings', key: 'Alt+click', run: () => { pickUp(el.id); } },
-    ...(lastSettings(el.k) ? [{ label: 'Paste settings', run: () => { pasteSettings(el.k, sameKindIds); } }] : []),
+    ...(session.picked.value?.kind ? [{ label: 'Paste settings', key: 'Ctrl+Alt+click', run: () => { pasteSettings(selected.value.some((e) => e.id === el.id) ? selected.value.map((e) => e.id) : [el.id]); } }] : []),
   ];
   let copyItems: CtxItem[] = [...copySub];
 

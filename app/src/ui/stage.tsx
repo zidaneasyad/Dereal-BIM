@@ -15,8 +15,9 @@ import { bands, sizes } from './docks';
 import { compositeUi, context, isVersionError, library, measureUi, reportNewVersion, settings, sheet, toLayout } from './later';
 import { begin, clearWay, extras } from './palette';
 import { panelShown } from './panel';
-import { app, boxFrom, call, cutChosen, cutting, gear, human, inPlan, inSection, isOpen, layers, leave, live, masters, onMaster, onSheet, openSection, palette, registerFit, rev, run, say, sections, session, setting, sheets, show, showDeg, size, toolId, viewName } from './state';
-import { applyTo, itemOf, pickUp, focusWords, stop } from './tools';
+import { Icon } from './icons';
+import { activeTransfer, altMode, app, boxFrom, call, cutChosen, cutting, gear, human, inPlan, inSection, isOpen, layers, leave, live, masters, onMaster, onSheet, openSection, palette, registerFit, rev, run, say, sections, session, setting, sheets, show, showDeg, size, toolId, transferHover, transferMode, transferParts, viewName } from './state';
+import { applyTo, itemOf, pickUp, previewTransfer, startTransfer, syringePreview, targetsForTransfer, transferChipInfo, focusWords, stop } from './tools';
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -215,6 +216,21 @@ function press(e: PointerEvent) {
   }
   if (twice && viewName.value === 'plan' && openLine()) return;
   if (toolId.value) { if (follow(e.shiftKey)) { app.tools.click({ ctrl: e.ctrlKey }); space?.settle(); focusWords(); } return; }
+  const tMode = activeTransfer.value ?? (e.altKey ? (e.ctrlKey || e.metaKey ? 'apply' : 'pick') : null);
+  if (tMode) {
+    const id = inPlan.value ? (p ? hits(p)[0]?.id ?? null : null) : (space?.over(e.clientX, e.clientY, true)?.other ?? null);
+    if (!id) return;
+    if (tMode === 'pick') {
+      pickUp(id);
+      if (transferMode.value === 'pick') startTransfer('apply');
+      else if (transferMode.value === 'apply') { altMode.value = null; previewTransfer(id); }
+    } else {
+      applyTo(id);
+      canvas?.carry(null);
+      previewTransfer(id);
+    }
+    return;
+  }
   if (inSection.value && p) {
     if (movingRoomLabel) {
       run(call('section.roomLabel', { section: movingRoomLabel.sec, room: movingRoomLabel.label.id, at: p }));
@@ -230,10 +246,9 @@ function press(e: PointerEvent) {
     }
   }
   if (!inPlan.value) {
-    const at = space?.over(e.clientX, e.clientY, e.shiftKey || e.altKey);
-    const cut = !e.altKey && at && !at.grip ? cutUnder(at) : null;
-    if (e.altKey) { if (at?.other) (e.ctrlKey ? applyTo : pickUp)(at.other); }
-    else if (cut) space!.takeCut(cut);
+    const at = space?.over(e.clientX, e.clientY, e.shiftKey);
+    const cut = at && !at.grip ? cutUnder(at) : null;
+    if (cut) space!.takeCut(cut);
     else if (at) { cutChosen.value = null; take(at, e.shiftKey); }
     return;
   }
@@ -245,7 +260,6 @@ function press(e: PointerEvent) {
     batch(() => { boxFrom.value = null; session.select(ids, e.shiftKey ? 'add' : 'replace'); });
     return;
   }
-  if (e.altKey) { const h = hits(p)[0]; if (h) (e.ctrlKey ? applyTo : pickUp)(h.id); return; }
   if (!take(aimAt(p, e.shiftKey), e.shiftKey)) boxFrom.value = p;
 }
 /** The second click on a section or elevation line opens it. */
@@ -292,12 +306,31 @@ function move(e: PointerEvent) {
   } else if (boxFrom.value) drawBox();
   else if (movingRoomLabel) { const p = ground(e.clientX, e.clientY); if (p) canvas?.carry(movingRoomLabel.label.drawn(p)); }
   hover(e.shiftKey);
+  if (activeTransfer.value) seatTracker();
 }
 /** What is selected comes first, then the edge of a cut, then what stands there. */
 const cutUnder = (at: { readonly other?: Id }, x = mouse.x, y = mouse.y) => space!.overCut(x, y, !!at.other || session.selection.value.length > 0);
 /** Shows what a click would do: which element it takes, or which node, side or body of the selection it acts on. */
 function hover(shift: boolean) {
-  const flat = inPlan.value, free = mouse.over && !toolId.value && !boxFrom.value && !onSheet.value && !held && !cutting.value, p = free && flat && ground(mouse.x, mouse.y), label = !!movingRoomLabel || !!(p && roomLabelAt(p));
+  const flat = inPlan.value, free = mouse.over && !toolId.value && !boxFrom.value && !onSheet.value && !held && !cutting.value, p = free && flat && ground(mouse.x, mouse.y);
+  const tMode = free ? activeTransfer.value : null;
+  if (tMode) {
+    const id = flat ? (p ? hits(p)[0]?.id ?? null : null) : (space?.over(mouse.x, mouse.y, true)?.other ?? null);
+    canvas?.hover(flat ? id : null);
+    canvas?.grip(null);
+    if (!flat) space?.hover(null, id, null);
+    previewTransfer(id);
+    if (flat && tMode === 'apply' && id && syringePreview.value) {
+      const items = targetsForTransfer(id).flatMap((tid) => syringePreview.value!.of(tid)?.plans.flatMap((pl) => pl.items) ?? []);
+      canvas?.carry(items.length ? items : null);
+    } else if (flat && !movingRoomLabel) {
+      canvas?.carry(null);
+    }
+    if (stage) stage.dataset.grip = '';
+    return;
+  }
+  if (!movingRoomLabel && transferHover.value !== null) { transferHover.value = null; syringePreview.value = null; canvas?.carry(null); }
+  const label = !!movingRoomLabel || !!(p && roomLabelAt(p));
   const at = (p ? (label ? null : aimAt(p, shift)) : free && !flat && space?.over(mouse.x, mouse.y, shift)) || {}, cut = free && !flat && space && !at.grip ? cutUnder(at) : null, { grip = null } = at, other = cut ? null : at.other ?? null;
   canvas?.hover(flat ? other : null);
   canvas?.grip(flat ? grip : null);
@@ -345,11 +378,18 @@ export function Stage() {
     // A label in the hand belongs to the section it was taken from.
     effect(() => { toolId.value; inSection.value; dropLabel(); });
     effect(() => { if (viewName.value === '3d' || viewName.value === 'iso') load3d(solid.current!, top.current!); });
-    // Shift alone, with the mouse at rest, already shows what the next movement does.
+    // Shift alone, with the mouse at rest, already shows what the next movement does. Alt / Ctrl+Alt previews Pipette / Syringe.
+    const syncAlt = (e: KeyboardEvent) => {
+      if (onSheet.value || toolId.value || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) { altMode.value = null; return; }
+      altMode.value = e.altKey ? (e.ctrlKey || e.metaKey ? 'apply' : 'pick') : null;
+    };
     for (const k of ['keydown', 'keyup'] as const) addEventListener(k, (e) => {
+      syncAlt(e);
       if (held && e.key === 'Shift') box.current!.classList.toggle('turn', turns(e));
       else if (toolId.value && !onSheet.value && mouse.over && e.key === 'Shift') follow(e.shiftKey);
+      else if (activeTransfer.value && mouse.over) hover(e.shiftKey);
     });
+    addEventListener('blur', () => { altMode.value = null; });
     // A tool that starts, or a view that moves under a resting mouse, aims at where the mouse is now.
     effect(() => { live(session.view).value; if (toolId.value && !onSheet.value && mouse.over && !held) untracked(() => follow(false)); });
     // When an action ends, or the selection changes, the resting mouse shows what the next click does.
@@ -367,7 +407,7 @@ export function Stage() {
       if (key !== paperKey) { paperKey = key; queueMicrotask(fit); }
     });
   }, []);
-  return <div ref={box} id="stage" class={toolId.value ? 'drawing' : ''}
+  return <div ref={box} id="stage" class={toolId.value ? 'drawing' : ''} data-transfer={activeTransfer.value ?? ''}
     onPointerDown={press} onPointerMove={move} onPointerUp={release} onPointerCancel={release} onPointerLeave={() => { mouse.over = false; hover(false); }} onContextMenu={(e) => e.preventDefault()}>
     <canvas ref={base} role="img" aria-label="Drawing" /><canvas ref={top} aria-hidden="true" /><canvas ref={solid} id="c3" role="img" aria-label="3D view" />
   </div>;
@@ -411,14 +451,23 @@ const number = (f: TrackerField, v: number) => (f === 'angle' ? `${showDeg(Math.
 /** Shows what the runner knows. Digits reach the runner from anywhere, so nothing has to be clicked here, and it never catches a click. */
 export function Tracker() {
   const ref = useRef<HTMLDivElement>(null), s = live(app.tools.state).value, fields = s.tracker;
-  // Drawing explains itself; collecting points, or working on something that is there, needs a word.
+  const tMode = activeTransfer.value, chip = tMode === 'apply' ? transferChipInfo(transferHover.value) : null;
   const plain = itemOf(s.tool)?.draws && !s.marks?.length && app.toolSpecs.find((t) => t.id === s.tool)?.steps[0]?.ask === 'point';
-  const words = s.refusal?.say ?? (fields.length || plain ? '' : s.prompt), on = !onSheet.value && !!s.tool && (fields.length > 0 || !!words || !!s.copying);
+  const words = s.refusal?.say ?? (fields.length || plain ? '' : s.prompt);
+  const on = !onSheet.value && ((!!s.tool && (fields.length > 0 || !!words || !!s.copying)) || !!chip);
   useLayoutEffect(() => {
     track.el = on ? ref.current : null;
     if (track.el) { track.w = track.el.offsetWidth; track.h = track.el.offsetHeight; seatTracker(); }
-  }, [on, words, s.copying, s.copyCount, palette.value, fields.map((f) => f.field).join()]);
+  }, [on, words, s.copying, s.copyCount, palette.value, fields.map((f) => f.field).join(), chip?.label, chip?.warn, transferParts.value.join()]);
   if (!on) return null;
+  if (chip && !s.tool) {
+    const icons: readonly [import('../contracts').TransferPart, string][] = [['size', 'tSize'], ['material', 'tMat'], ['look', 'tLook'], ['layer', 'tLayer']];
+    return <div ref={ref} id="track" class="surface g2 tchip">
+      <Icon name={chip.icon} small /><span>{chip.label}</span>
+      {chip.compat && <span class="tp">{icons.map(([p, ic]) => <span key={p} class={!chip.compat![p] || !transferParts.value.includes(p) ? 'pale' : ''}><Icon name={ic} small /></span>)}</span>}
+      {chip.warn && <p class="warn">{chip.warn}</p>}
+    </div>;
+  }
   const typing = fields.findIndex((f) => f.typing !== null), active = typing < 0 ? fields.findIndex((f) => !f.fixed) : typing;
   return <div ref={ref} id="track" class="surface g2">
     {(fields.length > 0 || s.copying) && <div>

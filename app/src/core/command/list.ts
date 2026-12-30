@@ -1,4 +1,4 @@
-import type { AnyRecord, ArgDef, Attached, Box, CommandApi, CommandSpec, CompositeRecord, DataRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, HatchRecord, Id, Json, LayerComboRecord, LayerRecord, MasterRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingKey, Settings, SheetRecord, StoryRecord, StoryType, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
+import type { AnyRecord, ArgDef, Attached, Box, CommandApi, CommandSpec, CompositeRecord, DataRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, HatchRecord, Id, Json, LayerComboRecord, LayerRecord, MasterRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingDef, SettingKey, Settings, SheetRecord, StoryRecord, StoryType, TransferPart, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
 import { STORY_DEFAULTS, STORY_TYPES } from '../../library/start';
 import { band } from '../geo/band';
 import { copier, make, release } from '../group';
@@ -299,6 +299,115 @@ function cloneInto(tx: Tx, look: ModelView, items: readonly ElementRecord[], sto
   }
 }
 
+export const ALL_TRANSFER_PARTS: readonly TransferPart[] = ['size', 'material', 'look', 'layer'];
+const partOfGroup = (g: SettingDef['group']): TransferPart | null =>
+  g === 'position' || g === 'shape' ? 'size' : g === 'build-up' ? 'material' : g === 'look' || g === 'label' ? 'look' : null;
+/** Settings that belong to one element alone and must never be copied by pipette or edit.apply. */
+export const isOwnSetting = (d: SettingDef): boolean =>
+  pointsAway(d) || d.group === 'info' || (!!d.quiet && d.group !== 'look') || (d.type === 'text' && d.group === 'shape');
+
+/** Settings taken from one element with joint choices and per-element fields stripped. */
+export function cleanPicked(store: ModelView['store'], modules: ModelView['modules'], el: ElementRecord): { readonly kind: string; readonly type?: Id; readonly layer?: Id; readonly set: Settings } {
+  const spec = modules.get(el.k);
+  const set: Record<string, Json> = {};
+  if (spec && el.set) {
+    for (const d of spec.settings) {
+      if (!isOwnSetting(d) && el.set[d.key] !== undefined) set[d.key] = el.set[d.key]!;
+    }
+  }
+  const type = el.type ?? ((store.get(`d-${el.k}`) as { type?: Id } | undefined)?.type);
+  return { kind: el.k, set, ...(type && { type }), ...(el.layer && { layer: el.layer }) };
+}
+
+export interface TransferStep {
+  readonly id: Id;
+  readonly skip?: 'locked' | 'incompatible';
+  readonly set?: Record<string, Json>;
+  readonly type?: Id;
+  readonly layer?: Id | null;
+}
+export interface TransferPlan {
+  readonly steps: readonly TransferStep[];
+  readonly applied: number;
+  readonly locked: number;
+  readonly incompatible: number;
+  readonly compat: Readonly<Record<TransferPart, boolean>>;
+  readonly message: string;
+}
+
+const fitsType = (look: ModelView, spec: ModuleSpec, type: Id | undefined): boolean => {
+  if (!type || !spec.typeFrom) return false;
+  const r = look.store.get(type) as CompositeRecord | undefined;
+  return !!r && r.k === spec.typeFrom.library && (!r.for || r.for.includes(spec.kind));
+};
+
+/** Computes what edit.apply changes on each target, skipping locked layers and incompatible cross-kind fields. */
+export function transferPlan(
+  look: ModelView,
+  ids: readonly Id[],
+  src: { readonly kind?: string; readonly type?: Id; readonly layer?: Id; readonly set?: Settings },
+  parts: readonly TransferPart[] = ALL_TRANSFER_PARTS,
+): TransferPlan {
+  const want = new Set(parts), fromKind = src.kind;
+  const firstTo = ids[0] ? look.store.element(ids[0]) : undefined;
+  const firstSpec = firstTo ? look.modules.get(firstTo.k) : undefined;
+  const sameFirst = !fromKind || !firstTo || fromKind === firstTo.k;
+  const compat: Record<TransferPart, boolean> = {
+    size: sameFirst,
+    material: sameFirst || !!(firstSpec && fitsType(look, firstSpec, src.type)),
+    look: sameFirst,
+    layer: true,
+  };
+  const steps: TransferStep[] = [];
+  let applied = 0, locked = 0, incompatible = 0;
+  for (const id of ids) {
+    const to = look.store.element(id);
+    if (!to) continue;
+    const spec = look.modules.get(to.k)!;
+    const lyr = layerOf(to, look.store, look.modules);
+    if (lyr?.locked) { locked++; steps.push({ id, skip: 'locked' }); continue; }
+    const sameKind = !fromKind || fromKind === to.k;
+    let any = false;
+    const outSet: Record<string, Json> = {};
+    if (sameKind) {
+      for (const d of spec.settings) {
+        if (isOwnSetting(d)) continue;
+        const p = partOfGroup(d.group);
+        if (!p || !want.has(p)) continue;
+        outSet[d.key] = (src.set?.[d.key] ?? null) as Json;
+        any = true;
+      }
+    }
+    let type: Id | undefined;
+    if (want.has('material') && spec.typeFrom) {
+      if (sameKind && src.type) { type = src.type; any = true; }
+      else if (!sameKind && fitsType(look, spec, src.type)) { type = src.type; any = true; }
+    }
+    let layer: Id | null | undefined;
+    if (want.has('layer')) {
+      layer = src.layer ?? null;
+      any = true;
+    }
+    if (!any) { incompatible++; steps.push({ id, skip: 'incompatible' }); continue; }
+    applied++;
+    steps.push({ id, ...(Object.keys(outSet).length && { set: outSet }), ...(type !== undefined && { type }), ...(layer !== undefined && { layer }) });
+  }
+  const fromName = (fromKind && (look.modules.get(fromKind)?.name ?? fromKind) || 'element').toLowerCase();
+  const toName = (firstTo && (look.modules.get(firstTo.k)?.name ?? firstTo.k) || 'element').toLowerCase();
+  let message = '';
+  if (!applied) {
+    message = locked && !incompatible
+      ? (locked === 1 ? 'This element is on a locked layer.' : `${locked} elements are on locked layers.`)
+      : `A ${fromName} has nothing a ${toName} can use.`;
+  } else if (locked || incompatible) {
+    const why: string[] = [];
+    if (locked) why.push(`${locked} on a locked layer`);
+    if (incompatible) why.push(`${incompatible} incompatible`);
+    message = `Skipped ${locked + incompatible}: ${why.join(', ')}.`;
+  }
+  return { steps, applied, locked, incompatible, compat, message };
+}
+
 export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec[] {
   const line = ['path', 'area'] as const;
   const onSheet = (go: (tx: Tx, sheet: SheetRecord, a: Args, look: ModelView) => Refusal | void): Run => (tx, a, look) => { const s = find<SheetRecord>(look, 'sheet', a.sheet); return failed(s) ? s : go(tx, s, a, look); };
@@ -385,19 +494,27 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
     model('edit.heightChange', 'part:part change:object', (tx, a, look) => look.edit.heightChange(tx, a.part, a.change as EdgeChange | null), line),
     // turns: how far each side of the shape bends, 0 = straight.
     ...(['add', 'cut'] as const).map(how => model(`edit.${how}Area`, 'els:elements path:points turns?:object', (tx, a, look) => changeArea(tx, idsOf(a.els), a.path, a.turns ?? undefined, how, look), ['area'])),
-    model('edit.apply', 'els:elements from?:text settings?:settings', (tx, a, look) => {
+    model('edit.apply', 'els:elements from?:text settings?:settings parts?:object', (tx, a, look) => {
       const el = a.from && look.store.element(a.from), fav = a.from && !el ? find<FavoriteRecord>(look, 'favorite', a.from) : null;
       if (fav && failed(fav)) return no('not-found', `There is no element or favorite ${JSON.stringify(a.from)}.`);
-      const src: Args | null = el || fav || a.settings, kind = el ? el.k : fav?.for;
-      if (!src) return no('bad-argument', 'Say what to apply: from an element or favorite, or settings.');
-      for (const id of idsOf(a.els)) {
-        const to = tx.element(id)!, spec = look.modules.get(to.k)!;
-        if (kind && kind !== to.k) return no('not-for-this-element', `These settings are for a ${kind}, and ${nameOf(to)} is a ${to.k}.`);
-        // What an element or favorite left at the default goes back to the default here. Joint choices stay with their own corner.
-        const set = kind ? Object.fromEntries(spec.settings.filter(d => !pointsAway(d)).map(d => [d.key, src.set?.[d.key] ?? null])) : src.set;
-        const r = change(tx, look, id, { ...(set && { set }), type: src.type, layer: src.layer });
+      const raw: Args | null = el || fav || a.settings, kind: string | undefined = el ? el.k : fav ? fav.for : a.settings?.kind;
+      if (!raw) return no('bad-argument', 'Say what to apply: from an element or favorite, or settings.');
+      const src = { kind, set: raw.set, type: raw.type, layer: raw.layer };
+      const ids = idsOf(a.els);
+      const useParts = Array.isArray(a.parts) ? (a.parts as TransferPart[]) : null;
+      if (!useParts && kind) {
+        for (const id of ids) {
+          const to = tx.element(id)!;
+          if (kind !== to.k) return no('not-for-this-element', `These settings are for a ${kind}, and ${nameOf(to)} is a ${to.k}.`);
+        }
+      }
+      const plan = transferPlan(look, ids, src, useParts ?? ALL_TRANSFER_PARTS);
+      if (!plan.applied) return no(plan.locked ? 'locked' : 'not-for-this-element', plan.message);
+      for (const st of plan.steps) {
+        if (st.skip) continue;
+        const r = change(tx, look, st.id, { ...(st.set && { set: st.set }), ...(st.type !== undefined && { type: st.type }), ...(st.layer ? { layer: st.layer } : {}) });
         if (r) return r;
-        if (kind && !src.layer) tx.patch(id, { layer: null } as object);
+        if (st.layer === null) tx.patch(st.id, { layer: null } as object);
       }
     }),
     model('edit.delete', 'els:elements', (tx, a) => { for (const id of idsOf(a.els)) tx.remove(id); }),
@@ -673,7 +790,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
     inWindow('session', 'edit.redo', '', () => base.store.redo() ? undefined : no('nothing-to-undo', 'There is nothing to redo.')),
     inWindow('session', 'edit.pickUp', 'el:element', (a, app) => {
       const el = base.store.element(a.el.el)!;
-      app.setPicked({ set: el.set ?? {}, ...(el.type && { type: el.type }), ...(el.layer && { layer: el.layer }) });
+      app.setPicked(cleanPicked(base.store, base.modules, el));
     }),
     inWindow('session', 'select.pick', 'els:elements how?:choice=replace|add|toggle', (a, app) => app.select(idsOf(a.els), a.how ?? 'replace')),
     inWindow('session', 'select.box', 'box:object touch:yes-no kind?:text how?:choice=replace|add|toggle', (a, app) => {

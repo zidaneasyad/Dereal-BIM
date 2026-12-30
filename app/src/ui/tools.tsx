@@ -1,7 +1,8 @@
 import { batch, computed, signal } from '@preact/signals';
-import type { Grip, Id, Kind, Shape, ToolInput, ToolSpec } from '../contracts';
+import type { Grip, Id, Kind, Shape, ToolInput, ToolSpec, TransferPart } from '../contracts';
+import { ALL_TRANSFER_PARTS, cleanPicked, transferPlan } from '../core/command/list';
 import { nextWay } from '../core/tool/runner';
-import { app, call, gear, has, human, inSection, menu, modelView, nextAct, onMaster, onSheet, openSection, openView, palette, returnToPlan, run, say, selected, session, stories, toolId, viewName, views } from './state';
+import { activeTransfer, altMode, app, call, gear, has, human, inSection, lastTransferMode, menu, modelView, nextAct, onMaster, onSheet, openSection, openView, palette, returnToPlan, run, say, selected, session, stories, toolId, transferHover, transferMode, transferParts, viewName, views } from './state';
 
 /** Name, key and icon. The arrays below are the fixed order of the dock: one array is one button, null is a divider. */
 const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]> = {
@@ -146,6 +147,8 @@ export function focusWords() {
 /** Leaves the running tool, however many clicks it has. */
 export function stop() {
   for (let i = 0; i < 99 && app.tools.state.value.tool; i++) app.tools.key('Escape');
+  transferMode.value = null;
+  transferHover.value = null;
 }
 export function toggle(item: Item) {
   if (item.specs.some((s) => s.id === toolId.value) && !item.draws) stop();
@@ -163,14 +166,90 @@ export function regroup(cmd: 'group.make' | 'group.release') {
 export function pickUp(id: Id) {
   const el = app.store.element(id);
   if (!el) return;
-  const type = el.type ?? app.resolve(el).type;
-  pickSettings(el.k, { set: el.set ?? {}, ...(type && { type }), ...(el.layer && { layer: el.layer }) });
+  const cleaned = cleanPicked(app.store, app.host.modules, el);
+  pickSettings(el.k, cleaned);
+  say.value = '';
 }
-/** Puts the picked settings on another element of the same kind. */
-export function applyTo(id: Id) {
-  const el = app.store.element(id), s = el && lastSet.get(el.k);
-  if (el && s) run(call('edit.settings', { els: [id], ...s }));
+function lookForTransfer() {
+  return { store: app.store, derive: app.derive, modules: app.host.modules } as unknown as Parameters<typeof transferPlan>[0];
 }
+export function targetsForTransfer(id: Id): readonly Id[] {
+  const sel = session.selection.value;
+  return sel.includes(id) ? sel : [id];
+}
+export function previewTransfer(id: Id | null) {
+  transferHover.value = id;
+  if (transferMode.value !== 'apply') return;
+  const picked = session.picked.value;
+  if (!id || !picked?.kind) {
+    syringePreview.value = null;
+    return;
+  }
+  const els = targetsForTransfer(id);
+  const plan = transferPlan(lookForTransfer(), els, picked, transferParts.value);
+  const go = plan.steps.filter((s) => !s.skip).map((s) => s.id);
+  if (!go.length) { syringePreview.value = null; return; }
+  const res = app.commands.preview([call('edit.apply', { els: go, settings: picked, parts: [...transferParts.value] })]);
+  syringePreview.value = res.result.ok ? res.derive : null;
+}
+/** Live draft preview shown by canvas.ts and space.ts while Syringe hovers an element. */
+export const syringePreview = signal<import('../contracts').DeriveApi | null>(null);
+export function startTransfer(mode: 'pick' | 'apply') {
+  if (onSheet.value) return;
+  const hasPicked = !!session.picked.value?.kind;
+  const next: 'pick' | 'apply' = mode === 'apply' && !hasPicked ? 'pick' : mode;
+  batch(() => {
+    stop();
+    gear.value = false; palette.value = null; menu.value = null;
+    lastTransferMode.value = next;
+    transferMode.value = next;
+    syringePreview.value = null;
+    say.value = '';
+  });
+}
+export function toggleTransferPart(part: TransferPart) {
+  const cur = transferParts.value;
+  const next = cur.includes(part) ? cur.filter((p) => p !== part) : ALL_TRANSFER_PARTS.filter((p) => p === part || cur.includes(p));
+  transferParts.value = next;
+  if (transferHover.value) previewTransfer(transferHover.value);
+}
+export function drawWithPicked() {
+  const kind = session.picked.value?.kind;
+  if (!kind) return;
+  const item = allItems().find((i) => i.draws && i.kind === kind);
+  if (!item) return;
+  transferMode.value = null;
+  transferHover.value = null;
+  syringePreview.value = null;
+  altMode.value = null;
+  use(item);
+}
+/** Puts the picked settings on one element (or all selected elements if it is selected) via edit.apply. */
+export function applyTo(id: Id, forceEls?: readonly Id[]) {
+  const picked = session.picked.value;
+  if (!picked?.kind) { pickUp(id); return; }
+  const els = forceEls ?? targetsForTransfer(id);
+  const plan = transferPlan(lookForTransfer(), els, picked, transferParts.value);
+  if (!plan.applied) { say.value = plan.message; return; }
+  const go = plan.steps.filter((s) => !s.skip).map((s) => s.id);
+  const r = run(call('edit.apply', { els: go, settings: picked, parts: [...transferParts.value] }));
+  if (r?.ok && plan.message) say.value = plan.message;
+  else if (r?.ok) say.value = '';
+  syringePreview.value = null;
+}
+/** Label shown in the syringe chip: kind icon, type name, and per-part compatibility for the hovered target. */
+export function transferChipInfo(hoverId: Id | null) {
+  const picked = session.picked.value;
+  if (!picked?.kind) return null;
+  const kind = picked.kind;
+  const typeRec = picked.type ? app.store.get(picked.type) as { name?: string } | undefined : undefined;
+  const label = typeRec?.name ?? nameOfKind(kind);
+  const icon = iconOfKind(kind);
+  if (!hoverId) return { icon, label, compat: null as Readonly<Record<TransferPart, boolean>> | null, warn: '' };
+  const plan = transferPlan(lookForTransfer(), targetsForTransfer(hoverId), picked, transferParts.value);
+  return { icon, label, compat: plan.compat, warn: !plan.applied ? plan.message : '' };
+}
+export function isTransferActive() { return !!activeTransfer.value; }
 /** Commands of a module that need nothing but the element, such as swapping its two sides. */
 export const quickCommands = (kind: Kind) => (app.host.modules.get(kind)?.commands ?? [])
   .filter((c) => c.scope === 'model' && c.args.length === 1 && (c.args[0]!.name === 'els' || c.args[0]!.name === 'el'));

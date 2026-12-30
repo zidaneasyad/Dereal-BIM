@@ -1,10 +1,10 @@
 import { look, lookBelow, newProject, openFile, openLayers, saveFile } from './docks';
 import { context, measureUi, navigator as nav } from './later';
 import { masterHooks } from '../draw/hooks';
-import { cutChosen, app, atHome, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId } from './state';
+import { cutChosen, app, atHome, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId, transferMode } from './state';
 import { nextAction } from './palette';
 import { cut3d, dropBox, fit, mouse, nextUnder, pan } from './stage';
-import { allItems, flip, regroup, remove, use } from './tools';
+import { allItems, drawWithPicked, flip, regroup, remove, use } from './tools';
 
 interface Key { readonly key: string; readonly does: string; readonly run: () => void }
 
@@ -69,6 +69,8 @@ function back() {
   else if (menu.value) menu.value = null;
   else if (dropBox()) return;
   else if (gear.value) gear.value = false;
+  else if (transferMode.value === 'apply') transferMode.value = 'pick';
+  else if (transferMode.value === 'pick') transferMode.value = null;
   else if (toolId.value) { if (toolId.value === 'measure') measureUi.value?.clearZ(); app.tools.key('Escape'); }
   else session.select([], 'replace');
 }
@@ -129,6 +131,7 @@ export function listen() {
         return app.tools.key(e.key);
       }
     }
+    if (!control && k === 'Enter' && transferMode.value && session.picked.value?.kind) { no(); return drawWithPicked(); }
     if (!control && k === 'Enter' && selected.value.length) { no(); return focusPanel(); }
     if (k === 'Space' && cutChosen.value !== null) { no(); return cut3d()?.turnCut(cutChosen.value); }
     if (!control && k === 'Space' && selected.value.length) { no(); return flip(); }

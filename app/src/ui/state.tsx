@@ -1,7 +1,7 @@
 import { batch, computed, effect, signal, Signal, type ReadonlySignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import type { App } from '../app-types';
-import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Grip, Id, LayerComboRecord, LayerRecord, MasterRecord, Mm, PublisherRecord, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, ViewRecord, ViewState, Watchable } from '../contracts';
+import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Grip, Id, LayerComboRecord, LayerRecord, MasterRecord, Mm, PublisherRecord, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, TransferPart, ViewRecord, ViewState, Watchable } from '../contracts';
 import { outer } from '../core/group';
 import { allLooks } from '../core/looks';
 import { sum } from '../core/num';
@@ -27,6 +27,17 @@ export interface Menu {
 }
 export const menu = signal<Menu | null>(null);
 export const gear = signal(false);
+/** Pipette and syringe: shared state for the dock buttons, Alt/Ctrl+Alt shortcuts, right-click menu, and live chip. */
+export const transferMode = signal<'pick' | 'apply' | null>(null);
+export const altMode = signal<'pick' | 'apply' | null>(null);
+export const transferParts = signal<readonly TransferPart[]>(['size', 'material', 'look', 'layer']);
+export const transferHover = signal<Id | null>(null);
+export const lastTransferMode = signal<'pick' | 'apply'>('pick');
+export const activeTransfer = computed<'pick' | 'apply' | null>(() => {
+  if (onSheet.value) return null;
+  if (altMode.value) return altMode.value;
+  return transferMode.value;
+});
 /** The cut of the 3D view goes with the pointer until the next click. */
 export const cutting = signal(false);
 /** The selected cut of the 3D view. */

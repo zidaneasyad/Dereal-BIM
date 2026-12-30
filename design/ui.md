@@ -439,8 +439,8 @@ In the mock this is a small painter written in the page. It draws one picture wh
 | `edit.heightChange` | Top dock, Edge change; palette; panel, Shape; in 3D a wall's corner with `V` | |
 | `edit.pointHeight` | In 3D a node with `V` | |
 | `edit.verticalEdge` | Top dock, Edge change; panel, Shape | |
-| `edit.pickUp` | Top dock, Pick up | `Alt+click` |
-| `edit.apply` | Top dock, Pick up group | `Ctrl+Alt+click` |
+| `edit.pickUp` | Top dock, Pipette | `Alt+click` |
+| `edit.apply` | Top dock, Syringe (with Size, Material, Look, Layer switches) | `Ctrl+Alt+click` |
 | `edit.delete` | Top dock | `Delete` |
 | `group.make` | Top dock, Group | `Ctrl+G` |
 | `group.release` | Top dock, Ungroup | `Ctrl+Shift+G` |

@@ -1312,6 +1312,7 @@ export interface ToolStep {
   readonly prompt: string;
 }
 export type TrackerField = 'level' | 'length' | 'angle' | 'x' | 'y' | 'radius' | 'height' | 'width' | 'distance' | 'count' | 'spacing';
+export type TransferPart = 'size' | 'material' | 'look' | 'layer';
 export interface ToolInput {
   readonly points: { readonly [key: string]: Pt | undefined };
   readonly parts: { readonly [key: string]: PartRef | undefined };
@@ -1321,7 +1322,7 @@ export interface ToolInput {
   /** Places on the side or body of a wall, clicked in a step with many points: the whole wall is meant. */
   readonly sides?: readonly Pt[];
   /** The tool's current settings: picked up, chosen in the panel, or from a favorite. */
-  readonly settings: { readonly type?: Id; readonly layer?: Id; readonly set: Settings };
+  readonly settings: { readonly kind?: Kind; readonly type?: Id; readonly layer?: Id; readonly set: Settings };
   readonly story: Id;
   readonly selection: readonly Id[];
   /** Which neighbours follow a change: true = all touching, false = none, list = only those ids. */

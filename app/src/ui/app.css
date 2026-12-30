@@ -19,6 +19,13 @@ button{cursor:default;text-align:left}
 #stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 #stage[data-grip=node]{cursor:move}#stage[data-grip=body]{cursor:grab}#stage[data-grip=cut],#stage[data-grip=turn]{cursor:pointer}#stage[data-grip=ew]{cursor:ew-resize}#stage[data-grip=ns]{cursor:ns-resize}#stage[data-grip=nesw]{cursor:nesw-resize}#stage[data-grip=nwse]{cursor:nwse-resize}
 #stage.drawing{cursor:crosshair}#stage.drag{cursor:grabbing}#stage.turn{cursor:move}
+#stage[data-transfer=pick]{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke='%23161617' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath fill='%23fff' d='M3 21l2.2-5.4 7-7 3.2 3.2-7 7z'/%3E%3Cpath d='M11 7.2l5.8 5.8'/%3E%3Cpath fill='%23161617' d='M14 7l3-3a2.2 2.2 0 0 1 3.1 3.1L17 10z'/%3E%3C/svg%3E") 3 21, crosshair}
+#stage[data-transfer=apply]{cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' fill='none' stroke='%23161617' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 21.5l4.2-4.2'/%3E%3Cpath fill='%23fff' d='M5.7 15.3l8.5-8.5 3 3-8.5 8.5z'/%3E%3Cpath d='M11.2 9.8l3 3M15.7 8.3l3.3-3.3M17.3 3.3l3.4 3.4'/%3E%3C/svg%3E") 2 21, pointer}
+.tbar{gap:2px;padding:3px;height:auto}
+.tchip{display:flex;align-items:center;gap:6px;padding:5px 9px;font-size:12px;white-space:nowrap}
+.tchip .tp{display:inline-flex;gap:3px;margin-left:4px}
+.tchip .tp .i{width:13px;height:13px}
+.tchip .tp .pale{opacity:.25}
 #c3{visibility:hidden}.v3 #c3{visibility:visible}.v3 #stage canvas:first-child{visibility:hidden}.v3 #stage canvas:nth-child(2){z-index:1}
 
 /* surfaces */

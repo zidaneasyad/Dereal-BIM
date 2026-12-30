@@ -1471,7 +1471,7 @@ The toolbar, shortcuts and AI all use these names. Modify commands are shared: `
 | `edit.heightChange` | Slope, step or follow roof on an edge | 1 |
 | `edit.verticalEdge` | Round, chamfer or taper a vertical edge | 6 |
 | `edit.pickUp` | Take settings from an element | 1 |
-| `edit.apply` | Put picked settings on an element | 1 |
+| `edit.apply` | Put picked settings on elements (`parts` optional: `size`, `material`, `look`, `layer`) | 1 |
 | `edit.delete` | Delete | 1 |
 | `edit.undo` | Undo one action | 1 |
 | `edit.redo` | Redo one action | 1 |
