@@ -161,8 +161,16 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     return span && free ? Math.max(0, Math.min(span[0] - free[0], free[1] - span[1])) : 0;
   }
 
+  /** The selection goes with the pointer only at the last point. Before that, such as at the centre of a turn, its own corners and sides are caught. */
+  function carry() {
+    if (!spec || !COPY_CMDS.includes(spec.command)) return;
+    if (spec.steps.slice(step + 1).some(s => s.ask === 'point')) moving = new Set();
+    else if (!moving.size) moving = new Set(selection);
+  }
+
   /** The snap marker and the point a click would give. Typed values always win. */
   function aim(): { at: Pt | null; snap: SnapHit | null } {
+    carry();
     const s = now();
     if (!pointer || s?.ask !== 'point') return { at: pointer, snap: null };
     if (inHost(s)) return aimHost(s);
@@ -499,7 +507,6 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       const given = (s: ToolStep) => points[s.key] || parts[s.key] || numbers[s.key] !== undefined || (s.optional && selection.length > 0);
       for (step = 0; step < spec.steps.length && given(spec.steps[step]!); step++);
       first = step;
-      if (COPY_CMDS.includes(spec.command) && selection.length) moving = new Set(selection);
       if (at) {
         grip = at;
         pointer = at.at;

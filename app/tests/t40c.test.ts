@@ -175,3 +175,26 @@ test('hosted door copy along wall; grouped room copy takes doors, makes new grou
   expect(newWalls.every(w => outer(store, w.id) === newGroup)).toBe(true);
   expect(derive.of(newWalls[0]!.id)!.joined!.slices[0]!.ends[0].joint).not.toBe('free');
 });
+
+test('rotate, move and mirror first catch the corners and sides of what is selected, furniture too', () => {
+  const { run, session, tools } = open();
+  // 1000 wide and 2000 deep, its front facing down: corners at 500 and 1000.
+  const [bed] = run('object.place', { at: [[0, 0]], set: { width: 1000, depth: 2000 } }).created.map(c => c.id) as [Id];
+  const caught = (x: number, y: number) => { tools.move([x, y], { shift: false }); const s = tools.state.value.snap; return s && { ...s, at: s.at.map(Math.round) }; };
+  session.select([bed], 'replace');
+  for (const tool of ['edit.rotate', 'edit.move', 'edit.mirror']) {
+    tools.start(tool);
+    expect(caught(530, 980)).toMatchObject({ kind: 'corner', at: [500, 1000] });
+    expect(caught(530, 400)).toMatchObject({ kind: 'edge', at: [500, 400] });
+    tools.key('Escape');
+  }
+  tools.start('edit.rotate');
+  caught(-500, -1000); tools.click();
+  expect(caught(480, -970)).toMatchObject({ kind: 'corner', at: [500, -1000] });
+  tools.click();
+  // Now it turns with the pointer, so where it was isn't caught any more.
+  expect(caught(530, 980)?.of).toBeUndefined();
+  // One step back: caught again.
+  tools.key('Escape');
+  expect(caught(480, -970)).toMatchObject({ kind: 'corner', at: [500, -1000] });
+});
