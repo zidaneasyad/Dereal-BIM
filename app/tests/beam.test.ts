@@ -94,7 +94,7 @@ describe('beam', () => {
   });
   it('a column on an upper story is cut by the plan like on the ground', () => {
     const m = open(), tx = m.store.begin('story', 'user');
-    tx.put({ k: 'story', id: 's2', name: 'Lantai 2', level: 3500, height: 3500 });
+    tx.put({ k: 'story', id: 's2', name: 'Floor 2', level: 3500, height: 3500 });
     m.store.commit(tx);
     const id = m.run('column.place', { at: [[0, 0]], story: 's2' }).created[0]!.id;
     expect(m.derive.of(id)!.plans[0]!.items[0]!.t).toBe('fill');

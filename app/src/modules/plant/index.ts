@@ -10,7 +10,7 @@ import { grow, leafAt, SPECIES, type Leaf, type Limb, type Plant, type Rosette }
 const KIND = 'plant', BARK = 'm-kulit-pohon', LEAF = 'm-daun';
 
 /** Colours of its own: bark, marks in the bark, leaves, young ones, old ones that fall. */
-const OWN = [[BARK, 'Kulit pohon', 20, 'solid', '#93806f'], ['m-kulit-gelap', 'Alur kulit pohon', 20, 'none', '#6a594b'], [LEAF, 'Daun', 5, 'none', '#6f9a4e'], ['m-daun-muda', 'Daun muda', 5, 'none', '#a3c063'], ['m-daun-gugur', 'Daun gugur', 5, 'none', '#c8743a']] as const;
+const OWN = [[BARK, 'Bark', 20, 'solid', '#93806f'], ['m-kulit-gelap', 'Bark lines', 20, 'none', '#6a594b'], [LEAF, 'Leaves', 5, 'none', '#6f9a4e'], ['m-daun-muda', 'Young leaves', 5, 'none', '#a3c063'], ['m-daun-gugur', 'Fallen leaves', 5, 'none', '#c8743a']] as const;
 const AGE = { full: LEAF, young: 'm-daun-muda', old: 'm-daun-gugur' } as const;
 
 /** Its bodies around the foot of the trunk, ready to be put in place. */

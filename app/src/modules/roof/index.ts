@@ -336,9 +336,9 @@ const spec: ModuleSpec = {
         return;
       }
       if (pts.length < 3 || Math.abs(loopArea(piecesOf({ pts }, true))) < 1e4) return no('zero-size', 'A roof needs three corners that are not in one line.');
-      if (!tx.get('m-genteng')) tx.put({ k: 'material', id: 'm-genteng', name: 'Genteng', priority: 120, hatch: 'diagonal', colour: '#b5694c' });
-      if (!tx.get('m-reng')) tx.put({ k: 'material', id: 'm-reng', name: 'Kayu reng', priority: 110, hatch: 'none', colour: '#d2b48c' });
-      if (!tx.get(TILES)) tx.put({ k: 'composite', id: TILES, name: 'Atap genteng', for: [KIND], skins: [{ mat: 'm-genteng', t: 40, role: 'finish' }, { mat: 'm-reng', t: 30, role: 'other' }, { mat: 'm-kayu', t: 70, role: 'core' }] });
+      if (!tx.get('m-genteng')) tx.put({ k: 'material', id: 'm-genteng', name: 'Roof tiles', priority: 120, hatch: 'diagonal', colour: '#b5694c' });
+      if (!tx.get('m-reng')) tx.put({ k: 'material', id: 'm-reng', name: 'Timber battens', priority: 110, hatch: 'none', colour: '#d2b48c' });
+      if (!tx.get(TILES)) tx.put({ k: 'composite', id: TILES, name: 'Tiled roof', for: [KIND], skins: [{ mat: 'm-genteng', t: 40, role: 'finish' }, { mat: 'm-reng', t: 30, role: 'other' }, { mat: 'm-kayu', t: 70, role: 'core' }] });
       ensureDefaults(tx, spec);
       const story = (a.story ? look.store.get(a.story) : [...look.store.project.records.values()].find(r => r.k === 'story')) as StoryRecord;
       const eaves = set.eaves ?? (story.type === 'roof' ? 0 : story.height || undefined);

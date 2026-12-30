@@ -40,9 +40,9 @@ test('built-in + custom fields expand across sheets, empty fields stay blank & f
   addText(350, 250, '{north}');
   addText(350, 230, '{scaleBar}');
 
-  must('sheet.new', { name: 'Denah', master: m.id });
-  must('sheet.new', { name: 'Potongan', master: m.id });
-  must('sheet.new', { name: 'Tampak', master: m.id });
+  must('sheet.new', { name: 'Plan', master: m.id });
+  must('sheet.new', { name: 'Section', master: m.id });
+  must('sheet.new', { name: 'Elevation', master: m.id });
   const sheets = [...store.project.records.values()].filter((r): r is SheetRecord => r.k === 'sheet').sort((a, b) => a.order - b.order);
 
   // Before filling: empty fields are flagged and NOT rendered as raw tokens
@@ -67,22 +67,22 @@ test('master numbering and single-undo renumber after reorder', () => {
   const { store, must, runBatch } = open();
   must('master.new', { name: 'Struktur', numbering: { prefix: 'S-', start: 101, step: 2, pad: 3 } });
   const m = [...store.project.records.values()].find((r): r is MasterRecord => r.k === 'master')!;
-  must('sheet.new', { name: 'Pondasi', master: m.id });
-  must('sheet.new', { name: 'Balok', master: m.id });
+  must('sheet.new', { name: 'Foundation', master: m.id });
+  must('sheet.new', { name: 'Beams', master: m.id });
   const sheets = () => [...store.project.records.values()].filter((r): r is SheetRecord => r.k === 'sheet').sort((a, b) => a.order - b.order);
   expect(sheets().map(s => s.number)).toEqual(['S-101', 'S-103']);
 
   // Reorder and batch renumber in one undo step (temp pass prevents swap collisions)
   must('sheet.order', { sheet: sheets()[1]!.id, order: 0 });
   const ordered = sheets();
-  expect(ordered.map(s => s.name)).toEqual(['Balok', 'Pondasi']);
+  expect(ordered.map(s => s.name)).toEqual(['Beams', 'Foundation']);
   runBatch([
     ...ordered.map((s, i) => ({ cmd: 'sheet.rename', args: { sheet: s.id, number: `~${i}` } })),
     ...ordered.map((s, i) => ({ cmd: 'sheet.rename', args: { sheet: s.id, number: `S-${101 + i * 2}` } })),
   ]);
-  expect(sheets().map(s => `${s.number} ${s.name}`)).toEqual(['S-101 Balok', 'S-103 Pondasi']);
+  expect(sheets().map(s => `${s.number} ${s.name}`)).toEqual(['S-101 Beams', 'S-103 Foundation']);
   store.undo();
-  expect(sheets().map(s => `${s.number} ${s.name}`)).toEqual(['S-103 Balok', 'S-101 Pondasi']);
+  expect(sheets().map(s => `${s.number} ${s.name}`)).toEqual(['S-103 Beams', 'S-101 Foundation']);
 });
 
 test('master.import copies master and elements into a new project with new ids (1 undo)', () => {

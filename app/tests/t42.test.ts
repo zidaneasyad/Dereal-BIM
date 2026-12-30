@@ -27,8 +27,8 @@ function world() {
 
 test('T42: plan levels follow sunken slabs, overrides, sloped roofs, and multi-room toggles with undo', () => {
   const { run, planTexts, store } = world();
-  run('story.edit', { do: 'addAbove', name: 'Lantai 2', height: 3500 });
-  const s2 = [...store.project.records.values()].find(r => r.k === 'story' && (r as any).name === 'Lantai 2')!.id;
+  run('story.edit', { do: 'addAbove', name: 'Floor 2', height: 3500 });
+  const s2 = [...store.project.records.values()].find(r => r.k === 'story' && (r as any).name === 'Floor 2')!.id;
 
   // Three side-by-side rooms: x=[0..4000], [4000..8000], [8000..12000], y=[0..4000]
   run('wall.draw', { path: [[0, 0], [12000, 0], [12000, 4000], [0, 4000]], close: true });
@@ -66,7 +66,7 @@ test('T42: plan levels follow sunken slabs, overrides, sloped roofs, and multi-r
   run('edit.settings', { els: [z1], set: { showCeiling: true, ceilingFmt: 'ch' } });
   expect(planTexts(z1)).toContain('CH 3380');
   run('edit.settings', { els: [z3], set: { showCeiling: true, ceilingFmt: 'plafon' } });
-  expect(planTexts(z3).some(t => t.startsWith('Plafon ') && t.includes('–'))).toBe(true);
+  expect(planTexts(z3).some(t => t.startsWith('Ceiling ') && t.includes('–'))).toBe(true);
   store.undo(); store.undo(); store.undo();
   expect(planTexts(z1).some(t => t.includes('m²'))).toBe(true);
 });
@@ -128,8 +128,8 @@ test('T42: old v1 project keeps name/number/finish/area on and section labels of
   const v1 = format.write({
     header: { denah: 1, name: 'old', next: 10, modules: { wall: 1, zone: 1 } },
     records: new Map([
-      ['s1', { k: 'story', id: 's1', name: 'Lantai 1', level: 0, height: 3500 }],
-      ['z1', { k: 'zone', id: 'z1', story: 's1', shape: { base: 'point', at: [2000, 2000] }, set: { name: 'Lama', number: '1', finish: 'Keramik' } }],
+      ['s1', { k: 'story', id: 's1', name: 'Floor 1', level: 0, height: 3500 }],
+      ['z1', { k: 'zone', id: 'z1', story: 's1', shape: { base: 'point', at: [2000, 2000] }, set: { name: 'Lama', number: '1', finish: 'Ceramic tile' } }],
     ]),
     keptLines: [],
   });

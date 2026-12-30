@@ -77,7 +77,7 @@ const spec: ModuleSpec = {
     }),
   }],
   settings: [
-    { key: 'name', type: 'text', initial: 'Ruang', group: 'info' },
+    { key: 'name', type: 'text', initial: 'Room', group: 'info' },
     { key: 'number', type: 'text', initial: '', group: 'info' },
     { key: 'finish', type: 'text', initial: '', group: 'build-up' },
     { key: 'height', type: 'mm', initial: 3000, min: 1, max: 30000, group: 'shape' },

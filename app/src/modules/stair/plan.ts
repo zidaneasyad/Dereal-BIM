@@ -68,7 +68,7 @@ export function planOf(l: Layout, set: Settings, cut: Mm): PlanItem[] {
     if (angle > 90.01 || angle <= -89.99) angle += angle > 0 ? -180 : 180;
     const up = [-Math.sin(angle * Math.PI / 180), Math.cos(angle * Math.PI / 180)] as const;
     const say = (text: string, size: Mm, off: Mm) => out.push({ t: 'text', at: [at[0] + up[0] * off, at[1] + up[1] * off], text, size, angle, align: 'centre', paper: at });
-    say(`NAIK ${l.risers}`, 2, 0.7);
+    say(`UP ${l.risers}`, 2, 0.7);
     if (set.text !== 'steps') say(`${show(l.riser)} / ${show(l.tread)}`, 1.6, -2.3);
     if (set.text === 'steps, size, 2R+T') say(`2R+T ${show(2 * l.riser + l.tread)}`, 1.6, -4.5);
   }

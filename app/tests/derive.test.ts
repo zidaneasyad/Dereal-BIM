@@ -126,7 +126,7 @@ test('slopes and steps on top, a low wall, and a curved wall with a hole', () =>
 test('a hidden layer takes its walls out of the joints', () => {
   const { store, derive } = open(el('w1', [0, 0], [3000, 0]), el('w2', [0, 0], [0, 3000], {}, { layer: 'l-kolom' }), cut('h1', 'w2', [1000, 1900]));
   expect(derive.of('w1')!.joined!.slices[0]!.ends[0].joint).toBe('corner');
-  edit(store, { k: 'layer', id: 'l-kolom', name: 'Kolom', hidden: true });
+  edit(store, { k: 'layer', id: 'l-kolom', name: 'Columns', hidden: true });
   expect(derive.of('w2')).toBeNull();
   expect(derive.of('h1')).toBeNull();
   expect(derive.of('w1')!.joined!.slices[0]!.ends[0].joint).toBe('free');

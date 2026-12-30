@@ -289,8 +289,8 @@ describe('T39: full-sphere 3D orbit, horizon, and below ground', () => {
   test('orbit, pan, and zoom stay well under 16 ms with 300 walls on each of 3 storeys', () => {
     const { store, derive, commands } = setup();
     commands.run([
-      { cmd: 'story.edit', args: { do: 'addAbove', name: 'Lantai 2', height: 3000 } },
-      { cmd: 'story.edit', args: { do: 'addAbove', name: 'Lantai 3', height: 3000 } },
+      { cmd: 'story.edit', args: { do: 'addAbove', name: 'Floor 2', height: 3000 } },
+      { cmd: 'story.edit', args: { do: 'addAbove', name: 'Floor 3', height: 3000 } },
     ], { by: 'user' });
     const stories = [...store.project.records.values()].filter((r): r is StoryRecord => r.k === 'story');
     expect(stories.length).toBeGreaterThanOrEqual(3);

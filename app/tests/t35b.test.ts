@@ -193,7 +193,7 @@ test('own fields with spaces and accents expand cleanly across master and layout
   must('master.new', { name: 'Akademik' });
   const m = [...store.project.records.values()].find((r): r is MasterRecord => r.k === 'master')!;
   must('text.place', { at: [30, 30], story: m.id, text: '{Konsultan Struktur}', set: { size: 3 } });
-  must('sheet.new', { name: 'Denah', master: m.id });
+  must('sheet.new', { name: 'Plan', master: m.id });
   must('sheet.project', { values: { 'Konsultan Struktur': 'Dr. Ir. Café' } });
   const s = [...store.project.records.values()].find((r): r is SheetRecord => r.k === 'sheet')!;
   const ops = masterOps(store.project, m, s, '1:100');

@@ -57,7 +57,7 @@ test('a door by mouse: typed distance from the face of the meeting wall, then si
   m.click(1000, 2500);
   const id = m.last();
   near(m.hole(id).s!, [230, 1130]);
-  expect([m.shape(id), m.set(id), m.store.element(id)!.label]).toEqual([{ base: 'hole', host: top, hold: 'start', dist: 100 }, { hinge: 'end' }, 'P1']);
+  expect([m.shape(id), m.set(id), m.store.element(id)!.label]).toEqual([{ base: 'hole', host: top, hold: 'start', dist: 100 }, { hinge: 'end' }, 'D1']);
   expect(heldAt(m, id)).toMatchObject({ hold: 'start', dist: 100 });
   expect(whole - m.volume(top)).toBeCloseTo(0.9 * 2.1 * 0.13, 6);
   // The leaf stands in the room, on the right of this wall.
@@ -128,7 +128,7 @@ test('a partition halfway: distances count from its face, doors stop at it, and 
   near([...m.hole(a).s!, ...m.hole(b).s!], [2165, 3065, 1035, 1935]);
   expect(heldAt(m, a)!.dist).toBeCloseTo(100, 1);
   const before = m.text(), was = [a, b].map(i => m.derive.of(i)!.built.parts.find(p => p.name === 'middle')!.at as Pt);
-  expect(m.say('edit.split', { els: [top], at: [2500, 3000] })).toContain('The cut would go through P1');
+  expect(m.say('edit.split', { els: [top], at: [2500, 3000] })).toContain('The cut would go through D1');
   const [second] = m.run('edit.split', { els: [top], at: [2000, 3000] }) as [Id];
   expect([m.shape(a).host, m.shape(b).host]).toEqual([second, top]);
   [a, b].forEach((i, n) => near(m.derive.of(i)!.built.parts.find(p => p.name === 'middle')!.at as Pt, was[n]!));
@@ -149,7 +149,7 @@ test('windows and openings, also in a curved wall', () => {
   m.tools.key('Enter');
   const row = [...m.store.project.records.values()].filter(isElement).filter(e => e.k === 'window').map(e => e.id);
   near(row.flatMap(i => m.hole(i).s!), [600, 1800, 2400, 3600, 4200, 5400]);
-  expect(row.map(i => m.store.element(i)!.label)).toEqual(['J1', 'J1', 'J1']);
+  expect(row.map(i => m.store.element(i)!.label)).toEqual(['W1', 'W1', 'W1']);
   expect(m.volume(row[0]!, 'm-kaca')).toBeCloseTo((1.2 - 3 * 0.045) * (1.2 - 0.09) * 0.008, 6);
   expect(m.derive.of(w)!.built.offers.faces!.map(f => f.gaps!.length)).toEqual([3, 3]);
   // Above the cut: dashed, and the wall below stays whole.

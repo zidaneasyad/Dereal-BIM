@@ -69,7 +69,7 @@ test('two addresses sharing one Drive folder never silently overwrite the newer 
 
   // Address B edits and saves a newer version to Drive
   const txB = storeB.begin('Edit B', 'user');
-  txB.put({ k: 'story', id: 's-b', name: 'Lantai 2', level: 3500, height: 3500 });
+  txB.put({ k: 'story', id: 's-b', name: 'Floor 2', level: 3500, height: 3500 });
   storeB.commit(txB);
   await syncB.saveNow();
 

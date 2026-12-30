@@ -135,7 +135,7 @@ const sliceAt = (j: Joined, z: number): JoinedSlice | undefined => j.slices.find
 
 const wall: ModuleSpec = {
   kind: 'wall', name: 'Wall', version: 1, api: 1, base: 'path', shapeRule: { segments: 'one', curved: true },
-  idPrefix: 'w', labelPrefix: 'W', defaultLayer: 'l-dinding', joins: true,
+  idPrefix: 'w', labelPrefix: 'WL', defaultLayer: 'l-dinding', joins: true,
   typeFrom: { library: 'composite', first: 'c-ringan-100' },
   offers: ['axis', 'hosting', 'footprint', 'faces', 'volume'],
   settings: [

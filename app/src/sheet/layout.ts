@@ -541,16 +541,16 @@ export function findMatchingView(store: Store, s: ViewSnapshot): ViewRecord | nu
   return null;
 }
 
-/** Clear, architectural name for a view without repeating its scale (e.g. "Denah Lantai 1", "Potongan A-A", "Perspektif 1"). */
+/** Clear, architectural name for a view without repeating its scale (e.g. "Floor 1 plan", "Section A-A", "Perspective 1"). */
 export function autoViewName(store: Store, host: ModuleHost, s: Pick<ViewSnapshot, 'view' | 'story' | 'section' | 'scale'>): string {
   if (s.view === 'section' && s.section) {
-    return allLooks(store, host).find((l) => l.id === s.section)?.looks.title ?? 'Potongan';
+    return allLooks(store, host).find((l) => l.id === s.section)?.looks.title ?? 'Section';
   }
   if (s.view === 'plan') {
-    const story = (store.get(s.story) as StoryRecord | undefined)?.name ?? 'Lantai 1';
-    return /^denah\b/i.test(story) ? story : `Denah ${story}`;
+    const story = (store.get(s.story) as StoryRecord | undefined)?.name ?? 'Floor 1';
+    return /^denah\b|\bplan$/i.test(story) ? story : `${story} plan`;
   }
-  return s.view === '3d' ? 'Perspektif 1' : 'Isometrik 1';
+  return s.view === '3d' ? 'Perspective 1' : 'Isometric 1';
 }
 
 /** Next free sheet number matching the project's numbering ("A-101", "A-102", ...). */

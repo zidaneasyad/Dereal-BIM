@@ -72,7 +72,7 @@ test('fading: lighter and thinner with distance, never gone', () => {
 });
 
 test('a saved view keeps its cuts and says what is wrong with a bad one', () => {
-  const { run, store: s } = app(), state = (cut3d: unknown) => ({ name: 'Potongan', state: { view: 'iso', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [0, 0], mmPerPixel: 10, orbit: { around: 225, up: 35 }, cut3d, fade: 'soft' } });
+  const { run, store: s } = app(), state = (cut3d: unknown) => ({ name: 'Section', state: { view: 'iso', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [0, 0], mmPerPixel: 10, orbit: { around: 225, up: 35 }, cut3d, fade: 'soft' } });
   const cut3d = { kind: 'many', cuts: [front, { ...level, off: true }] };
   expect(run('view.save', state(cut3d)).ok).toBe(true);
   expect([...s.project.records.values()].find((r): r is ViewRecord => r.k === 'view')).toMatchObject({ cut3d, fade: 'soft' });

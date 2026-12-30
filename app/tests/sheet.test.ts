@@ -13,7 +13,7 @@ test('a placed plan keeps showing the same part when something is drawn elsewher
   const run = (cmd: string, args: object) => expect(commands.run([{ cmd, args: args as never }], { by: 'user' })).toMatchObject({ ok: true });
   const only = <T>(k: string) => [...store.project.records.values()].find((r) => r.k === k) as T;
   run('wall.draw', { path: [[0, 0], [4000, 0]] });
-  run('view.save', { name: 'Denah', state: { view: 'plan', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [0, 0], mmPerPixel: 10 } });
+  run('view.save', { name: 'Plan', state: { view: 'plan', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [0, 0], mmPerPixel: 10 } });
   run('sheet.new', { name: 'A' });
   run('sheet.place', { sheet: only<SheetRecord>('sheet').id, view: only<ViewRecord>('view').id });
   const before = only<SheetRecord>('sheet').placed[0]!.centre;

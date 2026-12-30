@@ -3,42 +3,42 @@ import type { AnyRecord, CompositeRecord, DrawStyle, HatchId, Kind, Mm, ModuleSp
 export const STORY_TYPES: readonly StoryType[] = ['foundation', 'floor', 'mezzanine', 'roof'];
 export interface StoryPreset { readonly name: string; readonly label: string; readonly height: Mm; readonly cut?: Mm; readonly mode: 'cut' | 'down' | 'top'; readonly trace: 'below' | 'above' | 'off'; readonly combo: string }
 export const STORY_DEFAULTS: Record<StoryType, StoryPreset> = {
-  foundation: { name: 'Pondasi', label: 'Pondasi', height: 1200, cut: 0, mode: 'down', trace: 'above', combo: 'b-struktur' },
-  floor: { name: 'Lantai', label: 'Lantai', height: 3500, cut: 1100, mode: 'cut', trace: 'below', combo: 'b-arsitektur' },
+  foundation: { name: 'Foundation', label: 'Foundation', height: 1200, cut: 0, mode: 'down', trace: 'above', combo: 'b-struktur' },
+  floor: { name: 'Floor', label: 'Floor', height: 3500, cut: 1100, mode: 'cut', trace: 'below', combo: 'b-arsitektur' },
   mezzanine: { name: 'Mezzanine', label: 'Mezzanine', height: 2600, cut: 1100, mode: 'cut', trace: 'below', combo: 'b-arsitektur' },
-  roof: { name: 'Atap', label: 'Atap', height: 2500, mode: 'top', trace: 'below', combo: 'b-arsitektur' },
+  roof: { name: 'Roof', label: 'Roof', height: 2500, mode: 'top', trace: 'below', combo: 'b-arsitektur' },
 };
 
 const layers: readonly (readonly [string, string])[] = [
-  ['grid', 'Grid'], ['dinding', 'Dinding'], ['kolom', 'Kolom'], ['balok', 'Balok'], ['pelat', 'Pelat'],
-  ['pintu', 'Pintu-Jendela'], ['lubang', 'Lubang'], ['ruang', 'Ruang'], ['tangga', 'Tangga'], ['railing', 'Railing'],
-  ['atap', 'Atap'], ['curtain', 'Curtain wall'], ['furnitur', 'Furnitur'], ['lanskap', 'Lanskap'],
-  ['dimensi', 'Dimensi'], ['teks', 'Teks'], ['arsiran', 'Arsiran dan garis'], ['underlay', 'Underlay'],
+  ['grid', 'Grid'], ['dinding', 'Walls'], ['kolom', 'Columns'], ['balok', 'Beams'], ['pelat', 'Slabs'],
+  ['pintu', 'Doors and windows'], ['lubang', 'Openings'], ['ruang', 'Rooms'], ['tangga', 'Stairs'], ['railing', 'Railing'],
+  ['atap', 'Roof'], ['curtain', 'Curtain wall'], ['furnitur', 'Furniture'], ['lanskap', 'Landscape'],
+  ['dimensi', 'Dimensions'], ['teks', 'Text'], ['arsiran', 'Fills and lines'], ['underlay', 'Underlay'],
 ];
 
 const materials: readonly (readonly [id: string, name: string, priority: number, hatch: HatchId, colour: string])[] = [
-  ['m-beton', 'Beton bertulang', 900, 'concrete', '#b9bbbc'],
-  ['m-baja', 'Baja', 850, 'solid', '#7d8894'],
-  ['m-hollow', 'Hollow besi', 840, 'solid', '#3d4147'],
-  ['m-kayu', 'Kayu struktur', 700, 'wood', '#b98d5f'],
-  ['m-batukali', 'Batu kali', 600, 'stone', '#8d8a84'],
-  ['m-merah', 'Bata merah', 500, 'brick', '#c98a6b'],
-  ['m-ringan', 'Bata ringan', 480, 'lightblock', '#d9dde2'],
+  ['m-beton', 'Reinforced concrete', 900, 'concrete', '#b9bbbc'],
+  ['m-baja', 'Steel', 850, 'solid', '#7d8894'],
+  ['m-hollow', 'Steel hollow section', 840, 'solid', '#3d4147'],
+  ['m-kayu', 'Structural timber', 700, 'wood', '#b98d5f'],
+  ['m-batukali', 'River stone', 600, 'stone', '#8d8a84'],
+  ['m-merah', 'Brick', 500, 'brick', '#c98a6b'],
+  ['m-ringan', 'Light block', 480, 'lightblock', '#d9dde2'],
   ['m-gypsum', 'Gypsum', 300, 'studs', '#f1f0ec'],
-  ['m-spesi', 'Spesi / mortar', 200, 'dots', '#c9c5bd'],
-  ['m-plester', 'Plester-aci', 150, 'none', '#eeeae2'],
-  ['m-keramik', 'Keramik', 100, 'none', '#dfe3e2'],
-  ['m-batualam', 'Batu alam tempel', 100, 'stone', '#9c948a'],
-  ['m-cat', 'Cat', 100, 'none', '#f7f6f2'],
-  ['m-aluminium', 'Aluminium kusen', 90, 'none', '#c3c7ca'],
-  ['m-kusen-kayu', 'Kayu kusen dan daun', 90, 'none', '#a87f58'],
-  ['m-kaca', 'Kaca', 80, 'none', '#a9c3d8'],
+  ['m-spesi', 'Mortar', 200, 'dots', '#c9c5bd'],
+  ['m-plester', 'Plaster', 150, 'none', '#eeeae2'],
+  ['m-keramik', 'Ceramic tile', 100, 'none', '#dfe3e2'],
+  ['m-batualam', 'Natural stone cladding', 100, 'stone', '#9c948a'],
+  ['m-cat', 'Paint', 100, 'none', '#f7f6f2'],
+  ['m-aluminium', 'Aluminium frame', 90, 'none', '#c3c7ca'],
+  ['m-kusen-kayu', 'Timber, frames and leaves', 90, 'none', '#a87f58'],
+  ['m-kaca', 'Glass', 80, 'none', '#a9c3d8'],
   ['m-plywood', 'Plywood', 250, 'plywood', '#cfae82'],
-  ['m-glasswool', 'Glasswool', 60, 'soft', '#ecdca6'],
-  ['m-eps', 'Insulasi papan', 60, 'rigid', '#e6e9ec'],
-  ['m-kerikil', 'Kerikil / sirtu', 40, 'gravel', '#a9a59c'],
-  ['m-pasir', 'Pasir urug', 30, 'dots', '#dbc9a0'],
-  ['m-tanah', 'Tanah', 10, 'earth', '#8a6f52'],
+  ['m-glasswool', 'Glass wool', 60, 'soft', '#ecdca6'],
+  ['m-eps', 'Rigid insulation', 60, 'rigid', '#e6e9ec'],
+  ['m-kerikil', 'Gravel', 40, 'gravel', '#a9a59c'],
+  ['m-pasir', 'Sand fill', 30, 'dots', '#dbc9a0'],
+  ['m-tanah', 'Earth', 10, 'earth', '#8a6f52'],
 ];
 
 const skin = (role: Skin['role']) => (mat: string, t: number): Skin => ({ mat: `m-${mat}`, t, role });
@@ -49,20 +49,20 @@ const plastered = (id: string, name: string, mat: string, t: number, plaster: nu
   composite(id, name, ['wall'], finish('plester', plaster), core(mat, t), finish('plester', plaster));
 
 const composites: readonly CompositeRecord[] = [
-  plastered('ringan-75', 'Bata ringan 75', 'ringan', 75, 15),
-  plastered('ringan-100', 'Bata ringan 100', 'ringan', 100, 15),
-  plastered('ringan-150', 'Bata ringan 150', 'ringan', 150, 15),
-  plastered('ringan-200', 'Bata ringan 200', 'ringan', 200, 15),
-  plastered('merah', 'Bata merah 1/2 bata', 'merah', 110, 20),
-  plastered('merah-1', 'Bata merah 1 bata', 'merah', 230, 20),
-  composite('beton-120', 'Beton 120', ['wall', 'slab'], core('beton', 120)),
-  composite('beton-150', 'Beton 150', ['wall', 'slab'], core('beton', 150)),
-  composite('beton-200', 'Beton 200', ['wall', 'slab'], core('beton', 200)),
-  composite('gypsum-100', 'Partisi gypsum 100', ['wall'], core('gypsum', 100)),
-  composite('luar-batualam', 'Dinding luar bata ringan 100 + batu alam', ['wall'],
+  plastered('ringan-75', 'Light block 75', 'ringan', 75, 15),
+  plastered('ringan-100', 'Light block 100', 'ringan', 100, 15),
+  plastered('ringan-150', 'Light block 150', 'ringan', 150, 15),
+  plastered('ringan-200', 'Light block 200', 'ringan', 200, 15),
+  plastered('merah', 'Brick, half', 'merah', 110, 20),
+  plastered('merah-1', 'Brick, full', 'merah', 230, 20),
+  composite('beton-120', 'Concrete 120', ['wall', 'slab'], core('beton', 120)),
+  composite('beton-150', 'Concrete 150', ['wall', 'slab'], core('beton', 150)),
+  composite('beton-200', 'Concrete 200', ['wall', 'slab'], core('beton', 200)),
+  composite('gypsum-100', 'Gypsum partition 100', ['wall'], core('gypsum', 100)),
+  composite('luar-batualam', 'Outer wall, light block 100 + natural stone', ['wall'],
     finish('batualam', 20), other('spesi', 15), core('ringan', 100), finish('plester', 15)),
-  composite('lantai-120', 'Lantai keramik + pelat beton 120', ['slab'], finish('keramik', 10), other('spesi', 30), core('beton', 120)),
-  composite('lantai-150', 'Lantai keramik + pelat beton 150', ['slab'], finish('keramik', 10), other('spesi', 30), core('beton', 150)),
+  composite('lantai-120', 'Ceramic tile floor + concrete slab 120', ['slab'], finish('keramik', 10), other('spesi', 30), core('beton', 120)),
+  composite('lantai-150', 'Ceramic tile floor + concrete slab 150', ['slab'], finish('keramik', 10), other('spesi', 30), core('beton', 150)),
 ];
 
 /** A combination names what it hides; everything else is visible. */
@@ -71,14 +71,14 @@ const combo = (id: string, name: string, hidden: string): AnyRecord =>
 
 export function emptyProject(name: string): Project {
   const records: AnyRecord[] = [
-    { k: 'story', id: 's1', name: 'Lantai 1', level: 0, height: 3500 },
+    { k: 'story', id: 's1', name: 'Floor 1', level: 0, height: 3500 },
     ...layers.map(([id, name]): AnyRecord => ({ k: 'layer', id: `l-${id}`, name })),
     ...materials.map(([id, name, priority, hatch, colour]): AnyRecord => ({ k: 'material', id, name, priority, hatch, colour })),
     ...composites,
-    combo('arsitektur', 'Denah arsitektur', ''),
-    combo('struktur', 'Denah struktur', 'pintu ruang tangga railing atap curtain furnitur lanskap arsiran underlay'),
-    combo('dimensi', 'Denah dimensi', 'balok pelat ruang atap furnitur lanskap arsiran underlay'),
-    combo('presentasi', 'Presentasi', 'grid balok dimensi underlay'),
+    combo('arsitektur', 'Architectural plan', ''),
+    combo('struktur', 'Structural plan', 'pintu ruang tangga railing atap curtain furnitur lanskap arsiran underlay'),
+    combo('dimensi', 'Dimension plan', 'balok pelat ruang atap furnitur lanskap arsiran underlay'),
+    combo('presentasi', 'Presentation', 'grid balok dimensi underlay'),
   ];
   return { header: { denah: 1, name, next: 2, modules: {} }, records: new Map(records.map(r => [r.id, r])), keptLines: [] };
 }

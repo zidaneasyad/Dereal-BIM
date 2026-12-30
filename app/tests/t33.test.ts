@@ -41,11 +41,11 @@ test('Send to layout places a room clear of title block at a usual scale, and on
 
   const snap = { view: 'plan' as const, story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [3000, 2000] as const, mmPerPixel: 10 };
   const viewName = autoViewName(store, app.host, snap);
-  expect(viewName).toBe('Denah Lantai 1');
+  expect(viewName).toBe('Floor 1 plan');
 
   const num = nextSheetNumber([]);
   expect(num).toBe('A-101');
-  const vSheet: SheetRecord = { k: 'sheet', id: '__new__', number: num, name: 'Lantai 1', order: 0, paper: 'A3', placed: [] };
+  const vSheet: SheetRecord = { k: 'sheet', id: '__new__', number: num, name: 'Floor 1', order: 0, paper: 'A3', placed: [] };
   const vRec: ViewRecord = { k: 'view', id: '__v__', name: viewName, order: 0, ...snap };
   const pl = placeSmart(app, vSheet, vRec);
   const area = drawingArea(vSheet);
@@ -58,7 +58,7 @@ test('Send to layout places a room clear of title block at a usual scale, and on
   // Execute view.save + sheet.new + sheet.place in ONE atomic command call.
   const res = run(
     { cmd: 'view.save', args: { name: viewName, state: snap } },
-    { cmd: 'sheet.new', args: { paper: 'A3', number: num, name: 'Lantai 1' } },
+    { cmd: 'sheet.new', args: { paper: 'A3', number: num, name: 'Floor 1' } },
     { cmd: 'sheet.place', args: { sheet: num, view: viewName, at: [...pl.at], size: [...pl.size], centre: [...pl.centre] } },
   );
   expect(res.ok).toBe(true);
@@ -81,8 +81,8 @@ test('smart placement avoids overlap for sequential and multi-view batches and s
     { cmd: 'wall.draw', args: { path: [[40000, 0], [40000, 30000]] } },
   ).ok).toBe(true);
 
-  const a4: SheetRecord = { k: 'sheet', id: 'p1', number: 'A-101', name: 'Denah', order: 0, paper: 'A4', placed: [] };
-  const v1: ViewRecord = { k: 'view', id: 'v1', name: 'Lantai 1, 1:100', order: 0, view: 'plan', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [0, 0], mmPerPixel: 10 };
+  const a4: SheetRecord = { k: 'sheet', id: 'p1', number: 'A-101', name: 'Plan', order: 0, paper: 'A4', placed: [] };
+  const v1: ViewRecord = { k: 'view', id: 'v1', name: 'Floor 1, 1:100', order: 0, view: 'plan', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [0, 0], mmPerPixel: 10 };
   const big = placeSmart(app, a4, v1);
   expect(big.scale).toBeGreaterThan(100);
   expect(big.note).toMatch(/Placed at 1:\d+/);

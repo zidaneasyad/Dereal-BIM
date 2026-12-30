@@ -53,7 +53,7 @@ function leaves(el: ResolvedElement, f: Frame): { readonly panels: Panel[]; read
   }
 }
 
-const base = { kind: KIND, name: 'Door', idPrefix: 'o', labelPrefix: 'P', defaultLayer: 'l-pintu', settings };
+const base = { kind: KIND, name: 'Door', idPrefix: 'o', labelPrefix: 'D', defaultLayer: 'l-pintu', settings };
 const spec: ModuleSpec = {
   ...base, version: 1, api: 1, base: 'hole', shapeRule: {}, offers: ['volume'], typeMark: typeMark(KIND, settings, base.labelPrefix),
   place(el, ask) {

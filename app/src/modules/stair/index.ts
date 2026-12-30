@@ -94,7 +94,7 @@ function headOver(l: Layout, base: number, high: number, over: ReadonlyMap<Regio
 }
 
 const spec: ModuleSpec = {
-  kind: KIND, name: 'Stair', version: 1, api: 1, base: 'path', shapeRule: { segments: 'many' }, idPrefix: 'st', labelPrefix: 'T', defaultLayer: 'l-tangga',
+  kind: KIND, name: 'Stair', version: 1, api: 1, base: 'path', shapeRule: { segments: 'many' }, idPrefix: 'st', labelPrefix: 'S', defaultLayer: 'l-tangga',
   offers: ['axis', 'volume', 'pierces'], settings,
   place(el, ask) {
     const l = layoutOf(el, ask), base = ask.story.level + (el.set.base as number);

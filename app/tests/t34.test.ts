@@ -65,10 +65,10 @@ test('drawing names omit scale and every module declares a display name', () => 
   expect(run({ cmd: 'section.draw', args: { path: [[0, 2000], [6000, 2000]], toward: [3000, 4000] } }).ok).toBe(true);
   const secId = [...store.project.records.values()].find((r) => 'shape' in r && r.k === 'section')!.id;
 
-  expect(autoViewName(store, host, { view: 'plan', story: 's1', scale: 100 })).toBe('Denah Lantai 1');
-  expect(autoViewName(store, host, { view: 'section', story: 's1', section: secId, scale: 50 })).toBe('Potongan A-A');
-  expect(autoViewName(store, host, { view: '3d', story: 's1', scale: 200 })).toBe('Perspektif 1');
-  expect(autoViewName(store, host, { view: 'iso', story: 's1', scale: 100 })).toBe('Isometrik 1');
+  expect(autoViewName(store, host, { view: 'plan', story: 's1', scale: 100 })).toBe('Floor 1 plan');
+  expect(autoViewName(store, host, { view: 'section', story: 's1', section: secId, scale: 50 })).toBe('Section A-A');
+  expect(autoViewName(store, host, { view: '3d', story: 's1', scale: 200 })).toBe('Perspective 1');
+  expect(autoViewName(store, host, { view: 'iso', story: 's1', scale: 100 })).toBe('Isometric 1');
 
   for (const mod of host.modules.values()) {
     expect(mod.name && mod.name.trim().length > 0, `module ${mod.kind} missing name`).toBe(true);
@@ -87,10 +87,10 @@ test('reflow packs plan, section and 3D onto one A3 cleanly in one undo, while h
   const secId = [...store.project.records.values()].find((r) => 'shape' in r && r.k === 'section')!.id;
 
   expect(run(
-    { cmd: 'view.save', args: { name: 'Denah Lantai 1', state: { view: 'plan', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [3000, 2000], mmPerPixel: 10 } } },
-    { cmd: 'view.save', args: { name: 'Potongan A-A', state: { view: 'section', story: 's1', section: secId, combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [0, 0], mmPerPixel: 10 } } },
-    { cmd: 'view.save', args: { name: 'Perspektif 1', state: { view: '3d', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [3000, 2000], mmPerPixel: 10, orbit: { around: 238, up: 32 } } } },
-    { cmd: 'sheet.new', args: { number: 'A-101', name: 'Denah Lantai 1', paper: 'A3' } },
+    { cmd: 'view.save', args: { name: 'Floor 1 plan', state: { view: 'plan', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [3000, 2000], mmPerPixel: 10 } } },
+    { cmd: 'view.save', args: { name: 'Section A-A', state: { view: 'section', story: 's1', section: secId, combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [0, 0], mmPerPixel: 10 } } },
+    { cmd: 'view.save', args: { name: 'Perspective 1', state: { view: '3d', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [3000, 2000], mmPerPixel: 10, orbit: { around: 238, up: 32 } } } },
+    { cmd: 'sheet.new', args: { number: 'A-101', name: 'Floor 1 plan', paper: 'A3' } },
   ).ok).toBe(true);
 
   const views = [...store.project.records.values()].filter((r): r is ViewRecord => r.k === 'view');
@@ -162,8 +162,8 @@ test('3D perspective has no scale note while isometric keeps true scale', () => 
     { cmd: 'wall.draw', args: { path: [[30000, 0], [30000, 20000]] } },
   ).ok).toBe(true);
   const a4: SheetRecord = { k: 'sheet', id: 's', number: 'A-101', name: 'Set', order: 0, paper: 'A4', placed: [] };
-  const v3d: ViewRecord = { k: 'view', id: 'v1', name: 'Perspektif 1', order: 0, view: '3d', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [0, 0], mmPerPixel: 10 };
-  const vIso: ViewRecord = { ...v3d, id: 'v2', name: 'Isometrik 1', view: 'iso' };
+  const v3d: ViewRecord = { k: 'view', id: 'v1', name: 'Perspective 1', order: 0, view: '3d', story: 's1', combo: 'b-arsitektur', style: 'st-ded', scale: 100, centre: [0, 0], mmPerPixel: 10 };
+  const vIso: ViewRecord = { ...v3d, id: 'v2', name: 'Isometric 1', view: 'iso' };
 
   const pl3d = placeSmart(app, a4, v3d);
   expect(pl3d.shrunk).toBe(false);
@@ -245,12 +245,12 @@ test('isProjectEmpty treats layouts, views, and custom composites as non-empty',
   expect(isProjectEmpty(emptyProject('Untitled'))).toBe(true);
 
   const sLayout = setup();
-  expect(sLayout.run({ cmd: 'sheet.new', args: { name: 'Denah', paper: 'A3' } }).ok).toBe(true);
+  expect(sLayout.run({ cmd: 'sheet.new', args: { name: 'Plan', paper: 'A3' } }).ok).toBe(true);
   expect(isProjectEmpty(sLayout.store.project)).toBe(false);
 
   const sComp = setup();
   const tx = sComp.store.begin('Add custom composite', 'user');
-  tx.put({ k: 'composite', id: 'c-custom', name: 'Dinding batu', for: ['wall'], skins: [{ mat: 'm-beton', t: 150, role: 'core' }] });
+  tx.put({ k: 'composite', id: 'c-custom', name: 'Walls batu', for: ['wall'], skins: [{ mat: 'm-beton', t: 150, role: 'core' }] });
   sComp.store.commit(tx);
   expect(isProjectEmpty(sComp.store.project)).toBe(false);
 

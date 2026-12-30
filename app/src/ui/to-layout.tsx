@@ -82,7 +82,7 @@ function snapshotFor(item: LayoutItem): { readonly snap: ViewSnapshot; readonly 
       view: 'section', story: v.story, section: item.id, combo: comboId, style: styleId,
       scale: v.scale, centre: [0, 0], mmPerPixel: v.mmPerPixel,
     };
-    return { snap, existing: findMatchingView(app.store, snap), sheetTitle: looks?.title ?? 'Potongan' };
+    return { snap, existing: findMatchingView(app.store, snap), sheetTitle: looks?.title ?? 'Section' };
   }
   if (item.kind === 'story') {
     const st = app.store.get(item.id) as StoryRecord | undefined;
@@ -91,7 +91,7 @@ function snapshotFor(item: LayoutItem): { readonly snap: ViewSnapshot; readonly 
       scale: v.scale, centre: v.centre, mmPerPixel: v.mmPerPixel,
       ...(v.showAbove !== undefined && { showAbove: v.showAbove }),
     };
-    return { snap, existing: findMatchingView(app.store, snap), sheetTitle: st?.name ? `Denah ${st.name}` : 'Denah' };
+    return { snap, existing: findMatchingView(app.store, snap), sheetTitle: st?.name ? `${st.name} plan` : 'Plan' };
   }
   const now = lookNow();
   const snap: ViewSnapshot = {
@@ -119,7 +119,7 @@ export function sendToLayout(items: readonly LayoutItem[], target: SheetRecord |
 
   const isNew = typeof target === 'string';
   const sheetNumber = isNew ? nextSheetNumber(sheets.value) : target.number;
-  const sheetName = isNew ? (resolved.length === 1 ? resolved[0]!.sheetTitle : 'Denah') : target.name;
+  const sheetName = isNew ? (resolved.length === 1 ? resolved[0]!.sheetTitle : 'Plan') : target.name;
   const virtualSheet: SheetRecord = isNew
     ? (() => {
         const std = app.store.get('mr-std') as import('../contracts').MasterRecord | undefined;
