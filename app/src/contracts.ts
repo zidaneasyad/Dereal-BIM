@@ -813,6 +813,8 @@ export interface ModuleSamples {
 export interface Placed {
   readonly box: Box;
   readonly z: ZRange;
+  /** The line it was drawn by, lit while it is selected or new; a piece without length is a point. A strip has its axis for this. */
+  readonly drawnBy?: readonly Piece[];
   readonly strip?: Strip;
   readonly hole?: HoleCut;
   readonly offers: Partial<AbilityMap>;

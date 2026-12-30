@@ -206,7 +206,7 @@ One marker at a time, always blue, with its name in small text ("End", "In line 
 
 ### Handles
 - Ends and corners: 9 px rounded squares. Edge middles: short bars. Hinge and outside face: a small flip arrow.
-- The reference line of a selected or new wall is orange (`--d-ref`) over the blue. Only on screen, never on a sheet or in a PDF.
+- The reference line of a selected or new wall or beam is orange (`--d-ref`) over the blue, and a column has an orange dot where it was placed. Choosing another side moves the element, never the line. Only on screen, never on a sheet or in a PDF.
 - White fill, blue outline. They keep their size at any zoom and react within 8 px.
 - Click to pick up, click to place.
 - Under the pointer a node of the selection grows and turns blue, and a side gets a thick blue line. The mouse pointer changes along: that is what the next click takes.

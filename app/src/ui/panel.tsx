@@ -15,7 +15,7 @@ const GROUPS: readonly (readonly [Group, string])[] = [['position', 'Position'],
 
 /** Words for keys and choices that would read badly as they are. Everything else is made readable by human(). */
 const WORDS: Record<string, string> = {
-  refLine: 'Reference', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
+  refLine: 'Reference', ref: 'Reference', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
   outside: 'Outside face', inside: 'Inside face', core: 'Core face',
   wrap: 'Plaster wraps', flush: 'Stops flush', bare: 'Bare core', auto: 'Automatic', apart: 'Not joined',
   toTop: 'To the top of the wall', roomEdge: 'Up to', followWalls: 'Follows walls', followStory: 'Follows storey', side: 'Opens to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', mark: 'Type mark', across: 'Spacing across', up: 'Spacing up', ledge: 'Sill outside', nearer: 'Nearer wall',
@@ -72,8 +72,7 @@ const target = computed((): Target | null => {
   return {
     kind, spec, els, all, layer: common(els.map((e) => e.layer ?? spec.defaultLayer)),
     // One end of several walls: each keeps its own other end, still one undo step.
-    set: (key, v, half) => !!run(...(half === undefined && key === 'refLine' && has(`${kind}.setReference`) ? [call(`${kind}.setReference`, { els: ids, refLine: v })]
-      : half === undefined && key === 'name' && has(`${kind}.rename`) ? ids.map((el) => call(`${kind}.rename`, { el, name: v })) : half === undefined
+    set: (key, v, half) => !!run(...(half === undefined && key === 'name' && has(`${kind}.rename`) ? ids.map((el) => call(`${kind}.rename`, { el, name: v })) : half === undefined
       ? [call('edit.settings', { els: ids, set: { [key]: v } })]
       : all.map((r) => call('edit.settings', { els: [r.id], set: { [key]: withHalf(r.set[key], half, v) } }))))?.ok,
     setType(type) { run(call('edit.settings', { els: ids, type })); },

@@ -55,8 +55,8 @@ const spec: ModuleSpec = {
     { key: 'plaster', type: 'mm', initial: 0, min: 0, max: 100, group: 'build-up' },
   ],
   place(el, ask) {
-    const g = shapeOf(el), z = zOf(el, ask);
-    return { box: boxOf(g.outer), z, offers: { axis: { pieces: [{ a: g.c, b: g.c, turn: 0 }], z }, footprint: { region: [g.outer], z: z[0] } } };
+    const g = shapeOf(el), z = zOf(el, ask), { at } = el.shape as { at: Pt };
+    return { box: boxOf(g.outer), z, drawnBy: [{ a: at, b: at, turn: 0 }], offers: { axis: { pieces: [{ a: g.c, b: g.c, turn: 0 }], z }, footprint: { region: [g.outer], z: z[0] } } };
   },
   build(el, placed) {
     const g = shapeOf(el), z = placed.z, h = z[1] - z[0], mat = el.set.material as string;
