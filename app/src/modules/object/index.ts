@@ -89,7 +89,7 @@ const spec: ModuleSpec = {
     const corners = g.corners.map((at, i) => ({ name: `corner.${i}`, at }));
     return {
       offers: { ...placed.offers, volume },
-      parts: [{ name: 'centre', at: g.at }, { name: 'back', at: g.back }, ...corners],
+      parts: [{ name: 'centre', at: g.at }, { name: 'back', at: g.back }, ...corners, ...g.outline.map((at, i) => ({ name: `side.${i}`, at }))],
       handles: [{ name: 'centre', at: g.at, kind: 'middle' }, ...corners.map(c => ({ ...c, kind: 'corner' as const }))],
       quantities: [{ key: 'count', unit: 'count', value: 1 }, { key: `count.${el.set.block}`, unit: 'count', value: 1 }],
       issues: [],
