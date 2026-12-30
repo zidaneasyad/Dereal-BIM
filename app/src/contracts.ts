@@ -1525,15 +1525,59 @@ export type PlanItem = PlanShape & {
   readonly paper?: Pt;
 };
 export type PlanShape =
-  | { readonly t: 'line'; readonly pieces: readonly Piece[]; readonly pen: PenRole; readonly part?: PartName }
+  | { readonly t: 'line'; readonly pieces: readonly Piece[]; readonly pen: PenRole; readonly part?: PartName; /** Normalized distance behind cut plane (0 nearest, 1 farthest) for fade. */ readonly depth?: number }
   | { readonly t: 'fill'; readonly region: Region; readonly fill: 'cut' | 'surface' | 'white'; readonly mat: Id; /** With fill "cut": the hatch of the material on white, for what isn't structure. */ readonly bare?: true; /** Instead of the usual colour. */ readonly colour?: string; /** Lines at paper size over the fill. */ readonly hatch?: HatchId }
   | { readonly t: 'text'; readonly at: Pt; readonly text: string; /** Height on paper. */ readonly size: Mm; readonly angle: Deg; readonly align: 'left' | 'centre' | 'right'; readonly bold?: true; /** Keeps the lines behind it away. For centred, level text. */ readonly clear?: true };
 
+export interface DrawTone {
+  readonly top: string;
+  readonly light: string;
+  readonly dark: string;
+  /** Light tone band at floor and ceiling inside rooms seen in section. */
+  readonly roomBand?: boolean;
+}
+export interface DrawShadow {
+  readonly on: boolean;
+  /** Compass direction the sun shines from (degrees, 0 = east, turning left). Preset: 135 (upper left). */
+  readonly from: Deg;
+  /** Sun altitude above horizon (degrees). Preset: 45. */
+  readonly up: Deg;
+  /** Fill colour for shadow (grey or colour). */
+  readonly colour: string;
+  /** Opacity / darkness 0..1. */
+  readonly strength: number;
+  /** Cast shadows inside closed rooms in plan. Left out = false. */
+  readonly insideRooms?: boolean;
+}
+export interface DrawColour {
+  /** Override ink colour for all drawing lines (except cut/problem when overridden). */
+  readonly lines?: string;
+  /** Paper field colour behind the view. */
+  readonly paper?: string;
+  /** Only these element ids keep their material colours; all others stay lines. */
+  readonly only?: readonly Id[];
+}
+
 export interface DrawStyle {
   readonly id: Id;
+  readonly name?: string;
   /** Width on paper in mm, and colour. */
   readonly pens: { readonly [R in PenRole]: { readonly width: Mm; readonly colour: string; readonly dash?: readonly Mm[] } };
-  readonly poche: 'solid' | 'hatch' | 'white';
+  readonly poche: 'solid' | 'hatch' | 'white' | 'colour';
+  /** Single fill colour used when poche === 'colour'. */
+  readonly cutColour?: string;
+  /** Draw hatch lines over cut colour when poche === 'colour'. Left out = false. */
+  readonly cutHatch?: boolean;
+  /** Distance fading for lines and patterns behind the cut plane. */
+  readonly fade?: Fade;
+  /** Flat architectural face tones (top, light side, dark side). */
+  readonly tone?: DrawTone;
+  /** Sharp vector shadow settings. */
+  readonly shadow?: DrawShadow;
+  /** Colour overrides (lines, paper field, selective highlight). */
+  readonly colour?: DrawColour;
+  /** Show material surface patterns in 3D documents by default for this look. */
+  readonly surface3d?: boolean;
   /** Finish lines are merged into the outline at this scale and smaller: 100 means 1:100. */
   readonly mergeFinishFrom: number;
 }

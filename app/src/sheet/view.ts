@@ -1,6 +1,7 @@
 /** A saved view placed on a sheet, as paint operations in paper mm. Views are live: worked out again after every change. */
 import type { App } from '../app-types';
-import type { Box, Derived, DeriveApi, ElementRecord, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, DrawStyle, Mm, Orbit, PlacedView, Pt, SheetRecord, Store, StoryRecord, ViewRecord } from '../contracts';
+import type { Box, Derived, DeriveApi, ElementRecord, Fade, HatchRecord, Id, LayerComboRecord, LayerRecord, MaterialRecord, DrawStyle, Mm, Orbit, PlacedView, Pt, SheetRecord, Store, StoryRecord, ViewRecord } from '../contracts';
+import { inkAt, onWhite, widthAt } from '../draw/fade';
 import { prepare, type Cmd, type Look, type Sheet } from '../draw/paths';
 import { fillColour, penColour, penOrder, fillOrder, fillPass } from '../draw/style';
 import { pictureOf } from '../core/section';
@@ -10,7 +11,7 @@ import { masterOps, resolveMaster } from './master';
 import { drawingArea, rectCmds, textWidth, type Op, type Rect } from './paper';
 
 /** Plan drawing to paper: the plan point `centre` lands on the paper point `mid`. place: another way there, for straight lines only. */
-export function planOps(entries: readonly Sheet[], style: DrawStyle, scale: number, centre: Pt, mid: Pt, frame?: Rect, place?: (x: number, y: number) => Pt): Op[] {
+export function planOps(entries: readonly Sheet[], style: DrawStyle, scale: number, centre: Pt, mid: Pt, frame?: Rect, place?: (x: number, y: number) => Pt, viewFade?: Fade): Op[] {
   const X = (x: number) => mid[0] + (x - centre[0]) / scale, Y = (y: number) => mid[1] + (y - centre[1]) / scale;
   const move = (cmds: readonly Cmd[], out: Cmd[] = []) => {
     for (const c of cmds) out.push(
@@ -29,16 +30,30 @@ export function planOps(entries: readonly Sheet[], style: DrawStyle, scale: numb
       const cmds = move(f.cmds);
       const colour = fillColour(f, 'light');
       ops.push({ t: 'fill', cmds, colour });
-      // Two solid layers that touch leave a hair of light between them.
-      if (kind === 'cut' && f.solid) ops.push({ t: 'stroke', cmds, colour, width: 0.05, cap: 1 });
+      // Two solid or single-colour cut layers that touch leave a hair of light between them.
+      if (kind === 'cut' && (f.solid || style.poche === 'colour')) ops.push({ t: 'stroke', cmds, colour, width: 0.05, cap: 1 });
       if (kind === 'cut') for (const c of cmds) core.push(c);
     }
-  const hatch = style.pens.hatch;
+  const hatch = style.pens.hatch, fade = viewFade ?? style.fade ?? 'off';
   for (const e of list) for (const h of e.hatches) ops.push({ t: 'stroke', cmds: move(h.cmds), colour: hatch.colour, width: hatch.width, cap: 1, gap: h.gap / scale });
   for (const role of penOrder) {
-    const pen = style.pens[role], colour = penColour(style, role, 'light'), cmds: Cmd[] = [];
-    for (const e of list) for (const l of e.lines) if (l.pen === role && !l.over) move(l.cmds, cmds);
-    if (cmds.length) ops.push({ t: 'stroke', cmds, colour, width: pen.width, dash: pen.dash, cap: 2 });
+    const pen = style.pens[role], colour = penColour(style, role, 'light');
+    if (fade === 'off') {
+      const cmds: Cmd[] = [];
+      for (const e of list) for (const l of e.lines) if (l.pen === role && !l.over) move(l.cmds, cmds);
+      if (cmds.length) ops.push({ t: 'stroke', cmds, colour, width: pen.width, dash: pen.dash, cap: 2 });
+    } else {
+      const byDepth = new Map<number, Cmd[]>();
+      for (const e of list) for (const l of e.lines) if (l.pen === role && !l.over) {
+        const d = l.depth ?? 0;
+        let cmds = byDepth.get(d);
+        if (!cmds) byDepth.set(d, cmds = []);
+        move(l.cmds, cmds);
+      }
+      for (const d of [...byDepth.keys()].sort((a, b) => b - a)) {
+        ops.push({ t: 'stroke', cmds: byDepth.get(d)!, colour: onWhite(colour, inkAt(fade, d)), width: widthAt(fade, pen.width, d), dash: pen.dash, cap: 2 });
+      }
+    }
     if (role !== 'cut') continue;
     const inside: Cmd[] = [];
     for (const e of list) move(e.inside, inside);
@@ -105,7 +120,7 @@ function plan(app: App, v: ViewRecord, scale: number): readonly Sheet[] {
   let entries = s.plans.get(scale);
   if (entries) return entries;
   const look: Look = {
-    scale, style: styleOf(app, v),
+    scale, style: styleOf(app, v), fade: v.fade ?? styleOf(app, v).fade ?? 'off',
     hatchOf(mat) {
       if (mat.startsWith('h-')) return { id: mat as `h-${string}`, record: s.store.get(mat) as HatchRecord | undefined };
       const id = (s.store.get(mat) as MaterialRecord | undefined)?.hatch ?? 'diagonal';
@@ -453,7 +468,7 @@ export function sheetOps(
     const mid: Pt = [p.at[0] + w / 2, p.at[1] + h / 2];
     if (isFlat(v)) {
       const centre = centreOf(app, p, v);
-      const all = plan(app, v, scale), put = (list: readonly Sheet[]) => planOps(list, styleOf(app, v), scale, centre, mid, frame);
+      const all = plan(app, v, scale), put = (list: readonly Sheet[]) => planOps(list, styleOf(app, v), scale, centre, mid, frame, undefined, v.fade ?? styleOf(app, v).fade ?? 'off');
       ops = v.view === 'section' ? [...put(all.slice(0, 1)), ...put(all.slice(1))] : put(all);
       if (v.crop) {
         const [x0, y0, x1, y1] = v.crop;

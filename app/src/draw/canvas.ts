@@ -8,6 +8,7 @@ import { resolveTrace } from '../core/stories';
 import { masterHooks } from './hooks';
 import { createBackdrop } from './backdrop';
 import type { Picture } from '../core/section';
+import { inkAt, onWhite, widthAt } from './fade';
 import { commands, prepare, toPath2D, type Cmd, type Look, type Sheet } from './paths';
 import { fillColour, fillOrder, fillPass, palettes, penColour, penOrder, penPx, type Theme } from './style';
 
@@ -31,7 +32,7 @@ interface Entry {
   readonly box: Box;
   readonly fills: readonly (Sheet['fills'][number] & { readonly path: Path2D })[];
   readonly hatches: readonly { readonly gap: number; readonly count: number; readonly path: Path2D }[];
-  readonly lines: readonly { readonly pen: Sheet['lines'][number]['pen']; readonly over?: true; readonly path: Path2D }[];
+  readonly lines: readonly { readonly pen: Sheet['lines'][number]['pen']; readonly over?: true; readonly depth?: number; readonly path: Path2D }[];
   readonly inside: Path2D | null;
   readonly texts: Sheet['texts'];
 }
@@ -95,7 +96,7 @@ function entry(id: Id, plans: Derived['plans'], look: Look): Entry {
     id, plans, box: s.box, texts: s.texts,
     fills: s.fills.map(f => ({ ...f, path: toPath2D(f.cmds) })),
     hatches: s.hatches.map(h => ({ gap: h.gap, count: h.count, path: toPath2D(h.cmds) })),
-    lines: s.lines.map(l => ({ pen: l.pen, over: l.over, path: toPath2D(l.cmds) })),
+    lines: s.lines.map(l => ({ pen: l.pen, over: l.over, depth: l.depth, path: toPath2D(l.cmds) })),
     inside: s.inside.length ? toPath2D(s.inside) : null,
   };
 }
@@ -146,20 +147,24 @@ export function createCanvas(app: App): Canvas {
     const r = app.store.get(st.master) as MasterRecord | undefined;
     return r && r.k === 'master' ? r : { k: 'master', id: st.master, name: 'Built-in', order: 0, paper: 'A3', margins: { left: 20, right: 10, top: 10, bottom: 10 }, area: [25, 39, 380, 243] };
   };
-  const look = (): Look => ({
-    scale: session.stage.value.at === 'master' ? 1 : session.view.value.scale,
-    style: app.style.value,
-    hatchOf(mat) {
-      if (mat.startsWith('h-')) return { id: mat as `h-${string}`, record: app.store.get(mat) as HatchRecord | undefined };
-      const id = (app.store.get(mat) as MaterialRecord | undefined)?.hatch ?? 'diagonal';
-      return { id, record: id.startsWith('h-') ? app.store.get(id) as HatchRecord | undefined : undefined };
-    },
-    surfaceOf(mat) {
-      const m = app.store.get(mat) as MaterialRecord | undefined;
-      if (!m?.surface || m.surface === 'none') return null;
-      return { id: m.surface, record: m.surface.startsWith('h-') ? app.store.get(m.surface) as HatchRecord | undefined : undefined, size: m.surfaceSize, dir: m.surfaceDir };
-    },
-  });
+  const look = (): Look => {
+    const v = session.view.value;
+    return {
+      scale: session.stage.value.at === 'master' ? 1 : v.scale,
+      style: app.style.value,
+      fade: v.fade ?? app.style.value.fade ?? 'off',
+      hatchOf(mat) {
+        if (mat.startsWith('h-')) return { id: mat as `h-${string}`, record: app.store.get(mat) as HatchRecord | undefined };
+        const id = (app.store.get(mat) as MaterialRecord | undefined)?.hatch ?? 'diagonal';
+        return { id, record: id.startsWith('h-') ? app.store.get(id) as HatchRecord | undefined : undefined };
+      },
+      surfaceOf(mat) {
+        const m = app.store.get(mat) as MaterialRecord | undefined;
+        if (!m?.surface || m.surface === 'none') return null;
+        return { id: m.surface, record: m.surface.startsWith('h-') ? app.store.get(m.surface) as HatchRecord | undefined : undefined, size: m.surfaceSize, dir: m.surfaceDir };
+      },
+    };
+  };
 
   /** Brings the entries up to date and returns the areas that changed. */
   function refresh(): Box[] {
@@ -258,12 +263,21 @@ export function createCanvas(app: App): Canvas {
     for (const e of list) for (const h of e.hatches) if (h.gap / mpp >= 2.5) { ctx.stroke(h.path); segments += h.count; }
 
     ctx.lineCap = 'square';
+    const fade = v.fade ?? style.fade ?? 'off';
     for (const role of penOrder) {
-      const pen = style.pens[role], w = width(pen.width);
-      ctx.strokeStyle = selected && role !== 'problem' ? p.accent : penColour(style, role, t);
+      const pen = style.pens[role], w = width(pen.width), baseCol = selected && role !== 'problem' ? p.accent : penColour(style, role, t);
+      ctx.strokeStyle = baseCol;
       ctx.lineWidth = w;
       ctx.setLineDash(pen.dash?.map(d => d * sc) ?? []);
-      for (const e of list) for (const l of e.lines) if (l.pen === role && !l.over) ctx.stroke(l.path);
+      for (const e of list) for (const l of e.lines) if (l.pen === role && !l.over) {
+        if (fade !== 'off' && l.depth !== undefined) {
+          ctx.strokeStyle = selected && role !== 'problem' ? p.accent : onWhite(baseCol, inkAt(fade, l.depth));
+          ctx.lineWidth = width(widthAt(fade, pen.width, l.depth));
+          ctx.stroke(l.path);
+          ctx.strokeStyle = baseCol;
+          ctx.lineWidth = w;
+        } else ctx.stroke(l.path);
+      }
       if (role !== 'cut' || !list.some(e => e.inside)) continue;
       // One clip for the whole picture: 300 separate clips would be far too slow.
       const core = new Path2D();

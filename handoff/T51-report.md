@@ -1,0 +1,5 @@
+# T51 Report (Parts 1–4)
+- **Part 1 — Distance in sections/elevations & single cut colour:** Added optional `DrawTone`, `DrawShadow`, `DrawColour`, and `DrawStyle` fields (`poche: 'colour'`, `cutColour`, `cutHatch`, `fade`, `tone`, `shadow`, `colour`, `surface3d`, `name`) plus `depth` on line `PlanShape` in `contracts.ts`.
+  - `core/section.ts` tracks exact `(d0, d1)` depth behind the plane on edges and surface patterns, splitting into 6 `draw/fade.ts` buckets farthest-first.
+  - `draw/paths.ts`, `draw/canvas.ts`, `draw/svg.ts`, `sheet/view.ts`, and `sheet/hidden-doc.ts` apply `widthAt` (min `0.05 mm`) and `onWhite(..., inkAt(...))` when `fade !== 'off'`, ignore `depth` when `fade === 'off'` (leaving `st-ded` identical line by line), and paint `poche: 'colour'` cut fills with `cutColour` (0.05 mm seam stroke, optional `cutHatch`).
+  - Verified: `tests/t51.test.ts` (2/2), `tests/section.test.ts` (7/7 alone, `146.4 ms`), `npm run check` (`ok Types`, build `206.0 KB`, +0.5 KB; `section.test.ts` had CPU jitter under check load and passed alone).

@@ -209,7 +209,7 @@ function emitCurvedChains(segs: readonly CurvedSeg[], out: Cmd[]): void {
 export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDrawing, solids = collectSolids(app, v)): Op[] {
   const mid: Pt = [p.at[0] + p.size[0] / 2, p.at[1] + p.size[1] / 2];
   const style = styleOf(app, v);
-  const look = v.look3d ?? 'shaded', fade = v.fade ?? 'off';
+  const look = v.look3d ?? 'shaded', fade = v.fade ?? style.fade ?? 'off';
   const mono = v.style === 'st-ded';
   const mode: 'iso' | '3d' = v.view === 'iso' ? 'iso' : '3d';
   const scale = scaleOf(app, p);
@@ -237,7 +237,7 @@ export function drawingToOps(app: App, v: ViewRecord, p: PlacedView, d: HiddenDr
     const cmds = faceCmds(f, mid);
     if (!cmds.length) continue;
     let colour: string;
-    if (f.cut) colour = mono ? '#4a4a4e' : '#3a3a40';
+    if (f.cut) colour = style.poche === 'colour' ? (style.cutColour ?? '#c83e3b') : mono ? '#4a4a4e' : '#3a3a40';
     else if (look === 'white') colour = '#ffffff';
     else {
       const base = (app.store.get(f.mat) as MaterialRecord | undefined)?.colour ?? '#e4e4e7';

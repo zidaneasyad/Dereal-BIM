@@ -1,5 +1,5 @@
 /** PlanItem to plain path commands. No browser here, except toPath2D. Everything is in plan mm, y up. */
-import type { DrawStyle, HatchId, HatchRecord, Id, PenRole, Piece, PlanItem, Pt, Box, Loop } from '../contracts';
+import type { DrawStyle, Fade, HatchId, HatchRecord, Id, PenRole, Piece, PlanItem, Pt, Box, Loop } from '../contracts';
 import { loopArea } from '../core/geo/region';
 import { GREYS, hatch, type Seg } from './hatch';
 
@@ -91,7 +91,7 @@ export interface Sheet {
   /** hatch: of the material, only for fill 'cut'. 'none' when this scale shows no hatch. */
   readonly fills: readonly { readonly fill: 'cut' | 'surface' | 'white'; readonly solid: boolean; readonly empty: boolean; readonly cmds: Cmd[]; readonly colour?: string; readonly over?: true }[];
   readonly hatches: readonly { readonly gap: number; readonly count: number; readonly cmds: Cmd[] }[];
-  readonly lines: readonly { readonly pen: PenRole; readonly cmds: Cmd[]; readonly over?: true }[];
+  readonly lines: readonly { readonly pen: PenRole; readonly cmds: Cmd[]; readonly over?: true; readonly depth?: number }[];
   /** Heavy lines on a core face: stroked twice as wide and clipped to the cut fills, so they stay inside the core. */
   readonly inside: Cmd[];
   readonly texts: readonly Extract<PlanItem, { t: 'text' }>[];
@@ -109,6 +109,7 @@ export interface Look {
   readonly style: DrawStyle;
   readonly hatchOf: (mat: Id) => { readonly id: HatchId; readonly record?: HatchRecord };
   readonly surfaceOf?: (mat: Id) => SurfaceLook | null;
+  readonly fade?: Fade;
 }
 
 /** True at 1:100 and smaller: finishes are not drawn apart. */
@@ -134,8 +135,9 @@ function onEdge(q: Pt, loops: readonly (readonly Pt[])[]): boolean {
 
 export function prepare(all: readonly PlanItem[], look: Look): Sheet {
   const items = shown(all, look.scale, look.style), one = merged(look.scale, look.style);
+  const fade = look.fade ?? look.style.fade ?? 'off';
   const fills: Sheet['fills'][number][] = [], hatches: Sheet['hatches'][number][] = [];
-  const lines = new Map<PenRole, Cmd[]>(), top = new Map<PenRole, Cmd[]>(), inside: Cmd[] = [], texts: Sheet['texts'][number][] = [];
+  const lines = new Map<string, { pen: PenRole; depth?: number; cmds: Cmd[] }>(), top = new Map<string, { pen: PenRole; depth?: number; cmds: Cmd[] }>(), inside: Cmd[] = [], texts: Sheet['texts'][number][] = [];
   const core: Pt[][] = [];
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   const grow = (x: number, y: number) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
@@ -155,7 +157,17 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
         if (h.lines.length) hatches.push({ gap: h.gap, count: h.lines.length, cmds: segCommands(h.lines) });
       }
     }
-    if (item.fill === 'cut' && item.bare) {
+    if (item.fill === 'cut' && look.style.poche === 'colour') {
+      const m = look.hatchOf(item.mat);
+      colour = look.style.cutColour ?? '#c83e3b';
+      solid = false;
+      empty = false;
+      if (!item.bare) core.push(...item.region.map(l => flatten(l)));
+      if (look.style.cutHatch && m.id !== 'none') {
+        const h = hatch(item.region, m.id, look.scale, m.record);
+        if (h.lines.length) hatches.push({ gap: h.gap, count: h.lines.length, cmds: segCommands(h.lines) });
+      }
+    } else if (item.fill === 'cut' && item.bare) {
       const m = look.hatchOf(item.mat), around = item.region.flat().reduce((sum, p) => sum + Math.hypot(p.b[0] - p.a[0], p.b[1] - p.a[1]), 0);
       empty = true;
       // A thin layer of plaster or tiles stays white: marks that size would only be dirt.
@@ -198,9 +210,11 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
         if (!one && item.pen === 'cut' && !item.over && onEdge(mid, core)) commands([p], false, inside);
         else {
           const by = item.over ? top : lines;
-          let to = by.get(item.pen);
-          if (!to) by.set(item.pen, to = []);
-          commands([p], false, to);
+          const d = fade !== 'off' ? item.depth : undefined;
+          const key = d === undefined ? item.pen : `${item.pen}|${d}`;
+          let to = by.get(key);
+          if (!to) by.set(key, to = { pen: item.pen, ...(d !== undefined && { depth: d }), cmds: [] });
+          commands([p], false, to.cmds);
         }
       }
     } else if (item.t === 'text') {
@@ -210,5 +224,9 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
       grow(item.at[0] + reach, item.at[1] + reach);
     }
   }
-  return { fills, hatches, lines: [...[...lines].map(([pen, cmds]) => ({ pen, cmds })), ...[...top].map(([pen, cmds]) => ({ pen, cmds, over: true as const }))], inside, texts, box: [x0, y0, x1, y1] };
+  const orderLines = (m: Map<string, { pen: PenRole; depth?: number; cmds: Cmd[] }>, over?: true) =>
+    [...m.values()]
+      .sort((a, b) => (b.depth ?? -1) - (a.depth ?? -1))
+      .map(l => ({ pen: l.pen, cmds: l.cmds, ...(over && { over }), ...(l.depth !== undefined && { depth: l.depth }) }));
+  return { fills, hatches, lines: [...orderLines(lines), ...orderLines(top, true)], inside, texts, box: [x0, y0, x1, y1] };
 }

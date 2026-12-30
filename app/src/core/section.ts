@@ -6,6 +6,7 @@
 import type { Box, DeriveApi, ElementRecord, Id, MaterialRecord, Mm, ModuleHost, Piece, PlanItem, Pt, Region, Solid, Store, StoryRecord, Vec } from '../contracts';
 import type { Looks } from '../abilities/looks';
 import type { Room } from '../abilities/room';
+import { STEPS as FADE_STEPS } from '../draw/fade';
 import { decimateStep, hatch } from '../draw/hatch';
 import { formatCeiling, formatElev, sectionLevelSign } from '../draw/level-sign';
 import type { SurfaceLook } from '../draw/paths';
@@ -323,7 +324,7 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   const slots: Cover[][] = Array.from({ length: STEPS }, () => []);
   for (const c of covers) for (let i = slot(c.box[0] - TOL); i <= slot(c.box[2] + TOL); i++) slots[i]!.push(c);
 
-  const seen = new Map<Id, Piece[]>(), points: Pt[] = [], lines: Piece[] = [];
+  const seen = new Map<Id, Piece[]>(), depthEdges: { p: V; q: V }[] = [], points: Pt[] = [], lines: Piece[] = [];
   for (const e of edgesOf(faces, thin)) {
     const x0 = Math.min(e.p.x, e.q.x), x1 = Math.max(e.p.x, e.q.x), y0 = Math.min(e.p.y, e.q.y), y1 = Math.max(e.p.y, e.q.y), far = Math.max(e.p.d, e.q.d) - BEHIND;
     const done = new Set<Cover>(), i1 = slot(x1);
@@ -340,13 +341,14 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
       if ((b - a) * long < 1) continue;
       const p = mix(e, a), q = mix(e, b), piece = straight([p.x, p.y], [q.x, q.y]), own = seen.get(e.id);
       if (own) own.push(piece); else seen.set(e.id, [piece]);
+      depthEdges.push({ p, q });
       lines.push(piece); points.push(piece.a, piece.b);
     }
   }
   for (const { r } of done) for (const p of r.flat()) { lines.push(p); points.push(p.a); }
 
   // Surface pattern lines on visible faces behind the cut, drawn in the finest pen.
-  const surfaceLines: Piece[] = [];
+  const depthSurface: { p: V; q: V }[] = [];
   if (surfaceOf) {
     const dot3 = (a: readonly [number, number, number], b: readonly [number, number, number]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     const toV = ([x, y, z]: readonly [number, number, number]): V => ({ x: (x - ax) * ux + (y - ay) * uy, y: z, d: (y - ay) * ux - (x - ax) * uy, ink: 1 });
@@ -393,19 +395,64 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
           const u0 = mix({ p: a, q: b }, s0), u1 = mix({ p: a, q: b }, s1);
           if (u0.x < lo && u1.x < lo) continue;
           if (u0.x > hi && u1.x > hi) continue;
-          if (Math.hypot(u1.x - u0.x, u1.y - u0.y) >= 0.5 * scale) surfaceLines.push(straight([Math.max(lo, Math.min(hi, u0.x)), u0.y], [Math.max(lo, Math.min(hi, u1.x)), u1.y]));
+          if (Math.hypot(u1.x - u0.x, u1.y - u0.y) >= 0.5 * scale) {
+            const cx0 = Math.max(lo, Math.min(hi, u0.x)), cx1 = Math.max(lo, Math.min(hi, u1.x));
+            const cd0 = u1.x !== u0.x ? u0.d + (u1.d - u0.d) * ((cx0 - u0.x) / (u1.x - u0.x)) : u0.d;
+            const cd1 = u1.x !== u0.x ? u0.d + (u1.d - u0.d) * ((cx1 - u0.x) / (u1.x - u0.x)) : u1.d;
+            depthSurface.push({ p: { ...u0, x: cx0, d: cd0 }, q: { ...u1, x: cx1, d: cd1 } });
+          }
         }
       }
     }
   }
+
+  // Normalize depths across behind-cut edges and surface lines into STEPS fade buckets (farthest first).
+  let nearD = Infinity, farD = -Infinity;
+  for (const seg of depthEdges) { nearD = Math.min(nearD, seg.p.d, seg.q.d); farD = Math.max(farD, seg.p.d, seg.q.d); }
+  for (const seg of depthSurface) { nearD = Math.min(nearD, seg.p.d, seg.q.d); farD = Math.max(farD, seg.p.d, seg.q.d); }
+  const emitFaded = (segs: readonly { p: V; q: V }[], pen: 'edge' | 'hatch'): PlanItem[] => {
+    if (!segs.length) return [];
+    const spanD = farD - nearD;
+    if (!(spanD > 0)) {
+      const pieces: Piece[] = new Array(segs.length);
+      for (let i = 0; i < segs.length; i++) { const s = segs[i]!; pieces[i] = straight([s.p.x, s.p.y], [s.q.x, s.q.y]); }
+      return [{ t: 'line', pieces, pen, depth: 0 }];
+    }
+    const buckets: Piece[][] = Array.from({ length: FADE_STEPS }, () => []);
+    for (let k = 0; k < segs.length; k++) {
+      const { p, q } = segs[k]!;
+      const da = Math.max(0, Math.min(1, (p.d - nearD) / spanD));
+      const db = Math.max(0, Math.min(1, (q.d - nearD) / spanD));
+      const sa = Math.min(FADE_STEPS - 1, Math.floor(da * FADE_STEPS));
+      const sb = Math.min(FADE_STEPS - 1, Math.floor(db * FADE_STEPS));
+      if (sa === sb) { buckets[sa]!.push(straight([p.x, p.y], [q.x, q.y])); continue; }
+      const loS = sa < sb ? sa : sb, hiS = sa < sb ? sb : sa;
+      const loD = da <= db ? da : db, hiD = da <= db ? db : da;
+      const p0 = da <= db ? p : q, p1 = da <= db ? q : p;
+      const span = hiD - loD || 1;
+      for (let i = loS; i <= hiS; i++) {
+        const bLo = i / FADE_STEPS, bHi = (i + 1) / FADE_STEPS;
+        const t0 = Math.max(0, ((loD > bLo ? loD : bLo) - loD) / span);
+        const t1 = Math.min(1, ((hiD < bHi ? hiD : bHi) - loD) / span);
+        if (t1 <= t0 + 1e-6) continue;
+        const a = mix({ p: p0, q: p1 }, t0), b = mix({ p: p0, q: p1 }, t1);
+        buckets[i]!.push(straight([a.x, a.y], [b.x, b.y]));
+      }
+    }
+    const out: PlanItem[] = [];
+    for (let i = FADE_STEPS - 1; i >= 0; i--) {
+      if (buckets[i]!.length) out.push({ t: 'line', pieces: buckets[i]!, pen, depth: i / (FADE_STEPS - 1) });
+    }
+    return out;
+  };
 
   // ───────────── the drawing, from far to near
   const items: PlanItem[] = [], x = [...faces.map(f => f.box), ...done.map(d => d.box)];
   const box: Box = x.length ? [Math.min(...x.map(b => b[0])), Math.min(ground, ...x.map(b => b[1])), Math.max(...x.map(b => b[2])), Math.max(...x.map(b => b[3]))] : [0, ground, L, ground + 3000];
   // All of them turn left round, so one white shape covers the same as one for each.
   if (faces.length) items.push({ t: 'fill', fill: 'white', mat: '', region: faces.flatMap(f => f.rings.map(r => loopOf(r.map((v): Pt => [v.x, v.y])))) });
-  if (surfaceLines.length) items.push({ t: 'line', pieces: surfaceLines, pen: 'hatch' });
-  for (const [, pieces] of seen) items.push({ t: 'line', pieces, pen: 'edge' });
+  items.push(...emitFaded(depthSurface, 'hatch'));
+  items.push(...emitFaded(depthEdges, 'edge'));
   items.push(...sliceItems(done, priority));
 
   const from = box[0] - 1500, to = box[2] + 1500, soil: [number, number][] = [];

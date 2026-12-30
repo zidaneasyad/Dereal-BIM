@@ -1,5 +1,6 @@
 /** The drawing as an SVG picture, without a browser. Paper colours and true paper line widths. */
 import type { HatchId, Id, PlanItem, SvgApi } from '../contracts';
+import { inkAt, onWhite, widthAt } from './fade';
 import { merged, prepare, type Cmd, type Look, type Sheet } from './paths';
 import { fillColour, fillOrder, fillPass, penColour, penOrder } from './style';
 
@@ -32,8 +33,12 @@ export function createSvg(hatchOf: Look['hatchOf'] = () => ({ id: 'diagonal' as 
       for (const [id, s] of sheets) for (const q of s.hatches)
         out.push(path(id, q.cmds, stroke(style.pens.hatch.colour, style.pens.hatch.width, undefined, ' stroke-linecap="round"')));
       for (const role of penOrder) {
-        const pen = style.pens[role], colour = penColour(style, role, 'light');
-        for (const [id, s] of sheets) for (const l of s.lines) if (l.pen === role && !l.over) out.push(path(id, l.cmds, stroke(colour, pen.width, pen.dash, ' stroke-linecap="square"')));
+        const pen = style.pens[role], colour = penColour(style, role, 'light'), fade = style.fade ?? 'off';
+        for (const [id, s] of sheets) for (const l of s.lines) if (l.pen === role && !l.over) {
+          const col = fade !== 'off' && l.depth !== undefined ? onWhite(colour, inkAt(fade, l.depth)) : colour;
+          const wid = fade !== 'off' && l.depth !== undefined ? widthAt(fade, pen.width, l.depth) : pen.width;
+          out.push(path(id, l.cmds, stroke(col, wid, pen.dash, ' stroke-linecap="square"')));
+        }
         if (role !== 'cut' || merged(scale, style) || !sheets.some(([, s]) => s.inside.length)) continue;
         const clip = sheets.flatMap(([, s]) => s.fills.filter(f => f.fill === 'cut').flatMap(f => f.cmds));
         out.push(`<clipPath id="core"><path d="${d(clip)}"/></clipPath><g clip-path="url(#core)">`);
