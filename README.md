@@ -89,7 +89,7 @@ Not there yet: DXF and IFC, tables, and working together on one file: **one pers
 | Browser | **Chrome or Edge.** Firefox and Safari can't save into a folder |
 | [Node.js](https://nodejs.org) | **22.12 or newer.** Free, installed once |
 | Internet | Only for the first start |
-| Disk | About @@ MB, nearly all of it for tools that prepare the app once |
+| Disk | About 130 MB, nearly all of it for tools that prepare the app once |
 
 **Install**
 
