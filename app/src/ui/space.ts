@@ -213,7 +213,7 @@ export function aim(x: number, y: number): { readonly p: Pt; readonly value?: nu
     plane = h && step?.ask === 'point' ? h.at[2] : story();
     last = h ? [h.at[0], h.at[1]] : onPlane(x, y, plane);
   } else {
-    if (g) plane = free?.g === g && state.tool === 'edit.stretch' ? free.z : g.z ?? 0;
+    if (g) plane = g.z ?? 0;
     else if (item?.draws) plane = drawnAt(item.id);
     last = onPlane(x, y, plane);
   }
@@ -292,26 +292,18 @@ function pullNode(el: ElementRecord, g: Grip): Pull | null {
   } };
 }
 
-/** A node goes flat and up and down in one action: what the one way gave is kept while the other runs. */
-let free: { readonly g: Grip; to: Pt | null; v: number | null; z: Mm; att: Attached; readonly pull: Pull | null } | null = null;
-const freeOf = (g: Grip) => (free?.g === g ? free : (free = { g, to: null, v: null, z: g.z!, att: attachedFor(app.store, g.id, session.suspended.value), pull: pullNode(app.store.element(g.id)!, g) }));
-const moved = (g: Grip, to: Pt | null, attached: Attached): readonly CommandCall[] => (to && gap(to, g.at) > 0.05 ? [call('edit.stretch', { part: `${g.id}:${g.part}`, to, attached })] : []);
-function flat(g: Grip, attached?: Attached) {
-  const f = freeOf(g);
-  f.att = attached ?? attachedFor(app.store, g.id, session.suspended.value);
-  const own = app.toolSpecs.find((s) => s.id === 'edit.stretch')!, at = f.to ?? g.at, by = (mouse.over && onPlane(mouse.x, mouse.y, f.z)) || at;
-  const spec: ToolSpec = { ...own, calls(k, c) {
-    f.to = k.points.to ?? c ?? f.to;
-    const both = [...moved(g, f.to, f.att), ...(f.v !== null && f.pull ? f.pull.calls(f.v) : [])];
-    return both.length ? both : own.calls(k, c);
-  } };
-  return { spec, grip: { ...g, at, by } };
+/** What brings the node that is held up and down. */
+let free: { readonly g: Grip; readonly pull: Pull | null } | null = null;
+const freeOf = (g: Grip) => (free?.g === g ? free : (free = { g, pull: pullNode(app.store.element(g.id)!, g) }));
+/** Flat, or up and down, never both: each begins at the place itself, so what the pointer did on its way to the other one is gone. */
+function flat(g: Grip) {
+  return { spec: app.toolSpecs.find((s) => s.id === 'edit.stretch')!, grip: { ...g, by: (mouse.over && onPlane(mouse.x, mouse.y, g.z!)) || g.at } };
 }
 function raise(g: Grip, which?: 'top' | 'base') {
-  const f = which ? null : freeOf(g), pull = f ? f.pull : pullOf(app.store.element(g.id)!, which!);
+  const pull = which ? pullOf(app.store.element(g.id)!, which) : freeOf(g).pull;
   if (!pull) return null;
   // On a slope the place itself counts, not the highest one.
-  const base = which === g.what ? g.z! : pull.z0, v = f?.v ?? pull.v0, through = f?.to ?? g.at, z0 = base + (v - pull.v0) * pull.way, now = mouse.over ? onUpright(mouse.x, mouse.y, through) : null;
+  const base = which === g.what ? g.z! : pull.z0, v = pull.v0, through = g.at, z0 = base, now = mouse.over ? onUpright(mouse.x, mouse.y, through) : null;
   rising = { through, z0, v0: v, way: pull.way, off: now === null ? 0 : z0 - now, marks: marksAround(g.id) };
   value = v;
   height = z0;
@@ -321,8 +313,7 @@ function raise(g: Grip, which?: 'top' | 'base') {
       const to = k.numbers.to;
       if (to === undefined) return null;
       height = base + (to - pull.v0) * pull.way;
-      if (f) { f.v = to; f.z = height; }
-      return [...(f ? moved(g, f.to, f.att) : []), ...pull.calls(to)];
+      return pull.calls(to);
     },
   };
   return { spec, grip: { ...g, at: through, by: through, value: v } };
@@ -331,7 +322,7 @@ function raise(g: Grip, which?: 'top' | 'base') {
 extras.of = (g, list) => {
   const up = (name: string, which?: 'top' | 'base'): Action => ({ name, icon: 'updown', tool: HEIGHT, from: (x) => raise(x, which) });
   if (g.what === 'node') {
-    const mapped = list.map((a) => (a.tool === 'edit.stretch' ? { ...a, from: (x: Grip) => flat(x, a.attached) } : a));
+    const mapped = list.map((a) => (a.tool === 'edit.stretch' ? { ...a, from: flat } : a));
     const after = mapped[1]?.tool === 'edit.stretch' ? 2 : 1;
     return [...mapped.slice(0, after), ...(freeOf(g).pull ? [up('Up and down')] : []), ...mapped.slice(after)];
   }
