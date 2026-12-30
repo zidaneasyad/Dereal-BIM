@@ -45,6 +45,7 @@ Done: T8, T33, T34, T34b, T39, T40, part A of T35.
 | **3. Lists and visual properties** | **T7** schedules, mezzanine cut-out. **T10** properties you can see: wall, door, window | `T7.md`, `T10.md` |
 | **4. Everything connects** | **T11** missing connections. **T36** stairs on beam, slab and foundation. **T19** ramp. **T13** properties you can see: the rest | `T11.md`, `T36.md`, `T19.md`, `T13.md` |
 | **5. Last of the essentials** | **T12** editing in 3D. **T14** CAD in and out; take the files from `github.com/getcadcraft/bimcraft`, folder `app/`, the release 0.17. **T15** leftovers | `T12.md`, `T14.md`, `T15.md` |
+| **6. Open for own tools** | **T43** AI connection through MCP, a folder for own tools, and a guide with which any AI builds one | `T43.md` |
 | Afterwards | T16 to T32 and T41, my own tools and the last big ones, in the order of the table there | `LATER.md` |
 
 **Rules for a package**

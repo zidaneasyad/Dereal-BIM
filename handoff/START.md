@@ -4,7 +4,7 @@ You build BIM Studio, Claude Code reviews and merges. Gemini in the cloud built 
 
 ## Where
 - **Folder:** only `scratch\bim-studio-antigravity`. Never `personal-bim-pitch`, `bim-studio-claude`, `bim-studio-fix` or `bim-studio-publish`.
-- **Branch:** `agy/next`. It is ready and starts from the newest `cloud`, with everything that is accepted. Your old branches `agy/T2` and `agy/T3` are finished and are in it.
+- **Branch:** `agy/next`. It is ready and starts from the newest `cloud`, with everything that is accepted. Your old branch `agy/T2` (the AI connection) isn't in it yet: it comes back in T43. Leave it as it is, never delete it.
 - **Newest version, before every task:** `git fetch github`, then `git merge github/cloud`.
 - **Push only your own branch:** `git push github agy/next`. Never `cloud` or `main`, never with force. Claude takes your work over into `cloud`.
 - **App:** `npm run dev:agy` in `app/`, port 5181. Never open 5180 (the user's own drawings) or 5173. Test with new, empty projects only. Stop your server when you're finished.
