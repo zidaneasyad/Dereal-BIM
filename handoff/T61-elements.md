@@ -38,8 +38,22 @@ This is a list to cut tasks from, not one task. Claude or the user picks; each b
 ## F. Ground
 16. **Plinth and foundation:** pad under a column, strip under a wall, beam between pads, plinth on top. Click the column or wall and it is there, attached, and follows. Use the tool plan that already exists.
 
+## G. Quick hands
+17. **Hold `Space` = magic wand.** With a drawing tool running, hold it and point at a wall, slab, room or closed outline: the ghost shows what would be made around it, a click makes it, letting go returns to the tool with its points kept. Check what `Space` does today and say so if they clash.
+18. **Hold `Ctrl` = trim**, as in Archicad. With nothing being moved or placed: the piece under the pointer, between its two nearest crossings, lights up; a click removes it. While something is being moved, `Ctrl` stays copy. The pointer icon shows which one it is.
+
+## H. Magic button: documentation that suggests itself
+19. One quiet button in plan, section and elevation. It looks at the open view and lists what is missing; nothing is added before the user says so.
+    - **How:** fixed rules, no AI and nothing online. A rule reads the model, finds a gap and offers existing commands to fill it.
+    - **Plan:** outer dimension chains (openings, axes, total), room names and areas, door and window marks, levels, section marks, north, stair arrow.
+    - **Section and elevation:** storey levels, heights of floor, sill, head and ridge, axes, build-up notes of cut walls, slabs and roofs, room names.
+    - Pointing at a line of the list shows its ghost in the drawing. Tick what you want, or take all: one undo step. What is dismissed doesn't come back in that view.
+    - Dimensions stay attached to the model and move with it. Text never lies over text or over a cut line.
+    - Start with two rules, outer dimensions in plan and storey levels in section, and show them. Each later rule is a few lines in a list.
+    - Later the AI link can call the same rules and pick from them.
+
 ## Order
-T60, then A, B, C (8, 9), D (11, 12), E, C (10), F, D (13). A and B can be one package. Railing before curtain wall, stair before ramp: they share their parts.
+T60, then A, B, C (8, 9), D (11, 12), E, C (10), F, D (13). G goes with A. H comes after D, or earlier when sheets are needed. A and B can be one package. Railing before curtain wall, stair before ramp: they share their parts.
 
 ## For every block
 Boxes and references as in T60. No new packages. Heavy windows load when opened. Under 16 ms per step. Try it in the app and write down what you saw.
