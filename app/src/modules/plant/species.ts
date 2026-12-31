@@ -2,7 +2,9 @@
 import type { Plant } from './grow';
 import { branching } from './branching';
 import { hanging } from './hanging';
+import { paddle } from './paddle';
 import { shrub } from './shrub';
+import { tuft } from './tuft';
 
 interface Common {
   readonly name: string;
@@ -39,7 +41,23 @@ export interface Hanging extends Common {
   readonly gap: number; readonly step: number;
   readonly leaf: number; readonly wide: number;
 }
-export type Species = ({ readonly way: 'branching' } & Branching) | ({ readonly way: 'shrub' } & Shrub) | ({ readonly way: 'hanging' } & Hanging);
+/** Blades straight from the ground. */
+export interface Tuft extends Common {
+  readonly blades: readonly [number, number];
+  /** Width of a blade and of the light band along its edge, mm. */
+  readonly wide: number; readonly edge: number;
+}
+/** Big leaves on stalks in one flat fan, above a short trunk. */
+export interface Paddle extends Common {
+  readonly leaves: readonly [number, number];
+  /** Trunk below the fan and its radius: shares of the height. */
+  readonly clear: number; readonly girth: number;
+  /** How far the outer leaves lean, in degrees. */
+  readonly open: number;
+  /** Width of a leaf as a share of the fan, and how torn it is, 0 to 1. */
+  readonly wide: number; readonly torn: number;
+}
+export type Species = ({ readonly way: 'branching' } & Branching) | ({ readonly way: 'shrub' } & Shrub) | ({ readonly way: 'hanging' } & Hanging) | ({ readonly way: 'tuft' } & Tuft) | ({ readonly way: 'paddle' } & Paddle);
 
 export const SPECIES: Record<string, Species> = {
   // Terminalia mantaly: straight thin trunk, level storeys of branches with air between them, small leaves in rosettes that stand on the twigs.
@@ -50,8 +68,12 @@ export const SPECIES: Record<string, Species> = {
   'lee-kuan-yew': { way: 'hanging', name: 'Lee kuan yew', size: [2600, 2000], grows: 'down', gap: 52, step: 105, leaf: 105, wide: 1.1 },
   // Ficus pumila: stems that cling to the wall and fork like a river, small leaves flat against it.
   dollar: { way: 'hanging', name: 'Dollar', size: [3000, 2600], grows: 'up', gap: 360, step: 125, leaf: 105, wide: 2 },
+  // Dracaena trifasciata: stiff upright blades with a light edge and a sharp point.
+  'lidah-mertua': { way: 'tuft', name: 'Lidah mertua', size: [800, 400], blades: [10, 15], wide: 66, edge: 7 },
+  // Ravenala madagascariensis: one flat fan like an open hand, the leaves torn into strips.
+  'pisang-kipas': { way: 'paddle', name: 'Pisang kipas', size: [7000, 5000], leaves: [13, 17], clear: 0.2, girth: 0.02, open: 72, wide: 0.15, torn: 0.75 },
 };
 
 export function grow(s: Species, height: number, crown: number, seed: number): Plant {
-  return s.way === 'branching' ? branching(s, height, crown, seed) : s.way === 'shrub' ? shrub(s, height, crown, seed) : hanging(s, height, crown, seed);
+  return s.way === 'branching' ? branching(s, height, crown, seed) : s.way === 'shrub' ? shrub(s, height, crown, seed) : s.way === 'tuft' ? tuft(s, height, crown, seed) : s.way === 'paddle' ? paddle(s, height, crown, seed) : hanging(s, height, crown, seed);
 }

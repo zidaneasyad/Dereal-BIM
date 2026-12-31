@@ -5,7 +5,7 @@ import { no, piecesOf } from '../../core/edit/transform';
 import { combine } from '../../core/geo/combine';
 import { isPt } from '../../core/where';
 import { ensureDefaults } from '../../library/start';
-import { leafAt, type Leaf, type Limb, type Plant, type Rosette } from './grow';
+import { leafAt, type Limb, type Plant, type Rosette } from './grow';
 import { grow, SPECIES } from './species';
 
 const KIND = 'plant', BARK = 'm-kulit-pohon', LEAF = 'm-daun';
@@ -31,9 +31,9 @@ function plantOf(el: ResolvedElement): { plant: Grown; height: number; crown: nu
 }
 type P3 = readonly [number, number, number];
 /** Leaves as one body: a tree is a handful of bodies, not thousands. */
-function leafy(leaves: readonly Leaf[], mat: string): Mesh {
+function leafy(leaves: readonly (readonly P3[])[], mat: string): Mesh {
   const at: number[] = [], faces: number[][] = [];
-  for (const l of leaves) { const k = at.length / 3, pts = leafAt(l); for (const p of pts) at.push(...p); faces.push(pts.map((_, i) => k + i)); }
+  for (const pts of leaves) { const k = at.length / 3; for (const p of pts) at.push(...p); faces.push(pts.map((_, i) => k + i)); }
   return { mat, at, faces, sheet: true, fine: true };
 }
 /** Rings of points along a limb. The trunk's lie level, so it stands on the ground. */
@@ -63,12 +63,12 @@ function bodiesOf(g: Plant): Grown['bodies'] {
     marks.push(...on(z, t), ...on(z + long * 0.4, t + 0.09), ...on(z + long, t + 0.03), ...on(z + long * 0.5, t - 0.05));
     sides.push([k, k + 1, k + 2, k + 3]);
   }
-  const leaves = (['full', 'young', 'old', 'flower'] as const).map((age) => ({ what: 'leaf' as const, mesh: leafy(g.rosettes.filter((r) => r.age === age).flatMap((r) => r.leaves), AGE[age]) }));
+  const leaves = (['full', 'young', 'old', 'flower'] as const).map((age) => ({ what: 'leaf' as const, mesh: leafy([...g.rosettes.filter((r) => r.age === age).flatMap((r) => r.leaves.map(leafAt)), ...(g.flaps ?? []).filter((f) => f.age === age).map((f) => f.at)], AGE[age]) }));
   return [
     { what: 'wood', mesh: { ...tubes(g.trunk ? [g.trunk] : [], () => 14, round), mat: BARK } },
-    { what: 'wood', mesh: { ...tubes(g.limbs, (l) => (l.order ? 3 : 5)), mat: BARK, fine: true } },
+    { what: 'wood', mesh: { ...tubes(g.limbs, (l) => (l.order ? 3 : 5)), mat: g.green ? LEAF : BARK, fine: true } },
     { what: 'wood', mesh: { mat: 'm-kulit-gelap', at: marks, faces: sides, fine: true } },
-    ...leaves, { what: 'fallen', mesh: leafy(g.fallen, g.rosettes.some((r) => r.age === 'flower') ? 'm-bunga' : 'm-daun-gugur') },
+    ...leaves, { what: 'fallen', mesh: leafy(g.fallen.map(leafAt), g.rosettes.some((r) => r.age === 'flower') ? 'm-bunga' : 'm-daun-gugur') },
   ];
 }
 /** Light falls from the upper left, as everywhere in drawings: 1 in full light, 0 in full shade. */
@@ -165,7 +165,7 @@ const spec: ModuleSpec = {
     // The side away from the light: the crown once more, moved a little, without the crown itself. It is the same wherever the tree stands.
     const turn = (el.shape as { angle?: number }).angle ?? 0, away = (l: Loop, x: number, y: number): Loop => l.map((p) => ({ ...p, a: [p.a[0] + x, p.a[1] + y] as Pt, b: [p.b[0] + x, p.b[1] + y] as Pt }));
     let shade = el.set.shade === 'no shade' ? [] : plant.shade.get(turn);
-    if (!shade) { const home = away(loop, -at[0], -at[1]); plant.shade.clear(); plant.shade.set(turn, shade = plant.flat ? [] : combine([away(home, R * 0.075, -R * 0.075)], [home], 'cut')); }
+    if (!shade) { const home = away(loop, -at[0], -at[1]), thick = Math.min(R, 2 * Math.max(...plant.crown.map((p) => Math.abs(p[1])))); plant.shade.clear(); plant.shade.set(turn, shade = plant.flat ? [] : combine([away(home, thick * 0.075, -thick * 0.075)], [home], 'cut')); }
     for (const region of shade) out.push({ t: 'fill', fill: 'surface', region: region.map((l) => away(l, at[0], at[1])), mat: LEAF, ...(el.set.shade === 'hatched shade' ? { hatch: 'diagonal' as const } : { colour: '#b9b9bc' }) });
     // In the light the edge has openings.
     let open = 0;
@@ -183,6 +183,11 @@ const spec: ModuleSpec = {
     }
     if (el.set.leaves) for (const r of plant.marks) for (const leaf of r.leaves) {
       const ring = piecesOf({ pts: leafAt({ ...leaf, rise: 0.2 }).map((p) => put(p[0], p[1])) }, true);
+      out.push({ t: 'fill', fill: 'white', region: [ring], mat: LEAF, over, when: 'fine' }, { t: 'line', pieces: ring, pen: 'skin', over, when: 'fine' });
+    }
+    // Big leaves lie over each other, the highest on top.
+    if (el.set.leaves) for (const f of [...plant.flaps ?? []].sort((a, b) => Math.max(...a.at.map((p) => p[2])) - Math.max(...b.at.map((p) => p[2])))) {
+      const ring = piecesOf({ pts: f.at.map((p) => put(p[0], p[1])) }, true);
       out.push({ t: 'fill', fill: 'white', region: [ring], mat: LEAF, over, when: 'fine' }, { t: 'line', pieces: ring, pen: 'skin', over, when: 'fine' });
     }
     if (el.set.fallen) for (const leaf of plant.fallen) if (leaf.at[2] < 50 && Math.hypot(leaf.at[0], leaf.at[1]) > R * 0.95) out.push({ t: 'line', pieces: piecesOf({ pts: leafAt(leaf).map((p) => put(p[0], p[1])) }, true), pen: 'skin', when: 'fine' });

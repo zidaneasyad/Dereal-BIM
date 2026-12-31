@@ -54,12 +54,13 @@ test('a section shows a plant whole when its foot is behind the line, and not at
 });
 test('every species stays inside its size and light enough to draw', () => {
   for (const [name, r] of Object.entries(SPECIES)) for (const seed of [1, 2, 3]) {
-    const g = grow(r, ...r.size, seed), leaves = g.rosettes.flatMap((o) => o.leaves), z = g.rosettes.map((o) => o.at[2]);
+    const g = grow(r, ...r.size, seed), big = g.flaps ?? [], leaves = [...g.rosettes.flatMap((o) => o.leaves), ...big], z = [...g.rosettes.map((o) => o.at[2]), ...big.flatMap((f) => f.at.map((p) => p[2]))];
     expect(grow(r, ...r.size, seed)).toEqual(g);
-    expect(leaves.length, name).toBeGreaterThan(500);
+    expect(leaves.length, name).toBeGreaterThan(big.length ? 25 : 500);
     expect(leaves.length, name).toBeLessThan(r.way === 'branching' ? 4000 : 1700);
-    expect(Math.min(...z), name).toBeGreaterThan(0);
+    expect(Math.min(...z), name).toBeGreaterThanOrEqual(0);
     expect(Math.max(...z), name).toBeLessThan(r.size[0] * 1.06);
+    for (const p of big.flatMap((f) => f.at)) expect(Math.hypot(p[0], p[1]), name).toBeLessThan(r.size[1] / 2 * 1.2);
     if (g.flat) expect(Math.min(...g.rosettes.map((o) => o.at[1])), name).toBeGreaterThan(0);
   }
 });

@@ -11,6 +11,8 @@ export interface Limb { readonly path: readonly P3[]; readonly r: readonly numbe
 export interface Leaf { readonly at: P3; readonly dir: number; readonly rise: number; readonly long: number; /** 1 = a narrow leaf, 2 = nearly round. */ readonly wide?: number }
 /** Leaves around one tip. young: at the end of a branch, lighter. old: about to fall. */
 export interface Rosette { readonly at: P3; readonly leaves: readonly Leaf[]; readonly age: 'young' | 'full' | 'old' | 'flower' }
+/** A big leaf or a torn strip of one, by its own outline. */
+export interface Flap { readonly at: readonly P3[]; readonly age: Rosette['age'] }
 export interface Plant {
   /** Shrubs and climbers have none. */
   readonly trunk?: Limb;
@@ -18,6 +20,9 @@ export interface Plant {
   readonly roots: readonly [count: number, turn: number];
   readonly limbs: readonly Limb[];
   readonly rosettes: readonly Rosette[];
+  readonly flaps?: readonly Flap[];
+  /** Its stalks are green, not bark. */
+  readonly green?: true;
   /** Marks in the bark: where on the trunk, how long. */
   readonly bark: readonly { readonly z: number; readonly turn: number; readonly long: number }[];
   /** On the ground, and a few still in the air. */
