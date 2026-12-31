@@ -11,3 +11,12 @@
 ## Seen in app (Chromium, 1280x720, empty test project on 5181)
 - Grid set + columns + beam: panel showed `Start: On C and 1` with `Let go` -> `Free` -> `Ctrl+Z` back to `On C and 1`; with groups suspended (`Alt+G`), Axis 1 live move screenshot (`Length 852`) showed the column and beam end following live. 0 JS errors (`favicon.ico` 404 ignored).
 - Not seen visually: 3D drag, axis rotation, delete axis, old file reopen (covered by `tests/t11-axes.test.ts`).
+
+## Part 2: Beam ends
+- `app/src/abilities/frame.ts`: added `FrameMember` (`post` / `span`), `inOrNearLoop` (with exact circle & seam checks for round columns), `trimEndDist` (straight-segment fast path, deeper/equal T & L rules, Z overlap check), and `findPostAt`.
+- `app/src/modules/column/index.ts` & `beam/index.ts`: both offer `'frame'`; beams link `hostStart`/`hostEnd` to point-shaped posts (`whenGone: 'let-go'`), follow post moves (refreshing axis links when pulled off axes), and trim solids, volume, `length`, and plan lines (reusing `build()`'s trim via `lastTrim` `WeakMap`).
+- `app/src/core/derive.ts`: skipped self-reopen in `markAround` (`skipId` + `buildAbs`) and made `offerGrid` lazy per ability (keeping `'planCut'` eager).
+- `app/tests/t11-beams.test.ts`: 5 tests (axis move + column resize 4200 -> 4100, round column radius trim, free post move/delete & pull-off-axis undo, deeper/higher/equal T & L beam junctions & Z separation, sloped beam true length).
+- Check: `npm run check` Types ok, `First download: 245.1 KB` (+2.1 KB from Part 1), 289/290 passed while Chromium/5181 ran (`t38.test.ts` missed by 51 ms at 2051 ms), then `t38.test.ts` passed 9/9 alone (`1803 ms`); `t11-axes` perf `median=15.03 ms` (`13.69, 12.74 ms` last two). Rules ok.
+- Seen in app (Chromium, 1280x720, empty test project on 5181): 3D screenshot shows the beam solid stopping flush against both column faces; hovered axis/top reference lines run to the column centres. 0 JS errors (`favicon.ico` 404 ignored).
+- Not seen visually: resizing a column in the panel, beam-to-beam junctions, sloped beams, section cuts (all covered by `tests/t11-beams.test.ts`).

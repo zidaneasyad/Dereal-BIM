@@ -1,5 +1,6 @@
 /** Column: rectangular or round. In plan it is solid black and covers the wall lines under it. */
 import { axisLinks, findAxesAt, syncAxisLinks } from '../../abilities/datum';
+import '../../abilities/frame';
 import '../../abilities/section';
 import type { Ask, ElementRecord, LayerRecord, Loop, ModuleSpec, PartRef, Piece, Placed, PlanItem, Pt, ResolvedElement, Solid, ZRange } from '../../contracts';
 import { checkSet, idsOf, model } from '../../core/command/list';
@@ -44,7 +45,7 @@ function zOf(el: ResolvedElement, ask: Ask): ZRange {
 const spec: ModuleSpec = {
   kind: KIND, name: 'Column', version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'k', labelPrefix: 'C', defaultLayer: 'l-kolom',
   links: [{ name: 'axis', many: true, needs: 'datum', whenGone: 'let-go', label: 'Axes' }],
-  offers: ['axis', 'section', 'footprint', 'faces', 'volume'],
+  offers: ['axis', 'section', 'footprint', 'faces', 'volume', 'frame'],
   settings: [
     { key: 'anchor', type: 'choice', choices: ANCHORS, initial: 'centre', group: 'position' },
     { key: 'baseOffset', type: 'mm', initial: 0, min: -20000, max: 20000, group: 'position', rises: true },
@@ -59,7 +60,8 @@ const spec: ModuleSpec = {
   ],
   place(el, ask) {
     const g = shapeOf(el), z = zOf(el, ask), { at } = el.shape as { at: Pt };
-    return { box: boxOf(g.outer), z, drawnBy: [{ a: at, b: at, turn: 0 }], offers: { axis: { pieces: [{ a: g.c, b: g.c, turn: 0 }], z }, footprint: { region: [g.outer], z: z[0] } }, g } as Solved;
+    const w = el.set.width as number, d = el.set.profile === 'round' ? w : el.set.depth as number;
+    return { box: boxOf(g.outer), z, drawnBy: [{ a: at, b: at, turn: 0 }], offers: { axis: { pieces: [{ a: g.c, b: g.c, turn: 0 }], z }, footprint: { region: [g.outer], z: z[0] }, frame: { role: 'post', boundary: g.outer, z, depth: z[1] - z[0], width: Math.max(w, d) } }, g } as Solved;
   },
   build(el, placed) {
     const g = (placed as Solved).g, z = placed.z, h = z[1] - z[0], mat = el.set.material as string;

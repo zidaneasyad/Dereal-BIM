@@ -245,7 +245,15 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     });
     if (!fits) g.big.delete(id);
   };
+  const ensureOfferGrid = (ab: AbilityName) => {
+    if (state.offerGrid.has(ab)) return;
+    ownGrid('offerGrid', ab, true);
+    for (const [eid, e] of state.entries) {
+      if (e.offerBox && e.offerAbs?.includes(ab)) gridAdd('offerGrid', ab, e.offerBox, eid);
+    }
+  };
   const gridQuery = (mapKey: 'offerGrid' | 'aroundAskers', ab: AbilityName, b: Box, out: Set<Id>) => {
+    if (mapKey === 'offerGrid') ensureOfferGrid(ab);
     const g = state[mapKey].get(ab);
     if (!g) return;
     for (const id of g.big) out.add(id);
@@ -311,7 +319,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     const wantAbs = abs.length ? abs : undefined;
     if (sameBox(e.offerBox, wantBox) && e.offerAbs === wantAbs) return;
     unregOffers(id, e);
-    if (wantBox && wantAbs) for (const ab of wantAbs) gridAdd('offerGrid', ab, wantBox, id);
+    if (wantBox && wantAbs) for (const ab of wantAbs) if (ab === 'planCut' || state.offerGrid.has(ab)) gridAdd('offerGrid', ab, wantBox, id);
     setEntry(id, { ...e, offerBox: wantBox, offerAbs: wantAbs });
   };
   const syncIssues = (id: Id) => {
@@ -385,10 +393,10 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       }
     }
   };
-  const markAround = (box: Box | undefined, abs: readonly AbilityName[] | undefined, reopen = false) => {
+  const markAround = (box: Box | undefined, abs: readonly AbilityName[] | undefined, reopen = false, skipId?: Id) => {
     if (!box || !abs?.length) return;
     if (abs.includes('planCut')) {
-      for (const [eid, e] of state.entries) if (e.box && boxesTouch(e.box, box) && !e.place?.v.offers.planCut) markDirty(eid, reopen);
+      for (const [eid, e] of state.entries) if (eid !== skipId && e.box && boxesTouch(e.box, box) && !e.place?.v.offers.planCut) markDirty(eid, reopen);
     }
     if (!state.aroundAskers.size) return;
     let cand: Set<Id> | null = null;
@@ -397,7 +405,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       if (!cand) cand = new Set();
       gridQuery('aroundAskers', ab, box, cand);
     }
-    if (cand) for (const id of cand) markDirty(id, reopen);
+    if (cand) for (const id of cand) if (id !== skipId) markDirty(id, reopen);
   };
   const markDeps = (id: Id, reopen = false) => {
     const deps = state.depEl.get(id);
@@ -434,7 +442,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
           }
         }
         if (!cand.size) return [];
-        const sorted = [...cand].sort((a, b) => (state.order.get(a) ?? 0) - (state.order.get(b) ?? 0));
+        const sorted = cand.size <= 1 ? cand : [...cand].sort((a, b) => (state.order.get(a) ?? 0) - (state.order.get(b) ?? 0));
         const out: unknown[] = [];
         for (const id of sorted) {
           const e = state.entries.get(id);
@@ -573,14 +581,14 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       syncOfferIndex(id, v.box, !e.hidden);
       if (v !== old?.v) {
         if (abs.length) {
-          markAround(oldOfferBox, abs, true);
-          markAround(v.box, abs, true);
+          markAround(oldOfferBox, abs, true, id);
+          markAround(v.box, abs, true, id);
         }
         markDeps(id, true);
         if (e.rec.shape.base === 'hole') markHostAndHoles(e.rec.shape.host, true);
       } else if (!sameBox(oldOfferBox, v.box) && abs.length) {
-        markAround(oldOfferBox, abs, true);
-        markAround(v.box, abs, true);
+        markAround(oldOfferBox, abs, true, id);
+        markAround(v.box, abs, true, id);
       }
       return v;
     }, () => state.entries.get(id)?.place?.v ?? null);
@@ -622,7 +630,8 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       if (v !== old?.v) {
         markDeps(id, true);
         const abs = host.modules.get(e.rec.k)?.offers ?? empty;
-        if (abs.length && v.offers !== old?.v.offers) markAround(p.box, abs, true);
+        const buildAbs = abs.length && v.offers !== old?.v.offers ? abs.filter(ab => p.offers[ab] === undefined) : empty;
+        if (buildAbs.length) markAround(p.box, buildAbs, true, id);
       }
       return v;
     }, () => state.entries.get(id)?.build?.v ?? null);
