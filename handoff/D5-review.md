@@ -10,5 +10,6 @@ Merge these before you go on.
 - **Pipette** picks and draws at once. **Syringe** is a tool of its own.
 - **Nine anchor points** for columns and beams (`NinePoints` in `ui/panel.tsx`). Beams got "middle".
 - **Wall reference** is one row of pictures, as for slabs. Core only with a build-up of several layers.
+- **Beams side by side** no longer cut each other back; only a crossing beam does (`trimEndDist` in `abilities/frame.ts`). Still without a test of its own: add one to `tests/t11-axes.test.ts`.
 
 Known gap: the snapping order in 3D for points on bodies (`snapSolid`) doesn't prefer level and plumb yet. Do it together with "Snapping, the rest" in [D4-review.md](D4-review.md).

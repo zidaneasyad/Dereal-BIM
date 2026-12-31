@@ -47,6 +47,9 @@ export function trimEndDist(
   for (const { id, value: f } of candidates) {
     if (id === myId || !(endZ[1] > f.z[0] + 1 && endZ[0] < f.z[1] - 1)) continue;
     if (f.role === 'span') {
+      // A beam that runs the same way lies beside this one; only a crossing one carries it.
+      const [q, r] = [f.tips?.[0], f.tips?.at(-1)], w = q && r ? [r[0] - q[0], r[1] - q[1]] as const : null;
+      if (w && !piece.turn && Math.abs(w[0] * (piece.b[1] - piece.a[1]) - w[1] * (piece.b[0] - piece.a[0])) < 0.02 * Math.hypot(...w) * T.L) continue;
       if (f.depth < myDepth - 0.1) continue;
       if (Math.abs(f.depth - myDepth) <= 0.1) {
         const isCorner = !!f.tips?.some(tp => Math.hypot(tp[0] - endPt[0], tp[1] - endPt[1]) <= Math.max(f.width, 50) + 2);
