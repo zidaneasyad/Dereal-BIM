@@ -29,8 +29,6 @@ export interface Plant {
   readonly fallen: readonly Leaf[];
   /** The edge of the crown from above, left round. */
   readonly crown: readonly Pt[];
-  /** It grows against something: its back is the line y = 0 and it faces +y. */
-  readonly flat?: true;
 }
 
 /** Even numbers from 0 to 1 that follow from the seed. */

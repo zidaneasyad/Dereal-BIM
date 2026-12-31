@@ -33,7 +33,7 @@ export interface Shrub extends Common {
   /** Share of the tips that flower, 0 to 1, and the colour that lies on the ground below. */
   readonly bloom: number;
 }
-/** Against a wall or down from an edge. */
+/** Against a wall or down from an edge, along a line of any length. Its size is height and length. */
 export interface Hanging extends Common {
   /** down: strands from an edge. up: stems that cling to a wall. */
   readonly grows: 'down' | 'up';
@@ -65,14 +65,17 @@ export const SPECIES: Record<string, Species> = {
   // Bougainvillea: thorny stems that throw themselves outwards, small leaves, clouds of pink bracts at the tips.
   bugenvil: { way: 'shrub', name: 'Bugenvil', size: [2000, 2200], stems: [6, 9], bow: 0.6, leaf: 120, bloom: 0.62 },
   // Tarlmounia elliptica: a curtain of thin strands down from a planter or a roof edge. Nearly no flowers.
-  'lee-kuan-yew': { way: 'hanging', name: 'Lee kuan yew', size: [2600, 2000], grows: 'down', gap: 52, step: 105, leaf: 105, wide: 1.1 },
+  'lee-kuan-yew': { way: 'hanging', name: 'Lee kuan yew', size: [2600, 2000], grows: 'down', gap: 62, step: 120, leaf: 118, wide: 1.1 },
   // Ficus pumila: stems that cling to the wall and fork like a river, small leaves flat against it.
-  dollar: { way: 'hanging', name: 'Dollar', size: [3000, 2600], grows: 'up', gap: 360, step: 125, leaf: 105, wide: 2 },
+  dollar: { way: 'hanging', name: 'Dollar', size: [3000, 2600], grows: 'up', gap: 460, step: 135, leaf: 120, wide: 2 },
   // Dracaena trifasciata: stiff upright blades with a light edge and a sharp point.
   'lidah-mertua': { way: 'tuft', name: 'Lidah mertua', size: [800, 400], blades: [10, 15], wide: 66, edge: 7 },
   // Ravenala madagascariensis: one flat fan like an open hand, the leaves torn into strips.
   'pisang-kipas': { way: 'paddle', name: 'Pisang kipas', size: [7000, 5000], leaves: [13, 17], clear: 0.2, girth: 0.02, open: 72, wide: 0.15, torn: 0.75 },
 };
+
+/** Those drawn along a line. */
+export const CLIMBERS = Object.keys(SPECIES).filter((k) => SPECIES[k]!.way === 'hanging');
 
 export function grow(s: Species, height: number, crown: number, seed: number): Plant {
   return s.way === 'branching' ? branching(s, height, crown, seed) : s.way === 'shrub' ? shrub(s, height, crown, seed) : s.way === 'tuft' ? tuft(s, height, crown, seed) : s.way === 'paddle' ? paddle(s, height, crown, seed) : hanging(s, height, crown, seed);

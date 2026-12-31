@@ -885,6 +885,8 @@ export interface Placed {
   readonly z: ZRange;
   /** The line it was drawn by, lit while it is selected or new; a piece without length is a point. A strip has its axis for this. */
   readonly drawnBy?: readonly Piece[];
+  /** The box or plane it fills, as lines in plan: shown dashed from its bottom to its top while it is selected. */
+  readonly bounds?: readonly Piece[];
   /** Height of the plane it is measured from; `drawnBy` lies in it. Lit in sections and 3D too. */
   readonly refZ?: Mm;
   readonly strip?: Strip;

@@ -42,7 +42,7 @@ export function gripAt(p: Pt, radius: Mm, look: ModelView, among: readonly Id[])
     if (what === 'handle') {
       const h = d.built.handles.find(x => x.name === part)!, line = h.kind === 'edge' && sidesOf(look, el, d).find((x, _, all) => x.part === part || all.every(y => y.part === x.part))?.line;
       if (line) take(0, dist, { id, what: 'side', part: h.name, at: h.at, line });
-      else if (h.kind !== 'middle' && base !== 'point') take(0, dist, { id, what: 'node', part: h.name, at: h.at });
+      else if (h.kind !== 'middle' && (base !== 'point' || look.modules.get(el.k)?.pull)) take(0, dist, { id, what: 'node', part: h.name, at: h.at });
       else take(0, dist, { id, what: 'body', at: h.at, ...(base === 'hole' && { part: h.name }) });
       continue;
     }

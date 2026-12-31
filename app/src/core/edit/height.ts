@@ -24,5 +24,5 @@ export const heightCommands = [
     if (spot?.at !== 'end' && spot?.at !== 'corner') return no('not-found', `Name a point of ${nameOf(el)}, such as "${el.id}:end.end".`);
     const i = spot.at === 'end' ? spot.i && (el.shape as PathShape).pts.length - 1 : spot.i;
     tx.patchShape(el.id, { heights: z.map((h, k) => k === i ? a.z : h) });
-  }, ['path', 'area']),
+  }, ['path', 'area', 'point']),
 ];

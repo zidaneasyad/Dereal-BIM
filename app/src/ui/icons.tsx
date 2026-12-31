@@ -17,6 +17,7 @@ const PATHS: Record<string, string> = {
   gate: '<path class="l" d="M1.5 18.5h2M20.5 18.5h2M8.2 7A11 11 0 0 1 17 17"/><rect class="x" x="3.5" y="16.5" width="4" height="4" rx=".5"/><rect class="x" x="16.5" y="16.5" width="4" height="4" rx=".5"/><path class="h" d="M8.2 18.5V7"/>',
   curtain: '<path class="l" d="M9.2 3.5v17M14.8 3.5v17M3.5 14.5h17M5 9l2.5-2.5M10.7 9l2.5-2.5"/><path class="h" d="M3.5 3.5h17v17h-17z"/>',
   zone: '<path class="h" d="M8.5 20.5h-5v-17h17v17h-5"/><path d="M8 10h8M9.5 14h5"/>',
+  vine: '<path class="h" d="M3 4h18"/><path class="l" d="M7 4c-1.5 4 1.5 6 0 10M12 4c1.5 5-1.5 9 0 15M17 4c-1.5 4 1.5 5 0 8"/><path d="M7 9.5c-2.2 0-3 1-3 2.6 2 .1 3-.8 3-2.6zM12 10c2.2 0 3 1 3 2.6-2 .1-3-.8-3-2.6zM12 15c-2.2 0-3 1-3 2.6 2 .1 3-.8 3-2.6zM17 8c2.2 0 3 1 3 2.6-2 .1-3-.8-3-2.6z"/>',
   plant: '<path d="M8.2 5.2a3.6 3.6 0 0 1 6.4-1 3.7 3.7 0 0 1 5.2 4 3.7 3.7 0 0 1 .3 6.2 3.7 3.7 0 0 1-4.6 5 3.7 3.7 0 0 1-6.4.6 3.7 3.7 0 0 1-5.4-3.8 3.7 3.7 0 0 1-.4-6.4 3.7 3.7 0 0 1 4.9-4.6z"/><path d="M12 12l-.6-4.8M12 12l4.6-2M12 12l2.8 4.2M12 12l-4.4 2.6" stroke-width="1.25"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/>',
   object: '<path d="M5 11a2 2 0 0 1 2 2v2h10v-2a2 2 0 1 1 4 0v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zM5 11V6a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v5M6 19v2M18 19v2"/>',
   dim: '<path class="l" d="M5 5v14M19 5v14M2 13h20"/><path class="h" d="M3 15l4-4M17 15l4-4"/>',

@@ -62,7 +62,7 @@ function inPlace(g: Grip): readonly Action[] {
     const canCorner = i === null || allLinks?.same[i]!.length === 1;
     // A node the element works out itself, such as the end of a ridge.
     const acts = app.derive.of(el.id)?.built.handles.find((h) => h.name === g.part)?.acts;
-    if (acts) return acts.filter((a) => !a.rises).map(({ name, icon, part, call: c }): Action => (c ? { name, icon, once: true, run: () => { run(c); } } : { name, icon, tool: 'edit.stretch', from: (x) => ({ spec: app.toolSpecs.find((t) => t.id === 'edit.stretch')!, grip: { ...x, part } }) }));
+    if (acts) return acts.filter((a) => !a.rises).map(({ name, icon, part, call: c }): Action => (c ? { name, icon, once: true, run: () => { run(c); } } : { name, icon, tool: 'edit.stretch', from: (x) => ({ spec: app.toolSpecs.find((t) => t.id === 'edit.stretch')!, grip: { ...x, part: part ?? x.part } }) }));
     if (spot?.at === 'whole') return [{ name: 'Move this node', icon: 'node', tool: 'edit.stretch' }];
     return [{ name: 'Move this node', icon: 'node', tool: 'edit.stretch' },
       ...alt,

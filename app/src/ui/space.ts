@@ -98,7 +98,7 @@ const known = new WeakMap<Derived, readonly Node3[]>();
 function nodesOf(id: Id): readonly Node3[] {
   const el = app.store.element(id), d = el && visible(id), old = d && known.get(d);
   if (old) return old;
-  if (!el || !d?.built.offers.volume || el.shape.base === 'point' || el.shape.base === 'hole') return [];
+  if (!el || !d?.built.offers.volume || (el.shape.base === 'point' && !app.host.modules.get(el.k)?.pull) || el.shape.base === 'hole') return [];
   const own = heightsOf(model(), el), path = el.shape.base === 'path' ? el.shape : null, low = d.placed.offers.axis?.z, top = el.edges?.top;
   const nodes = d.built.handles.filter((h) => h.kind === 'end' || h.kind === 'corner' || (h.kind === 'edge' && h.z !== undefined)).map((h): Node3 => {
     if (h.z !== undefined) { const line = h.kind === 'edge' && d.built.parts.find((x) => x.name === h.name)?.at; return { part: h.name, at: h.at, z: [h.z], ...(line && 'turn' in line && { line }) }; }
@@ -511,6 +511,11 @@ function paintOver() {
     const ids = session.selection.value;
     // What it was drawn by, in the colour it has in plan.
     if (ids.length <= 50) for (const id of ids) { const at = visible(id)?.placed; if (at?.refZ !== undefined) for (const l of at.drawnBy ?? []) line(1.75, p.refLine, [], ...bent(l, () => at.refZ!)); }
+    // The box or plane it fills.
+    if (ids.length <= 50) for (const id of ids) {
+      const at = visible(id)?.placed;
+      for (const l of at?.bounds ?? []) { for (const z of at!.z) line(1, p.refLine, [4, 4], ...bent(l, () => z)); for (const q of [l.a, l.b]) line(1, p.refLine, [4, 4], at3(q, at!.z[0]), at3(q, at!.z[1])); }
+    }
     if (ids.length <= 50) for (const id of ids) for (const n of nodesOf(id)) for (const z of shownAt(n)) {
       const s = toScreen(at3(n.at, z)), on = (held?.what === 'node' || (!!n.line && held?.what === 'side')) && held.id === id && held.part === n.part && held.z === z;
       if (s) node(ctx, p, s[0], s[1], on ? 6.5 : 4.5, on);

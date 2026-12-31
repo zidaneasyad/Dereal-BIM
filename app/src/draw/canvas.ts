@@ -498,6 +498,20 @@ export function createCanvas(app: App): Canvas {
     const selection = session.selection.value, groups = !session.suspended.value, chosen = selection.flatMap(id => (!away.has(id) && drawnOf(id)) || []);
     draw(ctx, chosen, v, true);
     refLines(app.derive, chosen);
+    // The box or plane it fills: its outline in plan, bottom to top from the side.
+    if (chosen.length <= 50) for (const { id } of chosen) {
+      const at = app.derive.of(id)?.placed, from = picture && looksOf(app.store, app.host, v.section ?? '')?.line, out: Cmd[] = [];
+      if (!at?.bounds?.length || (picture && !from)) continue;
+      if (from) {
+        const long = Math.hypot(from.b[0] - from.a[0], from.b[1] - from.a[1]) || 1, xs = at.bounds.flatMap(l => [l.a, l.b]).map(q => ((q[0] - from.a[0]) * (from.b[0] - from.a[0]) + (q[1] - from.a[1]) * (from.b[1] - from.a[1])) / long), x0 = Math.min(...xs), x1 = Math.max(...xs), [z0, z1] = at.z;
+        commands(([[x0, z0], [x1, z0], [x1, z1], [x0, z1]] as Pt[]).map((a, i, all) => ({ a, b: all[(i + 1) % 4]!, turn: 0 })), true, out);
+      } else commands(at.bounds, false, out);
+      ctx.strokeStyle = p.refLine;
+      ctx.lineWidth = mpp;
+      ctx.setLineDash([4 * mpp, 4 * mpp]);
+      ctx.stroke(toPath2D(out));
+      ctx.setLineDash([]);
+    }
 
     if (state.preview && v.name === 'section') {
       // What changes, cut and seen as the section itself would show it. Its plan has no meaning here.
