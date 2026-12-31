@@ -264,3 +264,15 @@ test('the eaves are cut square to the roof, level or upright, in every layer and
     if (!horn && form === 'gable') { a.run('edit.settings', { els: [r], set: { edge: 'perpendicular' } }); expect(a.amount(r, 'volume'), name).toBeCloseTo(11.6 * 2 * 0.2 * (3.8 / COS - (plane === 'bottom' ? -0.1 : 0.1) * TAN), 1); }
   }
 });
+
+test('a roof that changes later takes the bodies of its walls along, not only their heights', () => {
+  const walls = (late: boolean) => {
+    const a = open(), P = box(0, 0, 10000, 6000), w = a.run('wall.draw', { path: P, close: true, outside: 'right' }).created.map(c => c.id);
+    const r = a.roof(P, { form: late ? 'hip' : 'gable' });
+    a.run('roof.trimWall', { els: w, on: true });
+    a.derive.of(w[1]!);
+    if (late) a.run('edit.settings', { els: [r], set: { form: 'gable' } });
+    return w.map(id => solids(a, id).map(s => s.z.map(round)));
+  };
+  expect(walls(true)).toEqual(walls(false));
+});

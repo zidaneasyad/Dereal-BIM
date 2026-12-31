@@ -962,8 +962,8 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     // 2. Position of dirty joining elements and non-hole offerers, then update joints only for changed/gone strips.
     const putByStory = new Map<Id, Strip[]>();
     const stripChangedStories = new Set<Id>(goneStrips.keys());
-    const step2Ids = [...dirty];
-    for (const id of step2Ids) {
+    // The set itself, not a copy: a roof that is placed here wakes up the walls under it, and their strips count too.
+    for (const id of dirty) {
       const e = state.entries.get(id);
       if (!e) continue;
       if (e.hidden) continue;

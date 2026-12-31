@@ -23,11 +23,13 @@
 | T50 speed, surfaces, true curves | Speed holds. Curves in a PDF still to be looked at |
 | T51 five looks with shadow | Plan repaired. **A section with shadows freezes on a big building: goes back** ([D1-review.md](handoff/D1-review.md)) |
 
-### Not done: the essentials, 16 tasks
+### Not done: the essentials, 11 tasks
+
+Package 3 (T47, T46, T48, T7, T10) was accepted on 31 December.
+
 | Package | Tasks |
 |---|---|
 | **D. Drawings** (3) | T52 section perspective, cut open, lifted apart. T53 earth, water and sky. T54 people, vehicles, furniture |
-| **3. Lists** (5) | T47 icons for ways to draw. T46 grid in every view. T48 everything is an alignment. T7 schedules. T10 visual properties: wall, door, window |
 | **4. Connections** (4) | T11 missing connections. T36 stair on beam, slab, foundation. T19 ramp. T13 visual properties: the rest |
 | **5. Last** (4) | T12 editing in 3D. T45 slanted elements and their end faces. T14 DXF and DWG. T15 leftovers |
 

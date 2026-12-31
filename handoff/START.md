@@ -18,17 +18,17 @@ You build BIM Studio. Claude Code reviews and merges. The user is an architect, 
 3. `design/drawing-quality.md`, only for T52 to T54. The pictures in `handoff/refs/` are on this PC only: look, never commit or copy them.
 4. Each task file when you begin that task, not earlier. Then only the code it names.
 
-## 3. What you do now, on the last 15% of your limit
+## 3. What you do now
 
-**Finished and pushed counts, begun doesn't.** The last three tasks cost you about 9%. Work the same way.
+**Finished and pushed counts, begun doesn't.** Your limit is small: work as in the last six tasks.
 
 First, once: `git fetch github`, `git merge github/review/d1`. From now on merge `github/review/d1`, not `cloud`, until Claude writes otherwise.
 
 | Order | Task | In one line |
 |---|---|---|
-| 1 | [D2-review.md](D2-review.md) | Two small repairs, under "Repair now" |
-| 2 | [T7.md](T7.md) | Schedules, and the mezzanine cut-out |
-| 3 | [T10.md](T10.md) | Properties you can see: wall, door, window |
+| 1 | [D3-review.md](D3-review.md) | Walls up to this roof, with one click. Under "Small job now" |
+| 2 | [T11.md](T11.md) | Missing connections: columns on axes, beam ends, railing on stairs |
+| 3 | [T52.md](T52.md) | Section perspective, cut open, lifted apart. Only with a fresh limit |
 | | **Stop** | Tell the user in one line that Claude can review |
 
 **To save your limit:**
@@ -38,7 +38,7 @@ First, once: `git fetch github`, `git merge github/review/d1`. From now on merge
 - One full check per task, just before the commit. Push after every task.
 - Don't begin a task you can't finish: stop there and push.
 
-T52, T53 and T54 wait for the next full limit. Don't begin them.
+T53 and T54 come after that. Don't begin them.
 
 **New rule: every built-in name is English** (storeys, layers, materials, looks). Indonesian only for what exists only in Indonesia. Names in old projects stay as they are.
 
