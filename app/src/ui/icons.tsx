@@ -117,6 +117,7 @@ const PATHS: Record<string, string> = {
   hlevel: '<path class="h" d="M3.5 20V10h17v10z"/>',
   tolayout: '<path d="M5 18.5v2h15.5v-17H5v2"/><path class="l" d="M5 16.5h15.5M14.5 16.5v4"/><path class="h" d="M2.5 12h10.5M9.5 8.5L13 12l-3.5 3.5"/>',
   measure: '<rect class="h" x="2.5" y="7.5" width="19" height="9" rx="1.5"/><path class="l" d="M6.5 7.5v4M10 7.5v2.5M13.5 7.5v4M17 7.5v2.5"/>',
+  underroof: '<path class="h" d="M2.5 11.5L21.5 3.5"/><path class="l" d="M2.5 14.5L21.5 6.5"/><path class="h" d="M7.5 20.5V12.4L14.5 9.4V20.5"/><path class="l" d="M5.5 20.5h11"/>',
 };
 export const hasIcon = (name: string) => name in PATHS;
 const TOOL_ICON: Record<string, string> = {

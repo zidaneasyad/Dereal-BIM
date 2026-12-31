@@ -49,22 +49,26 @@ function edgeOf(change: EdgeChange | undefined, story: number, flat: number, T: 
 const zAt = (e: readonly Stretch[], s: number) => { const x = e.find(x => s < x.to) ?? e.at(-1)!; return x.at + x.rise * s; };
 const ends = (e: readonly Stretch[], L: number) => e.flatMap(x => [Math.max(0, x.from), Math.min(L, x.to)].filter(s => s >= x.from && s <= x.to).map(s => x.at + x.rise * s));
 
-function edgesOf(el: ResolvedElement, ask: Ask, T: Track): { readonly top: Stretch[]; readonly bottom: Stretch[] } {
+function edgesOf(el: ResolvedElement, ask: Ask, T: Track): { readonly top: Stretch[]; readonly bottom: Stretch[]; readonly hitRoof: boolean } {
   const { baseOffset, height, linkTop, topOffset, underRoof } = values(el), story = ask.story.level, low = story + baseOffset, bottom = edgeOf(el.edges.bottom, story, low, T);
   const flatTop = linkTop ? Math.max(low + 1, (ask.storyAbove ? ask.storyAbove.level : story + ask.story.height) + topOffset) : low + height;
   const top = edgeOf(el.edges.top, story, flatTop, T);
-  return { bottom, top: underRoof ? roofed(el, ask, T, top, Math.max(...ends(bottom, T.L))) : top };
+  if (!underRoof) return { bottom, top, hitRoof: false };
+  const r = roofed(el, ask, T, top, Math.max(...ends(bottom, T.L)));
+  return { bottom, top: r.top, hitRoof: r.hitRoof };
 }
 /** The top where a roof is over the wall: one stretch per roof face, so a gable wall rises to a point at the ridge. */
-function roofed(el: ResolvedElement, ask: Ask, T: Track, top: readonly Stretch[], low: number): Stretch[] {
+function roofed(el: ResolvedElement, ask: Ask, T: Track, top: readonly Stretch[], low: number): { readonly top: Stretch[]; readonly hitRoof: boolean } {
   const layers = layersOf(el, ask), t0 = layers[0]!.t0, t1 = layers.at(-1)!.t1, t = (t0 + t1) / 2, sides = [t0 + 0.1, t1 - 0.1];
   const roofs = ask.around(boxOf([t0, t1].map(x => ({ a: at(T, 0, x), b: at(T, T.L, x), turn: axisOf(el).turn }))), 'underside').map(r => r.value), marks = [0, T.L, ...top.map(e => e.from)];
   for (const p of roofs.flat().flatMap(u => u.region.flat())) for (const q of meetAt(T, t, track(p), 0)) { locate(T, q[0], q[1]); marks.push(loc.s); }
   const s = marks.filter(m => m >= 0 && m <= T.L).sort((a, b) => a - b).filter((m, i, l) => !i || m - l[i - 1]! > 0.01), out: Stretch[] = [];
+  let hitRoof = false;
   for (let i = 1; i < s.length; i++) {
     const a = s[i - 1]!, b = s[i]!, m = (a + b) / 2, from = i === 1 ? -FAR : a, to = i === s.length - 1 ? FAR : b;
     const over = roofs.flatMap(r => { const u = undersideAt(r, at(T, m, t)); return u && u.z > low + 1 ? [{ r, ...u }] : []; }).sort((x, y) => x.z - y.z)[0];
     if (!over) { out.push({ ...top.find(e => m < e.to)!, from, to }); continue; }
+    hitRoof = true;
     const z0 = heightAt(over.plane, at(T, a, t)), z1 = heightAt(over.plane, at(T, b, t)), spots = [a + 0.1, m, b - 0.1].flatMap(x => sides.map(y => at(T, x, y)));
     // Right under a ridge the other half of the wall would stick out above the roof: there it stays level across, below both faces.
     const out1 = Math.max(0, ...spots.map(p => heightAt(over.plane, p) - (undersideAt(over.r, p)?.z ?? Infinity))), rise = (z1 - z0) / (b - a);
@@ -73,7 +77,7 @@ function roofed(el: ResolvedElement, ask: Ask, T: Track, top: readonly Stretch[]
       out.push({ from, to, at: z0 - rise * a - Math.max(0, drop), rise });
     } else out.push({ from, to, at: z0 - rise * a, rise, roof: over.plane, high: Math.max(...spots.map(p => heightAt(over.plane, p)), z0, z1) });
   }
-  return out;
+  return { top: out, hitRoof };
 }
 
 /** What stands above one stretch of the wall, between s and s: full height, or what holes, steps and slopes leave of it. */
@@ -180,7 +184,7 @@ const wall: ModuleSpec = {
   },
 
   build(el, placed, joined, ask) {
-    const strip = placed.strip!, axis = strip.axis, T = track(axis), { top, bottom } = edgesOf(el, ask, T), holes = holesIn(ask), slices = joined?.slices ?? [];
+    const strip = placed.strip!, axis = strip.axis, T = track(axis), { top, bottom, hitRoof } = edgesOf(el, ask, T), holes = holesIn(ask), slices = joined?.slices ?? [];
     const solids: Solid[] = [], volumes = new Map<string, number>(), sides = facesOf(strip, values(el).flip), area = [0, 0], reach = sides.map(() => [Infinity, -Infinity]);
     for (const slice of slices) {
       const all = blocks(slice.z, top, bottom, holes), whole = all.length === 1 && all[0]!.from === -FAR && all[0]!.to === FAR;
@@ -218,7 +222,10 @@ const wall: ModuleSpec = {
     return {
       offers: { faces, volume: solids }, parts, quantities,
       handles: [{ name: 'end.start', at: axis.a, kind: 'end' }, { name: 'end.end', at: axis.b, kind: 'end' }, { name: 'middle', at: middle, kind: 'middle' }],
-      issues: el.type && ask.composite(el.type) ? [] : [{ code: 'type-missing', level: 'warning', els: [el.id], say: `The composite of ${el.id} is missing, so it is drawn as one layer of 100.` }],
+      issues: [
+        ...(el.type && ask.composite(el.type) ? [] : [{ code: 'type-missing' as const, level: 'warning' as const, els: [el.id], say: `The composite of ${el.id} is missing, so it is drawn as one layer of 100.` }]),
+        ...(values(el).underRoof && !hitRoof ? [{ code: 'no-roof' as const, level: 'warning' as const, els: [el.id], say: 'There is no roof over this wall.' }] : []),
+      ],
     };
   },
 
@@ -298,6 +305,7 @@ const wall: ModuleSpec = {
   commands, tools,
   contextMenu: [
     { label: 'Swap outside and inside', cmd: 'wall.reverse' },
+    { label: 'Under roof', cmd: 'wall.underRoof', icon: 'underroof', toggle: 'underRoof' },
     { label: 'Split here', split: true },
   ],
 };

@@ -785,7 +785,7 @@ export interface ModuleSpec {
 
 /** One right-click menu line declared by a module as data. */
 export type ContextActionSpec =
-  | { readonly label: string; readonly cmd: string; readonly when?: { readonly key: string; readonly is?: Json; readonly not?: Json } }
+  | { readonly label: string; readonly cmd: string; readonly icon?: string; readonly toggle?: string; readonly when?: { readonly key: string; readonly is?: Json; readonly not?: Json } }
   | { readonly label: string; readonly split: true }
   | { readonly label: string; readonly area: 'add' | 'cut' }
   | { readonly label: string; readonly tool: string }
@@ -1129,7 +1129,7 @@ export interface Issue {
 export type IssueCode =
   | 'overlap' | 'too-short' | 'joint-fallback' | 'end-gap' | 'override-unused'
   | 'hole-does-not-fit' | 'holes-overlap' | 'not-closed'
-  | 'reference-lost' | 'circle' | 'type-missing'
+  | 'reference-lost' | 'circle' | 'type-missing' | 'no-roof'
   | 'module-missing' | 'module-newer' | 'module-failed' | 'kept-line'
   /** A module's own code: "<kind>:<name>". */
   | `${string}:${string}`;

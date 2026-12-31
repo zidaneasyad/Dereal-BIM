@@ -1,6 +1,7 @@
 /** Roof: an outline above the walls with a slope or a gable on every side. planes.ts finds the faces; this file turns them into drawing, solids and numbers. */
 import '../../abilities/eaves';
-import { heightAt } from '../../abilities/underside';
+import { heightAt, isUnderUnderside } from '../../abilities/underside';
+import { storyBelow } from '../../core/stories';
 import type { AreaShape, CompositeRecord, ElementRecord, Handle, Id, Json, LayerRecord, ModuleSpec, Part, PartRef, Piece, Placed, PlanItem, Prism, Pt, Refusal, Region, ResolvedElement, Ring, SettingDef, Settings, SlopePlane, StoryRecord, ToolInput, ToolSpec, Tx } from '../../contracts';
 import { checkSet, idsOf, model } from '../../core/command/list';
 import { areaSpots } from '../../core/edit/stretch';
@@ -382,11 +383,38 @@ const spec: ModuleSpec = {
         tx.patchSettings(id, { underRoof: a.on });
       }
     }),
+    model('roof.trimWalls', 'els:elements', (tx, a, look) => {
+      const seen = new Set<Id>(), targets: { readonly w: ElementRecord; readonly def: SettingDef }[] = [];
+      for (const id of idsOf(a.els)) {
+        const el = roofOf(tx, id);
+        if (!el) return notRoof(tx, id);
+        const u = look.derive.of(el.id)?.placed.offers.underside;
+        if (!u?.length) continue;
+        const below = storyBelow(look.store, el.story)?.id;
+        const okStories = new Set<Id>([el.story, ...(below ? [below] : [])]);
+        for (const w of elementsOf(look.store)) {
+          if (seen.has(w.id) || !okStories.has(w.story) || w.shape.base !== 'path') continue;
+          const mod = look.modules.get(w.k), def = mod?.settings.find(d => d.key === 'underRoof');
+          if (!mod || !def) continue;
+          const layer = look.store.get(w.layer ?? mod.defaultLayer) as LayerRecord | undefined;
+          if (layer?.hidden || layer?.locked) continue;
+          if (!isUnderUnderside([u], w, look.derive.of(w.id))) continue;
+          seen.add(w.id);
+          targets.push({ w, def });
+        }
+      }
+      if (!targets.length) return no('not-found', 'There are no walls under this roof.');
+      const next = !targets.every(({ w, def }) => Boolean(valueOf(tx, w, def)));
+      for (const { w, def } of targets) {
+        if (Boolean(valueOf(tx, w, def)) !== next) tx.patchSettings(w.id, { underRoof: next });
+      }
+    }),
   ],
   tools,
   contextMenu: [
     { label: 'Add a hole', area: 'cut' },
     { label: 'Form', picker: { setting: 'form' } },
+    { label: 'Walls up to this roof', cmd: 'roof.trimWalls', icon: 'underroof' },
   ],
 };
 export default spec;

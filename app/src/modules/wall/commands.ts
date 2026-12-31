@@ -1,7 +1,8 @@
+import { isUnderUnderside } from '../../abilities/underside';
 import type { CommandSpec, CompositeRecord, ElementRecord, Id, Json, Kind, LayerRecord, ModelView, PartRef, Pt, Refusal, Settings, Tx } from '../../contracts';
 import { checkSet, checkType, idsOf, model } from '../../core/command/list';
 import { shiftLines } from '../../core/edit/stretch';
-import { gap, nameOf, no, piecesOf, pointsAway, valueOf } from '../../core/edit/transform';
+import { elementsOf, gap, nameOf, no, piecesOf, pointsAway, valueOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
 import { isPt } from '../../core/where';
 import { ensureDefaults } from '../../library/start';
@@ -93,5 +94,26 @@ export const commands: readonly CommandSpec[] = [
     if ('refused' in el) return el;
     if (a.do !== 'auto' && a.do !== 'apart') { const o = tx.element(a.do); if (o?.k !== KIND) return no('not-found', `do is "auto", "apart" or the id of a wall. There is no wall ${JSON.stringify(a.do)}.`); }
     putEnd(tx, el, look, 'joint', a.end, a.do);
+  }),
+  model('wall.underRoof', 'els:elements', (tx, a, look) => {
+    const els: ElementRecord[] = [];
+    for (const id of idsOf(a.els)) {
+      const el = wallOf(tx, id);
+      if ('refused' in el) return el;
+      els.push(el);
+    }
+    const undersides = elementsOf(look.store).flatMap(r => {
+      const u = look.derive.of(r.id)?.placed.offers.underside;
+      return u?.length ? [u] : [];
+    });
+    const under = els.filter(el => isUnderUnderside(undersides, el, look.derive.of(el.id)));
+    const allSelOn = els.every(el => Boolean(valuesOf(tx, el, look).underRoof));
+    const allUnderOn = under.length > 0 && under.every(el => Boolean(valuesOf(tx, el, look).underRoof));
+    if (allSelOn || allUnderOn) {
+      for (const el of els) if (valuesOf(tx, el, look).underRoof) tx.patchSettings(el.id, { underRoof: false });
+      return;
+    }
+    if (!under.length) return no('not-found', els.length === 1 ? 'There is no roof over this wall.' : 'There is no roof over these walls.');
+    for (const el of under) if (!valuesOf(tx, el, look).underRoof) tx.patchSettings(el.id, { underRoof: true });
   }),
 ];

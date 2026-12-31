@@ -26,7 +26,7 @@ function open() {
   const lines = (id: Id, kind: string) => built(id).parts.filter(p => p.name.startsWith(kind)).map(p => { const l = p.at as { a: Pt; b: Pt }; return [l.a, l.b].map(q => q.map(round)).sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!); });
   const amount = (id: Id, key: string) => built(id).quantities.filter(q => q.key === key).reduce((n, q) => n + q.value, 0);
   const text = () => format.write(store.project).split('\n').slice(1).join('\n');
-  return { store, derive, run, roof, built, issues, under, lines, amount, text };
+  return { store, derive, commands, run, roof, built, issues, under, lines, amount, text };
 }
 const solids = (a: ReturnType<typeof open>, id: Id) => a.built(id).offers.volume as readonly Prism[];
 /** One layer of a roof: one solid per face. */
@@ -275,4 +275,56 @@ test('a roof that changes later takes the bodies of its walls along, not only th
     return w.map(id => solids(a, id).map(s => s.z.map(round)));
   };
   expect(walls(true)).toEqual(walls(false));
+});
+
+test('walls up to this roof: one click from roof or walls, hip to gable afterwards, storey limit, no-roof message', () => {
+  const bodies = (a: ReturnType<typeof open>, ids: Id[]) => ids.map(id => solids(a, id).map(s => ({
+    z: s.z.map(round),
+    rise: s.top ? [Math.sign(round(s.top.rise[0]! * 1000)), Math.sign(round(s.top.rise[1]! * 1000))] : [0, 0],
+  })));
+  const setup = (form: 'hip' | 'gable') => {
+    const a = open(), P = box(0, 0, 10000, 6000);
+    const w = a.run('wall.draw', { path: P, close: true, outside: 'right' }).created.map(c => c.id);
+    const out = a.run('wall.draw', { path: [[15000, 0], [19000, 0]] }).created[0]!.id;
+    const r = a.roof(P, { form });
+    return { a, w, out, r };
+  };
+  const late = setup('hip'), fresh = setup('gable');
+  late.a.run('roof.trimWalls', { els: [late.r] });
+  expect(late.w.map(id => late.a.store.element(id)!.set?.underRoof)).toEqual([true, true, true, true]);
+  expect(Boolean(late.a.store.element(late.out)!.set?.underRoof)).toBe(false);
+  fresh.a.run('roof.trimWalls', { els: [fresh.r] });
+  late.a.run('edit.settings', { els: [late.r], set: { form: 'gable' } });
+  expect(bodies(late.a, late.w)).toEqual(bodies(fresh.a, fresh.w));
+  // Running again takes underRoof off all four in one undo step.
+  late.a.run('roof.trimWalls', { els: [late.r] });
+  expect(late.w.map(id => Boolean(late.a.store.element(id)!.set?.underRoof))).toEqual([false, false, false, false]);
+  late.a.store.undo();
+  expect(late.w.map(id => Boolean(late.a.store.element(id)!.set?.underRoof))).toEqual([true, true, true, true]);
+
+  // Multi-storey: roof on s2 reaches s1 below it, not s0 two storeys down.
+  const m = open();
+  m.run('story.edit', { do: 'addAbove', name: 'Roof', type: 'roof' });
+  m.run('story.edit', { do: 'addBelow', name: 'Ground', height: 3000 });
+  const list = [...m.store.project.records.values()].filter(x => x.k === 'story').sort((x, y) => (x as { level: number }).level - (y as { level: number }).level);
+  const [s0, s1, s2] = list.map(s => s.id) as [Id, Id, Id];
+  const w0 = m.run('wall.draw', { path: [[0, 0], [6000, 0]], story: s0 }).created[0]!.id;
+  const w1 = m.run('wall.draw', { path: [[0, 0], [6000, 0]], story: s1 }).created[0]!.id;
+  const mr = m.run('roof.draw', { path: box(-500, -2000, 6500, 2000), story: s2, set: { form: 'gable' } }).created[0]!.id;
+  m.run('roof.trimWalls', { els: [mr] });
+  expect(Boolean(m.store.element(w1)!.set?.underRoof)).toBe(true);
+  expect(Boolean(m.store.element(w0)!.set?.underRoof)).toBe(false);
+
+  // Wall command: refuses outside wall with plain sentence, toggles walls under roof in one undo step.
+  const ref = late.a.commands.run([{ cmd: 'wall.underRoof', args: { els: [late.out] } }], { by: 'user' });
+  expect([ref.ok, ref.ok ? '' : ref.say]).toEqual([false, 'There is no roof over this wall.']);
+  late.a.run('wall.underRoof', { els: late.w });
+  expect(late.w.map(id => Boolean(late.a.store.element(id)!.set?.underRoof))).toEqual([false, false, false, false]);
+  late.a.run('wall.underRoof', { els: late.w });
+  expect(late.w.map(id => Boolean(late.a.store.element(id)!.set?.underRoof))).toEqual([true, true, true, true]);
+  late.a.store.undo();
+  expect(late.w.map(id => Boolean(late.a.store.element(id)!.set?.underRoof))).toEqual([false, false, false, false]);
+  // Directly switching underRoof on an outside wall gives a plain warning issue.
+  late.a.run('edit.settings', { els: [late.out], set: { underRoof: true } });
+  expect(late.a.built(late.out).issues.find(i => i.code === 'no-roof')?.say).toBe('There is no roof over this wall.');
 });

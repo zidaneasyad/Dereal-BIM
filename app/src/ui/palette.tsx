@@ -6,11 +6,11 @@ import { outer, whole } from '../core/group';
 import { sidesAt } from '../core/tool/grip';
 import { Icon } from './icons';
 import { model, mouse, screenOf, seat, seatTracker } from './stage';
-import { app, call, has, human, live, onSheet, palette, run, session, size } from './state';
+import { app, call, has, human, live, onSheet, palette, run, selected, session, size } from './state';
 import { allItems, quickCommands, runQuick, stop, takeUp, wayOf } from './tools';
 
 /** One icon. tool: goes on from the clicked spot. once: done at once, so stepping through with F passes it by. */
-export interface Action { readonly name: string; readonly icon: string; readonly tool?: string; readonly keep?: true; readonly attached?: boolean; readonly once?: true; run?(): void; /** Its own tool for this spot. */ from?(g: Grip): { readonly spec: ToolSpec; readonly grip: Grip } | null }
+export interface Action { readonly name: string; readonly icon: string; readonly tool?: string; readonly keep?: true; readonly attached?: boolean; readonly once?: true; readonly on?: boolean; run?(): void; /** Its own tool for this spot. */ from?(g: Grip): { readonly spec: ToolSpec; readonly grip: Grip } | null }
 /** What the 3D part adds once it is there: more actions, and where a spot is on screen. */
 export const extras: { of?(g: Grip, plan: readonly Action[]): readonly Action[]; at?(g: Grip): readonly [number, number] | null } = {};
 
@@ -25,6 +25,21 @@ const specOf = (a: Action) => app.toolSpecs.find((t) => t.id === a.tool) ?? allI
 function jointHere(el: ElementRecord, i: 0 | 1, met: boolean): Action[] {
   const cmd = `${el.k}.jointOverride`, apart = has(cmd) && (app.resolve(el).set.joint as readonly string[])[i] === 'apart';
   return apart || (met && has(cmd)) ? [{ name: apart ? 'Join' : 'Leave apart', icon: apart ? 'corner' : 'split', run: () => { run(call(cmd, { el: el.id, end: i ? 'end' : 'start', do: apart ? 'auto' : 'apart' })); } }] : [];
+}
+/** Quick one-click commands declared by the module of an element, applied to all selected elements of that kind. */
+function quickActions(el: ElementRecord): Action[] {
+  const same = selected.value.filter((e) => e.k === el.k), targets = same.length ? same : [el], ids = targets.map((e) => e.id);
+  return quickCommands(el.k).flatMap((c): Action[] => {
+    const m = app.host.modules.get(el.k)?.contextMenu?.find((x) => 'cmd' in x && x.cmd === c.name);
+    if (m && 'when' in m && m.when) {
+      const v = app.resolve(el).set[m.when.key];
+      if ((m.when.is !== undefined && v !== m.when.is) || (m.when.not !== undefined && v === m.when.not)) return [];
+    }
+    const tail = c.name.replace(/^.*\./, '');
+    const icon = (m && 'icon' in m && m.icon) || QICON[tail] || 'flip';
+    const on = m && 'toggle' in m && m.toggle ? targets.every((e) => Boolean(app.resolve(e).set[m.toggle!])) : false;
+    return [{ name: m?.label ?? human(tail), icon, ...(on && { on }), run: () => runQuick(c.name, ids) }];
+  }).slice(0, 3);
 }
 /** What this spot allows. The first one runs at once. */
 export const actionsAt = (g: Grip): readonly Action[] => (g.z !== undefined && extras.of ? extras.of(g, inPlace(g)) : inPlace(g));
@@ -68,22 +83,15 @@ function inPlace(g: Grip): readonly Action[] {
           : []
       : [];
     return [push, ...alt, { name: 'Add a node here', icon: 'nodein', tool: 'edit.addCorner' }, ...(rule?.curved === false ? [] : [CURVE]), ...(g.line?.turn ? [{ name: 'Straighten this side', icon: 'line', tool: 'edit.curveEdge.straighten', once: true as const }] : []),
-      ...(area ? [{ name: 'Offset all sides', icon: 'offset', tool: 'edit.offset' }, ...AREA] : [MOVE, COPY])].filter(specOf);
+      ...(area ? [{ name: 'Offset all sides', icon: 'offset', tool: 'edit.offset' }, ...AREA] : [MOVE, COPY]),
+      ...(g.z !== undefined ? quickActions(el) : [])].filter((a) => a.run || specOf(a));
   }
   return [
     ...(base === 'hole' ? [{ name: 'Move along', icon: 'move', tool: 'edit.stretch' }, COPY] : [MOVE, COPY, { name: 'Rotate', icon: 'rotate', tool: 'edit.rotate' }, { name: 'Mirror', icon: 'mirror', tool: 'edit.mirror' }]),
     ...(area ? AREA.filter(specOf) : []),
     // What its own tool can do to an element that is there, such as cutting a hole in this floor.
     ...allItems().flatMap((i) => (i.draws && i.id === el.k ? i.specs.filter((s) => s.steps[0]?.ask === 'element' && s.steps[0].only?.base?.includes(base)).map((s): Action => ({ name: human(s.mode ?? i.name), icon: 'opening', tool: s.id })) : [])),
-    ...quickCommands(el.k).flatMap((c): Action[] => {
-      const m = app.host.modules.get(el.k)?.contextMenu?.find((x) => 'cmd' in x && x.cmd === c.name);
-      if (m && 'when' in m && m.when) {
-        const v = app.resolve(el).set[m.when.key];
-        if ((m.when.is !== undefined && v !== m.when.is) || (m.when.not !== undefined && v === m.when.not)) return [];
-      }
-      const tail = c.name.replace(/^.*\./, '');
-      return [{ name: m?.label ?? human(tail), icon: QICON[tail] ?? 'flip', run: () => runQuick(c.name, [el.id]) }];
-    }).slice(0, 3),
+    ...quickActions(el),
   ];
 }
 export function runAction(a: Action, g: Grip) {
@@ -145,6 +153,6 @@ export function Palette() {
   if (!p || onSheet.value) return null;
   const lit = copying && (p.now === 'Move' || p.now === 'Move along') ? 'Copy' : !copying && p.now === 'Copy' ? (list.value.some((a) => a.name === 'Move along') ? 'Move along' : 'Move') : p.now;
   return <div ref={ref} id="pal" class="surface g2" role="toolbar" aria-label="Change here" onPointerEnter={(e) => crossing(e, false)} onPointerLeave={(e) => crossing(e, true)}>
-    {list.value.map((a) => <button key={a.name} class={a.name === lit ? 'btn g2 lit' : 'btn g2'} aria-label={a.name} aria-pressed={a.name === lit} data-tip={a.name} data-key={a.icon === 'updown' ? 'V' : a.name === lit ? 'F: next' : undefined} onClick={() => runAction(a, p.grip)}><Icon name={a.icon} /></button>)}
+    {list.value.map((a) => <button key={a.name} class={a.name === lit ? 'btn g2 lit' : a.on ? 'btn g2 on' : 'btn g2'} aria-label={a.name} aria-pressed={a.name === lit || !!a.on} data-tip={a.name} data-key={a.icon === 'updown' ? 'V' : a.name === lit ? 'F: next' : undefined} onClick={() => runAction(a, p.grip)}><Icon name={a.icon} /></button>)}
   </div>;
 }
