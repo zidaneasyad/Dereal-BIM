@@ -81,6 +81,7 @@ Three joined buttons at the left end of the bottom dock. One click each, and the
 - Switching keeps the selection, the zoom and the middle of the screen. If the whole building was fitted, it's fitted again.
 - **3D and Isometric work like the plan**, with the same clicks, tools, palette and tracker. Greyed there: tools whose result 3D doesn't show (grid, zone, dimension, text, line, fill), and the scale. Box selection is only in the plan.
 - **Alignments in every view:** 3D snaps to visible corners, edge middles, column centres and edge crossings (with remembered points and heights). Pulling heights in 3D or sections shows nearby storey lines with names and clears them after the click. Sections and elevations snap to visible geometry, storey lines, and axes when Grid is shown. `Q` turns all snapping off, `Shift` locks direction, and a typed number wins.
+- **Visual properties picture:** walls, doors, and windows show a quiet clickable picture at the top of the panel (lazy-loaded after the first plan). Click any size to edit inline (`Enter` commits, `Tab` advances), hover to highlight the matching field, click wall reference lines (right-click: move only the line), click door hinge or plan side, and click window panes to cycle Fixed, Casement, Sliding, or Awning.
 
 ### Settings
 

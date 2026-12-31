@@ -777,6 +777,8 @@ export interface ModuleSpec {
   readonly words?: readonly WordDef[];
   /** Extra right-click menu lines declared as data, so ui/ never names an element. */
   readonly contextMenu?: readonly ContextActionSpec[];
+  /** Visual properties picture shown at the top of the panel, declared as data. */
+  readonly picture?: PictureSpec;
   /** Offered on the right-click menu of any element that can host this kind (e.g. "Add door here"). */
   readonly onHostMenu?: HostMenuSpec;
 }
@@ -1498,6 +1500,30 @@ export interface Orbit {
 
 /** What fills the canvas: the model, one sheet, or one master layout. */
 export type Stage = { readonly at: 'model' } | { readonly at: 'sheet'; readonly sheet: Id } | { readonly at: 'master'; readonly master: Id } | { readonly at: 'schedule'; readonly study: string };
+
+export interface PictureDim {
+  readonly key: string;
+  readonly view: 'section' | 'front' | 'plan';
+  readonly axis: 'x' | 'y';
+  readonly side: 'top' | 'bottom' | 'left' | 'right';
+  readonly label?: string;
+  readonly readOnly?: true;
+  readonly fromFloor?: true;
+}
+export interface PictureHotspot {
+  readonly id: string;
+  readonly view: 'section' | 'front' | 'plan';
+  readonly key: string;
+  readonly kind: 'ref' | 'toggle' | 'cycle' | 'layer';
+  readonly choices?: readonly string[];
+  readonly tip: string;
+}
+export interface PictureSpec {
+  readonly views: readonly ('section' | 'front' | 'plan')[];
+  readonly dims: readonly PictureDim[];
+  readonly hotspots: readonly PictureHotspot[];
+  readonly hides?: readonly string[];
+}
 
 /** What this window shows. Only session commands and the interface see it. */
 export interface SessionApi {

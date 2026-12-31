@@ -6,7 +6,7 @@ import { attachedFor } from '../core/edit/stretch';
 import { region } from '../core/geo/region';
 import { GREYS, hatch } from '../draw/hatch';
 import type { HatchId, HatchRecord } from '../contracts';
-import { compositeUi } from './later';
+import { compositeUi, pictureUi } from './later';
 import { Field, Num, Option, Pick, Row, Seg, Switch, type Choice } from './fields';
 import { Icon, methodIcon } from './icons';
 import { app, call, fold, group, has, human, inSection, labelOf, layers, live, menu, onSheet, palette, parseDeg, rev, run, selected, session, setting, show, showDeg, stories, storyId, toggleMenu, toolId } from './state';
@@ -51,6 +51,7 @@ const pair = (v: Json | undefined): readonly [Json, Json] => (Array.isArray(v) ?
 const withHalf = (v: Json | undefined, half: number, to: Json): Json => { const p = [...pair(v)]; p[half] = to; return p; };
 
 const kindTab = signal<Kind | null>(null);
+export const hoveredField = signal<string | null>(null);
 const kinds = computed(() => [...new Set(selected.value.map((e) => e.k))]);
 
 const DUMMY: Record<Shape['base'], Shape> = {
@@ -164,7 +165,7 @@ function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null
       <span class="nm">{curName}</span><Icon name="down" small />
     </button>;
   }
-  const list = [...choices.map((c) => ({ v: c, name: word(c) })), ...ownHatches];
+  const list = [...choices.map((c) => ({ v: c, name: word(c), ...((def.key === 'leaf' || def.key === 'panelType') && pictureUi.value && { draw: <span dangerouslySetInnerHTML={{ __html: pictureUi.value.choiceThumbSvg(def.key, c) }} /> }) })), ...ownHatches];
   if (!tag && list.length < 4 && list.reduce((w, c) => w + c.name.length + 2, 0) <= 20) return <Seg label={label} value={t} list={list} set={set} />;
   const other = t !== null && !choices.includes(t) ? app.store.element(t) : undefined;
   return <Pick label={word(def.key)} tag={tag} value={t} list={other ? [...list, { v: t!, name: labelOf(other) }] : list} set={set} />;
@@ -184,7 +185,7 @@ function Setting({ t, def }: { t: Target; def: SettingDef }) {
       })}
     </>;
   }
-  if (!def.per) return <Row label={word(def.key)}><Control def={def} value={common(values, same) ?? null} set={(v) => t.set(def.key, v)} /></Row>;
+  if (!def.per) return <div class={hoveredField.value === def.key ? 'row-hot' : undefined} onPointerEnter={() => { hoveredField.value = def.key; }} onPointerLeave={() => { if (hoveredField.value === def.key) hoveredField.value = null; }}><Row label={word(def.key)}><Control def={def} value={common(values, same) ?? null} set={(v) => t.set(def.key, v)} /></Row></div>;
   const tags = def.per === 'end' ? ['Start', 'End'] : ['Left', 'Right'];
   return <>{tags.map((tag, half) => <Row key={tag} label={half ? '' : word(def.key)}>
     <Control def={def} tag={tag} value={common(values.map((v) => pair(v)[half]!), same)} set={(v) => t.set(def.key, v, half)} />
@@ -296,10 +297,12 @@ const KEEPS = ['edit.move', 'edit.rotate', 'edit.mirror'];
 function Body({ t }: { t: Target }) {
   const drawn = t.spec.typeFrom?.library === 'composite', types = [...new Set(t.all.flatMap((r) => r.type ?? []))];
   const issues = t.els.length ? app.derive.issues().filter((i) => i.level !== 'note' && i.els.some((id) => t.els.some((e) => e.id === id))) : [];
+  const hiddenKeys = t.spec.picture?.hides;
   return <>
+    {t.spec.picture && pictureUi.value && <pictureUi.value.ElementPicture t={t} hoveredKey={hoveredField} />}
     {issues.slice(0, 3).map((i) => <div class="notice g2" key={i.code + i.els}>{i.say}</div>)}
     {GROUPS.map(([g, title]) => {
-      const defs = t.spec.settings.filter((d) => d.group === g && !d.quiet && (!d.tool || d.tool === toolId.value) && (!d.placed || t.els.length > 0) && EDITABLE.has(d.type) && (d.key !== 'followStory' || !!inSection.value || t.els.some((e) => !!app.store.element(e.story))));
+      const defs = t.spec.settings.filter((d) => d.group === g && !d.quiet && !hiddenKeys?.includes(d.key) && (!d.tool || d.tool === toolId.value) && (!d.placed || t.els.length > 0) && EDITABLE.has(d.type) && (d.key !== 'followStory' || !!inSection.value || t.els.some((e) => !!app.store.element(e.story))));
       const place = g === 'position' && t.els.length > 0, comp = g === 'build-up' && drawn;
       if (!defs.length && !place && !comp && g !== 'info') return null;
       const short = g === 'info' ? layers.value.find((l) => l.id === t.layer)?.name ?? 'Various' : defs.map((d) => brief(t, d)).filter(Boolean).slice(0, 2).join(', ');

@@ -22,6 +22,19 @@ function panes(f: Frame, n: number): { readonly from: number; readonly to: numbe
 const base = { kind: KIND, name: 'Window', idPrefix: 'o', labelPrefix: 'W', defaultLayer: 'l-pintu', settings };
 const spec: ModuleSpec = {
   ...base, version: 1, api: 1, base: 'hole', shapeRule: {}, offers: ['volume'], typeMark: typeMark(KIND, settings, base.labelPrefix),
+  picture: {
+    views: ['front', 'plan'],
+    dims: [
+      { key: 'width', view: 'front', axis: 'x', side: 'top' },
+      { key: 'height', view: 'front', axis: 'y', side: 'right' },
+      { key: 'sill', view: 'front', axis: 'y', side: 'left', fromFloor: true },
+      { key: 'frameWidth', view: 'front', axis: 'x', side: 'bottom' },
+    ],
+    hotspots: [
+      { id: 'pane', view: 'front', key: 'panelType', kind: 'cycle', choices: ['fixed', 'casement', 'sliding', 'top-hung'], tip: 'Click pane: Fixed, Casement, Sliding, Awning' },
+    ],
+    hides: ['panelType'],
+  },
   place(el, ask) {
     const s = spotIn(el, ask), f = frameIn(el, s), out = f.to > 0 ? s.t[1] : s.t[0], swing = f.front + f.to * f.local.w / (el.set.panels as number);
     const far = [out + f.to * (el.set.ledge as number), ...(el.set.panelType === 'casement' ? [swing] : [])];

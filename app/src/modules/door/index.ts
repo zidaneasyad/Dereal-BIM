@@ -56,6 +56,20 @@ function leaves(el: ResolvedElement, f: Frame): { readonly panels: Panel[]; read
 const base = { kind: KIND, name: 'Door', idPrefix: 'o', labelPrefix: 'D', defaultLayer: 'l-pintu', settings };
 const spec: ModuleSpec = {
   ...base, version: 1, api: 1, base: 'hole', shapeRule: {}, offers: ['volume'], typeMark: typeMark(KIND, settings, base.labelPrefix),
+  picture: {
+    views: ['front', 'plan'],
+    dims: [
+      { key: 'width', view: 'front', axis: 'x', side: 'top' },
+      { key: 'height', view: 'front', axis: 'y', side: 'right' },
+      { key: 'sill', view: 'front', axis: 'y', side: 'left', fromFloor: true },
+      { key: 'frameWidth', view: 'front', axis: 'x', side: 'bottom' },
+    ],
+    hotspots: [
+      { id: 'hinge', view: 'front', key: 'hinge', kind: 'toggle', choices: ['start', 'end'], tip: 'Flip hinge side' },
+      { id: 'side', view: 'plan', key: 'side', kind: 'toggle', choices: ['left', 'right'], tip: 'Flip opening side' },
+    ],
+    hides: ['side', 'hinge'],
+  },
   place(el, ask) {
     const s = spotIn(el, ask), { panels, track } = leaves(el, frameIn(el, s));
     return placeIn(el, s, [...panels.flatMap(p => [...p.outline, ...(p.arc ? [p.arc] : [])]), ...track].flatMap(p => [p.a, p.b]));

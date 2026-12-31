@@ -12,7 +12,7 @@ import { gripAt } from '../core/tool/grip';
 import { createCanvas, type Canvas } from '../draw/canvas';
 import { masterHooks } from '../draw/hooks';
 import { bands, sizes } from './docks';
-import { compositeUi, context, isVersionError, library, measureUi, reportNewVersion, settings, sheet, toLayout } from './later';
+import { compositeUi, context, isVersionError, library, measureUi, pictureUi, reportNewVersion, settings, sheet, toLayout } from './later';
 import { begin, clearWay, extras } from './palette';
 import { panelShown } from './panel';
 import { Icon } from './icons';
@@ -380,7 +380,7 @@ export function Stage() {
     fit();
     box.current!.addEventListener('wheel', wheel, { passive: false });
     // 3D, the settings, layouts, menus and the library are fetched after the plan has painted, so the first switch is quick.
-    const soon = () => { load3d(solid.current!, top.current!).then(measureUi.fetch).then(compositeUi.fetch).then(settings.fetch).then(sheet.fetch).then(toLayout.fetch).then(context.fetch).then(library.fetch); };
+    const soon = () => { load3d(solid.current!, top.current!).then(measureUi.fetch).then(compositeUi.fetch).then(pictureUi.fetch).then(settings.fetch).then(sheet.fetch).then(toLayout.fetch).then(context.fetch).then(library.fetch); };
     requestAnimationFrame(() => setTimeout(() => ('requestIdleCallback' in window ? requestIdleCallback(soon, { timeout: 4000 }) : soon()), 200));
     // A label in the hand belongs to the section it was taken from.
     effect(() => { toolId.value; inSection.value; dropLabel(); });

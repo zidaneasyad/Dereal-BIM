@@ -138,6 +138,18 @@ const wall: ModuleSpec = {
   idPrefix: 'w', labelPrefix: 'WL', defaultLayer: 'l-dinding', joins: true,
   typeFrom: { library: 'composite', first: 'c-ringan-100' },
   offers: ['axis', 'hosting', 'footprint', 'faces', 'volume'],
+  picture: {
+    views: ['section'],
+    dims: [
+      { key: 'height', view: 'section', axis: 'y', side: 'right' },
+      { key: 'thickness', view: 'section', axis: 'x', side: 'bottom', readOnly: true },
+    ],
+    hotspots: [
+      { id: 'ref', view: 'section', key: 'refLine', kind: 'ref', choices: ['outside', 'core', 'centre', 'inside'], tip: 'Click reference line (right-click: move only the line)' },
+      { id: 'layer', view: 'section', key: 'type', kind: 'layer', tip: 'Edit composite' },
+    ],
+    hides: ['refLine'],
+  },
   settings: [
     { key: 'refLine', type: 'choice', initial: 'outside', choices: ['outside', 'centre', 'inside', 'core'], group: 'position' },
     { key: 'flip', type: 'yes-no', initial: false, group: 'position' },
