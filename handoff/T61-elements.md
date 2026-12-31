@@ -16,9 +16,16 @@ This is a list to cut tasks from, not one task. Claude or the user picks; each b
 4. **Snap of placed objects:** today only one side of a wall takes them, and no corner. Both sides, corners (turned to fit both walls), slab edges, columns. Each object says which of its references goes to the wall: back of a wardrobe, centre of a table.
 5. **Hatch follows the element:** along the wall, turning with it, continuous around a chamfered or mitred corner, and bending along a curved wall. Never broken at the corner. Plan, section and layout alike.
 
-## B. Beams
+## B. Beams and slanted columns
 6. Beams join in their nodes and in a chain as walls do: mitre, T, crossing, priority. Test with a chain, a closed ring and a beam on a column.
 7. A beam curves sideways, upwards, or both together. The direction of its top and bottom face can be set at the ends and edges as at a roof edge: square, level, plumb. Icons, not text.
+
+**Slanted column** (belongs to this block; where an older task has it too, do it once):
+- Its reference is a line with a foot and a head. Pull either one, in plan, section or 3D; typing the angle and direction works too. `Shift` while pulling the head makes it upright again.
+- Foot and head snap to beams, slabs, roofs, walls and nodes, and stay attached: when the beam moves, the head follows. A link button per end frees it.
+- Its ends are cut level, square to the column, or along what they meet. Icons, not text.
+- Plan: cut at the cut height, foot and head as thin and dashed outlines with the line between them. The section shows its true slope.
+- It joins with beams, another column in one node (V and tree shapes), a foundation pad and the finish around it. The schedule gives its true length.
 
 ## C. Library picker, one for all
 8. One window with pictures for objects, plants, doors, windows: each shows its real plan and 3D view, drawn from its own numbers, not a stored image. Search, groups, recent, favourites. Replaces the text lists. Pictures are made when seen, and kept.
