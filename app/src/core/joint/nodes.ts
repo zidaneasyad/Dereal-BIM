@@ -95,10 +95,13 @@ function landing(a: Bar, ea: End, b: Bar): Contact | null {
   locate(b.P, p[0], p[1]);
   const { s, t } = loc, L = b.P.L;
   if (t < b.t0 - TOL.meet || t > b.t1 + TOL.meet || s < -TOL.meet || s > L + TOL.meet) return null;
+  const on = Math.abs(t) <= TOL.meet;
   if (Math.abs(cross(dirAt(b.P, s), da)) < PARALLEL) {
-    for (const eb of [1, 0] as const) if (!ends[eb].apart && (eb ? L - s : s) <= TOL.meet && dot(inward(b, eb), da) < 0) return { k: 'ends', a, ea, b, eb };
+    for (const eb of [1, 0] as const) if (on && !ends[eb].apart && (eb ? L - s : s) <= TOL.meet && dot(inward(b, eb), da) < 0) return { k: 'ends', a, ea, b, eb };
     return { k: 'overlap', a, b };
   }
+  // Only a reference line that ends on the other one joins. Bodies that merely touch stay apart.
+  if (!on) return null;
   // b's own end lies completely under the width of a: a corner, not a T.
   for (const eb of [1, 0] as const) {
     if (ends[eb].apart || (eb ? L - s : s) > 4 * (a.T + b.T)) continue;

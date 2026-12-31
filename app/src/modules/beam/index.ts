@@ -38,7 +38,7 @@ function shapeOf(el: ResolvedElement, level: number) {
   const mid = sideOf(s, pieces, (t0 + t1) / 2), long = pieces.map(band.length), total = long.reduce((n, x) => n + x, 0);
   const before = long.map((_, k) => long.slice(0, k).reduce((n, x) => n + x, 0));
   const zs = pieces.map((_, k) => [0, 1].map(i => level + (s.heights?.[k + i] ?? (set.level as number))) as [number, number]);
-  const up = set.at === 'bottom' ? depth : 0;
+  const up = set.at === 'bottom' ? depth : set.at === 'middle' ? depth / 2 : 0;
   /** Height of an edge changed with "Slope or step an edge", at fraction f. within tells which step applies. */
   const edge = (name: string, k: number, f: number, within: number, normal: number) => {
     const c = el.edges[name];
@@ -133,7 +133,7 @@ const spec: ModuleSpec = {
   offers: ['axis', 'section', 'volume', 'frame'],
   settings: [
     { key: 'ref', type: 'choice', choices: ['left', 'centre', 'right'], initial: 'centre', group: 'position' },
-    { key: 'at', type: 'choice', choices: ['top', 'bottom'], initial: 'top', group: 'position' },
+    { key: 'at', type: 'choice', choices: ['top', 'middle', 'bottom'], initial: 'top', group: 'position' },
     LEVEL,
     { key: 'profile', type: 'choice', choices: ['rectangle', 'I'], initial: 'rectangle', group: 'shape' },
     { key: 'width', type: 'mm', initial: 200, min: 20, max: 5000, group: 'shape' },

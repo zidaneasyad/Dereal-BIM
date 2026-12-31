@@ -300,3 +300,10 @@ input.bad{color:var(--warn);background:var(--warn-soft)}
 
 /* The logo comes from public/logo.svg and takes the colour of the text, so it follows light and dark. */
 .logo { flex: none; width: 20px; height: 24px; margin-right: 10px; background: currentColor; mask: url(/logo.svg) center / contain no-repeat; }
+.nine { position: relative; display: grid; grid-template-columns: repeat(3, 22px); grid-auto-rows: 22px; }
+.nine i { position: absolute; inset: 11px; border: 1px solid var(--ink-2); opacity: .5; }
+.nine i.round { border-radius: 50%; }
+.nine button { position: relative; padding: 0; border: 0; background: none; display: grid; place-items: center; }
+.nine button::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--canvas); border: 1px solid currentColor; }
+.nine button:hover::after { border-color: var(--accent); }
+.nine button[aria-pressed=true]::after { width: 9px; height: 9px; background: var(--accent); border-color: var(--accent); }

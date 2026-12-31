@@ -16,8 +16,8 @@ import { compositeUi, context, isVersionError, library, measureUi, pictureUi, re
 import { begin, clearWay, extras } from './palette';
 import { panelShown } from './panel';
 import { Icon } from './icons';
-import { activeTransfer, altMode, app, boxFrom, call, cutChosen, cutting, gear, human, inPlan, inSection, isOpen, layers, leave, live, masters, onMaster, onSheet, openSection, palette, registerFit, rev, run, say, sections, session, setting, sheets, show, showDeg, size, toolId, transferHover, transferMode, transferParts, viewName } from './state';
-import { applyTo, itemOf, pickUp, previewTransfer, startTransfer, syringePreview, targetsForTransfer, transferChipInfo, focusWords, stop } from './tools';
+import { activeTransfer, altMode, app, boxFrom, call, cutChosen, cutting, gear, human, inPlan, inSection, isOpen, layers, leave, live, masters, onMaster, onSheet, openSection, palette, registerFit, rev, run, say, sections, session, setting, sheets, show, showDeg, size, toolId, transferHover, lastTransferMode, transferMode, transferParts, viewName } from './state';
+import { applyTo, drawWithPicked, itemOf, pickUp, previewTransfer, startTransfer, syringePreview, targetsForTransfer, transferChipInfo, focusWords, stop } from './tools';
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
@@ -40,7 +40,7 @@ export const pixel = (p: Pt): readonly [number, number] => {
   return [w / 2 + (p[0] - v.centre[0]) / v.mmPerPixel, h / 2 - (p[1] - v.centre[1]) / v.mmPerPixel];
 };
 /** Millimetres per pixel, closest and farthest. Paper is small: a layout and a master go to a hair line, and never out of sight. */
-const zoomRange = (): readonly [min: number, max: number] => onSheet.value || onMaster.value ? [0.02, 6] : isFlatView(session.view.value) ? [0.1, 3000] : [0.67, 1500];
+const zoomRange = (): readonly [min: number, max: number] => onSheet.value || onMaster.value ? [0.02, 6] : isFlatView(session.view.value) ? [0.1, 3000] : [0.67, 6000];
 function zoomAt(px: number, py: number, k: number) {
   const v = session.view.value, [min, max] = zoomRange();
   if (isFlatView(v)) {
@@ -51,7 +51,7 @@ function zoomAt(px: number, py: number, k: number) {
     return;
   }
   const next = space?.zoomAt(v, px, py, k, size.value, min, max);
-  if (next && next.mmPerPixel !== v.mmPerPixel) session.setView({ mmPerPixel: next.mmPerPixel, centre: next.centre, ...(next.centreZ !== v.centreZ && { centreZ: next.centreZ }) });
+  if (next && next !== v) session.setView({ mmPerPixel: next.mmPerPixel, centre: next.centre, ...(next.centreZ !== v.centreZ && { centreZ: next.centreZ }) });
 }
 export function pan(dx: number, dy: number) {
   const v = session.view.value;
@@ -229,7 +229,8 @@ function press(e: PointerEvent) {
     if (!id) return;
     if (tMode === 'pick') {
       pickUp(id);
-      if (transferMode.value === 'pick') startTransfer('apply');
+      if (transferMode.value === 'pick' && lastTransferMode.value === 'apply') startTransfer('apply');
+      else if (!transferMode.value || transferMode.value === 'pick') { stop(); drawWithPicked(); }
       else if (transferMode.value === 'apply') { altMode.value = null; previewTransfer(id); }
     } else {
       applyTo(id);

@@ -62,7 +62,12 @@ export function pan(v: ViewState, dx: number, dy: number): ViewState {
 /** factor above 1 goes away. The point under the pointer stays there (falling back to turning-point distance on sky/horizon). */
 export function zoomAt(v: ViewState, px: number, py: number, factor: number, size: Size, min = 0.67, max = 1500): ViewState {
   const mmPerPixel = clamp(v.mmPerPixel * factor, min, max);
-  if (mmPerPixel === v.mmPerPixel) return v;
+  if (mmPerPixel === v.mmPerPixel) {
+    if (v.name !== '3d' || factor >= 1) return v;
+    // As near to the turning point as it gets: walk on ahead, so nothing stops in front of a wall.
+    const { back } = axes(angles(v)), c = targetOf(v), go = Math.min(1, -Math.log(factor)) * 1500;
+    return { ...v, centre: [c[0] - back[0] * go, c[1] - back[1] * go], centreZ: c[2] - back[2] * go };
+  }
   const next = { ...v, mmPerPixel }, a = groundAt(v, px, py, size), b = groundAt(next, px, py, size);
   if (a && b) return { ...next, centre: [v.centre[0] + a[0] - b[0], v.centre[1] + a[1] - b[1]] };
   const { r, up } = axes(angles(v)), c = targetOf(v), s = v.mmPerPixel - mmPerPixel;

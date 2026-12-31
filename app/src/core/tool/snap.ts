@@ -190,7 +190,10 @@ export const snap: SnapApi = {
     }
     if (!on) return null;
     const { point, lines } = scanAll(p, radius, look, skip, after);
-    if (point) { const { d: _, ...hit } = point; return hit; }
+    // Level and plumb from the start come first; a point of something else has to be meant, with the pointer right on it.
+    const axis = from && gap(p, from) > radius * 1.5 ? ([[1, 0], [0, 1]] as const).map(u => ({ u, d: gap(p, foot(p, from, u)) })).sort((a, b) => a.d - b.d)[0]! : null;
+    const straight = !!axis && axis.d <= radius * 0.6;
+    if (point && !(straight && gap(p, point.at) > radius * 0.6 && gap(point.at, foot(point.at, from!, axis.u)) > 1)) { const { d: _, ...hit } = point; return hit; }
 
     const aligns: (AlignLine & { at: Pt; d: number })[] = [];
     if (from && gap(p, from) > radius * 1.5) {
@@ -247,6 +250,7 @@ export const snap: SnapApi = {
       }
     });
     if (cross) return cross;
+    if (straight) { const at = foot(p, from!, axis.u); return { at, kind: axis.u[0] ? 'horizontal' : 'vertical', guide: seg(from!, at) }; }
     const line = lines[0];
     if (line) return { at: band.at(line.line, band.st(line.line, p)[0], 0), kind: 'edge', ...(line.id && { of: { el: line.id, ...(line.part && { part: line.part }) } }) };
     if (!aligns.length) return null;

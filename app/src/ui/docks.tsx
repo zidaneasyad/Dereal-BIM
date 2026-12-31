@@ -35,16 +35,13 @@ const faces = computed(() => {
     return { id: items[0]!.id, items, tool, face: tool };
   };
   const fixed = (id: string, name: string, key: string, icon: string, act: () => void, off = false): Knob => ({ id, items: [], face: { name, key, icon }, act, off });
-  const tMode = transferMode.value ?? lastTransferMode.value;
-  const transferKnob = fixed('transfer', tMode === 'apply' ? 'Syringe' : 'Pipette', tMode === 'apply' ? 'Ctrl+Alt+click' : 'Alt+click', tMode === 'apply' ? 'syringe' : 'pick', () => {
-    if (transferMode.value) stop();
-    else startTransfer(lastTransferMode.value);
-  });
+  const transfer = (mode: 'pick' | 'apply') => () => { const on = transferMode.value && lastTransferMode.value === mode; if (on) stop(); else startTransfer(mode); };
+  const pipette = fixed('pipette', 'Pipette', 'Alt+click', 'pick', transfer('pick')), syringe = fixed('syringe', 'Syringe', 'Ctrl+Alt+click', 'syringe', transfer('apply'));
   const ids = selected.value.map((e) => e.id);
   const lay = (list: typeof s.draw) => list.map((i) => i && knob(i));
   return {
-    draw: [fixed('select', 'Select', 'Esc', 'select', stop), fixed('measure', 'Measure', 'M', 'measure', () => measureUi.call((m) => m.startMeasure())), transferKnob, ...(s.draw.length ? [null] : []), ...lay(s.draw)],
-    modify: [fixed('done', 'Done', 'Esc', 'select', () => { stop(); session.select([], 'replace'); }), transferKnob, ...(s.modify.length ? [null] : []), ...lay(s.modify), null,
+    draw: [fixed('select', 'Select', 'Esc', 'select', stop), fixed('measure', 'Measure', 'M', 'measure', () => measureUi.call((m) => m.startMeasure())), pipette, syringe, ...(s.draw.length ? [null] : []), ...lay(s.draw)],
+    modify: [fixed('done', 'Done', 'Esc', 'select', () => { stop(); session.select([], 'replace'); }), pipette, syringe, ...(s.modify.length ? [null] : []), ...lay(s.modify), null,
       fixed('group', 'Group', 'Ctrl+G', 'group', () => regroup('group.make'), units(app.store, ids).length < 2),
       fixed('ungroup', 'Ungroup', 'Ctrl+Shift+G', 'ungroup', () => regroup('group.release'), !ids.some((id) => outer(app.store, id))),
       ...(has('edit.delete') ? [fixed('delete', 'Delete', 'Delete', 'trash', remove)] : [])],
@@ -83,27 +80,14 @@ export function TopDock() {
   const slot = (k: Knob) => {
     const on = activeSheet
       ? (k.id === 'addview' && (menu.value?.id === 'addview' || !!sm?.placing.value))
-      : (k.id === 'measure' ? toolId.value === 'measure' : k.id === 'transfer' ? !!transferMode.value : !!running && k.items.includes(running));
+      : (k.id === 'measure' ? toolId.value === 'measure' : k.id === 'pipette' || k.id === 'syringe' ? !!transferMode.value && (lastTransferMode.value === 'apply') === (k.id === 'syringe') : !!running && k.items.includes(running));
     const off = k.tool ? !usable(k.tool) && !k.items.some(usable) : !!k.off;
-    const isTransfer = k.id === 'transfer';
-    return <button key={k.id} class={`slot g2 ${k.items.length > 1 || isTransfer ? 'more' : ''} ${on ? 'run' : k.id === 'select' && !running && !transferMode.value && !sm?.placing.value ? 'idle' : ''}`} disabled={off} aria-label={k.face.name} aria-pressed={k.tool || k.id === 'addview' || isTransfer ? on : undefined}
+    const isTransfer = k.id === 'pipette' || k.id === 'syringe';
+    return <button key={k.id} class={`slot g2 ${k.items.length > 1 ? 'more' : ''} ${on ? 'run' : k.id === 'select' && !running && !transferMode.value && !sm?.placing.value ? 'idle' : ''}`} disabled={off} aria-label={k.face.name} aria-pressed={k.tool || k.id === 'addview' || isTransfer ? on : undefined}
       data-tip={k.face.name} data-key={k.face.key} onClick={(e) => {
         const by = e.currentTarget, open = menu.value?.id === k.id;
         if (k.id === 'addview' && activeSheet) {
           sheetPart.call((m) => m.openAddViewMenu(by, activeSheet));
-          return;
-        }
-        if (isTransfer) {
-          menu.value = null;
-          if (open) return;
-          if (!transferMode.value) startTransfer(lastTransferMode.value);
-          toggleMenu({
-            id: 'transfer', by, place: 'down', width: 210, keys: false,
-            body: () => <>
-              <Option k="Alt+click" on={transferMode.value === 'pick'} name={<><Icon name="pick" />Pipette</>} run={() => { menu.value = null; startTransfer('pick'); }} />
-              <Option k="Ctrl+Alt+click" on={transferMode.value === 'apply'} name={<><Icon name="syringe" />Syringe</>} run={() => { menu.value = null; startTransfer('apply'); }} />
-            </>,
-          });
           return;
         }
         menu.value = null;
@@ -134,7 +118,7 @@ export function TopDock() {
     })}><Icon name="dots3" /></button>}
     <span class="fill" /><Grab dock="top" name="tools" k="Ctrl+↑" />
   </nav>
-  {!activeSheet && !onM && transferMode.value && menu.value?.id !== 'transfer' && <div class="dock surface g2 tbar" role="group" aria-label="Transfer settings" style={{ left, top: `${sizes.value.top + 14}px` }}>
+  {!activeSheet && !onM && transferMode.value === 'apply' && <div class="dock surface g2 tbar" role="group" aria-label="Transfer settings" style={{ left, top: `${sizes.value.top + 14}px` }}>
     {TRANSFER_SWITCHES.map((sw) => {
       const on = tParts.includes(sw.id);
       return <button key={sw.id} class={`slot g2 ${on ? 'run' : ''}`} aria-label={sw.name} aria-pressed={on} data-tip={sw.name} onClick={() => toggleTransferPart(sw.id)}><Icon name={sw.icon} /></button>;

@@ -158,7 +158,7 @@ export function ElementPicture({ t, hoveredKey }: { readonly t: Target; readonly
           const hatchD = mat?.hatch && mat.hatch !== 'solid' && mat.hatch !== 'none'
             ? hatchLines(mat.hatch as never, y0, h, sw)
             : '';
-          return <g key={i} class="pic-layer" onClick={() => openLibrary(c.id)}>
+          return <g key={i} class="pic-layer">
             <rect x={sx} y={y0} width={sw} height={h} class={isCore ? 'pic-core' : 'pic-skin'} />
             {hatchD && <path d={hatchD} transform={`translate(${sx},0)`} class="pic-hatch" />}
           </g>;

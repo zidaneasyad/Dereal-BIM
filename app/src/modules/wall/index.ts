@@ -152,7 +152,6 @@ const wall: ModuleSpec = {
       { id: 'ref', view: 'section', key: 'refLine', kind: 'ref', choices: ['outside', 'core', 'centre', 'inside'], tip: 'Click reference line (right-click: move only the line)' },
       { id: 'layer', view: 'section', key: 'type', kind: 'layer', tip: 'Edit composite' },
     ],
-    hides: ['refLine'],
   },
   settings: [
     { key: 'refLine', type: 'choice', initial: 'outside', choices: ['outside', 'centre', 'inside', 'core'], group: 'position' },

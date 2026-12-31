@@ -201,7 +201,7 @@ export function startTransfer(mode: 'pick' | 'apply') {
   batch(() => {
     stop();
     gear.value = false; palette.value = null; menu.value = null;
-    lastTransferMode.value = next;
+    lastTransferMode.value = mode;
     transferMode.value = next;
     syringePreview.value = null;
     say.value = '';

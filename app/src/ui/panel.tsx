@@ -1,7 +1,7 @@
 import { computed, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { compareAxisLabels } from '../abilities/datum';
-import type { CommandCall, ElementRecord, Id, Json, Kind, ModuleSpec, Pt, ResolvedElement, Ring, SettingDef, Shape, ToolInput } from '../contracts';
+import type { CompositeRecord, CommandCall, ElementRecord, Id, Json, Kind, ModuleSpec, Pt, ResolvedElement, Ring, SettingDef, Shape, ToolInput } from '../contracts';
 import { heldAt } from '../core/edit/holes';
 import { attachedFor } from '../core/edit/stretch';
 import { region } from '../core/geo/region';
@@ -172,7 +172,26 @@ function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null
   return <Pick label={word(def.key)} tag={tag} value={t} list={other ? [...list, { v: t!, name: labelOf(other) }] : list} set={set} />;
 }
 
-function Setting({ t, def }: { t: Target; def: SettingDef }) {
+const COLS = ['left', 'centre', 'right'], ROWS = ['top', 'middle', 'bottom'];
+/** The nine points of a profile. A column is seen from above, a beam along its line. */
+function NinePoints({ t }: { t: Target }) {
+  const beam = t.spec.settings.some((d) => d.key === 'ref'), now = (k: string) => common(t.all.map((r) => r.set[k]), same);
+  const round = now('profile') === 'round', a = String(now('anchor')), on = beam ? [now('at'), now('ref')] : [a.startsWith('top') ? 'top' : a.startsWith('bottom') ? 'bottom' : 'middle', a.endsWith('left') ? 'left' : a.endsWith('right') ? 'right' : 'centre'];
+  const pick = (y: string, x: string) => {
+    if (!beam) return void t.set('anchor', y === 'middle' ? x : x === 'centre' ? y : `${y}-${x}`);
+    if (t.els.length) return void run(call('edit.settings', { els: t.els.map((e) => e.id), set: { ref: x, at: y } }));
+    t.set('ref', x); t.set('at', y);
+  };
+  return <Row label="Anchor point"><div class="nine" role="group" aria-label="Anchor point"><i class={round ? 'round' : ''} />
+    {ROWS.flatMap((y) => COLS.map((x) => <button key={y + x} class="g2" aria-label={`${y} ${x}`} aria-pressed={on[0] === y && on[1] === x} onClick={() => pick(y, x)} />))}</div></Row>;
+}
+
+function Setting({ t, def: given }: { t: Target; def: SettingDef }) {
+  if (given.key === 'anchor' && t.kind === 'column' || given.key === 'ref' && t.kind === 'beam') return <NinePoints t={t} />;
+  if (given.key === 'at' && t.kind === 'beam') return null;
+  // Only a build-up of several layers has a core to measure from.
+  const layered = t.all.some((r) => { const c = r.type ? app.store.get(r.type) as CompositeRecord | undefined : null; return !!c && c.skins.length > 1; });
+  const def = !layered && (given.key === 'refLine' || given.key === 'plane') ? { ...given, choices: given.choices!.filter((c) => !c.startsWith('core') || t.all.some((r) => r.set[given.key] === c)) } : given;
   const values = t.all.map((r) => r.set[def.key]);
   if (def.key === 'showOn' && t.els.length && app.host.modules.get(t.kind)?.offers.includes('datum')) {
     const cur = common(values, same) as string | null;

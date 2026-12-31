@@ -138,7 +138,7 @@ const spec: ModuleSpec = {
     { key: 'roomEdge', type: 'choice', choices: ['inner face', 'core', 'outer face'], initial: 'inner face', group: 'shape', tool: 'slab.room' },
     // 0 = as thick as the composite.
     { key: 'thickness', type: 'mm', initial: 0, min: 0, max: 2000, group: 'build-up', rises: true },
-    { key: 'pattern', type: 'choice', choices: ['none', '600', '400', '300'], initial: 'none', group: 'look' },
+    { key: 'pattern', type: 'choice', choices: ['none', 'as material', '600', '400', '300'], initial: 'none', group: 'look' },
   ],
   place(el, ask) {
     const r = regionOf(el.shape), c = el.type ? ask.composite(el.type) : null, refZ = ask.story.level + (el.set.level as number), top = refZ + planeDepth(el.set, c), z = [top - thickness(el.set, c), top] as const;
@@ -171,8 +171,8 @@ const spec: ModuleSpec = {
     if (cut.otherStory && top <= cut.z && cut.mode !== 'down') return [];
     const lines = (pen: 'edge' | 'above'): PlanItem[] => open.flat().map(l => ({ t: 'line', pieces: l, pen }));
     if (bottom >= cut.z) return lines('above');
-    const step = Number(el.set.pattern);
-    const out: PlanItem[] = [...open.map(region => ({ t: 'fill' as const, fill: top > cut.z ? 'cut' as const : 'surface' as const, mat, region, ...(step && top <= cut.z && { hatch: 'none' as const }) })), ...lines('edge')];
+    const step = Number(el.set.pattern) || 0, blank = el.set.pattern !== 'as material';
+    const out: PlanItem[] = [...open.map(region => ({ t: 'fill' as const, fill: top > cut.z ? 'cut' as const : 'surface' as const, mat, region, ...(blank && top <= cut.z && { hatch: 'none' as const }) })), ...lines('edge')];
     if (step) for (const region of open) {
       const family = (angle: number) => ({ angle, from: [0, 0] as Pt, spacing: step });
       const h = hatch(region, 'h-tiles', 1, { k: 'hatch', id: 'h-tiles', name: 'Tiles', size: 'real', lines: [family(0), family(90)] });

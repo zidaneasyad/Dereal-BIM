@@ -27,6 +27,8 @@ export function createSession(settings: SettingsApi, files: SyncApi, open: (path
   const snapOn = signal(true);
   const picked = signal<ToolInput['settings'] | null>(null);
   const suspended = signal(false);
+  /** Where each view of the model was left: plan, 3D and isometric keep their own camera. */
+  const cameras: Partial<Record<string, Pick<ViewState, 'centre' | 'mmPerPixel'> & { centreZ?: number | undefined }>> = {};
   const past: Place[] = [];
   /** What I clicked or boxed myself, without the members that came along, and the last single click. */
   let named: readonly Id[] = [], last: Id | undefined;
@@ -62,7 +64,11 @@ export function createSession(settings: SettingsApi, files: SyncApi, open: (path
       named = on ? named.filter((i) => i === last || !g || topOf(i) !== g) : selection.value;
       batch(() => { suspended.value = on; put(grow(named)); });
     },
-    setView(v) { view.value = { ...view.value, ...v }; },
+    setView(v) {
+      const kept = v.name && v.name !== view.value.name && !v.centre ? cameras[v.name] : undefined, next = { ...view.value, ...kept, ...v } as ViewState;
+      view.value = next;
+      if (stage.value.at === 'model') cameras[next.name] = { centre: next.centre, centreZ: next.centreZ, mmPerPixel: next.mmPerPixel };
+    },
     setStage(s) { stage.value = s; },
     setSnap(on) { snapOn.value = on; },
     setPicked(p) { picked.value = p; },

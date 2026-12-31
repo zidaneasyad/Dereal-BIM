@@ -229,11 +229,13 @@ export function goBack() {
 }
 /** The place in the model before a layout was opened. On a layout the view counts in mm of paper. */
 export let modelView: ViewState | null = null;
+/** What was on screen before, for the plan. The camera of another view stays with that view. */
+const forPlan = (): Partial<ViewState> => { if (!modelView || modelView.name === 'plan') return modelView ?? {}; const { centre: _, centreZ: __, mmPerPixel: ___, ...rest } = modelView; return rest; };
 const keepPlan = () => { if (!onSheet.value && !onMaster.value && !onSchedule.value && viewName.value !== 'section') modelView = session.view.value; };
 /** The section on screen was deleted: back to the plan. */
 function toPlanWhenGone() {
   const v = session.view.value;
-  if (v.name === 'section' && !app.store.get(v.section ?? '')) session.setView({ ...modelView, name: 'plan', section: undefined });
+  if (v.name === 'section' && !app.store.get(v.section ?? '')) session.setView({ ...forPlan(), name: 'plan', section: undefined });
 }
 /** Opens a section, an elevation, or an isometric as a flat drawing. The first time its part is fetched before anything changes on screen. */
 export async function openSection(id: Id, fit: () => void = () => fitStage?.(), backToSheet: Id | null = null) {
@@ -268,7 +270,7 @@ export function returnToPlan() {
   batch(() => {
     menu.value = null; palette.value = null; activePublisher.value = null; openView.value = null; nextAct.value = null; say.value = '';
     if (onSheet.value || onMaster.value || onSchedule.value) session.setStage({ at: 'model' });
-    session.setView({ ...(modelView && modelView), name: 'plan', section: undefined });
+    session.setView({ ...forPlan(), name: 'plan', section: undefined });
   });
 }
 
