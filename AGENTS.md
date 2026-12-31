@@ -65,7 +65,7 @@ The user isn't a programmer. Talk to them in architect terms, short and plain. T
 - Use what is in `src/ui/` and `tokens.css`. No new colours, shadows, radii or fonts.
 - A drawing is lines, fills and text, never a picture of the model. Also 3D on a layout (T38).
 - Quiet by default: one accent colour, thin lines, no boxes inside boxes, no bold where size is enough. A panel appears only when it's needed.
-- Icons: hand-drawn in plan language, following `design/ui.md` section 8.
+- Icons: hand-drawn in plan language, following `design/ui.md` section 8. Every tool with more than one way must have an icon in `ui/icons.tsx` and `panel.tsx` (enforced by tests).
 - A drawing has a clear line hierarchy: heavy for cut, thin for edges, finest for surfaces. Solid at 1:100, layers at 1:50.
 - Light and dark, 1440 x 900 and 1280 x 720.
 

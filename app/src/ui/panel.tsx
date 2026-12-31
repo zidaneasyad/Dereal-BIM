@@ -4,9 +4,11 @@ import type { CommandCall, ElementRecord, Id, Json, Kind, ModuleSpec, Pt, Resolv
 import { heldAt } from '../core/edit/holes';
 import { attachedFor } from '../core/edit/stretch';
 import { region } from '../core/geo/region';
+import { GREYS, hatch } from '../draw/hatch';
+import type { HatchId, HatchRecord } from '../contracts';
 import { compositeUi } from './later';
 import { Field, Num, Option, Pick, Row, Seg, Switch, type Choice } from './fields';
-import { Icon } from './icons';
+import { Icon, methodIcon } from './icons';
 import { app, call, fold, group, has, human, inSection, labelOf, layers, live, menu, onSheet, palette, parseDeg, rev, run, selected, session, setting, show, showDeg, stories, storyId, toggleMenu, toolId } from './state';
 import { iconOfKind, itemOf, nameOfKind, pickSettings, use } from './tools';
 
@@ -134,6 +136,34 @@ function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null
   const ownHatches = def.allowOwnHatch
     ? [...app.store.project.records.values()].flatMap((r): Choice<string>[] => (r.k === 'hatch' ? [{ v: r.id, name: (r as { name: string }).name }] : []))
     : [];
+  if (def.key === 'pattern' && def.allowOwnHatch) {
+    const cutList = choices.filter((c) => !c.startsWith('f-')), seenList = choices.filter((c) => c.startsWith('f-'));
+    const curName = ownHatches.find((h) => h.v === t)?.name ?? (t ? word(t) : 'Various');
+    const swatch = (id: string, name: string, rec?: HatchRecord) => {
+      const hid = id as HatchId, grey = GREYS[hid];
+      const d = id === 'solid' || grey ? '' : hatch([[{ a: [0, 0], b: [240, 0], turn: 0 }, { a: [240, 0], b: [240, 180], turn: 0 }, { a: [240, 180], b: [0, 180], turn: 0 }, { a: [0, 180], b: [0, 0], turn: 0 }]], hid, 10, rec).lines.map((l) => `M${(l[0] / 10).toFixed(1)} ${(18 - l[1] / 10).toFixed(1)}L${(l[2] / 10).toFixed(1)} ${(18 - l[3] / 10).toFixed(1)}`).join('');
+      return <button key={id} type="button" class={`pswatch g2 ${id === t ? 'on' : ''}`} aria-label={name} aria-pressed={id === t} data-tip={name}
+        onClick={() => { menu.value = null; if (id !== t) set(id); }}>
+        <svg viewBox="0 0 24 18" aria-hidden="true">
+          {id === 'solid' ? <rect width="24" height="18" fill="currentColor" /> : grey ? <rect width="24" height="18" fill={grey} /> : <path d={d} stroke="currentColor" stroke-width="0.9" fill="none" />}
+        </svg>
+      </button>;
+    };
+    const pid = `pat:${label}:${tag ?? ''}`;
+    return <button class={`fld g2 ${t === null ? 'various' : ''}`} aria-label={label} aria-haspopup="menu" aria-expanded={menu.value?.id === pid}
+      onClick={(e) => toggleMenu({
+        id: pid, by: e.currentTarget, place: 'field', width: 252, keys: false,
+        body: () => <div class="pgrid-wrap">
+          <div class="cap">Cut</div>
+          <div class="pgrid">{cutList.map((c) => swatch(c, word(c)))}</div>
+          <div class="cap">Seen</div>
+          <div class="pgrid">{seenList.map((c) => swatch(c, word(c)))}</div>
+          {ownHatches.length > 0 && <><div class="cap">Own</div><div class="pgrid">{ownHatches.map((h) => swatch(h.v, h.name, app.store.get(h.v) as HatchRecord | undefined))}</div></>}
+        </div>,
+      })}>
+      <span class="nm">{curName}</span><Icon name="down" small />
+    </button>;
+  }
   const list = [...choices.map((c) => ({ v: c, name: word(c) })), ...ownHatches];
   if (!tag && list.length < 4 && list.reduce((w, c) => w + c.name.length + 2, 0) <= 20) return <Seg label={label} value={t} list={list} set={set} />;
   const other = t !== null && !choices.includes(t) ? app.store.element(t) : undefined;
@@ -240,14 +270,14 @@ function Info({ t }: { t: Target }) {
   </>;
 }
 
-const MODE_ICON: Record<string, string> = { single: 'seg1', chain: 'chain', rectangle: 'rectm', curved: 'arcm', lines: 'onlines' };
 /** The ways to draw, or the ways to do one change. */
 function Methods() {
   const item = itemOf(toolId.value);
   if (!item || item.specs.length < 2) return null;
-  const drawn = item.specs.every((s) => MODE_ICON[s.mode ?? '']);
+  const icons = item.specs.map((s) => methodIcon(s));
+  const drawn = icons.every(Boolean);
   return <div class="methods"><Seg label="Draw by" value={toolId.value} set={(id) => use(item, item.specs.find((s) => s.id === id))}
-    list={item.specs.map((s) => ({ v: s.id, name: human(s.mode ?? s.id.replace(/^.*\./, '')), draw: drawn ? <Icon name={MODE_ICON[s.mode!]!} /> : undefined }))} /></div>;
+    list={item.specs.map((s, i) => ({ v: s.id, name: human(s.mode ?? s.id.replace(/^.*\./, '')), draw: drawn ? <Icon name={icons[i]!} /> : undefined }))} /></div>;
 }
 const KEEPS = ['edit.move', 'edit.rotate', 'edit.mirror'];
 

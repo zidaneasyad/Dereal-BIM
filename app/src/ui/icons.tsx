@@ -86,10 +86,56 @@ const PATHS: Record<string, string> = {
   rectm: '<rect class="h" x="4" y="6" width="16" height="12" rx=".5"/>',
   arcm: '<path class="h" d="M3.5 18C5 7 19 7 20.5 18"/>',
   onlines: '<path class="l" d="M2.5 17h19M17 2.5v19"/><path class="h" d="M5.5 17H17"/><circle class="x" cx="5.5" cy="17" r="2"/><circle class="x" cx="17" cy="17" r="2"/>',
+  beamcols: '<path class="h" d="M6.5 12h11"/><rect class="x" x="2.5" y="9" width="5" height="6" rx=".6"/><rect class="x" x="16.5" y="9" width="5" height="6" rx=".6"/>',
+  poly: '<path class="h" d="M5 18l-1-9 8-5 8 5-3 10z"/>',
+  inroom: '<rect class="x" x="6" y="6" width="12" height="12" opacity=".2"/><path class="l" d="M3.5 3.5h17v17h-17zM6 6h12v12H6z"/>',
+  cuthole: '<rect class="h" x="3.5" y="4.5" width="17" height="15" rx=".5"/><path class="l" stroke-dasharray="2.5 2" d="M8.5 8.5h7v7h-7z"/>',
+  col1: '<rect class="x" x="8" y="8" width="8" height="8" rx=".6"/><circle class="l" cx="12" cy="12" r="7"/>',
+  colgrid: '<path class="l" d="M12 2.5v19M2.5 12h19"/><rect class="x" x="8.5" y="8.5" width="7" height="7" rx=".6"/>',
+  grid1: '<circle cx="12" cy="5.5" r="3"/><path class="l" d="M12 8.5v13"/>',
+  gridset: '<circle cx="8" cy="4.5" r="2.2"/><circle cx="16" cy="4.5" r="2.2"/><circle cx="4.5" cy="11" r="2.2"/><circle cx="4.5" cy="18" r="2.2"/><path class="l" d="M8 6.7V21M16 6.7V21M6.7 11H21M6.7 18H21"/>',
+  openplace: '<rect class="x" x="2.5" y="13" width="4.5" height="3.5"/><rect class="x" x="17" y="13" width="4.5" height="3.5"/><path class="h" d="M7 14.8V6"/><path class="l" d="M7 6a9 9 0 0 1 9 8.8M12 3v5M9.8 5.8L12 8l2.2-2.2"/>',
+  open1: '<rect class="x" x="2.5" y="10" width="5" height="4"/><rect class="x" x="16.5" y="10" width="5" height="4"/><path class="l" d="M7.5 12h9"/><circle class="x" cx="12" cy="12" r="2.2"/>',
+  openrow: '<rect class="x" x="2" y="10" width="2.5" height="4"/><rect class="x" x="7.8" y="10" width="2.2" height="4"/><rect class="x" x="14" y="10" width="2.2" height="4"/><rect class="x" x="19.5" y="10" width="2.5" height="4"/><path class="l" d="M4.5 12h3.3M10 12h4M16.2 12h3.3"/>',
+  stair1: '<path class="h" d="M3 7h18v10H3z"/><path class="l" d="M7 7v10M11 7v10M15 7v10M19 7v10M5 12h12"/>',
+  stairl: '<path class="h" d="M4 19V5h15v6h-9v8z"/><path class="l" d="M4 15h6M4 11h6M13 5v6M16 5v6"/>',
+  stairu: '<path class="h" d="M4 20V5h16v15h-6v-9h-4v9z"/><path class="l" d="M4 16h6M4 12.5h6M14 12.5h6M14 16h6M12 5v6"/>',
+  stairu4: '<path class="h" d="M4 19V6h16v13h-5v-8H9v8z"/><circle class="x" cx="6.5" cy="19" r="1.6"/><circle class="x" cx="6.5" cy="8.5" r="1.6"/><circle class="x" cx="17.5" cy="8.5" r="1.6"/><circle class="x" cx="17.5" cy="19" r="1.6"/>',
+  dimchain: '<path class="l" d="M2.5 12h19M4.5 8v8M12 8v8M19.5 8v8"/><path class="h" d="M3 13.5l3-3M10.5 13.5l3-3M18 13.5l3-3"/>',
+  dimpts: '<path class="l" d="M2.5 12h19M12 8v8"/><path class="h" d="M10.5 13.5l3-3M5.5 7v4M3.5 9h4M16.5 9h4"/>',
+  mulrow: '<rect class="x" x="2.5" y="9" width="4.5" height="6" rx=".6"/><rect x="9.7" y="9" width="4.5" height="6" rx=".6"/><rect x="17" y="9" width="4.5" height="6" rx=".6"/>',
+  mulgrid: '<rect class="x" x="4" y="4" width="6" height="6" rx=".6"/><rect x="14" y="4" width="6" height="6" rx=".6"/><rect x="4" y="14" width="6" height="6" rx=".6"/><rect x="14" y="14" width="6" height="6" rx=".6"/>',
+  mularound: '<rect class="x" x="10" y="2.5" width="4" height="4" rx=".5"/><rect x="17.5" y="10" width="4" height="4" rx=".5"/><rect x="10" y="17.5" width="4" height="4" rx=".5"/><rect x="2.5" y="10" width="4" height="4" rx=".5"/>',
+  splitpt: '<path class="h" d="M3 12h6.5M14.5 12H21"/><circle class="x" cx="12" cy="12" r="2"/>',
+  splitln: '<path class="h" d="M3 12h6.5M14.5 12H21"/><path class="l" d="M14.5 4l-5 16"/>',
+  splitx: '<path class="h" d="M3 12h6.5M14.5 12H21M12 3v6.5M12 14.5V21"/>',
+  trim1: '<path class="h" d="M18.5 4v16"/><path d="M3 12h9.5"/><path class="l" d="M14.5 12h4"/>',
+  trimcorner: '<path class="h" d="M5 18.5h13.5V5"/><path class="l" stroke-dasharray="2 2" d="M18.5 18.5h3M18.5 18.5v3"/>',
+  estraight: '<path class="h" d="M4 12h16"/><circle class="x" cx="4" cy="12" r="1.8"/><circle class="x" cx="20" cy="12" r="1.8"/>',
+  hstep: '<path class="h" d="M3.5 20V14h8V7h9v13z"/>',
+  hlevel: '<path class="h" d="M3.5 20V10h17v10z"/>',
   tolayout: '<path d="M5 18.5v2h15.5v-17H5v2"/><path class="l" d="M5 16.5h15.5M14.5 16.5v4"/><path class="h" d="M2.5 12h10.5M9.5 8.5L13 12l-3.5 3.5"/>',
   measure: '<rect class="h" x="2.5" y="7.5" width="19" height="9" rx="1.5"/><path class="l" d="M6.5 7.5v4M10 7.5v2.5M13.5 7.5v4M17 7.5v2.5"/>',
 };
 export const hasIcon = (name: string) => name in PATHS;
+const TOOL_ICON: Record<string, string> = {
+  'beam.between': 'beamcols',
+  'column.place': 'col1', 'column.crossings': 'colgrid',
+  'grid.axis': 'grid1', 'grid.set': 'gridset',
+  'dimension.chain': 'dimchain', 'dimension.points': 'dimpts',
+};
+const MODE_ICON: Record<string, string> = {
+  single: 'seg1', chain: 'chain', rectangle: 'rectm', curved: 'arcm', lines: 'onlines',
+  columns: 'beamcols', polygon: 'poly', 'in a room': 'inroom', 'cut a hole': 'cuthole',
+  crossings: 'colgrid', set: 'gridset', place: 'openplace', 'one click': 'open1', row: 'openrow',
+  straight: 'stair1', L: 'stairl', U: 'stairu', 'U, four points': 'stairu4',
+  grid: 'mulgrid', around: 'mularound',
+  'at a point': 'splitpt', 'along a line': 'splitln', 'at every crossing': 'splitx',
+  'one end': 'trim1', 'clean corner': 'trimcorner',
+  curve: 'arcm', straighten: 'estraight', slope: 'slope', step: 'hstep', level: 'hlevel',
+};
+export const methodIcon = (spec: { readonly id: string; readonly mode?: string }): string | undefined =>
+  spec.id === 'edit.multiply.row' ? 'mulrow' : TOOL_ICON[spec.id] ?? MODE_ICON[spec.mode ?? ''];
 /** A name without a drawing shows its first two letters, so a new element is never without an icon. */
 export function Icon({ name, small }: { name: string; small?: boolean }) {
   return PATHS[name]

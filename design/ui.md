@@ -628,6 +628,7 @@ Sheets is `F6`. It was `F4`, which now belongs to Isometric. `F5` stays free bec
 | Favorite | Tabler `star` |
 | Open a list, open a group | Tabler `chevron-down`, `chevron-right` |
 | Drawing methods: single, chain, rectangle, curved, on picked lines | by hand: `seg1`, `chain`, `rectm`, `arcm`, `onlines` |
+| Mode icons: beam between columns, polygon, in a room, cut a hole, column single/crossings, grid single/set, opening place/one click/row, stair straight/L/U/four points, dimension chain/change points, multiply row/grid/around, split point/line/crossings, trim one end/clean corner, straighten edge, slope step/level | by hand: `beamcols`, `poly`, `inroom`, `cuthole`, `col1`, `colgrid`, `grid1`, `gridset`, `openplace`, `open1`, `openrow`, `stair1`, `stairl`, `stairu`, `stairu4`, `dimchain`, `dimpts`, `mulrow`, `mulgrid`, `mularound`, `splitpt`, `splitln`, `splitx`, `trim1`, `trimcorner`, `estraight`, `hstep`, `hlevel` |
 | Reference line choices | by hand: wall strip with a blue line at each position |
 | Flip | by hand, `flip` |
 | Joint: runs through, do not join, reset; end finish | by hand, not drawn yet |
