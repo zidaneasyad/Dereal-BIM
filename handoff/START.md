@@ -1,6 +1,6 @@
 # Start here, Antigravity
 
-**First of all, asked for by the user on 31 December: [T60](T60.md), how every element is held and moved. Before T58, T52 and new plants. Start from branch `review/d1`: it has the newest plants and handles.**
+**First of all, asked for by the user on 31 December: [T60](T60.md), how every element is held and moved. Before T58, T52 and new plants. What follows it: [T61-elements](T61-elements.md), a list to cut tasks from. Start from branch `review/d1`: it has the newest plants and handles.**
 
 You build BIM Studio. Claude Code reviews and merges. The user is an architect, not a programmer, and doesn't carry messages between you: everything goes through files.
 

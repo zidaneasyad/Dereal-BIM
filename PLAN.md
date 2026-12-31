@@ -1,5 +1,10 @@
 # The plan: what's done, what connects, what's next
 
+## The vision
+Architects always have to find workarounds. Here every tool is semantic and takes the intention directly: "this, here, connected to that and that." A connection is a fact in the model and everything follows it. A needed workaround counts as a fault.
+
+**Next (31 December):** [T60](handoff/T60.md), how every element is held and moved, then the 16 points in [T61-elements](handoff/T61-elements.md).
+
 30 December 2026, evening. This is the one overview. The order of work is the queue in [handoff/CLOUD.md](handoff/CLOUD.md); what Antigravity does now is in [handoff/START.md](handoff/START.md).
 
 ## 1. What's done and what's not
