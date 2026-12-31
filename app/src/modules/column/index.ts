@@ -1,8 +1,9 @@
 /** Column: rectangular or round. In plan it is solid black and covers the wall lines under it. */
+import { axisLinks, findAxesAt, syncAxisLinks } from '../../abilities/datum';
 import '../../abilities/section';
-import type { Ask, ElementRecord, LayerRecord, Loop, ModuleSpec, PartRef, Piece, PlanItem, Pt, ResolvedElement, Solid, ZRange } from '../../contracts';
+import type { Ask, ElementRecord, LayerRecord, Loop, ModuleSpec, PartRef, Piece, Placed, PlanItem, Pt, ResolvedElement, Solid, ZRange } from '../../contracts';
 import { checkSet, idsOf, model } from '../../core/command/list';
-import { no, piecesOf, valueOf } from '../../core/edit/transform';
+import { gap, no, piecesOf, valueOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
 import { boxOf } from '../../core/geo/region';
 import { isPt } from '../../core/where';
@@ -33,6 +34,7 @@ function shapeOf(el: ResolvedElement) {
   const plaster = el.set.plaster as number, core = outline(el.set, c, angle, 0);
   return { c, angle, plaster, core, outer: plaster ? outline(el.set, c, angle, plaster) : core };
 }
+type Solved = Placed & { readonly g: ReturnType<typeof shapeOf> };
 function zOf(el: ResolvedElement, ask: Ask): ZRange {
   const base = ask.story.level + (el.set.baseOffset as number);
   const top = el.set.linkTop ? (ask.storyAbove ? ask.storyAbove.level : ask.story.level + ask.story.height) + (el.set.topOffset as number) : base + (el.set.height as number);
@@ -41,6 +43,7 @@ function zOf(el: ResolvedElement, ask: Ask): ZRange {
 
 const spec: ModuleSpec = {
   kind: KIND, name: 'Column', version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'k', labelPrefix: 'C', defaultLayer: 'l-kolom',
+  links: [{ name: 'axis', many: true, needs: 'datum', whenGone: 'let-go', label: 'Axes' }],
   offers: ['axis', 'section', 'footprint', 'faces', 'volume'],
   settings: [
     { key: 'anchor', type: 'choice', choices: ANCHORS, initial: 'centre', group: 'position' },
@@ -56,10 +59,10 @@ const spec: ModuleSpec = {
   ],
   place(el, ask) {
     const g = shapeOf(el), z = zOf(el, ask), { at } = el.shape as { at: Pt };
-    return { box: boxOf(g.outer), z, drawnBy: [{ a: at, b: at, turn: 0 }], offers: { axis: { pieces: [{ a: g.c, b: g.c, turn: 0 }], z }, footprint: { region: [g.outer], z: z[0] } } };
+    return { box: boxOf(g.outer), z, drawnBy: [{ a: at, b: at, turn: 0 }], offers: { axis: { pieces: [{ a: g.c, b: g.c, turn: 0 }], z }, footprint: { region: [g.outer], z: z[0] } }, g } as Solved;
   },
   build(el, placed) {
-    const g = shapeOf(el), z = placed.z, h = z[1] - z[0], mat = el.set.material as string;
+    const g = (placed as Solved).g, z = placed.z, h = z[1] - z[0], mat = el.set.material as string;
     const volume: Solid[] = [{ solid: 'prism', region: [g.core], z, mat }];
     if (g.plaster) volume.push({ solid: 'prism', region: [g.outer, [...g.core].reverse().map(band.reverse)], z, mat: 'm-plester' });
     const faces = g.outer.map((line, i) => ({ part: `face.${i}`, line, z, open: 'right' as const }));
@@ -73,7 +76,7 @@ const spec: ModuleSpec = {
     };
   },
   plan(el, placed, _joined, cut) {
-    const g = shapeOf(el), mat = el.set.material as string;
+    const g = (placed as Solved).g, mat = el.set.material as string;
     if (cut.mode !== 'down') {
       if (placed.z[0] > cut.z) return [{ t: 'line', pieces: g.outer, pen: 'above' }];
       if (placed.z[1] < cut.z) return [{ t: 'line', pieces: g.outer, pen: 'edge' }];
@@ -87,12 +90,21 @@ const spec: ModuleSpec = {
     ];
     return out;
   },
+  follow(tx, look, changed) {
+    syncAxisLinks(tx, look, changed, KIND, el => [{ prefix: 'axis', pt: (el.shape as { at: Pt }).at }], (el, [res]) => {
+      const s = el.shape as { at: Pt; angle?: number }, ang = s.angle ?? 0;
+      if (res && (gap(res.at, s.at) > 1e-4 || Math.abs(res.angle - ang) > 1e-4)) {
+        tx.following(() => tx.patchShape(el.id, { at: res.at, angle: Math.abs(res.angle) < 1e-4 ? null : res.angle } as object));
+      }
+    });
+  },
   commands: [
     model('column.place', 'at?:points axes?:elements angle?:deg layer?:layer story?:story set?:settings', (tx, a, look) => {
       const set = (a.set ?? {}) as Record<string, string>, bad = checkSet(spec, set);
       if (bad) return bad;
       const layer = look.store.get(a.layer ?? spec.defaultLayer) as LayerRecord | undefined;
       if (layer?.hidden || layer?.locked) return no('locked', `The layer ${layer.name} is hidden or locked.`);
+      const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
       let points = (a.at ?? []) as Pt[];
       if (a.axes) {
         const lines: Piece[][] = idsOf(a.axes).map(id => [...look.derive.of(id)?.placed.offers.axis?.pieces ?? []]).filter(l => l.length);
@@ -104,12 +116,15 @@ const spec: ModuleSpec = {
         points = [...points, ...found];
       }
       if (!points.length || !points.every(isPt)) return no('bad-argument', 'Give at (points) or axes (elements with crossings).');
-      const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
       ensureDefaults(tx, spec);
-      for (const at of points) tx.add({
-        k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }),
-        shape: { base: 'point', at, ...(a.angle && { angle: a.angle }) }, set,
-      });
+      for (const at of points) {
+        const axes = findAxesAt(look, story, at);
+        tx.add({
+          k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }),
+          shape: { base: 'point', at, ...(a.angle && { angle: a.angle }) }, set,
+          ...(axes.length && { links: axisLinks('axis', axes) }),
+        });
+      }
     }),
     model('column.anchor', 'els:elements anchor:choice=' + ANCHORS.join('|'), (tx, a, look) => {
       for (const id of idsOf(a.els as PartRef[])) {

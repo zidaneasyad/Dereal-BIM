@@ -183,13 +183,13 @@ const spec: ModuleSpec = {
   },
   /** An outline that was changed by hand and no longer fits the room lets go of it; any other one is worked out again. */
   follow(tx, look, changed) {
+    const slabs = elementsOf(look.store).filter(el => el.k === KIND && valueOf(look.store, el, FOLLOW) !== 'off' && !layerOf(el, look.store, look.modules)?.locked);
+    if (!slabs.length) return;
     // Only what changed beside a floor can change its room. A library change can be anywhere.
     const places = [...changed.values()].flatMap(c => [c.before, c.after]).flatMap(e => e && 'shape' in e && e.shape.base === 'path' ? [growBox(boxOf(piecesOf(e.shape, false)), 1000)] : []);
     const everywhere = [...changed.values()].some(c => !('shape' in (c.after ?? c.before)!));
-    for (const el of elementsOf(look.store)) {
-      if (el.k !== KIND) continue;
+    for (const el of slabs) {
       const to = valueOf(look.store, el, FOLLOW), was = changed.get(el.id), old = (el.shape as { outline: Ring }).outline;
-      if (to === 'off' || layerOf(el, look.store, look.modules)?.locked) continue;
       if (!was && !everywhere && !places.some(b => boxesTouch(b, boxOf(piecesOf(old, true))))) continue;
       const next = roomAround(look, el.story, inside(old), old, to as Edge), before = was?.before as ElementRecord | undefined;
       const byHand = was && !(before && JSON.stringify((before.shape as { outline: Ring }).outline) === JSON.stringify(old));

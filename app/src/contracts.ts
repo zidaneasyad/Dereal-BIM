@@ -764,7 +764,7 @@ export interface ModuleSpec {
   plan(el: ResolvedElement, placed: Placed, joined: Joined | null, cut: Cut, ask: Ask): readonly PlanItem[];
 
   /** After every change to elements, in the same undo step: brings its elements in line with what stands around them. */
-  follow?(tx: Tx, look: ModelView, changed: ReadonlyMap<Id, { readonly before?: AnyRecord; readonly after?: AnyRecord }>): void;
+  follow?(tx: Tx, look: ModelView, changed: ReadonlyMap<Id, { readonly before?: AnyRecord; readonly after?: AnyRecord; readonly followed?: boolean }>): void;
   /** Pulls a place that follows from the settings, such as a ridge, to another place in plan (`at`) or height (`z`, absolute). False: this part is pulled like any other. */
   pull?(tx: Tx, el: ElementRecord, part: PartName, to: { readonly at?: Pt; readonly z?: Mm }, look: ModelView): Refusal | void | false;
   readonly commands: readonly CommandSpec[];
@@ -819,6 +819,8 @@ export interface LinkDef {
   readonly needs?: AbilityName;
   /** What happens to this element when the other one is deleted. */
   readonly whenGone: 'delete' | 'let-go';
+  /** Shown in the Position section of the panel when present. */
+  readonly label?: string;
 }
 
 /** Structure of one setting. Its plain-language text lives in about.ts and isn't loaded with the drawing screen. */

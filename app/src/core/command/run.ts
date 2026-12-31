@@ -151,11 +151,22 @@ export function createCommands(store: Store, derive: DeriveApi, host: ModuleHost
         return done({ call, ...no('failed', `${human(cmd)} failed: ${e instanceof Error ? e.message : e}. Nothing was changed.`) });
       }
     }
-    // Floors that follow walls, and the like. Hiding a layer changes no shape, so it doesn't count.
-    if ([...changes.values()].some(c => [c.before, c.after].some(r => r && (isElement(r) || r.k === 'composite' || r.k === 'defaults' || r.k === 'story')))) for (const m of host.modules.values()) if (m.follow) {
+    // Floors that follow walls, and the like. Bounded loop handles cascades without hanging on cycles.
+    let pending: Changes = new Map(changes);
+    for (let pass = 0; pass < 4 && pending.size; pass++) {
+      if (![...pending.values()].some(c => [c.before, c.after].some(r => r && (isElement(r) || r.k === 'composite' || r.k === 'defaults' || r.k === 'story')))) break;
       const tx = draft.begin('follow', 'user');
-      try { m.follow(tx, look, changes); } catch (e) { console.error(e); continue; }
-      take(draft.commit(tx) as StoreCommit);
+      for (const m of host.modules.values()) if (m.follow) {
+        try { m.follow(tx, look, pending); } catch (e) { console.error(e); }
+      }
+      const c = draft.commit(tx) as StoreCommit;
+      if (!c.changes.size) break;
+      take(c);
+      const next: Changes = new Map();
+      for (const [id, x] of c.changes) {
+        next.set(id, { before: x.before, after: x.after, followed: c.followed.has(id) });
+      }
+      pending = next;
     }
     if (earlier) {
       const made = [...changes].flatMap(([id, c]) => !c.before && !c.followed && isElement(c.after) && c.after.shape.base !== 'hole' ? [id] : []), old = earlier.filter(id => draft.get(id));

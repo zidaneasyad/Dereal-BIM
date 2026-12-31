@@ -519,6 +519,17 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       }
     }),
     model('edit.delete', 'els:elements', (tx, a) => { for (const id of idsOf(a.els)) tx.remove(id); }),
+    model('edit.unlink', 'els:elements link?:text', (tx, a) => {
+      const key = a.link as string | undefined;
+      for (const id of idsOf(a.els)) {
+        const el = tx.element(id);
+        if (!el?.links) continue;
+        const next = key ? Object.fromEntries(Object.entries(el.links).filter(([k]) => k !== key && !k.startsWith(`${key}.`))) : {};
+        if (Object.keys(next).length !== Object.keys(el.links).length) {
+          tx.patch(id, { links: (Object.keys(next).length ? next : null) as Record<string, PartRef> });
+        }
+      }
+    }),
     model('story.edit', `do:choice=addAbove|addBelow|edit|rename|delete story?:story name?:text type?:choice=${STORY_TYPES.join('|')} height?:mm level?:mm cut?:mm trace?:text combo?:text force?:yes-no`, storyEdit),
     model('edit.moveToStory', 'els:elements story:story', (tx, a, look) => {
       const ids = collectWithHoles(look, idsOf(a.els));

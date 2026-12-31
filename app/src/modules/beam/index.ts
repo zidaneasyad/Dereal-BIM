@@ -1,6 +1,7 @@
 /** Beam: rectangle or steel I along a line, level or sloped, straight or curved. */
+import { axisLinks, findAxesAt, syncAxisLinks } from '../../abilities/datum';
 import '../../abilities/section';
-import type { ArgValue, CommandCall, ElementRecord, Id, LayerRecord, Loop, ModuleSpec, PartRef, PathShape, Piece, PlanItem, Pt, ResolvedElement, SettingDef, Solid, ToolInput, ToolStep } from '../../contracts';
+import type { ArgValue, CommandCall, ElementRecord, Id, LayerRecord, Loop, ModuleSpec, PartRef, PathShape, Piece, Placed, PlanItem, Pt, ResolvedElement, SettingDef, Solid, ToolInput, ToolStep } from '../../contracts';
 import { checkSet, idsOf, model } from '../../core/command/list';
 import { pushEdges } from '../../core/edit/stretch';
 import { gap, no, piecesOf, valueOf } from '../../core/edit/transform';
@@ -25,14 +26,15 @@ function steel(set: ResolvedElement['set']) {
   return { web: Math.min(set.web as number, w), flange: Math.min(set.flange as number, h / 2 - 0.5) };
 }
 
+/** The line at distance t, with a clean mitre at the corners. */
+const sideOf = (s: PathShape, pieces: readonly Piece[], t: number): readonly Piece[] => {
+  const ring = t && pieces.length > 1 ? pushEdges({ pts: s.pts, ...(s.turns && { turns: s.turns }) }, false, pieces.map(() => t)) : null;
+  return ring ? piecesOf(ring, false) : pieces.map(p => band.parallel(p, t) ?? p);
+};
+
 function shapeOf(el: ResolvedElement, level: number) {
   const s = el.shape as PathShape, set = el.set, pieces = piecesOf(s, false), [t0, t1] = across(set), depth = set.height as number;
-  /** The line at distance t, with a clean mitre at the corners. */
-  const side = (t: number): readonly Piece[] => {
-    const ring = t ? pushEdges({ pts: s.pts, ...(s.turns && { turns: s.turns }) }, false, pieces.map(() => t)) : null;
-    return ring ? piecesOf(ring, false) : pieces.map(p => band.parallel(p, t) ?? p);
-  };
-  const mid = side((t0 + t1) / 2), long = pieces.map(band.length), total = long.reduce((n, x) => n + x, 0);
+  const mid = sideOf(s, pieces, (t0 + t1) / 2), long = pieces.map(band.length), total = long.reduce((n, x) => n + x, 0);
   const before = long.map((_, k) => long.slice(0, k).reduce((n, x) => n + x, 0));
   const zs = pieces.map((_, k) => [0, 1].map(i => level + (s.heights?.[k + i] ?? (set.level as number))) as [number, number]);
   const up = set.at === 'bottom' ? depth : 0;
@@ -57,8 +59,9 @@ function shapeOf(el: ResolvedElement, level: number) {
     });
   });
   const heights = runs.flatMap(r => [...r.z0, ...r.z1]);
-  return { s, pieces, side, mid, runs, t0, t1, z: [Math.min(...heights), Math.max(...heights)] as const };
+  return { s, pieces, mid, runs, t0, t1, R: sideOf(s, pieces, t0), L: sideOf(s, pieces, t1), z: [Math.min(...heights), Math.max(...heights)] as const };
 }
+type Solved = Placed & { readonly g: ReturnType<typeof shapeOf> };
 
 const partOf = (p: Piece, f0: number, f1: number): Piece => {
   const L = band.length(p), at = (f: number): Pt => f === 0 ? p.a : f === 1 ? p.b : band.at(p, L * f, 0);
@@ -67,7 +70,7 @@ const partOf = (p: Piece, f0: number, f1: number): Piece => {
 const straight = (a: Pt, b: Pt): Piece => ({ a, b, turn: 0 });
 /** One strip of the profile (right and left side lines) between two depths, as prisms. */
 function strip(g: ReturnType<typeof shapeOf>, right: number, left: number, z: (at: Z) => Z, mat: string) {
-  const R = g.side(right), L = g.side(left), solids: Solid[] = [];
+  const R = right === g.t0 ? g.R : sideOf(g.s, g.pieces, right), L = left === g.t1 ? g.L : sideOf(g.s, g.pieces, left), solids: Solid[] = [];
   let volume = 0;
   for (const r of g.runs) {
     let a = partOf(R[r.k]!, r.f0, r.f1), b = partOf(L[r.k]!, r.f0, r.f1);
@@ -85,6 +88,7 @@ function strip(g: ReturnType<typeof shapeOf>, right: number, left: number, z: (a
 
 const spec: ModuleSpec = {
   kind: KIND, name: 'Beam', version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true, heights: true }, idPrefix: 'bm', labelPrefix: 'B', defaultLayer: 'l-balok',
+  links: [{ name: 'start', many: true, needs: 'datum', whenGone: 'let-go', label: 'Start' }, { name: 'end', many: true, needs: 'datum', whenGone: 'let-go', label: 'End' }],
   offers: ['axis', 'section', 'volume'],
   settings: [
     { key: 'ref', type: 'choice', choices: ['left', 'centre', 'right'], initial: 'centre', group: 'position' },
@@ -103,12 +107,12 @@ const spec: ModuleSpec = {
   place(el, ask) {
     const level = ask.story.level, g = shapeOf(el, level);
     return {
-      box: boxOf([...g.side(g.t0), ...g.side(g.t1)]), z: g.z, drawnBy: g.pieces,
-      offers: { axis: { pieces: g.pieces, z: g.s.pts.map((_, i) => level + (g.s.heights?.[i] ?? (el.set.level as number))) } },
-    };
+      box: boxOf([...g.R, ...g.L]), z: g.z, drawnBy: g.pieces,
+      offers: { axis: { pieces: g.pieces, z: g.s.pts.map((_, i) => level + (g.s.heights?.[i] ?? (el.set.level as number))) } }, g,
+    } as Solved;
   },
-  build(el, placed, _joined, ask) {
-    const g = shapeOf(el, ask.story.level), set = el.set, mat = set.material as string, w = set.width as number, h = set.height as number, i = set.profile === 'I';
+  build(el, placed) {
+    const g = (placed as Solved).g, set = el.set, mat = set.material as string, w = set.width as number, h = set.height as number, i = set.profile === 'I';
     const { web, flange } = steel(set), m = (g.t0 + g.t1) / 2;
     const strips = i ? [
       strip(g, g.t0, g.t1, ([top]) => [top, top - flange], mat),
@@ -141,8 +145,8 @@ const spec: ModuleSpec = {
         ? [{ code: 'beam:profile', level: 'warning', els: [el.id], say: `The web ${set.web} and flange ${set.flange} don't fit in ${w} x ${h}, so they are drawn smaller.` }] : [],
     };
   },
-  plan(el, _placed, _joined, cut, ask) {
-    const g = shapeOf(el, ask.story.level), set = el.set, R = g.side(g.t0), L = g.side(g.t1);
+  plan(el, placed, _joined, cut) {
+    const g = (placed as Solved).g, set = el.set, { R, L } = g;
     const pen = g.z[1] <= cut.z ? 'below' : 'above';
     const out: PlanItem[] = [{ t: 'line', pen, pieces: [...R, straight(R.at(-1)!.b, L.at(-1)!.b), ...[...L].reverse().map(band.reverse), straight(L[0]!.a, R[0]!.a)] }];
     if (set.centreline) out.push({ t: 'line', pen: 'reference', pieces: g.mid });
@@ -156,8 +160,8 @@ const spec: ModuleSpec = {
     }
     return out;
   },
-  /** On a sloped beam "level" shows the height of its start, and typing another one moves the whole beam. */
-  follow(tx, _look, changed) {
+  /** On a sloped beam "level" shows the height of its start, and typing another one moves the whole beam. Ends on axes follow them. */
+  follow(tx, look, changed) {
     for (const [id, { before, after }] of changed) {
       const b = after as ElementRecord | undefined, now = b?.k === KIND ? tx.element(id) : undefined, h = now && (now.shape as PathShape).heights;
       if (!b || !now || !h) continue;
@@ -165,6 +169,16 @@ const spec: ModuleSpec = {
       if (a && level !== valueOf(tx, a, LEVEL) && JSON.stringify(h) === JSON.stringify((a.shape as PathShape).heights)) tx.patchShape(id, { heights: h.map(z => z + level - h[0]!) });
       else if (level !== h[0]) tx.patchSettings(id, { level: h[0]! });
     }
+    syncAxisLinks(tx, look, changed, KIND, el => {
+      const p = (el.shape as PathShape).pts;
+      return [{ prefix: 'start', pt: p[0]! }, { prefix: 'end', pt: p.at(-1)! }];
+    }, (el, [r0, r1]) => {
+      const pts = (el.shape as PathShape).pts, next = [...pts];
+      let moved = false;
+      if (r0 && gap(r0.at, pts[0]!) > 1e-4) { next[0] = r0.at; moved = true; }
+      if (r1 && gap(r1.at, pts.at(-1)!) > 1e-4) { next[pts.length - 1] = r1.at; moved = true; }
+      if (moved && next.every((p, i) => !i || gap(p, next[i - 1]!) >= 1)) tx.following(() => tx.patchShape(el.id, { pts: next }));
+    });
   },
   commands: [
     model('beam.draw', 'path?:points between?:elements turns?:object heights?:object layer?:layer story?:story set?:settings', (tx, a, look) => {
@@ -191,7 +205,8 @@ const spec: ModuleSpec = {
       if (heights?.every(z => z === heights![0])) { set = { ...set, level: heights[0]! }; heights = undefined; }
       ensureDefaults(tx, spec);
       const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
-      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'path', pts, ...(turns.some(t => t) && { turns }), ...(heights && { heights }) }, set });
+      const links = { ...axisLinks('start', findAxesAt(look, story, pts[0]!)), ...axisLinks('end', findAxesAt(look, story, pts.at(-1)!)) };
+      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'path', pts, ...(turns.some(t => t) && { turns }), ...(heights && { heights }) }, set, ...(Object.keys(links).length && { links }) });
     }),
     model('beam.endLevel', 'el:element end:end z:mm', (tx, a, look) => {
       const el = tx.element((a.el as PartRef).el)!;

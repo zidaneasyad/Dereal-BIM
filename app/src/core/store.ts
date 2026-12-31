@@ -133,9 +133,9 @@ function refs(el: ElementRecord, f: (ref: PartRef, where: 'link' | 'host' | 'on'
   return clean(out) as unknown as ElementRecord;
 }
 
-export function createStore(project: Project, lookup?: ModuleLookup): Store {
+export function createStore(project: Project, lookup?: ModuleLookup, ephemeral = false): Store {
   const records = new Map(project.records);
-  records.forEach(freeze);
+  if (!ephemeral) records.forEach(freeze);
   let header = project.header;
   let next = header.next;
   let rev = 0;
@@ -257,7 +257,7 @@ export function createStore(project: Project, lookup?: ModuleLookup): Store {
       const changes: Changes = new Map();
       for (const [id, raw] of over) {
         const before = records.get(id);
-        const after = raw && freeze(normalize(raw, get, lookup));
+        const after = raw && (ephemeral ? normalize(raw, get, lookup) : freeze(normalize(raw, get, lookup)));
         if (same(before, after)) continue;
         changes.set(id, { before, after });
         if (isElement(after) && !header.modules[after.k]) {
@@ -273,7 +273,7 @@ export function createStore(project: Project, lookup?: ModuleLookup): Store {
 
     undo: () => step(done, undone, true),
     redo: () => step(undone, done, false),
-    draft: () => createStore({ header: { ...header, next }, records, keptLines: project.keptLines }, lookup),
+    draft: () => createStore({ header: { ...header, next }, records, keptLines: project.keptLines }, lookup, true),
     onCommit(fn) {
       listeners.add(fn);
       return () => { listeners.delete(fn); };

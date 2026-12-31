@@ -1,5 +1,6 @@
 import { computed, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
+import { compareAxisLabels } from '../abilities/datum';
 import type { CommandCall, ElementRecord, Id, Json, Kind, ModuleSpec, Pt, ResolvedElement, Ring, SettingDef, Shape, ToolInput } from '../contracts';
 import { heldAt } from '../core/edit/holes';
 import { attachedFor } from '../core/edit/stretch';
@@ -210,14 +211,31 @@ const bow = (turn: number) => { const h = Math.abs(turn) * Math.PI / 360; return
 const pieces = (r: Ring) => r.pts.map((a, i) => ({ a, b: r.pts[(i + 1) % r.pts.length]!, turn: r.turns?.[i] ?? 0 }));
 const near = (a: number, b: number) => Math.abs(a - b) < 0.05;
 
+function linkWords(el: ElementRecord, name: string): string {
+  const refs = Object.entries(el.links ?? {}).filter(([k, r]) => (k === name || k.startsWith(`${name}.`)) && r.el).map(([, r]) => r.el);
+  if (!refs.length) return 'Free';
+  const names = refs.map((id) => { const target = app.store.element(id); return target ? labelOf(target) : id; }).sort(compareAxisLabels);
+  return `On ${names.join(' and ')}`;
+}
+
 function Place({ t }: { t: Target }) {
   const shapes = t.els.map((e) => e.shape);
   const paths = shapes.filter((s) => s.base === 'path'), points = shapes.filter((s) => s.base === 'point'), areas = shapes.filter((s) => s.base === 'area');
   const change = (make: (id: Id, i: number) => CommandCall) => !!run(...t.els.map((e, i) => make(e.id, i)))?.ok;
+  const linkDefs = (t.spec.links ?? []).filter((d) => d.label);
+  const linkRows = linkDefs.map((def) => {
+    const shown = common(t.els.map((e) => linkWords(e, def.name))) ?? 'Various';
+    const anyLinked = t.els.some((e) => Object.entries(e.links ?? {}).some(([k, r]) => (k === def.name || k.startsWith(`${def.name}.`)) && r.el));
+    return <Row key={def.name} label={def.label!}>
+      <span class="say">{shown}</span>
+      {anyLinked && has('edit.unlink') && <button class="act g2" onClick={() => run(call('edit.unlink', { els: t.els.map((e) => e.id), link: def.name }))}>Let go</button>}
+    </Row>;
+  });
+  let shapeRows: ComponentChildren = null;
   if (paths.length) {
     const len = paths.map((p) => p.pts.slice(1).reduce((n, b, i) => n + chord(p.pts[i]!, b) * bow(p.turns?.[i] ?? 0), 0));
     const single = paths.every((p) => p.pts.length === 2), angles = paths.map((p) => heading(p.pts[0]!, p.pts[1]!)), all = common(len, near);
-    return <>
+    shapeRows = <>
       <Row label="Length">{single && has('edit.stretch')
         ? <Num label="Length" value={all} min={1} set={(v) => change((id, i) => {
             const [a, b] = paths[i]!.pts as readonly [Pt, Pt], k = v / len[i]!;
@@ -227,22 +245,24 @@ function Place({ t }: { t: Target }) {
       {single && has('edit.rotate') && <Row label="Angle"><Num label="Angle" value={common(angles, near)} show={showDeg} parse={parseDeg} step={1} unit="°"
         set={(v) => change((id, i) => call('edit.rotate', { els: [id], centre: paths[i]!.pts[0]!, angle: v - angles[i]! }))} /></Row>}
     </>;
-  }
-  if (points.length && has('edit.move')) return <>{(['X', 'Y'] as const).map((axis, k) => <Row key={axis} label={axis}>
-    <Num label={axis} value={common(points.map((p) => p.at[k]!), near)}
-      set={(v) => change((id, i) => { const d = v - points[i]!.at[k]!; return call('edit.move', { els: [id], by: k ? [0, d] : [d, 0] }); })} />
-  </Row>)}</>;
-  if (shapes[0]?.base === 'hole' && has(`${t.kind}.hold`)) {
+  } else if (points.length && has('edit.move')) {
+    shapeRows = <>{(['X', 'Y'] as const).map((axis, k) => <Row key={axis} label={axis}>
+      <Num label={axis} value={common(points.map((p) => p.at[k]!), near)}
+        set={(v) => change((id, i) => { const d = v - points[i]!.at[k]!; return call('edit.move', { els: [id], by: k ? [0, d] : [d, 0] }); })} />
+    </Row>)}</>;
+  } else if (shapes[0]?.base === 'hole' && has(`${t.kind}.hold`)) {
     const held = t.els.map((e) => heldAt(app, e.id)), hold = common(held.map((h) => h?.hold ?? null)), put = (more: { hold: string } | { dist: number }) => !!run(call(`${t.kind}.hold`, { els: t.els.map((e) => e.id), ...more }))?.ok;
-    return <>
+    shapeRows = <>
       <Row label="Held from"><Pick label="Held from" value={hold} list={(['nearer', 'start', 'end', 'middle'] as const).map((v) => ({ v, name: word(v) }))} set={(v) => put({ hold: v })} /></Row>
       <Row label="Distance"><Num label="Distance" value={common(held.map((h) => h?.dist ?? null), (a, b) => a !== null && b !== null && near(a, b))} set={(v) => put({ dist: v })} /></Row>
     </>;
+  } else if (areas.length) {
+    shapeRows = <Row label="Area"><span class="say">
+      {(areas.reduce((n, a) => n + [a.outline, ...(a.holes ?? [])].reduce((m, r, i) => m + Math.abs(region.area([pieces(r)])) * (i ? -1 : 1), 0), 0) / 1e6).toFixed(2)} m²
+    </span></Row>;
   }
-  if (areas.length) return <Row label="Area"><span class="say">
-    {(areas.reduce((n, a) => n + [a.outline, ...(a.holes ?? [])].reduce((m, r, i) => m + Math.abs(region.area([pieces(r)])) * (i ? -1 : 1), 0), 0) / 1e6).toFixed(2)} m²
-  </span></Row>;
-  return null;
+  if (!shapeRows && !linkRows.length) return null;
+  return <>{shapeRows}{linkRows}</>;
 }
 
 // ───────────── groups
