@@ -139,3 +139,23 @@ export function areas(groups: readonly (readonly (readonly Pt[])[])[], keep: (n:
   }
   return out.reverse();
 }
+
+/** Overlapping rings with their inner sides gone. Neighbours join first, in small bunches, so hundreds on one place stay quick. */
+export function bunched(rings: readonly (readonly Pt[])[]): readonly (readonly Pt[])[] {
+  const BUNCH = 12;
+  let now = rings;
+  while (now.length > BUNCH * 2) {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity;
+    for (const r of now) for (const p of r) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); }
+    const wide = Math.max(1, (x1 - x0) / Math.sqrt(now.length / BUNCH));
+    // Holes stay with what surrounds them only when all go in one bunch, so a ring with holes ends the bunching.
+    const order = now.map(r => ({ r, col: Math.floor((r[0]![0] - x0) / wide), y: r[0]![1] - y0 })).sort((a, b) => a.col - b.col || a.y - b.y).map(o => o.r);
+    const next: Pt[][] = [];
+    let holes = false;
+    for (let i = 0; i < order.length; i += BUNCH) for (const r of areas([order.slice(i, i + BUNCH)], ([n]) => n! > 0)) { holes ||= r.length > 1; for (const l of r) next.push(l.map(p => p.a)); }
+    const less = next.length < now.length * 0.7;
+    now = next;
+    if (holes || !less) break;
+  }
+  return now;
+}

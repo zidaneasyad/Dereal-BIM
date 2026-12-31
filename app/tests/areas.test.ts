@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Pt } from '../src/contracts';
-import { areas } from '../src/core/geo/areas';
+import { areas, bunched } from '../src/core/geo/areas';
 import { inLoop, loopArea } from '../src/core/geo/region';
 
 test('many areas at once: every place is right, sides never double', () => {
@@ -19,6 +19,8 @@ test('many areas at once: every place is right, sides never double', () => {
     expect(wrong, `${n} areas`).toBeLessThan(2);
     for (const r of got) { expect(loopArea(r[0]!)).toBeGreaterThan(0); for (const h of r.slice(1)) expect(loopArea(h)).toBeLessThan(0); }
   }
+  const lots = some(400), all = areas([bunched(lots)], ([n]) => n! > 0);
+  for (let i = 0; i < 1500; i++) { const x = rnd() * 9000 + 0.037, y = rnd() * 9000 + 0.041; expect(all.some(r => inLoop(r[0]!, x, y) && !r.slice(1).some(h => inLoop(h, x, y)))).toBe(inside(lots, x, y)); }
   // Boards side by side become one, with their shared sides gone.
   const boards = Array.from({ length: 60 }, (_, i): Pt[] => [[i * 100, 0], [i * 100 + 100, 0], [i * 100 + 100, 3000], [i * 100, 3000]]);
   expect(areas([boards], ([n]) => n! > 0).map(r => r.map(l => l.length))).toEqual([[4]]);

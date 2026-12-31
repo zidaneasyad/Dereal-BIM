@@ -4,7 +4,7 @@
  */
 import type { Box, DrawShadow, Loop, Mm, Piece, Prism, Pt, Region, Solid, SlopePlane } from '../contracts';
 import { at, track } from './geo/band';
-import { areas } from './geo/areas';
+import { areas, bunched } from './geo/areas';
 import { boxOf, loopArea } from './geo/region';
 import { kinds } from './slice';
 
@@ -447,8 +447,8 @@ export function faceShadows(
     }
 
     if (!projected.length) continue;
-    const united = simpleConvex ? areas([projected], ([n]) => n! > 0)
-      : areas([projected, recvRings2.map((r, i) => (polyArea2(r) > 0) === (i > 0) ? [...r].reverse() : r)], ([n, on]) => n! > 0 && on! > 0);
+    const united = simpleConvex ? areas([bunched(projected)], ([n]) => n! > 0)
+      : areas([bunched(projected), recvRings2.map((r, i) => (polyArea2(r) > 0) === (i > 0) ? [...r].reverse() : r)], ([n, on]) => n! > 0 && on! > 0);
     if (!united.length) continue;
     const rings3Out = united.map(reg => regionToPts(reg, 2).map(pts => pts.map(to3)));
     if (rings3Out.length) out.set(recv.id, rings3Out);
@@ -526,10 +526,10 @@ export function planShadows(
     while (i < horiz.length && z - horiz[i]!.z < 1) level.push(horiz[i++]!);
     const b = level.reduce<Box>((m, h) => [Math.min(m[0], h.box[0]), Math.min(m[1], h.box[1]), Math.max(m[2], h.box[2]), Math.max(m[3], h.box[3])], level[0]!.box);
     const casts = touching(castOntoZ(z), b).map(c => c.poly);
-    if (casts.length) out.push(...areas([casts, lit(level.map(h => h.region)), lit(touching(done, b).map(h => h.region)), lit(touching(dark, b).map(h => h.region))], ([n, on, above, room]) => n! > 0 && on! > 0 && above! <= 0 && room! <= 0));
+    if (casts.length) out.push(...areas([bunched(casts), lit(level.map(h => h.region)), lit(touching(done, b).map(h => h.region)), lit(touching(dark, b).map(h => h.region))], ([n, on, above, room]) => n! > 0 && on! > 0 && above! <= 0 && room! <= 0));
     done.push(...level);
   }
   const casts = castOntoZ(groundZ).map(c => c.poly);
-  if (casts.length) out.push(...areas([casts, lit(done.map(h => h.region)), lit(dark.map(h => h.region))], ([n, above, room]) => n! > 0 && above! <= 0 && room! <= 0));
+  if (casts.length) out.push(...areas([bunched(casts), lit(done.map(h => h.region)), lit(dark.map(h => h.region))], ([n, above, room]) => n! > 0 && above! <= 0 && room! <= 0));
   return out.filter(r => loopArea(r[0]!) >= MIN_AREA);
 }

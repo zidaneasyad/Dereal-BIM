@@ -127,6 +127,7 @@ export function createCanvas(app: App): Canvas {
   /** The picture of the section on screen, and what it shows of the elements that were pointed at. */
   let picture: { readonly of: Picture; readonly entry: Entry; readonly parts: Map<Id, Entry> } | null = null;
   let sectionMod: typeof import('../core/section') | null = null;
+  let shaded: { readonly key: string; readonly of: Picture | null } | null = null, shadeDue = '', shadeTimer = 0;
   let shadowEntry: { readonly of: readonly Region[]; readonly entry: Entry | null } | null = null, shadowKey = '';
   let shadowMod: typeof import('../sheet/hidden-doc') | null = null;
   /** What the next frame has to do. */
@@ -234,7 +235,23 @@ export function createCanvas(app: App): Canvas {
       if (!sectionMod) import('../core/section').then(mod => { sectionMod = mod; model = true; dirty = 'all'; ask(); });
       else {
         const secRec = app.store.get(v.section);
-        if (secRec?.k !== 'view') now = sectionMod.pictureOf(app.store, app.derive, app.host, v.section, { scale: v.scale, shadow: st.shadow });
+        if (secRec?.k !== 'view') {
+          // The section shows at once; its shadow comes when nothing has changed for a moment.
+          const key = `${app.store.rev}:${v.section}:${v.scale}:${JSON.stringify(st.shadow)}`;
+          if (shaded?.key === key) now = shaded.of;
+          else if (shadeDue !== key) {
+            shadeDue = key;
+            clearTimeout(shadeTimer);
+            const section = v.section, scale = v.scale, shadow = st.shadow, mod = sectionMod;
+            shadeTimer = window.setTimeout(() => {
+              shadeDue = '';
+              const at = session.view.value;
+              if (app.store.rev !== +key.split(':')[0]! || at.name !== 'section' || at.section !== section) return;
+              shaded = { key, of: mod.pictureOf(app.store, app.derive, app.host, section, { scale, shadow }) };
+              model = true; dirty = 'all'; ask();
+            }, 500);
+          }
+        }
       }
     }
     if (now !== (picture?.of ?? null) || restyle) { dirty = 'all'; picture = now && { of: now, entry: entry('', flat(now.items), l), parts: new Map() }; }
