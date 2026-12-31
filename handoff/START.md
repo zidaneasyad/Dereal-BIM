@@ -10,23 +10,35 @@ You build BIM Studio. Claude Code reviews and merges. The user is an architect, 
 | App | `npm run dev:agy` in `app/`, port 5181. Never open 5180 (the user's own drawings), 5183 or 5173 |
 | Test projects | new and empty ones only. Stop your server when you're finished |
 
-**Before every part:** `git status` is clean, then `git fetch github` and `git merge github/cloud`.
+**Before every part:** `git status` is clean.
 
 ## 2. What you read
 1. `AGENTS.md`, once.
-2. `handoff/CLOUD.md`, once: the part "The user pays for every step you take" and "The rhythm". They count for you too. For "branch `cloud`" read `agy/next`. When it says something else than `STANDARD.md` about testing or the report, `CLOUD.md` counts.
-3. `design/drawing-quality.md`, once, for this package. The pictures in `handoff/refs/` are on this PC only: look, never commit or copy them.
+2. `handoff/CLOUD.md`, not needed this time: the part "The user pays for every step you take" and "The rhythm". They count for you too. For "branch `cloud`" read `agy/next`. When it says something else than `STANDARD.md` about testing or the report, `CLOUD.md` counts.
+3. `design/drawing-quality.md`, only for T52 to T54. The pictures in `handoff/refs/` are on this PC only: look, never commit or copy them.
 4. Each task file when you begin that task, not earlier. Then only the code it names.
 
-## 3. What you do now: one repair, then package D, second half
+## 3. What you do now: three small tasks, on a small limit
+
+Your limit is at 24% and has to last. **Finished and pushed counts, begun doesn't.** The repair in [D1](D1-review.md) is done by Claude: don't touch shadows.
+
+First, once: `git fetch github`, `git merge github/review/d1`. From now on merge `github/review/d1`, not `cloud`, until Claude writes otherwise.
 
 | Order | Task | In one line |
 |---|---|---|
-| 1 | [D1-review.md](D1-review.md) | `git fetch github`, `git merge github/review/d1`, then the repair: a section with shadows |
-| 2 | [T52.md](T52.md) | Section perspective, cut open, lifted apart |
-| 3 | [T53.md](T53.md) | Earth and sky |
-| 4 | [T54.md](T54.md) | People, vehicles, furniture |
+| 1 | [T47.md](T47.md) | Ways to draw as icons, not words |
+| 2 | [T46.md](T46.md) | The grid in every view |
+| 3 | [T48.md](T48.md) | Everything can be an alignment, in every view |
 | | **Stop** | Tell the user in one line that Claude can review |
+
+**To save your limit:**
+- Read this file, `AGENTS.md` and the one task file. Skip `CLOUD.md` and `drawing-quality.md` this time.
+- Search for the name you need, then read only that part of the file. No tour through the code.
+- No subagents, no browser recordings. One screenshot per task, at the end.
+- One full check per task, just before the commit. Push after every task.
+- Don't begin a task you can't finish: stop there and push.
+
+T52, T53 and T54 wait for the next full limit. Don't begin them.
 
 **New rule: every built-in name is English** (storeys, layers, materials, looks). Indonesian only for what exists only in Indonesia. Names in old projects stay as they are.
 

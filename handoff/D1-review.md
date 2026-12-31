@@ -1,6 +1,6 @@
 # Review of T55, T50, T51 (30 December)
 
-**Not accepted yet: one repair. Everything else read so far holds.** Merge `github/review/d1` first: it has all your work and my repair.
+**The repair is done by Claude, in `review/d1`. Nothing for Antigravity to do here.**
 
 ## Good
 - T50 part 1: 40 random projects, about 2300 edits with undo and redo, never different from a full recalculation.
@@ -11,11 +11,8 @@
 - A plan is what is left below its cut: roofs and floors above it no longer throw or catch shadows (`core/shadow-scene.ts`, one place for screen and sheet).
 - Plants and other bodies with `whole` or `sheet` throw no shadow in this calculation. Bodies under 60 mm neither.
 
-## Repair now: a section with shadows
-Same building: 1.2 s without shadow, **11.5 s with**, and the app stands still. `faceShadows` in `core/shadow.ts`, called from `core/section.ts` and, while drawing, from `draw/canvas.ts`.
-1. Measure first where the time goes. The number of faces that catch shadow (thousands of boards and battens) is the likely cause: faces in one plane that touch can be one receiver.
-2. On screen: draw the section without shadow at once, the shadow comes from the worker, as in the plan.
-3. **Must hold:** a building with 3000 bodies: the section shows in the time it takes without shadow, the shadow follows within 3 s, and moving a wall never waits for it. The first download may not grow.
+## Repaired: a section with shadows
+Same building, 3000 bodies: the section opens in 61 ms when it was shown before, its shadow follows by itself. The calculation went from 8.9 to 2.9 s: `bunched` in `core/geo/areas.ts` joins neighbouring shadows in small bunches first. It starts half a second after the last change. **Still open:** it runs in the page, not in the worker, so on a building this big the app stands still once for about 2 s after an edit in a section with shadows.
 
 ## Not looked at by Claude yet
 Pipette and syringe on screen, the five looks on a sheet and in a PDF, curves in a PDF. The first download grew from 204 to 232 KB: say in the report what of it is needed at the start, and load the rest later.
