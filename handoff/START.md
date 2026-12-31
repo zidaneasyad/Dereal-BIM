@@ -26,8 +26,8 @@ First, once: `git fetch github`, `git merge github/review/d1`. From now on merge
 
 | Order | Task | In one line |
 |---|---|---|
-| 1 | [D3-review.md](D3-review.md) | Walls up to this roof, with one click. Under "Small job now" |
-| 2 | [T11.md](T11.md) | Missing connections: columns on axes, beam ends, railing on stairs |
+| 1 | [D4-review.md](D4-review.md) | Snapping in every edit, under "Do now" |
+| 2 | [T11.md](T11.md) | Only part 3: railing on stairs |
 | 3 | [T52.md](T52.md) | Section perspective, cut open, lifted apart. Only with a fresh limit |
 | | **Stop** | Tell the user in one line that Claude can review |
 

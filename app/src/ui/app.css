@@ -297,3 +297,6 @@ input.bad{color:var(--warn);background:var(--warn-soft)}
 .pic-dim.various{color:var(--ink-2);font-style:italic}
 .pic-in{position:absolute;transform:translate(-50%,-50%);width:54px;padding:2px 4px;font-size:11px;text-align:center;background:var(--surface);color:var(--ink);border-radius:4px;box-shadow:var(--focus-ring);z-index:3}
 .row-hot{background:color-mix(in srgb,var(--accent) 9%,transparent);border-radius:var(--r-field)}
+
+/* The logo comes from public/logo.svg and takes the colour of the text, so it follows light and dark. */
+.logo { flex: none; width: 20px; height: 24px; margin-right: 10px; background: currentColor; mask: url(/logo.svg) center / contain no-repeat; }

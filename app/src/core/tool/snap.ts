@@ -1,4 +1,4 @@
-import type { Derived, ElementRecord, GuideRecord, Id, ModelView, PartName, Piece, Pt, SnapApi, SnapHit, SnapMark, Vec } from '../../contracts';
+import type { DeriveApi, Derived, ElementRecord, GuideRecord, Id, ModelView, PartName, Piece, Pt, SnapApi, SnapHit, SnapMark, Vec } from '../../contracts';
 import { band } from '../geo/band';
 import { gap, piecesOf, plus } from '../edit/transform';
 import { centreOf } from '../edit/stretch';
@@ -39,15 +39,31 @@ const R = Math.SQRT1_2;
 const sameDir = (a: Vec, b: Vec) => Math.abs(a[0] * b[1] - a[1] * b[0]) < 1e-3;
 const axisAligned = (u: Vec) => Math.abs(u[0]) < 1e-3 || Math.abs(u[1]) < 1e-3;
 
-function scanAll(p: Pt, radius: Mm, look: ModelView, skip: readonly Id[]) {
+/** What doesn't move on an element that is being edited, such as the other corners of a slab. Null when all of it moves, or nothing has moved yet. */
+function stillOf(el: ElementRecord, d: Derived, now: Derived | null | undefined): Spots | null {
+  if (!now || now.placed === d.placed) return null;
+  const { axis, footprint } = now.placed.offers, ends: Pt[] = [];
+  for (const { at } of now.built.parts) if ('turn' in at) ends.push(at.a, at.b); else ends.push(at);
+  for (const q of [...(axis?.pieces ?? []), ...(footprint?.region.flat() ?? [])]) ends.push(q.a, q.b);
+  const stays = (q: Pt) => ends.some(e => gap(e, q) < 0.5), s = spotsOf(el, d);
+  const lines = s.lines.filter(l => !l.line.turn && stays(l.line.a) && stays(l.line.b));
+  const points = s.points.filter(x => (x.kind === 'middle' ? lines.some(l => gap(band.at(l.line, band.length(l.line) / 2, 0), x.at) < 0.5) : x.kind !== 'centre' && stays(x.at)));
+  return points.length ? { points, lines } : null;
+}
+
+function scanAll(p: Pt, radius: Mm, look: ModelView, skip: readonly Id[], after?: Pick<DeriveApi, 'of'> | null) {
   let point: (SnapHit & { d: number }) | null = null;
   const lines: { line: Piece; id: Id; part?: PartName; d: number }[] = [];
   const scan = (els: readonly ElementRecord[], keepRef: boolean) => {
     for (const el of els) {
-      if (skip.includes(el.id)) continue;
+      const goes = skip.includes(el.id);
+      if (goes && !after) continue;
       const d = look.derive.of(el.id);
       if (!d) continue;
-      const s = spotsOf(el, d);
+      const near = d.placed.box;
+      if (goes && (p[0] < near[0] - radius || p[0] > near[2] + radius || p[1] < near[1] - radius || p[1] > near[3] + radius)) continue;
+      const s = goes ? stillOf(el, d, after!.of(el.id)) : spotsOf(el, d);
+      if (!s) continue;
       for (const x of s.points) {
         const far = gap(p, x.at);
         if (far > radius) continue;
@@ -141,13 +157,13 @@ const seg = (a: Pt, b: Pt): Piece => ({ a, b, turn: 0 });
 const nearPt = (a: Pt, b: Pt) => gap(a, b) < 1;
 
 export const snap: SnapApi = {
-  find(p, radius, from, look, { on, lockDirection, skip, lastDirection, along, marks, prefer }) {
+  find(p, radius, from, look, { on, lockDirection, skip, lastDirection, along, marks, prefer, after }) {
     if (lockDirection && from) {
       if (!on) {
         const at = foot(p, from, lockDirection);
         return { at, kind: 'locked', guide: seg(from, at) };
       }
-      const { point, lines } = scanAll(p, radius, look, skip);
+      const { point, lines } = scanAll(p, radius, look, skip, after);
       if (point) {
         const at = foot(point.at, from, lockDirection);
         return { at, kind: 'locked', lookAt: point.at, ...(point.of && { of: point.of }), guides: [seg(from, at), ...(gap(point.at, at) > 1 ? [seg(point.at, at)] : [])] };
@@ -173,7 +189,7 @@ export const snap: SnapApi = {
       return { at, kind: 'locked', guide: seg(from, at) };
     }
     if (!on) return null;
-    const { point, lines } = scanAll(p, radius, look, skip);
+    const { point, lines } = scanAll(p, radius, look, skip, after);
     if (point) { const { d: _, ...hit } = point; return hit; }
 
     const aligns: (AlignLine & { at: Pt; d: number })[] = [];

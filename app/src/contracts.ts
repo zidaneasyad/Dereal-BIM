@@ -1443,6 +1443,8 @@ export interface SnapOptions {
   readonly on: boolean;
   readonly lockDirection: Vec | null;
   readonly skip: readonly Id[];
+  /** The edit as it looks now: what stays where it is on a skipped element can be caught after all. */
+  readonly after?: Pick<DeriveApi, 'of'> | null;
   readonly lastDirection: Vec | null;
   /** More directions to catch, such as those of the two sides at a corner. */
   readonly along?: readonly Vec[];

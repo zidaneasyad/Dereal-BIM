@@ -283,7 +283,7 @@ export function ProjectCorner() {
   rev.value;
   const back = !onSheet.value && fromSheet.value ? sheets.value.find((x) => x.id === fromSheet.value) : null;
   return <div class="quiet g2" id="tl" ref={(e) => { if (e) { const w = e.offsetWidth + 8; if (w !== corner.peek()) corner.value = w; } }}>
-    <button class="q g2" aria-label={`Project: ${app.store.project.header.name}. Back to projects`} data-tip="All projects" onClick={() => { void goHome(); }}><b>{app.store.project.header.name}</b></button>
+    <button class="q g2" aria-label={`Project: ${app.store.project.header.name}. Back to projects`} data-tip="All projects" onClick={() => { void goHome(); }}><i class="logo" aria-hidden="true" /><b>{app.store.project.header.name}</b></button>
     <button class={`q ic g2 ${menu.value?.id === 'file' ? 'open' : ''}`} aria-haspopup="menu" aria-label="Project menu" data-tip="Project menu" onClick={(e) => { const by = e.currentTarget; projectMenuUi.call((m) => m.openProject(by)); }}><Icon name="down" small /></button>
     <button class="q ic g2" disabled={!undoable.value} aria-label="Undo" data-tip="Undo" data-key="Ctrl+Z" onClick={() => step(true)}><Icon name="undo" small /></button>
     <button class="q ic g2" disabled={!redoable.value} aria-label="Redo" data-tip="Redo" data-key="Ctrl+Y" onClick={() => step(false)}><Icon name="redo" small /></button>

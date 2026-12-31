@@ -193,7 +193,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       } else found = null;
       if (on && !lock && chain.length > 1 && gap(pointer, chain[0]!) <= r) found = { at: chain[0]!, kind: 'end' };
     } else {
-      found = snap.find(pointer, r, from, look, { on, lockDirection: lock, skip: isCopy() ? [] : [...moving], lastDirection: prev && L ? [prev[0] / L, prev[1] / L] : null, ...(ways.length && { along: ways }), ...(hoverMarks.length && { marks: hoverMarks }), prefer: lastAlign });
+      found = snap.find(pointer, r, from, look, { on, lockDirection: lock, skip: isCopy() ? [] : [...moving], after: shown?.preview ?? null, lastDirection: prev && L ? [prev[0] / L, prev[1] / L] : null, ...(ways.length && { along: ways }), ...(hoverMarks.length && { marks: hoverMarks }), prefer: lastAlign });
       if (on && !lock && !many) {
         // The first point of a chain can be clicked to close it, also before anything is there.
         if (chain.length > 1 && gap(pointer, chain[0]!) <= r && !(found && POINTS.includes(found.kind) && gap(pointer, found.at) < gap(pointer, chain[0]!))) found = { at: chain[0]!, kind: 'end' };
