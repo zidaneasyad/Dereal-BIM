@@ -42,3 +42,4 @@ export const twoVersionsUi = later(() => import('./two-versions'));
 export const projectMenuUi = later(() => import('./project-menu'));
 export const homeUi = later(() => import('./home'));
 export const measureUi = later(() => import('./measure'));
+export const scheduleUi = later(() => import('./schedule'));

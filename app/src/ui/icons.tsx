@@ -26,6 +26,7 @@ const PATHS: Record<string, string> = {
   line: '<path d="M6.2 17.8L17.8 6.2"/><circle cx="4.8" cy="19.2" r="1.8"/><circle cx="19.2" cy="4.8" r="1.8"/>',
   fill: '<path class="l" d="M4 10l6-6M4 16l12-12M5.5 20L20 5.5M11 20l9-9M17 20l3-3"/><rect x="3.5" y="3.5" width="17" height="17" rx="2"/>',
   cutopen: '<path class="l" d="M4 8.2l8 4.3 8-4.3M12 12.5V21"/><path d="M12 21l-8-4.4V8.2l8-4.4 8 4.4v8.4z"/><path class="x" d="M9 5.4l8 4.4v8.5l-8-4.4z"/>',
+  cutout: '<rect class="l" x="3.5" y="4.5" width="17" height="15" rx="1" stroke-dasharray="3 2"/><path class="h" d="M7.5 12h9M12.5 8.5L16 12l-3.5 3.5"/>',
   section: '<path class="l" d="M4.5 17v-7M19.5 17v-7M9 17h2.5M13.8 17h.1M16 17"/><path class="h" d="M2.5 17h4.5M17 17h4.5"/><path class="x" d="M4.5 5l3 5.2h-6zM19.5 5l3 5.2h-6z"/>',
   elevation: '<circle cx="12" cy="14.5" r="5.5"/><path class="x" d="M12 3l6.5 7.5a7.5 7.5 0 0 0-13 0z"/>',
   elevations4: '<rect class="l" x="8" y="8" width="8" height="8" rx="1"/><path class="x" d="M12 2.5l2.5 3.5h-5zM12 21.5l2.5-3.5h-5zM2.5 12l3.5-2.5v5zM21.5 12l-3.5-2.5v5z"/>',

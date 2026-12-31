@@ -334,6 +334,8 @@ export interface PlacedView {
   readonly caption?: string;
   /** True while placed automatically and not yet moved or resized by hand. */
   readonly auto?: true;
+  /** When set, this frame renders a schedule table instead of a model view. */
+  readonly study?: string;
 }
 /** Which sheets are published together, and how. */
 export interface PublisherRecord {
@@ -966,9 +968,17 @@ export interface StudyResult {
 }
 export interface StudyTable {
   readonly name: string;
-  readonly columns: readonly { readonly key: string; readonly title: string; readonly unit?: Quantity['unit'] | 'money' }[];
+  readonly columns: readonly {
+    readonly key: string;
+    readonly title: string;
+    readonly unit?: Quantity['unit'] | 'money';
+    readonly editable?: 'text' | 'mm' | 'label';
+    readonly settingKey?: string;
+    readonly kind?: 'preview';
+    readonly format?: 'm2' | 'm';
+  }[];
   /** els: the elements behind a row, so a click selects them. */
-  readonly rows: readonly { readonly cells: Settings; readonly els: readonly Id[] }[];
+  readonly rows: readonly { readonly cells: Settings; readonly els: readonly Id[]; readonly preview?: readonly PlanItem[] }[];
 }
 
 // ───────────────────────────────────────────────────────────── 7. Joints
@@ -1487,7 +1497,7 @@ export interface Orbit {
 }
 
 /** What fills the canvas: the model, one sheet, or one master layout. */
-export type Stage = { readonly at: 'model' } | { readonly at: 'sheet'; readonly sheet: Id } | { readonly at: 'master'; readonly master: Id };
+export type Stage = { readonly at: 'model' } | { readonly at: 'sheet'; readonly sheet: Id } | { readonly at: 'master'; readonly master: Id } | { readonly at: 'schedule'; readonly study: string };
 
 /** What this window shows. Only session commands and the interface see it. */
 export interface SessionApi {
@@ -1549,7 +1559,7 @@ export type PlanItem = PlanShape & {
   readonly paper?: Pt;
 };
 export type PlanShape =
-  | { readonly t: 'line'; readonly pieces: readonly Piece[]; readonly pen: PenRole; readonly part?: PartName; /** Normalized distance behind cut plane (0 nearest, 1 farthest) for fade. */ readonly depth?: number }
+  | { readonly t: 'line'; readonly pieces: readonly Piece[]; readonly pen: PenRole; readonly part?: PartName; /** Normalized distance behind cut plane (0 nearest, 1 farthest) for fade. */ readonly depth?: number; /** Drawn on screen only (omitted from layout/PDF unless printable). */ readonly screenOnly?: true }
   | { readonly t: 'fill'; readonly region: Region; readonly fill: 'cut' | 'surface' | 'white'; readonly mat: Id; /** With fill "cut": the hatch of the material on white, for what isn't structure. */ readonly bare?: true; /** Instead of the usual colour. */ readonly colour?: string; /** Lines at paper size over the fill. */ readonly hatch?: HatchId; /** Flat shading bucket (0 dark, 1 light, 2 top) for DrawStyle.tone. */ readonly tone?: 0 | 1 | 2; /** Floor/ceiling room tone band in sections, shown only when DrawStyle.tone.roomBand is true. */ readonly roomBand?: true; /** Source element id for DrawColour.only selective colouring. */ readonly el?: Id; /** Sharp vector cast shadow fill, painted with blended DrawStyle.shadow colour. */ readonly shadow?: true }
   | { readonly t: 'text'; readonly at: Pt; readonly text: string; /** Height on paper. */ readonly size: Mm; readonly angle: Deg; readonly align: 'left' | 'centre' | 'right'; readonly bold?: true; /** Keeps the lines behind it away. For centred, level text. */ readonly clear?: true };
 

@@ -155,7 +155,7 @@ function plan(app: App, v: ViewRecord, scale: number): readonly Sheet[] {
     const elLook: Look = { ...look, elId: e.id, elKind: e.k };
     if (e.story === (v.view === 'section' ? v.section : v.story)) {
       const d = s.derive.of(e.id);
-      return d ? [prepare(d.plans.flatMap(p => p.items), elLook)] : [];
+      return d ? [prepare(d.plans.flatMap(p => p.items.filter(i => i.t !== 'line' || !i.screenOnly)), elLook)] : [];
     }
     if (v.view === 'plan' && s.derive.planOn) {
       const raw = s.derive.planOn(e.id, v.story), items = v.showAbove === false ? raw.filter(i => i.t !== 'line' || i.pen !== 'above') : raw;
@@ -476,9 +476,17 @@ export function sheetOps(
   picture: (p: PlacedView, v: ViewRecord) => Op | readonly Op[] | null,
   logoImage?: (logo: import('../contracts').MasterLogo) => ImageBitmap | HTMLImageElement | undefined,
   planShadowRegions?: (p: PlacedView, v: ViewRecord) => readonly Region[] | null,
+  studyOps?: (p: PlacedView) => Op[] | null,
 ): Op[] {
   const scales = new Set<number>(), body: Op[] = [];
   for (const p of sheet.placed) {
+    if (p.study) {
+      const [w, h] = p.size, frame: Rect = [p.at[0], p.at[1], w, h];
+      const ops = studyOps?.(p) ?? [];
+      body.push({ t: 'clip', cmds: rectCmds(frame), ops });
+      if (p.caption) body.push({ t: 'text', at: [p.at[0], p.at[1] - 4.5], text: p.caption, size: 3.2, bold: true, colour: '#161617' });
+      continue;
+    }
     const v = app.store.get(p.view) as ViewRecord | undefined;
     if (!v) continue;
     const scale = scaleOf(app, p), [w, h] = p.size, frame: Rect = [p.at[0], p.at[1], w, h];

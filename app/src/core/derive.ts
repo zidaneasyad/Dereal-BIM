@@ -3,10 +3,11 @@
  * Only elements whose inputs, library records, joints, hosts, links, or nearby offerers changed are checked again.
  * Results and shared index buckets are never mutated in place (copy-on-write on drafts), so a draft shares cleanly with its parent.
  */
-import type { AbilityName, AnyRecord, Box, Built, CompositeRecord, Cut, DataRecord, Derived, DeriveApi, ElementRecord, HoleCut, Id, Issue, Joined, MaterialRecord, ModuleHost, Part, PartRef, Placed, PlanItem, ResolvedElement, Side, Store, StoryRecord, Strip, ViewRecord } from '../contracts';
+import type { AbilityName, AnyRecord, Box, Built, CompositeRecord, Cut, DataRecord, Derived, DeriveApi, ElementRecord, HoleCut, Id, Issue, Joined, MaterialRecord, ModuleHost, Part, PartRef, Piece, Placed, PlanItem, Pt, Region, ResolvedElement, Side, Store, StoryRecord, Strip, ViewRecord } from '../contracts';
 import { datumOnStory } from '../abilities/datum';
+import { areas } from './geo/areas';
 import { band, loc, locate, track } from './geo/band';
-import { boxOf, boxesTouch } from './geo/region';
+import { boxOf, boxesTouch, inLoop } from './geo/region';
 import { dist } from './geo/vec';
 import { type JointState, noJoints, updateJoints } from './joint/solve';
 import { defaultsOf, layerOf, resolve } from './resolve';
@@ -78,6 +79,53 @@ interface State {
   aroundAskers: Map<AbilityName, SpatialGrid>;
   /** Visible joining element ids per story (only those with a valid strip). */
   joinedIds: Map<Id, Set<Id>>;
+}
+
+const inRegion = (r: Region, p: Pt) => r.reduce((is, l) => is !== inLoop(l, p[0], p[1]), false);
+const ringPts = (r: Region): Pt[][] => r.map(loop => {
+  const out: Pt[] = [];
+  for (const p of loop) {
+    if (!p.turn) { out.push(p.a); continue; }
+    const n = Math.max(1, Math.ceil(Math.abs(p.turn) / 10)), L = band.length(p);
+    for (let i = 0; i < n; i++) out.push(band.at(p, L * i / n, 0));
+  }
+  return out;
+});
+function clipPiece(p: Piece, mask: Region, keep: 'inside' | 'outside'): Piece[] {
+  const L = band.length(p);
+  if (L < 0.05) return [];
+  const ts: number[] = [0, L];
+  for (const loop of mask) for (const e of loop) for (const q of band.meet(p, e, false)) {
+    const [s] = band.st(p, q);
+    if (s > 0.05 && s < L - 0.05) ts.push(s);
+  }
+  ts.sort((a, b) => a - b);
+  const out: Piece[] = [], want = keep === 'inside';
+  for (let i = 0; i + 1 < ts.length; i++) {
+    const a = ts[i]!, b = ts[i + 1]!;
+    if (b - a < 0.05) continue;
+    const mid = band.at(p, (a + b) / 2, 0);
+    if (inRegion(mask, mid) !== want) continue;
+    const pa = band.at(p, a, 0), pb = band.at(p, b, 0);
+    out.push({ a: pa, b: pb, turn: p.turn * ((b - a) / L) });
+  }
+  return out;
+}
+function clipItems(items: readonly PlanItem[], mask: Region, keep: 'inside' | 'outside'): PlanItem[] {
+  const mPts = ringPts(mask), want = keep === 'inside', out: PlanItem[] = [];
+  for (const i of items) {
+    if (i.t === 'fill') {
+      const regs = areas([ringPts(i.region), mPts], ([n0, n1]) => n0 !== 0 && (want ? n1 !== 0 : n1 === 0));
+      for (const r of regs) out.push({ ...i, region: r });
+    } else if (i.t === 'line') {
+      if (i.paper) { if (inRegion(mask, i.paper) === want) out.push(i); continue; }
+      const pieces = i.pieces.flatMap(p => clipPiece(p, mask, keep));
+      if (pieces.length) out.push({ ...i, pieces });
+    } else {
+      if (inRegion(mask, i.paper ?? i.at) === want) out.push(i);
+    }
+  }
+  return out;
 }
 
 const neutral = (id: Id): MaterialRecord => ({ k: 'material', id, name: id, priority: 0, hatch: 'none', colour: '#c8c8c8' });
@@ -338,7 +386,11 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     }
   };
   const markAround = (box: Box | undefined, abs: readonly AbilityName[] | undefined, reopen = false) => {
-    if (!box || !abs?.length || !state.aroundAskers.size) return;
+    if (!box || !abs?.length) return;
+    if (abs.includes('planCut')) {
+      for (const [eid, e] of state.entries) if (e.box && boxesTouch(e.box, box) && !e.place?.v.offers.planCut) markDirty(eid, reopen);
+    }
+    if (!state.aroundAskers.size) return;
     let cand: Set<Id> | null = null;
     for (const ab of abs) {
       if (!state.aroundAskers.has(ab)) continue;
@@ -581,10 +633,30 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       const v = built(id);
       if (!v) return null;
       const e = state.entries.get(id)!, b = e.build!, old = e.plan, story = answer(['story', e.rec.story], id) as StoryRecord, cut = cutOfStory(story);
+      const rawAround = !b.placed.offers.planCut && state.offerGrid.has('planCut')
+        ? (answer(['around', b.placed.box, 'planCut'], id) as readonly { readonly id: Id; readonly value: Cut }[])
+        : (empty as readonly { readonly id: Id; readonly value: Cut }[]);
+      const cutList = rawAround.flatMap(({ id: cid, value: c }) => {
+        const ce = state.entries.get(cid);
+        return ce && !ce.hidden && ce.rec.story === e.rec.story && c?.area ? [{ cid, cut: c }] : [];
+      });
+      const cutKey = cutList.map(x => `${x.cid}:${x.cut.z}:${JSON.stringify(x.cut.area)}`).join('|');
+      const oldCutKey = (old as { cutKey?: string } | undefined)?.cutKey ?? '';
       let plan = old;
-      if (!old || old.el !== e.el || old.build !== v || old.cut.z !== cut.z || old.cut.mode !== cut.mode || e.out?.placed !== b.placed || e.out.joined !== b.joined || !fresh(old, id)) {
+      if (!old || old.el !== e.el || old.build !== v || old.cut.z !== cut.z || old.cut.mode !== cut.mode || oldCutKey !== cutKey || e.out?.placed !== b.placed || e.out.joined !== b.joined || !fresh(old, id)) {
         const asked: Asked[] = [], own: Issue[] = [], failed = v.issues.find(i => i.code === 'module-failed' || i.code === 'module-missing');
-        const items: readonly PlanItem[] = failed ? host.placeholder(e.rec, failed.say).plan : host.plan(e.el, b.placed, b.joined, cut, askFor(id, asked, own, 'build'));
+        if (!b.placed.offers.planCut && state.offerGrid.has('planCut')) asked.push({ q: ['around', b.placed.box, 'planCut'], a: rawAround });
+        let items: readonly PlanItem[] = failed ? host.placeholder(e.rec, failed.say).plan : host.plan(e.el, b.placed, b.joined, cut, askFor(id, asked, own, 'build'));
+        if (!failed && cutList.length) {
+          let outside: PlanItem[] = [...items];
+          for (const { cut: c } of cutList) outside = clipItems(outside, c.area!, 'outside');
+          const inside: PlanItem[] = [];
+          for (const { cut: c } of cutList) {
+            const alt = host.plan(e.el, b.placed, b.joined, c, askFor(id, asked, own, 'build'));
+            inside.push(...clipItems(alt, c.area!, 'inside'));
+          }
+          items = [...outside, ...inside];
+        }
         if (!failed && items.some(i => i.t === 'line' && i.pen === 'placeholder')) own.push({ code: 'module-failed', level: 'error', els: [id], say: `The drawing of ${id} failed, so only its base shape is shown.` });
         const plans = [{ cut, items }];
         const reg = regFromAsked(asked, e.rec.story);
@@ -592,7 +664,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
           if (old) unregStage(id, old.reg);
           regStage(id, reg);
         }
-        plan = { v: old && same(old.v, plans) ? old.v : plans, asked, calm: isCalm(asked), issues: own, build: v, el: e.el, cut, reg };
+        plan = { v: old && same(old.v, plans) ? old.v : plans, asked, calm: isCalm(asked), issues: own, build: v, el: e.el, cut, reg, ...(cutKey && { cutKey }) } as typeof old;
       }
       if (plan === old && e.out && e.out.placed === b.placed && e.out.joined === b.joined && e.out.built === v) {
         syncIssues(id);
@@ -992,17 +1064,41 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       if (!e.out.built.offers.volume?.length) return empty;
       const ts = target as StoryRecord, ownStory = answer(['story', e.rec.story], id) as StoryRecord, tc = cutOfStory(ts);
       const next = storyAbove(store, targetStoryId), ceil = next ? next.level : ts.level + ts.height, p = e.out.placed;
+      const cutHits: Cut[] = [];
+      if (!p.offers.planCut && state.offerGrid.has('planCut')) {
+        const cand = new Set<Id>();
+        gridQuery('offerGrid', 'planCut', p.box, cand);
+        for (const cid of cand) {
+          const ce = state.entries.get(cid);
+          const c = ce && !ce.hidden && ce.rec.story === targetStoryId ? ce.place?.v.offers.planCut : undefined;
+          if (c?.area && boxesTouch(ce!.place!.v.box, p.box) && p.z[0] <= c.z && p.z[1] >= c.z) cutHits.push(c);
+        }
+      }
       const risesThrough = p.z[0] < tc.z && p.z[1] > tc.z;
       const isAbove = ownStory.level > ts.level && p.z[0] >= tc.z && p.z[0] <= ceil + 1200;
       const isBelow = tc.mode === 'top' && ownStory.level < ts.level && p.z[1] >= ts.level - 500;
       const isFoundAbove = tc.mode === 'down' && ownStory.level > ts.level && p.z[0] <= ts.level + ts.height + 100;
-      if (!risesThrough && !isAbove && !isBelow && !isFoundAbove) return empty;
+      if (!risesThrough && !isAbove && !isBelow && !isFoundAbove && !cutHits.length) return empty;
       const key = `${id}@${targetStoryId}`, old = state.extraPlans.get(key);
-      if (old && old.el === e.el && old.built === e.out.built && old.z === tc.z && old.mode === tc.mode) return old.items;
-      const asked: Asked[] = [], own: Issue[] = [], raw = host.plan(e.el, e.out.placed, e.out.joined, { ...tc, otherStory: true }, askFor(id, asked, own, 'build'));
-      let items: readonly PlanItem[] = raw;
-      if (isBelow) items = raw.flatMap((i): PlanItem[] => (i.t === 'line' ? [{ ...i, pen: 'below', over: undefined }] : []));
-      else if (isAbove && !risesThrough) items = raw.filter(i => i.t === 'line' && i.pen === 'above');
+      if (!cutHits.length && old && old.el === e.el && old.built === e.out.built && old.z === tc.z && old.mode === tc.mode) return old.items;
+      const asked: Asked[] = [], own: Issue[] = [];
+      let items: readonly PlanItem[] = [];
+      if (risesThrough || isAbove || isBelow || isFoundAbove) {
+        const raw = host.plan(e.el, e.out.placed, e.out.joined, { ...tc, otherStory: true }, askFor(id, asked, own, 'build'));
+        items = isBelow ? raw.flatMap((i): PlanItem[] => (i.t === 'line' ? [{ ...i, pen: 'below', over: undefined }] : []))
+          : isAbove && !risesThrough ? raw.filter(i => i.t === 'line' && i.pen === 'above')
+          : raw;
+      }
+      if (cutHits.length) {
+        let outside: PlanItem[] = [...items];
+        for (const c of cutHits) outside = clipItems(outside, c.area!, 'outside');
+        const inside: PlanItem[] = [];
+        for (const c of cutHits) {
+          const alt = host.plan(e.el, e.out.placed, e.out.joined, { ...c, otherStory: true }, askFor(id, asked, own, 'build'));
+          inside.push(...clipItems(alt, c.area!, 'inside'));
+        }
+        items = [...outside, ...inside];
+      }
       state.extraPlans = ownMap(state.extraPlans);
       state.extraPlans.set(key, { el: e.el, built: e.out.built, z: tc.z, mode: tc.mode, items });
       return items;

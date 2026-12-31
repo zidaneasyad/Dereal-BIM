@@ -691,11 +691,21 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       for (const p of all<PublisherRecord>(look, 'publisher')) if (p.sheets !== 'all' && p.sheets.includes(s.id)) put(tx, { ...p, sheets: p.sheets.filter(x => x !== s.id) });
     })),
     // at: lower left corner of the frame, mm on paper. Left out = in the middle of the sheet.
-    model('sheet.place', 'sheet:text view:text at?:point size?:object scale?:number centre?:point centreZ?:number auto?:yes-no', onSheet((tx, s, a, look) => {
+    model('sheet.place', 'sheet:text view?:text study?:text at?:point size?:object scale?:number centre?:point centreZ?:number auto?:yes-no', onSheet((tx, s, a, look) => {
+      const [W, H] = paperSize(s);
+      if (a.study) {
+        const fit = (n: number, max: number) => Math.min(max - 20, Math.max(40, Math.ceil(n)));
+        const size = a.size ? pair(a.size) : [fit(160, W), fit(120, H)] as const;
+        if (failed(size)) return size;
+        const placed: PlacedView = { key: tx.newId('k'), view: `study:${a.study}`, study: String(a.study), at: a.at ?? [(W - size[0]) / 2, (H - size[1]) / 2], size, ...(a.auto && { auto: true as const }) };
+        put(tx, { ...s, placed: [...s.placed, placed] });
+        return;
+      }
+      if (!a.view) return no('bad-argument', 'Give a view or a schedule to place.');
       const v = find<ViewRecord>(look, 'view', a.view);
       if (failed(v)) return v;
       if (a.scale != null && !(a.scale > 0)) return no('out-of-range', 'The scale must be above 0: 50 means 1:50.');
-      const [W, H] = paperSize(s), b = v.view === 'plan' ? v.crop ?? modelBox(look, v.story) : null, k = a.scale ?? v.scale, edge = v.crop ? 0 : 20;
+      const b = v.view === 'plan' ? v.crop ?? modelBox(look, v.story) : null, k = a.scale ?? v.scale, edge = v.crop ? 0 : 20;
       const fit = (n: number, max: number) => Math.min(max - 20, Math.max(40, Math.ceil(n)));
       const size = a.size ? pair(a.size) : [fit(b ? (b[2] - b[0]) / k + edge : W * 0.6, W), fit(b ? (b[3] - b[1]) / k + edge : H * 0.6, H)] as const;
       if (failed(size)) return size;
@@ -705,6 +715,14 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
         centre: a.centre ?? (b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : v.centre), ...(cz !== undefined && { centreZ: cz }), ...(a.auto && { auto: true as const }) };
       put(tx, { ...s, placed: [...s.placed, placed] });
     })),
+    model('schedule.config', 'id:text hidden?:object sortKey?:text sortDir?:choice=asc|desc', (tx, a, look) => {
+      const recId = `sch-${a.id}`, old = look.store.get(recId) as DataRecord | undefined;
+      const next = { ...(old?.set ?? {}) } as Record<string, Json>;
+      if (a.hidden !== undefined) next.hidden = a.hidden as Json;
+      if (a.sortKey !== undefined) next.sortKey = a.sortKey;
+      if (a.sortDir !== undefined) next.sortDir = a.sortDir;
+      tx.put({ k: 'data', id: recId, for: 'schedule', name: String(a.id), set: next } as DataRecord);
+    }),
     model('sheet.unplace', 'sheet:text key:text', onSheet((tx, s, a) => { const p = placedIn(s, a.key); return failed(p) ? p : put(tx, { ...s, placed: s.placed.filter(x => x !== p) }); })),
     model('sheet.setPlaced', 'sheet:text key:text view?:text at?:point size?:object scale?:number centre?:point centreZ?:number caption?:text auto?:yes-no', onSheet((tx, s, a, look) => {
       const p = placedIn(s, a.key), v = a.view ? find<ViewRecord>(look, 'view', a.view) : null, size = a.size ? pair(a.size) : null;

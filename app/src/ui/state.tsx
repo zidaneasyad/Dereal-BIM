@@ -118,6 +118,12 @@ export const scale = computed(() => live(session.view).value.scale);
 export const storyId = computed(() => live(session.view).value.story);
 export const onSheet = computed(() => { const s = live(session.stage).value; return s.at === 'sheet' ? s.sheet : null; });
 export const onMaster = computed(() => { const s = live(session.stage).value; return s.at === 'master' ? s.master : null; });
+export const onSchedule = computed(() => { const s = live(session.stage).value; return s.at === 'schedule' ? s.study : null; });
+export const openSchedule = (study: string) => {
+  leave();
+  keepPlan();
+  batch(() => { activePublisher.value = null; openView.value = null; session.setStage({ at: 'schedule', study }); });
+};
 export const BUILTIN_MASTER_ID: Id = 'm-default';
 const DEFAULT_MASTER: MasterRecord = { k: 'master', id: BUILTIN_MASTER_ID, name: 'Built-in', order: 0, paper: 'A3', margins: { left: 20, right: 10, top: 10, bottom: 10 }, area: [25, 39, 380, 243] };
 const masterRecords = records<MasterRecord>('master');
@@ -135,7 +141,7 @@ export const openMaster = (id: Id) => {
 /** The section or elevation on screen. */
 export const inSection = computed(() => { const v = live(session.view).value; return v.name === 'section' && !onSheet.value ? v.section ?? null : null; });
 /** A flat drawing of the model is on screen: the plan, a section or an elevation. */
-export const inPlan = computed(() => (viewName.value === 'plan' || viewName.value === 'section' || !!onMaster.value) && !onSheet.value);
+export const inPlan = computed(() => (viewName.value === 'plan' || viewName.value === 'section' || !!onMaster.value) && !onSheet.value && !onSchedule.value);
 export const sections = computed(() => {
   rev.value;
   return allLooks(app.store, app.host).map(({ id, looks }) => {
@@ -223,7 +229,7 @@ export function goBack() {
 }
 /** The place in the model before a layout was opened. On a layout the view counts in mm of paper. */
 export let modelView: ViewState | null = null;
-const keepPlan = () => { if (!onSheet.value && !onMaster.value && viewName.value !== 'section') modelView = session.view.value; };
+const keepPlan = () => { if (!onSheet.value && !onMaster.value && !onSchedule.value && viewName.value !== 'section') modelView = session.view.value; };
 /** The section on screen was deleted: back to the plan. */
 function toPlanWhenGone() {
   const v = session.view.value;
@@ -261,7 +267,7 @@ export function returnToPlan() {
   for (let i = 0; i < 99 && app.tools.state.value.tool; i++) app.tools.key('Escape');
   batch(() => {
     menu.value = null; palette.value = null; activePublisher.value = null; openView.value = null; nextAct.value = null; say.value = '';
-    if (onSheet.value || onMaster.value) session.setStage({ at: 'model' });
+    if (onSheet.value || onMaster.value || onSchedule.value) session.setStage({ at: 'model' });
     session.setView({ ...(modelView && modelView), name: 'plan', section: undefined });
   });
 }

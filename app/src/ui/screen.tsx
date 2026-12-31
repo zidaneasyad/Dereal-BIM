@@ -4,11 +4,11 @@ import type { App } from '../app-types';
 import { ProjectCorner, TopDock, ViewDock, bands } from './docks';
 import { Icon } from './icons';
 import { listen } from './keys';
-import { context, homeUi, library, masterUi, navigator as nav, reportNewVersion, settings, sheet, staleVersion, twoVersionsUi } from './later';
+import { context, homeUi, library, masterUi, navigator as nav, reportNewVersion, scheduleUi, settings, sheet, staleVersion, twoVersionsUi } from './later';
 import { ElementPanel, panelShown } from './panel';
 import { Palette } from './palette';
 import { SelectBox, Stage, Tracker, swallowNext } from './stage';
-import { app, atHome, closeLibrary, fold, gear, inLibrary, isOpen, live, menu, nextAct, onMaster, onSheet, say, setting, size, start, type Menu } from './state';
+import { app, atHome, closeLibrary, fold, gear, inLibrary, isOpen, live, menu, nextAct, onMaster, onSchedule, onSheet, say, setting, size, start, type Menu } from './state';
 
 /** The one panel: settings of the app, the library, or of what I draw or selected. */
 function Panel() {
@@ -64,7 +64,7 @@ export function Screen() {
   const TV = twoOn ? twoVersionsUi.value?.TwoVersions : null;
   const HomeView = home ? homeUi.value?.Home : null;
   return <>
-    {opened.value && <><Stage /><SelectBox />{onSheet.value && sheet.value && <sheet.value.EmptySheet />}<ProjectCorner /><TopDock /><ViewDock /><Panel />{nav.value && <nav.value.Navigator />}<Gear /><Palette /><Tracker />{TV && <TV />}<Menus />{context.value && <context.value.ContextMenu />}</>}
+    {opened.value && <><Stage /><SelectBox />{onSheet.value && sheet.value && <sheet.value.EmptySheet />}{onSchedule.value && scheduleUi.value && <scheduleUi.value.ScheduleView />}<ProjectCorner /><TopDock /><ViewDock /><Panel />{nav.value && <nav.value.Navigator />}<Gear /><Palette /><Tracker />{TV && <TV />}<Menus />{context.value && <context.value.ContextMenu />}</>}
     {HomeView && <HomeView />}
     <Say />
   </>;

@@ -11,7 +11,8 @@ import type { NavContextRequest } from './context';
 import { NameLine, VIEW, lookNow } from './lists';
 import type { PublisherDraft } from './sheet';
 import { fit } from './stage';
-import { activePublisher, app, applyCombo, BUILTIN_MASTER_ID, call, fold, has, inSection, isOpen, live, masters, menu, modelView, nextAct, onMaster, onSheet, openMaster, openSaved, openSection, openView, publishers, rev, run, sections, session, setting, sheets, show, size, stories, storyId, viewName, views } from './state';
+import { STUDY_LIST } from '../studies/index';
+import { activePublisher, app, applyCombo, BUILTIN_MASTER_ID, call, fold, has, inSection, isOpen, live, masters, menu, modelView, nextAct, onMaster, onSchedule, onSheet, openMaster, openSaved, openSchedule, openSection, openView, publishers, rev, run, sections, session, setting, sheets, show, size, stories, storyId, viewName, views } from './state';
 import type { LayoutItem } from './to-layout';
 import { itemOf, use } from './tools';
 
@@ -316,6 +317,17 @@ export function Navigator() {
           {masterUi.value && <masterUi.value.MastersList />}
         </Group>
       </div>
+    </Group>
+
+    <Group id="schedules" title="Schedules" count={STUDY_LIST.length}>
+      {STUDY_LIST.map((st) => {
+        const isNow = onSchedule.value === st.id;
+        return <div key={st.id} class="line">
+          <button class={`mi g2 ${isNow ? 'on' : ''}`} aria-current={isNow ? 'true' : undefined} onClick={() => openSchedule(st.id)}>
+            <span class="nm">{st.name}</span>
+          </button>
+        </div>;
+      })}
     </Group>
 
     <Group id="publishers" title="Publisher sets" count={pubList.length} addTip="New publisher set" onAdd={addPublisher}>

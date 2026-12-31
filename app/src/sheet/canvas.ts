@@ -4,14 +4,19 @@
  */
 import { effect, signal } from '@preact/signals';
 import type { App } from '../app-types';
-import type { Id, Mm, PlacedView, Pt, SheetRecord, ViewRecord } from '../contracts';
+import type { DataRecord, HatchRecord, Id, MaterialRecord, Mm, PlacedView, Pt, SheetRecord, ViewRecord } from '../contracts';
+import type { Look } from '../draw/paths';
+import { band } from '../core/geo/band';
+import { region } from '../core/geo/region';
 import { palettes, styleById, type Theme } from '../draw/style';
+import { getStudySync, loadStudy } from '../studies/index';
 import { context } from '../ui/later';
 import { call, gear, menu, modelView, openSaved, openSection, pendingFrame, run, setting } from '../ui/state';
 import { requestHiddenDoc, requestPlanShadow } from './hidden-doc';
 import { placedAt } from './layout';
 import { logoSource } from './master';
 import { drawingArea, frameRect, paintOps, paperSize, type Op, type Rect } from './paper';
+import { applyTableConfig, tableOps } from './table';
 import { centreOf, defaultFrame, isFlat, panned, planShadowData, sheetOps } from './view';
 
 /** The key of the selected frame, and the view waiting to be placed. */
@@ -110,8 +115,24 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
       const onLogoLoad = () => { ops = null; ask(true); };
       const getLogo = (lg: import('../contracts').MasterLogo) => logoSource(lg, onLogoLoad);
       const getPlanSh = (x: PlacedView) => planSh.has(x.key) ? planSh.get(x.key)! : null;
-      if (!preview && ops?.of !== of) ops = { of, list: sheetOps(app, s, x => vectors.get(x.key) ?? null, getLogo, getPlanSh) };
-      paintOps(ctx, preview ? sheetOps(app, preview, x => vectors.get(x.key) ?? null, getLogo, getPlanSh) : ops!.list, mmpp);
+      const getStudy = (x: PlacedView): Op[] | null => {
+        if (!x.study) return null;
+        const spec = getStudySync(x.study);
+        if (!spec) { pendingFrames.add(x.key); void loadStudy(x.study).then(() => { ops = null; ask(true); }); return null; }
+        const res = spec.run({ store: app.store, derive: app.derive, modules: app.host.modules, geo: { ...band, ...region }, num: {} as never, edit: {} as never }, {}), raw = res.tables[0];
+        if (!raw) return null;
+        const cfg = (app.store.get(`sch-${x.study}`) as DataRecord | undefined)?.set;
+        const tbl = applyTableConfig(raw, cfg);
+        const st = app.style.value;
+        const look: Look = {
+          scale: 1, style: st,
+          hatchOf(mat) { const id = (app.store.get(mat) as MaterialRecord | undefined)?.hatch ?? 'diagonal'; return { id, record: id.startsWith('h-') ? app.store.get(id) as HatchRecord | undefined : undefined }; },
+          surfaceOf() { return null; },
+        };
+        return tableOps(tbl, rectOf(x), st, look);
+      };
+      if (!preview && ops?.of !== of) ops = { of, list: sheetOps(app, s, x => vectors.get(x.key) ?? null, getLogo, getPlanSh, getStudy) };
+      paintOps(ctx, preview ? sheetOps(app, preview, x => vectors.get(x.key) ?? null, getLogo, getPlanSh, getStudy) : ops!.list, mmpp);
       for (const x of s.placed) if (pendingFrames.has(x.key)) {
         ctx.fillStyle = p.accent;
         ctx.fillRect(x.at[0], x.at[1] + x.size[1] - 0.9, x.size[0], 0.9);

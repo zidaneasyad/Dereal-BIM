@@ -1,9 +1,14 @@
 /** Sheets to PDF, one page each. 3D and isometric views are vector lines and fills, zero images. */
 import type { App } from '../app-types';
-import type { Id, Project, PublisherRecord, SheetRecord, ViewRecord } from '../contracts';
+import type { DataRecord, HatchRecord, Id, MaterialRecord, PlacedView, Project, PublisherRecord, SheetRecord, ViewRecord } from '../contracts';
+import { band } from '../core/geo/band';
+import { region } from '../core/geo/region';
+import type { Look } from '../draw/paths';
+import { loadStudy } from '../studies/index';
 import { hiddenDocOps } from './hidden-doc';
 import { paperSize, type Op } from './paper';
 import { pdf, type Page } from './pdf';
+import { applyTableConfig, tableOps } from './table';
 import { isFlat, sheetOps } from './view';
 
 /** The grey with the same lightness. */
@@ -55,12 +60,28 @@ export async function publish(app: App, sheetIds: readonly Id[], colour: Publish
     const sheet = app.store.get(id) as SheetRecord | undefined;
     if (!sheet) continue;
     const vectors = new Map<string, Op[]>();
+    const tables = new Map<string, Op[]>();
     for (const p of sheet.placed) {
+      if (p.study) {
+        const spec = await loadStudy(p.study);
+        const raw = spec?.run({ store: app.store, derive: app.derive, modules: app.host.modules, geo: { ...band, ...region }, num: {} as never, edit: {} as never }, {}).tables[0];
+        if (raw) {
+          const cfg = (app.store.get(`sch-${p.study}`) as DataRecord | undefined)?.set;
+          const st = app.style.value;
+          const look: Look = {
+            scale: 1, style: st,
+            hatchOf(mat) { const id = (app.store.get(mat) as MaterialRecord | undefined)?.hatch ?? 'diagonal'; return { id, record: id.startsWith('h-') ? app.store.get(id) as HatchRecord | undefined : undefined }; },
+            surfaceOf() { return null; },
+          };
+          tables.set(p.key, tableOps(applyTableConfig(raw, cfg), [p.at[0], p.at[1], p.size[0], p.size[1]], st, look));
+        }
+        continue;
+      }
       const v = app.store.get(p.view) as ViewRecord | undefined;
       if (!v || isFlat(v)) continue;
       vectors.set(p.key, hiddenDocOps(app, v, p));
     }
-    const ops = await resolveLogoJpegs(sheetOps(app, sheet, p => vectors.get(p.key) ?? null), app, sheet);
+    const ops = await resolveLogoJpegs(sheetOps(app, sheet, p => vectors.get(p.key) ?? null, undefined, undefined, (p: PlacedView) => tables.get(p.key) ?? null), app, sheet);
     pages.push({ size: paperSize(sheet), ops: colour === 'grey' ? greyOps(ops) : ops });
   }
   return pdf(pages);
