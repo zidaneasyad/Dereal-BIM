@@ -19,6 +19,13 @@ export interface Pull {
   calls(v: number): readonly CommandCall[];
 }
 
+export interface PullApp {
+  readonly store: ModelView['store'];
+  readonly derive: ModelView['derive'];
+  readonly host: { readonly modules: ModelView['modules'] };
+  readonly commands: { preview(calls: readonly CommandCall[]): { readonly result: { readonly ok: boolean }; readonly derive: ModelView['derive'] } };
+}
+
 const call = (cmd: string, args: Record<string, unknown>): CommandCall => ({ cmd, args: args as CommandCall['args'] });
 const storyLevelOf = (look: ModelView, id?: Id) => (look.store.get(id ?? look.story ?? '') as StoryRecord | undefined)?.level ?? 0;
 
@@ -94,11 +101,7 @@ export function snapHeight(
 }
 
 /** Finds which `rises` settings move this element's top or base by trying a +10 mm preview. */
-export function pullOf(
-  app: { readonly store: ModelView['store']; readonly derive: ModelView['derive']; readonly host: { readonly modules: ModelView['modules'] }; readonly commands: { preview(calls: readonly CommandCall[]): { readonly result: { readonly ok: boolean }; readonly derive: ModelView['derive'] } } },
-  el: ElementRecord,
-  which: 'top' | 'base',
-): Pull | null {
+export function pullOf(app: PullApp, el: ElementRecord, which: 'top' | 'base'): Pull | null {
   const z = app.derive.of(el.id)?.placed.z;
   if (!z) return null;
   const risers = app.host.modules.get(el.k)?.settings.filter(d => d.rises) ?? [];
@@ -126,6 +129,33 @@ export function pullOf(
     z0: z[which === 'top' ? 1 : 0],
     way,
     calls: v => [to({ [main.key]: v, ...(give && { [give.key]: give.v - (v - main.v) }) })],
+  };
+}
+
+/** Pulls `leadEl` together with every other selected element whose top (or base) sits at the same height, in one undo step. */
+export function pullMany(app: PullApp, leadEl: ElementRecord, selectedIds: readonly Id[], which: 'top' | 'base'): (Pull & { readonly ids: readonly Id[] }) | null {
+  const lead = pullOf(app, leadEl, which);
+  if (!lead) return null;
+  const zIdx = which === 'top' ? 1 : 0;
+  const mates: { readonly id: Id; readonly pull: Pull }[] = [];
+  for (const id of selectedIds) {
+    if (id === leadEl.id) continue;
+    const el = app.store.element(id), z = el && app.derive.of(id)?.placed.z;
+    if (!el || !z || Math.abs(z[zIdx] - lead.z0) > 1) continue;
+    const p = pullOf(app, el, which);
+    if (p) mates.push({ id, pull: p });
+  }
+  const ids = [leadEl.id, ...mates.map(m => m.id)];
+  return {
+    field: lead.field,
+    v0: lead.v0,
+    z0: lead.z0,
+    way: lead.way,
+    ids,
+    calls: v => [
+      ...lead.calls(v),
+      ...mates.flatMap(m => m.pull.calls(m.pull.v0 + (v - lead.v0) * lead.way * m.pull.way)),
+    ],
   };
 }
 

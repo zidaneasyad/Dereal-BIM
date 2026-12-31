@@ -8,13 +8,13 @@ import { band } from '../core/geo/band';
 import { whole as wholeGroup } from '../core/group';
 import { GROUND, planesOf } from '../core/slice';
 import { footOn, sidesOf } from '../core/tool/grip';
-import { marksAround, pullOf as pullOfEl, snapHeight, type HeightMark, type Pull } from '../core/tool/heights';
+import { marksAround, pullMany, snapHeight, type HeightMark, type Pull } from '../core/tool/heights';
 import { distTo } from '../core/tool/hit';
 import { snap } from '../core/tool/snap';
 import { marker, node, plusBadge, setSectionHeightGuide } from '../draw/canvas';
 import { merged } from '../draw/paths';
 import { palettes } from '../draw/style';
-import { isKept, onPlane, onUpright, paintCut, pickAt, preview, scene, setDatums, snapSolid, toScreen, type Hit3, type P3, type Snap3 } from '../view3d/index';
+import { isKept, isOccluded3d, onPlane, onUpright, paintCut, pickAt, preview, scene, setDatums, snapSolid, toScreen, type Hit3, type P3, type Snap3 } from '../view3d/index';
 import { angles, axes } from '../view3d/orbit';
 export { groundAt, nextCorner, orbit, pan, turnTo, zoomAt } from '../view3d/orbit';
 import { endCut, inHand, lightCut, paintFrames, resting, type CutGrip } from './cuts';
@@ -257,13 +257,13 @@ export function aim(x: number, y: number): { readonly p: Pt; readonly value?: nu
 // ───────────── up and down
 
 /** z0, v0: height and value at the start. off: from the pointer to the place, so nothing jumps. */
-interface Rising { readonly id: Id; readonly through: Pt; readonly z0: Mm; readonly v0: number; readonly way: number; readonly off: Mm; readonly marks: readonly HeightMark[] }
+interface Rising { readonly id: Id; readonly ids: readonly Id[]; readonly skip: ReadonlySet<Id>; readonly through: Pt; readonly z0: Mm; readonly v0: number; readonly way: number; readonly off: Mm; readonly marks: readonly HeightMark[] }
 let rising: Rising | null = null, caught: string | null = null, caughtFrom: P3 | null = null, nearStories: readonly HeightMark[] = [], height = 0, value = 0;
 
 /** The value for where the pointer is: the height of the corner or edge it points at, remembered height, nearby mark, or storey. */
 function climb(x: number, y: number, r: Rising): number {
   const on = session.snapOn.value;
-  snap3d = on ? snapSolid(x, y, { skip: r.id, level: true, centres: centresOf(r.id) }) : null;
+  snap3d = on ? snapSolid(x, y, { skip: r.skip, level: true, centres: centresOf(r.skip) }) : null;
   if (snap3d) {
     const el = snap3d.id ? app.store.element(snap3d.id) : undefined, d = el && visible(el.id);
     caught = el && d ? `${Math.abs(d.placed.z[1] - snap3d.p[2]) < 1 ? 'Top of ' : Math.abs(d.placed.z[0] - snap3d.p[2]) < 1 ? 'Bottom of ' : ''}${labelOf(el)}` : null;
@@ -287,7 +287,7 @@ function climb(x: number, y: number, r: Rising): number {
 export function aimSectionHeight(p: Pt, radius: Mm, look: ReturnType<typeof model>): { readonly value: number; readonly caught: string | null } | null {
   if (!rising) { setSectionHeightGuide(null); return null; }
   const on = session.snapOn.value, scale = 1 / (session.view.value.mmPerPixel || 1);
-  const s = on ? snap.find(p, radius, null, look, { on: true, lockDirection: null, skip: [rising.id], lastDirection: null, marks: app.tools.state.value.hoverMarks }) : null;
+  const s = on ? snap.find(p, radius, null, look, { on: true, lockDirection: null, skip: rising.ids, lastDirection: null, marks: app.tools.state.value.hoverMarks }) : null;
   const rawZ = s && (s.kind === 'corner' || s.kind === 'middle' || s.kind === 'end' || s.kind === 'edge') ? s.at[1] : p[1] + rising.off;
   const mem = (app.tools.state.value.hoverMarks ?? []).filter((m) => m.what === 'point' && m.z !== undefined).map((m): HeightMark => ({ z: m.what === 'point' ? m.z! : 0, at: m.what === 'point' ? m.at : [0, 0], name: 'Marked height', mark: true }));
   const sh = snapHeight(rawZ, rising.z0, scale, NEAR, on, [...mem, ...rising.marks], p);
@@ -299,7 +299,6 @@ export function aimSectionHeight(p: Pt, radius: Mm, look: ReturnType<typeof mode
   return { value, caught };
 }
 
-const pullOf = (el: ElementRecord, which: 'top' | 'base') => pullOfEl(app, el, which);
 /** One node alone: its own height, or the slope of the top or bottom it belongs to. */
 function pullNode(el: ElementRecord, g: Grip): Pull | null {
   const own = heightsOf(model(), el), spot = spotOf(el, g.part);
@@ -327,11 +326,14 @@ function flat(g: Grip) {
   return { spec: app.toolSpecs.find((s) => s.id === 'edit.stretch')!, grip: { ...g, by: (mouse.over && onPlane(mouse.x, mouse.y, g.z!)) || g.at } };
 }
 function raise(g: Grip, which?: 'top' | 'base') {
-  const pull = which ? pullOf(app.store.element(g.id)!, which) : freeOf(g).pull;
+  const el = app.store.element(g.id)!;
+  const multi = which ? pullMany(app, el, session.selection.value, which) : null;
+  const pull = which ? multi : freeOf(g).pull;
   if (!pull) return null;
+  const ids = multi?.ids ?? [g.id];
   // On a slope the place itself counts, not the highest one.
   const base = which === g.what ? g.z! : pull.z0, v = pull.v0, through = g.at, z0 = base, now = mouse.over ? onUpright(mouse.x, mouse.y, through) : null;
-  rising = { id: g.id, through, z0, v0: v, way: pull.way, off: now === null ? 0 : z0 - now, marks: marksAround(model(), [g.id], labelOf, app.tools.state.value.hoverMarks) };
+  rising = { id: g.id, ids, skip: new Set(ids), through, z0, v0: v, way: pull.way, off: now === null ? 0 : z0 - now, marks: marksAround(model(), ids, labelOf, app.tools.state.value.hoverMarks) };
   caught = null; caughtFrom = null; nearStories = [];
   value = v;
   height = z0;
@@ -460,8 +462,9 @@ function paintOver() {
       if (!d) continue;
       for (const [which, pt] of [['start', d.piece.a], ['end', d.piece.b]] as const) {
         if (d.bubbles !== 'both' && d.bubbles !== which) continue;
-        const s = toScreen([pt[0], pt[1], zLvl]);
-        if (!s) continue;
+        const p3: P3 = [pt[0], pt[1], zLvl + 5];
+        const s = toScreen(p3);
+        if (!s || isOccluded3d(p3, s[0], s[1])) continue;
         ctx.beginPath(); ctx.arc(s[0], s[1], 10, 0, Math.PI * 2);
         ctx.fillStyle = p.floor; ctx.fill();
         ctx.strokeStyle = p.fine; ctx.lineWidth = 1; ctx.stroke();

@@ -8,7 +8,7 @@ import { behind } from '../core/slice';
 import { cameraFor } from './cameras';
 import { capsIn } from './caps';
 import type { Size } from './orbit';
-import { meetPlane, meetUpright, nearest, project, rayAt, snapSolidEdge, type Hit3, type Lens, type P3, type Snap3 } from './pointer';
+import { meetPlane, meetUpright, nearest, occluded, project, rayAt, snapSolidEdge, type Hit3, type Lens, type P3, type Snap3 } from './pointer';
 import { groundMode, sky, surroundings, THEME, type Theme } from './surroundings';
 
 /** An upright face for the edge lines: the open air is right of a to b. za and zb are [bottom, top] at each end. */
@@ -532,6 +532,19 @@ export function setDatums(segs: readonly DatumSeg3[]): void {
 function lens(): Lens | null {
   const at = view && canvas?.getBoundingClientRect();
   return at && at.width && at.height ? { camera: cameraFor(view!, screen()), at } : null;
+}
+/** True if any visible solid body lies between the camera and world point `p` at client pixel `(clientX, clientY)`. */
+export function isOccluded3d(p: P3, clientX: number, clientY: number): boolean {
+  const l = lens();
+  if (!l || (!items.size && !drafts.size)) return false;
+  const aim = rayAt(l, clientX, clientY), { origin: o, direction: d } = aim.ray;
+  const maxT = (p[0] - o.x) * d.x + (p[1] - o.y) * d.y + (p[2] - o.z) * d.z;
+  const floor = groundMode(look?.ground) === 'solid' && l.camera.position.z > look!.groundLevel ? look!.groundLevel - 0.1 : -Infinity;
+  const seen = cuts.length ? (x: Mm, y: Mm, z: Mm) => cuts.every((c) => behind(c, [x, y, z]) >= 0) : undefined;
+  const shown: [Id, Shape][] = [];
+  for (const [id, it] of items) shown.push([id, drafts.get(id) ?? it]);
+  for (const [id, dr] of drafts) if (!items.has(id)) shown.push([id, dr]);
+  return occluded(aim, shown, maxT, floor, seen);
 }
 /** The element, the exact place and the face under the pointer. among: only these, also through others. Otherwise what is seen there. */
 export function pickAt(clientX: number, clientY: number, among?: readonly Id[]): Hit3 | null {

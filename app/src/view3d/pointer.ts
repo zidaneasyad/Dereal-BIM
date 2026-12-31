@@ -62,6 +62,28 @@ export function nearest({ ray }: Aim, shown: Iterable<readonly [Id, { readonly b
   return hit;
 }
 
+/** Early-exit occlusion check: true as soon as any front-facing triangle lies closer than `maxT - 35` mm. */
+export function occluded({ ray }: Aim, shown: Iterable<readonly [Id, { readonly bodies: readonly Body[]; readonly box: Box3 }]>, maxT: number, floor = -Infinity, seen?: (x: Mm, y: Mm, z: Mm) => boolean): boolean {
+  const { x: ox, y: oy, z: oz } = ray.origin, { x: dx, y: dy, z: dz } = ray.direction, limit = maxT - 35;
+  if (limit <= 0) return false;
+  for (const [, { bodies, box }] of shown) {
+    if (!ray.intersectsBox(box)) continue;
+    for (const { pos } of bodies) for (let i = 0; i < pos.length; i += 9) {
+      const ax = pos[i]!, ay = pos[i + 1]!, az = pos[i + 2]!;
+      const ux = pos[i + 3]! - ax, uy = pos[i + 4]! - ay, uz = pos[i + 5]! - az, wx = pos[i + 6]! - ax, wy = pos[i + 7]! - ay, wz = pos[i + 8]! - az;
+      const px = dy * wz - dz * wy, py = dz * wx - dx * wz, pz = dx * wy - dy * wx, det = ux * px + uy * py + uz * pz;
+      if (det < 1e-6) continue;
+      const tx = ox - ax, ty = oy - ay, tz = oz - az, b = (tx * px + ty * py + tz * pz) / det;
+      if (b < -SEAM || b > 1 + SEAM) continue;
+      const qx = ty * uz - tz * uy, qy = tz * ux - tx * uz, qz = tx * uy - ty * ux, c = (dx * qx + dy * qy + dz * qz) / det;
+      if (c < -SEAM || b + c > 1 + SEAM) continue;
+      const t = (wx * qx + wy * qy + wz * qz) / det, z = oz + t * dz;
+      if (t >= 0 && t < limit && z >= floor && (!seen || seen(ox + t * dx, oy + t * dy, z))) return true;
+    }
+  }
+  return false;
+}
+
 export interface Snap3 { readonly p: P3; readonly kind: 'corner' | 'middle' | 'centre' | 'crossing' | 'edge'; readonly id?: Id }
 
 /** Closest points between two 3D line segments; returns null if nearly parallel or separated by > 5 mm. */
