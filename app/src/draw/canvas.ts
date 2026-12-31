@@ -143,6 +143,7 @@ export function createCanvas(app: App): Canvas {
   /** A copy of the last sharp picture, shown shifted and scaled while the view moves on a heavy drawing. */
   let still: { canvas: HTMLCanvasElement; view: ViewState } | null = null;
   const previews = new WeakMap<DeriveApi, Set<Id>>();
+  const sectionPreviews = new WeakMap<DeriveApi, DeriveApi>();
   /** Left out of the base while a preview shows them elsewhere, or removes them. */
   let away: ReadonlySet<Id> = new Set();
 
@@ -498,7 +499,20 @@ export function createCanvas(app: App): Canvas {
     draw(ctx, chosen, v, true);
     refLines(app.derive, chosen);
 
-    if (state.preview) {
+    if (state.preview && v.name === 'section') {
+      // What changes, cut and seen as the section itself would show it. Its plan has no meaning here.
+      const to = state.preview, changed = new Set([...previewIds(to)].filter(id => { const d = to.of(id); return d && d.built !== app.derive.of(id)?.built; }));
+      if (!sectionMod) import('../core/section').then(mod => { sectionMod = mod; ask(); });
+      else if (changed.size && v.section) {
+        let only = sectionPreviews.get(to);
+        if (!only) sectionPreviews.set(to, only = { ...to, of: id => (changed.has(id) ? to.of(id) : undefined) } as DeriveApi);
+        const seen = sectionMod.pictureOf(app.store, only, app.host, v.section, { scale: v.scale, showGrid: false, roomLabels: false });
+        const items = seen?.items.filter(i => 'el' in i && !!i.el && changed.has(i.el as Id)) ?? [];
+        ctx.globalAlpha = 0.85;
+        if (items.length) draw(ctx, [entry('', flat(items), look())], v, true);
+        ctx.globalAlpha = 1;
+      }
+    } else if (state.preview) {
       const l = look(), ink: Entry[] = [], blue: Entry[] = [];
       for (const id of previewIds(state.preview)) {
         const d = state.preview.of(id);

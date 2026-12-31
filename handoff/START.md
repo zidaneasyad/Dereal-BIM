@@ -18,23 +18,23 @@ You build BIM Studio. Claude Code reviews and merges. The user is an architect, 
 3. `design/drawing-quality.md`, only for T52 to T54. The pictures in `handoff/refs/` are on this PC only: look, never commit or copy them.
 4. Each task file when you begin that task, not earlier. Then only the code it names.
 
-## 3. What you do now: three small tasks, on a small limit
+## 3. What you do now, on the last 15% of your limit
 
-Your limit is at 24% and has to last. **Finished and pushed counts, begun doesn't.** The repair in [D1](D1-review.md) is done by Claude: don't touch shadows.
+**Finished and pushed counts, begun doesn't.** The last three tasks cost you about 9%. Work the same way.
 
 First, once: `git fetch github`, `git merge github/review/d1`. From now on merge `github/review/d1`, not `cloud`, until Claude writes otherwise.
 
 | Order | Task | In one line |
 |---|---|---|
-| 1 | [T47.md](T47.md) | Ways to draw as icons, not words |
-| 2 | [T46.md](T46.md) | The grid in every view |
-| 3 | [T48.md](T48.md) | Everything can be an alignment, in every view |
+| 1 | [D2-review.md](D2-review.md) | Two small repairs, under "Repair now" |
+| 2 | [T7.md](T7.md) | Schedules, and the mezzanine cut-out |
+| 3 | [T10.md](T10.md) | Properties you can see: wall, door, window |
 | | **Stop** | Tell the user in one line that Claude can review |
 
 **To save your limit:**
 - Read this file, `AGENTS.md` and the one task file. Skip `CLOUD.md` and `drawing-quality.md` this time.
 - Search for the name you need, then read only that part of the file. No tour through the code.
-- No subagents, no browser recordings. One screenshot per task, at the end.
+- No subagents, no browser recordings. One screenshot per task, taken halfway through an edit, not after it.
 - One full check per task, just before the commit. Push after every task.
 - Don't begin a task you can't finish: stop there and push.
 

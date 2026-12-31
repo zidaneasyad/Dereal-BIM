@@ -26,7 +26,7 @@ The first download is 163.3 KB now and may be 180. The table adds up to 180, so 
 
 **Online since 29 December: version `publish-1` on `bim.dereal.cc`, behind the user's own login ([PUBLISH.md](PUBLISH.md)).** Checked from outside: the page and single files lead to the sign-in, `dereal.cc` and `www` still answer.
 
-**Now, 31 December: Antigravity has 24% of its limit left and does T47, T46, T48 on `agy/next`, from [START.md](START.md). T55, T50, T51 are repaired in `review/d1`; Claude still has to look at them on a sheet and in a PDF before they go into `cloud`. After that T52, T53, T54, then T7, T10. Planting, gutter and foundation come after the essentials.**
+**Now, 31 December: T47, T46, T48 accepted with two small repairs ([D2](D2-review.md)), all in `review/d1`. Antigravity has 15% of its limit left: the repairs, then T7, T10, from [START.md](START.md). Before `review/d1` goes into `cloud`, Claude looks at T50 and T51 on a sheet and in a PDF. After that T52, T53, T54. Planting, gutter and foundation come after the essentials.**
 
 **Since 29 December, 11:15: Gemini in the cloud builds the whole queue in [CLOUD.md](CLOUD.md), on branch `cloud`.** T15 leftovers, T16 to T32 in [LATER.md](LATER.md). **T8, T33, T34, T34b accepted (see the review files); T39 (3D below the ground) is next. New: T40 unweld, align, copy with Ctrl; T35 master layouts, T36 stairs on beams and foundation.** How to build the big ones: [COMPLEX.md](COMPLEX.md). Claude audits everything before it reaches `main`. When merging: put `npm run dev` back to port 5180 on this PC only, not open to the network.
 
