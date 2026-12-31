@@ -1,5 +1,7 @@
 # Board
 
+**First of all, asked for by the user on 31 December: [T60](T60.md), how every element is held and moved. Before T58, T52 and new plants. Start from branch `review/d1`: it has the newest plants and handles.**
+
 The whole picture is in [PLAN.md](../PLAN.md). How Claude judges is in [STANDARD.md](STANDARD.md).
 
 **Antigravity builds everything, Claude reviews and merges.** The order is from top to bottom.
