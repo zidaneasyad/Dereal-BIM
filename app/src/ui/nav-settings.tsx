@@ -172,6 +172,9 @@ export function ViewSettings({ view, close }: { view: ViewRecord; close(): void 
         <CutRows id={view.id} view={view} set={(state) => patch(state as { readonly [k: string]: ArgValue })} />
       </>}
       {!is3d && <Row label="Rooms"><Switch label="Room labels" on={view.roomLabels !== false} set={(roomLabels) => patch({ roomLabels })} /></Row>}
+      <Row label="Grid"><Switch label="Show grid" on={view.showGrid ?? !is3d} set={(showGrid) => {
+        if (patch({ showGrid }) && openView.value === view.id) session.setView({ showGrid });
+      }} /></Row>
     </>}
     <div>
       {has('view.update') && !onSheet.value && inSection.value !== view.id && <button class="act g2" onClick={() => { openView.value = view.id; patch(lookNow()); }}>Update to what I see</button>}

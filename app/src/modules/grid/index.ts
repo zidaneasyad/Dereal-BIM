@@ -1,4 +1,5 @@
 /** Grid: structural axes. One element is one straight axis; its name stands in the bubbles. */
+import type { DatumLine } from '../../abilities/datum';
 import type { ElementRecord, Id, LayerRecord, ModelView, ModuleSpec, PartRef, Piece, PlanItem, Pt, Tx } from '../../contracts';
 import { checkSet, model } from '../../core/command/list';
 import { gap, no } from '../../core/edit/transform';
@@ -56,18 +57,31 @@ function circle(c: Pt, r: number) {
 }
 
 const spec: ModuleSpec = {
-  kind: KIND, name: 'Grid', version: 1, api: 1, base: 'path', shapeRule: { segments: 'one', curved: false }, idPrefix: 'g', labelPrefix: '', defaultLayer: 'l-grid',
-  offers: ['axis'],
+  kind: KIND, name: 'Grid', version: 2, api: 1, base: 'path', shapeRule: { segments: 'one', curved: false }, idPrefix: 'g', labelPrefix: '', defaultLayer: 'l-grid',
+  offers: ['axis', 'datum'],
+  migrations: [{ from: 1, run: s => (s.showOn === undefined ? { ...s, showOn: 'own' } : s) }],
   settings: [
     { key: 'name', type: 'text', initial: '', group: 'info' },
     { key: 'bubbles', type: 'choice', choices: ['start', 'end', 'both'], initial: 'both', group: 'look' },
+    { key: 'secBubbles', type: 'choice', choices: ['top', 'bottom', 'both'], initial: 'top', group: 'look' },
     { key: 'bubble', type: 'mm', initial: 8, min: 4, max: 30, group: 'look' },
+    { key: 'showOn', type: 'choice', choices: ['all', 'own', 'chosen'], initial: 'all', group: 'look' },
+    { key: 'showStories', type: 'object', initial: [], group: 'look', quiet: true },
     { key: 'across', type: 'text', initial: '3500, 3500', group: 'shape', tool: 'grid.set' },
     { key: 'up', type: 'text', initial: '3500, 3500', group: 'shape', tool: 'grid.set' },
   ],
   place(el) {
     const p = axisOf(el as unknown as ElementRecord);
-    return { box: growBox(boxOf([p]), (el.set.bubble as number) * 100), z: [0, 0], offers: { axis: { pieces: [p], z: [0, 0] } } };
+    const on = el.set.showOn === 'own' ? 'own' : el.set.showOn === 'chosen' ? ((el.set.showStories as Id[] | undefined) ?? []) : 'all';
+    const datum: DatumLine = {
+      piece: p,
+      label: String(el.set.name ?? ''),
+      bubble: Number(el.set.bubble ?? 8),
+      bubbles: (el.set.bubbles as DatumLine['bubbles']) ?? 'both',
+      secBubbles: (el.set.secBubbles as DatumLine['secBubbles']) ?? 'top',
+      onStories: on,
+    };
+    return { box: growBox(boxOf([p]), datum.bubble * 100), z: [0, 0], offers: { axis: { pieces: [p], z: [0, 0] }, datum } };
   },
   build(el, placed) {
     const p = placed.offers.axis!.pieces[0]!;
@@ -138,6 +152,16 @@ const spec: ModuleSpec = {
       if (!(a.spacing >= 1)) return no('out-of-range', 'The spacing must be 1 mm or more.');
       const by = a.spacing - (coord(axisOf(el), n) - coord(axisOf(list[i - 1]!), n));
       for (const e of a.one ? [el] : list.slice(i)) tx.patchShape(e.id, { pts: (e.shape as { pts: readonly Pt[] }).pts.map((p): Pt => [p[0] + n[0] * by, p[1] + n[1] * by]) });
+    }),
+    model('grid.showOn', 'els:elements on:choice=all|own|chosen stories?:object', (tx, a, look) => {
+      const refs = a.els as PartRef[];
+      const ids = [...new Set(refs.map(r => r.el))];
+      for (const id of ids) {
+        const el = look.store.element(id);
+        if (!el || el.k !== KIND) return no('not-for-this-element', `${el?.label ?? id} isn't an axis.`);
+      }
+      const list = a.on === 'chosen' && Array.isArray(a.stories) ? (a.stories as Id[]).filter(s => look.store.get(s)?.k === 'story') : [];
+      for (const id of ids) tx.patchSettings(id, { showOn: a.on, ...(a.on === 'chosen' && { showStories: list }) });
     }),
   ],
   tools: [

@@ -151,6 +151,7 @@ function plan(app: App, v: ViewRecord, scale: number): readonly Sheet[] {
   entries = shapes(s.store).flatMap(e => {
     if (hidden(app, s.store, e)) return [];
     if (v.view === 'plan' && v.roomLabels === false && app.host.modules.get(e.k)?.offers.includes('room')) return [];
+    if (v.view === 'plan' && v.showGrid === false && app.host.modules.get(e.k)?.offers.includes('datum')) return [];
     const elLook: Look = { ...look, elId: e.id, elKind: e.k };
     if (e.story === (v.view === 'section' ? v.section : v.story)) {
       const d = s.derive.of(e.id);
@@ -162,7 +163,7 @@ function plan(app: App, v: ViewRecord, scale: number): readonly Sheet[] {
     }
     return [];
   });
-  if (v.view === 'section') { const p = pictureOf(s.store, s.derive, app.host, v.section ?? '', { roomLabels: v.roomLabels, labelAt: v.labelAt, scale, shadow: st.shadow }); entries = p ? [prepare(p.items, look), ...entries] : []; }
+  if (v.view === 'section') { const p = pictureOf(s.store, s.derive, app.host, v.section ?? '', { roomLabels: v.roomLabels, labelAt: v.labelAt, scale, shadow: st.shadow, showGrid: v.showGrid !== false }); entries = p ? [prepare(p.items, look), ...entries] : []; }
   s.plans.set(scale, entries);
   return entries;
 }

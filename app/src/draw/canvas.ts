@@ -182,6 +182,7 @@ export function createCanvas(app: App): Canvas {
       if (!('shape' in r)) continue;
       const layer = r.layer ?? app.host.modules.get(r.k)?.defaultLayer;
       if (layer && (app.store.get(layer) as LayerRecord | undefined)?.hidden) continue;
+      if (inPlan && v.showGrid === false && app.host.modules.get(r.k)?.offers.includes('datum')) continue;
       if (r.story === story) {
         const d = app.derive.of(r.id);
         if (!d) continue;
@@ -231,7 +232,13 @@ export function createCanvas(app: App): Canvas {
       dirty = 'all';
     }
     let now = app.sections.now();
-    if (!m && v.name === 'section' && v.section && st.shadow?.on && st.shadow.strength > 0) {
+    if (!m && v.name === 'section' && v.section && v.showGrid === false) {
+      if (!sectionMod) import('../core/section').then(mod => { sectionMod = mod; model = true; dirty = 'all'; ask(); });
+      else {
+        const secRec = app.store.get(v.section);
+        if (secRec?.k !== 'view') now = sectionMod.pictureOf(app.store, app.derive, app.host, v.section, { scale: v.scale, showGrid: false });
+      }
+    } else if (!m && v.name === 'section' && v.section && st.shadow?.on && st.shadow.strength > 0) {
       if (!sectionMod) import('../core/section').then(mod => { sectionMod = mod; model = true; dirty = 'all'; ask(); });
       else {
         const secRec = app.store.get(v.section);
@@ -247,7 +254,7 @@ export function createCanvas(app: App): Canvas {
               shadeDue = '';
               const at = session.view.value;
               if (app.store.rev !== +key.split(':')[0]! || at.name !== 'section' || at.section !== section) return;
-              shaded = { key, of: mod.pictureOf(app.store, app.derive, app.host, section, { scale, shadow }) };
+              shaded = { key, of: mod.pictureOf(app.store, app.derive, app.host, section, { scale, shadow, showGrid: at.showGrid !== false }) };
               model = true; dirty = 'all'; ask();
             }, 500);
           }
@@ -673,13 +680,13 @@ export function createCanvas(app: App): Canvas {
   }
 
   // Callbacks only note what changed; all reading happens in the frame.
-  let scale = 0, story = '', section: Id | undefined, name = '', style: DrawStyle | null = null, traceOn: boolean | undefined, traceStory: ViewState['traceStory'], showAbove: boolean | undefined;
+  let scale = 0, story = '', section: Id | undefined, name = '', style: DrawStyle | null = null, traceOn: boolean | undefined, traceStory: ViewState['traceStory'], showAbove: boolean | undefined, showGrid: boolean | undefined;
   function listen(): void {
     session.view.subscribe(v => {
       if (v.scale !== scale) { styleRev++; restyle = true; dirty = 'all'; }
-      else if (v.story !== story || v.section !== section || v.name !== name || v.traceOn !== traceOn || v.traceStory !== traceStory || v.showAbove !== showAbove) { model = true; dirty = 'all'; }
+      else if (v.story !== story || v.section !== section || v.name !== name || v.traceOn !== traceOn || v.traceStory !== traceStory || v.showAbove !== showAbove || v.showGrid !== showGrid) { model = true; dirty = 'all'; }
       if (v.name !== name || v.section !== section || v.story !== story) liveDue = true;
-      scale = v.scale; story = v.story; section = v.section; name = v.name; traceOn = v.traceOn; traceStory = v.traceStory; showAbove = v.showAbove;
+      scale = v.scale; story = v.story; section = v.section; name = v.name; traceOn = v.traceOn; traceStory = v.traceStory; showAbove = v.showAbove; showGrid = v.showGrid;
       ask();
     });
     session.stage.subscribe(() => { model = restyle = true; styleRev++; drawn = null; all(); });

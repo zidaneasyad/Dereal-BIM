@@ -172,6 +172,18 @@ function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null
 
 function Setting({ t, def }: { t: Target; def: SettingDef }) {
   const values = t.all.map((r) => r.set[def.key]);
+  if (def.key === 'showOn' && t.els.length && app.host.modules.get(t.kind)?.offers.includes('datum')) {
+    const cur = common(values, same) as string | null;
+    const picked = (t.all[0]?.set.showStories as Id[] | undefined) ?? [];
+    const setShow = (on: string, list: readonly Id[] = picked) => !!run(call('grid.showOn', { els: t.els.map(e => e.id), on, stories: [...list] }))?.ok;
+    return <>
+      <Row label="Shown on"><Seg label="Shown on" value={cur} list={[{ v: 'all', name: 'All' }, { v: 'own', name: 'Own' }, { v: 'chosen', name: 'Tick' }]} set={(v) => setShow(v)} /></Row>
+      {cur === 'chosen' && stories.value.map((st) => {
+        const hasSt = picked.includes(st.id);
+        return <Row key={st.id} label={st.name}><Switch label={`Show on ${st.name}`} on={hasSt} set={(on) => setShow('chosen', on ? [...picked, st.id] : picked.filter((x) => x !== st.id))} /></Row>;
+      })}
+    </>;
+  }
   if (!def.per) return <Row label={word(def.key)}><Control def={def} value={common(values, same) ?? null} set={(v) => t.set(def.key, v)} /></Row>;
   const tags = def.per === 'end' ? ['Start', 'End'] : ['Left', 'Right'];
   return <>{tags.map((tag, half) => <Row key={tag} label={half ? '' : word(def.key)}>

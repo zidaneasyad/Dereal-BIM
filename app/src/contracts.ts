@@ -266,6 +266,8 @@ export interface ViewRecord {
   readonly cut3d?: View3dCut;
   /** Left out = off. */
   readonly fade?: Fade;
+  /** Datum/grid lines visible in this view. Default: true in plan/section, false in 3D/iso. */
+  readonly showGrid?: boolean;
 }
 export interface SheetRecord {
   readonly k: 'sheet';
@@ -1471,6 +1473,8 @@ export interface ViewState {
   /** Cuts the live 3D and isometric view open. Left out = off. */
   readonly cut3d?: View3dCut;
   readonly fade?: Fade;
+  /** Datum/grid lines visible in this view. Default: true in plan/section, false in 3D/iso. */
+  readonly showGrid?: boolean;
 }
 export interface Orbit {
   /** Compass direction the camera stands in, 0 = east, turning left. */

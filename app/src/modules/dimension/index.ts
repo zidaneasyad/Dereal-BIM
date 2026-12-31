@@ -25,6 +25,7 @@ const REACH = 300;
 type SectionOn =
   | { readonly s: 'cut'; readonly z: 'low' | 'high'; readonly dx?: number; readonly dz?: number }
   | { readonly s: 'seen'; readonly end?: 'a' | 'b' | null; readonly z: 'low' | 'high'; readonly dx?: number; readonly dz?: number }
+  | { readonly s: 'datum' }
   | { readonly s: 'story'; readonly id: Id }
   | { readonly s: 'zero' };
 /** Where on a 3D/isometric saved view the dimension holds on (stores 3D endpoint for true-length readout). */
@@ -126,7 +127,26 @@ function sectionPartAt(p: Pt, u: Vec, looks: Looks, look: ModelView): { readonly
   for (const r of look.store.project.records.values()) {
     if (!('shape' in r) || r.k === KIND || look.store.element(r.story) || (look.store.get(r.layer ?? look.modules.get(r.k)?.defaultLayer ?? '') as LayerRecord | undefined)?.hidden) continue;
     const d = look.derive.of(r.id), solids = d?.built.offers.volume;
-    if (!d || !solids?.length) continue;
+    if (!d) continue;
+    const datum = d.placed.offers.datum;
+    if (datum && horiz) {
+      const [ax, ay] = looks.line.a, L = band.length(looks.line) || 1, ux = (looks.line.b[0] - ax) / L, uy = (looks.line.b[1] - ay) / L;
+      const p = datum.piece, dx = p.b[0] - p.a[0], dy = p.b[1] - p.a[1], lD = Math.hypot(dx, dy) || 1;
+      const cross = ux * dy - uy * dx;
+      let xPos: number | null = null;
+      if (Math.abs(cross / lD) >= 0.15) {
+        const s = ((p.a[0] - ax) * uy - (p.a[1] - ay) * ux) / cross;
+        if (s >= -0.05 && s <= 1.05) xPos = ((p.a[0] - ax) * dy - (p.a[1] - ay) * dx) / cross;
+      } else if (Math.abs((-uy * dx + ux * dy) / lD) > 0.7) {
+        xPos = ((p.a[0] + p.b[0]) / 2 - ax) * ux + ((p.a[1] + p.b[1]) / 2 - ay) * uy;
+      }
+      if (xPos !== null && Math.abs(px - xPos) <= SEC_NEAR && (!looks.cropped || (xPos >= -1 && xPos <= L + 1))) {
+        const score = 1 + Math.abs(px - xPos) * 0.01;
+        if (!best || score < best.score) best = { ref: { el: r.id, part: 'ref' }, on: { s: 'datum' }, score };
+      }
+      continue;
+    }
+    if (!solids?.length) continue;
     const isHole = r.shape.base === 'hole';
     const cut: { part: string; end?: 'a' | 'b' | null; x: number; d: number; z: ZRange }[] = [], seen: typeof cut = [];
     for (const part of d.built.parts) {
@@ -169,6 +189,13 @@ function resolveSectionPoint(
   if (!link) return { pt: storedPt, lost: false };
   const part = getPart(link), lost = { pt: storedPt, lost: true };
   if (!part) return lost;
+  if (meta.s === 'datum') {
+    if (!('turn' in part.at)) return lost;
+    const [ax, ay] = looks.line.a, L = band.length(looks.line) || 1, ux = (looks.line.b[0] - ax) / L, uy = (looks.line.b[1] - ay) / L;
+    const p = part.at, dx = p.b[0] - p.a[0], dy = p.b[1] - p.a[1], lD = Math.hypot(dx, dy) || 1, cross = ux * dy - uy * dx;
+    if (Math.abs(cross / lD) >= 0.15) return { pt: [((p.a[0] - ax) * dy - (p.a[1] - ay) * dx) / cross, storedPt[1]], lost: false };
+    return { pt: [((p.a[0] + p.b[0]) / 2 - ax) * ux + ((p.a[1] + p.b[1]) / 2 - ay) * uy, storedPt[1]], lost: false };
+  }
   let q: Pt, x: number;
   if (meta.s === 'cut') {
     const crosses = 'turn' in part.at ? secCross(looks, part.at) : [];

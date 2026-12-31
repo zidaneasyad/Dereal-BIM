@@ -225,6 +225,10 @@ export function ViewDock() {
     {open && <>
       <span class="gap" />
       {opt('layers', `${c.is?.name ?? 'Layers'}${c.changed ? ', changed' : ''}`, 'Layers', { icon: 'stack', k: 'Ctrl+L' }, (e) => openLayers(e.currentTarget))}
+      {(() => {
+        const vv = live(session.view).value, gridOn = vv.showGrid ?? (vv.name === 'plan' || vv.name === 'section');
+        return <button class={`opt ic g2 ${gridOn ? 'on' : ''}`} id="opt-grid" aria-pressed={gridOn} aria-label="Grid" data-tip={`Grid ${gridOn ? 'on' : 'off'}`} onClick={() => run(call('view.grid', { on: !gridOn }))}><Icon name="grid" small /></button>;
+      })()}
       {opt('style', styleName(live(app.style).value.id), 'Drawing style', { icon: 'style' }, (e) => toggleMenu({ id: 'style', by: e.currentTarget, place: 'up', width: 304, keys: false, body: () => <StyleList /> }))}
       {!onSheet.value && has('sheet.place') && opt('tolayout', 'To layout', 'Send to layout', { icon: 'tolayout' }, (e) => toggleMenu({
         id: 'tolayout', by: e.currentTarget, place: 'up', width: 272,

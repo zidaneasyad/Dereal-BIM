@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals';
 import type { Attached, Within, CommandApi, CommandCall, DeriveApi, ElementRecord, Grip, Id, ModelView, ModuleHost, PartRef, Pt, Refusal, SessionApi, SettingDef, SnapHit, Store, ToolInput, ToolRunner, ToolSpec, ToolState, ToolStep, TrackerField, Vec } from '../../contracts';
+import { looksOf } from '../looks';
 import { createLook } from '../command/run';
 import { type Host, fitAt, freeAt, hostAt, hostOf } from '../edit/holes';
 import { attachedFor, besideLine, centreOf, ringOf, spotOf } from '../edit/stretch';
@@ -319,7 +320,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     const s = now();
     if (!spec || !s) return;
     const { at, snap: marker } = aim(), typedNow = typed();
-    const liveCalls = !s.many && (pointer || s.ask === 'number') ? spec.calls(known(at), s.ask === 'point' && !(s.corners && at && closes(at)) ? at : null) : null;
+    const rawCalls = !s.many && (pointer || s.ask === 'number') ? spec.calls(known(at), s.ask === 'point' && !(s.corners && at && closes(at)) ? at : null) : null;
+    const liveCalls = rawCalls && mapSectionDatumMove(rawCalls);
     const calls: readonly CommandCall[] | null = placed.length ? (liveCalls ? [...placed, ...liveCalls] : placed) : liveCalls;
     const key = calls ? JSON.stringify(calls) : '';
     // The same question at the same state of the drawing has the same answer.
@@ -347,8 +349,22 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   }
 
   const clearTyping = () => { fixed = {}; typing = null; active = 0; };
+  function mapSectionDatumMove(calls: readonly CommandCall[]): readonly CommandCall[] {
+    const w = within?.();
+    if (!w) return calls;
+    const looks = looksOf(store, host, w.id);
+    if (!looks) return calls;
+    const L = band.length(looks.line) || 1, ux = (looks.line.b[0] - looks.line.a[0]) / L, uy = (looks.line.b[1] - looks.line.a[1]) / L;
+    return calls.map(c => {
+      if (c.cmd !== 'edit.move' || !Array.isArray(c.args.by) || !Array.isArray(c.args.els)) return c;
+      const ids = (c.args.els as readonly unknown[]).map(x => typeof x === 'string' ? x : (x as { el?: Id })?.el).filter((x): x is Id => !!x);
+      if (!ids.length || !ids.every(id => !!derive.of(id)?.placed.offers.datum)) return c;
+      const dx = Number((c.args.by as readonly number[])[0] ?? 0);
+      return { ...c, args: { ...c.args, by: [dx * ux, dx * uy] } };
+    });
+  }
   function commitPlaced(extra?: readonly CommandCall[]): boolean {
-    const batch = extra?.length ? [...placed, ...extra] : placed;
+    const batch = mapSectionDatumMove(extra?.length ? [...placed, ...extra] : placed);
     if (!batch.length) return true;
     placed = [];
     own = true;
@@ -377,7 +393,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   }
 
   function finish(input: ToolInput): void {
-    const calls = spec!.calls(input, null);
+    const raw = spec!.calls(input, null);
+    const calls = raw && mapSectionDatumMove(raw);
     if (!calls?.length) {
       if (!spec!.command) return;
       refusal = no('bad-argument', 'Something is still missing. Click or type it first.'); return show();

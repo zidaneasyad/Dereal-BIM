@@ -4,6 +4,7 @@
  * Results and shared index buckets are never mutated in place (copy-on-write on drafts), so a draft shares cleanly with its parent.
  */
 import type { AbilityName, AnyRecord, Box, Built, CompositeRecord, Cut, DataRecord, Derived, DeriveApi, ElementRecord, HoleCut, Id, Issue, Joined, MaterialRecord, ModuleHost, Part, PartRef, Placed, PlanItem, ResolvedElement, Side, Store, StoryRecord, Strip, ViewRecord } from '../contracts';
+import { datumOnStory } from '../abilities/datum';
 import { band, loc, locate, track } from './geo/band';
 import { boxOf, boxesTouch } from './geo/region';
 import { dist } from './geo/vec';
@@ -986,6 +987,8 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       sync();
       const e = state.entries.get(id), target = store.get(targetStoryId);
       if (!e || e.hidden || !e.out || e.rec.story === targetStoryId || target?.k !== 'story') return empty;
+      const datum = e.out.placed.offers.datum;
+      if (datum) return datumOnStory(datum, e.rec.story, targetStoryId) ? (e.out.plans[0]?.items ?? empty) : empty;
       if (!e.out.built.offers.volume?.length) return empty;
       const ts = target as StoryRecord, ownStory = answer(['story', e.rec.story], id) as StoryRecord, tc = cutOfStory(ts);
       const next = storyAbove(store, targetStoryId), ceil = next ? next.level : ts.level + ts.height, p = e.out.placed;

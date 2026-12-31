@@ -12,7 +12,7 @@ import { distTo } from '../core/tool/hit';
 import { marker, node, plusBadge } from '../draw/canvas';
 import { merged } from '../draw/paths';
 import { palettes } from '../draw/style';
-import { isKept, onPlane, onUpright, paintCut, pickAt, preview, scene, snapSolid, toScreen, type Hit3, type P3, type Snap3 } from '../view3d/index';
+import { isKept, onPlane, onUpright, paintCut, pickAt, preview, scene, setDatums, snapSolid, toScreen, type Hit3, type P3, type Snap3 } from '../view3d/index';
 import { angles, axes } from '../view3d/orbit';
 export { groundAt, nextCorner, orbit, pan, turnTo, zoomAt } from '../view3d/orbit';
 import { endCut, inHand, lightCut, paintFrames, resting, type CutGrip } from './cuts';
@@ -392,6 +392,19 @@ function paint() {
   const solids = (id: Id, d: Derived | null | undefined) => (d ? { id, solids: d.built.offers.volume ?? [] } : null), now = (id: Id) => solids(id, seen.get(id));
   const stood = !shown || dirty;
   if (stood || from.view !== view || !opened) openCut(stood);
+  const datumOn = view.showGrid === true;
+  if (datumOn) {
+    const zLvl = ((app.store.get(view.story) as StoryRecord | undefined)?.level ?? 0) + 5;
+    const segs: { a: P3; b: P3 }[] = [];
+    for (const r of app.store.project.records.values()) {
+      if (!('shape' in r)) continue;
+      const layer = r.layer ?? app.host.modules.get(r.k)?.defaultLayer;
+      if (layer && (app.store.get(layer) as LayerRecord | undefined)?.hidden) continue;
+      const d = app.derive.of(r.id)?.placed.offers.datum;
+      if (d) segs.push({ a: [d.piece.a[0], d.piece.a[1], zLvl], b: [d.piece.b[0], d.piece.b[1], zLvl] });
+    }
+    setDatums(segs);
+  } else setDatums([]);
   if (stood) {
     refresh();
     const g = session.settings.get.bind(session.settings);
@@ -426,6 +439,29 @@ function paintOver() {
   ctx.lineCap = ctx.lineJoin = 'round';
   paintCut(ctx, p.solid, p.fine);
   paintFrames(ctx, p);
+  // Camera-facing datum bubbles in 3D/iso (constant screen size, redrawn only with camera).
+  if (session.view.value.showGrid === true) {
+    const zLvl = (app.store.get(session.view.value.story) as StoryRecord | undefined)?.level ?? 0;
+    ctx.font = '11px "Segoe UI Variable Text", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const r of app.store.project.records.values()) {
+      if (!('shape' in r)) continue;
+      const layer = r.layer ?? app.host.modules.get(r.k)?.defaultLayer;
+      if (layer && (app.store.get(layer) as LayerRecord | undefined)?.hidden) continue;
+      const d = app.derive.of(r.id)?.placed.offers.datum;
+      if (!d) continue;
+      for (const [which, pt] of [['start', d.piece.a], ['end', d.piece.b]] as const) {
+        if (d.bubbles !== 'both' && d.bubbles !== which) continue;
+        const s = toScreen([pt[0], pt[1], zLvl]);
+        if (!s) continue;
+        ctx.beginPath(); ctx.arc(s[0], s[1], 10, 0, Math.PI * 2);
+        ctx.fillStyle = p.floor; ctx.fill();
+        ctx.strokeStyle = p.fine; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = p.solid; ctx.fillText(d.label, s[0], s[1] + 0.5);
+      }
+    }
+  }
   const line = (width: number, colour: string, dash: number[], ...pts: readonly P3[]) => {
     ctx.beginPath();
     let on = false;

@@ -1,3 +1,4 @@
+import { datumOnStory } from '../../abilities/datum';
 import type { Box, Derived, HitApi, HitResult, Id, ModelView, Piece, Pt } from '../../contracts';
 import { band } from '../geo/band';
 import { region } from '../geo/region';
@@ -13,7 +14,14 @@ const near = (b: Box, p: Pt, r: number) => p[0] > b[0] - r && p[0] < b[2] + r &&
 /** Inside what is drawn filled, so a wall is hit in its body and a door opening isn't part of it. */
 const inBody = (d: Derived, p: Pt) => d.plans.some(c => c.items.some(i => i.t === 'fill' && !i.paper && region.contains(i.region, p)));
 export const shown = (look: ModelView, among: 'all' | readonly Id[]) =>
-  (among === 'all' ? elementsOf(look.store) : among.flatMap(id => look.store.element(id) ?? [])).filter(e => (look.within ? e.story === look.within.id : look.story ? e.story === look.story : !look.store.element(e.story)) && !layerOf(e, look.store, look.modules)?.hidden);
+  (among === 'all' ? elementsOf(look.store) : among.flatMap(id => look.store.element(id) ?? [])).filter(e => {
+    if (layerOf(e, look.store, look.modules)?.hidden) return false;
+    if (look.within) return e.story === look.within.id || !!look.derive.of(e.id)?.placed.offers.datum;
+    if (!look.story) return !look.store.element(e.story);
+    if (e.story === look.story) return true;
+    const datum = look.derive.of(e.id)?.placed.offers.datum;
+    return !!datum && datumOnStory(datum, e.story, look.story);
+  });
 
 /** An arc as short straight pieces; exact enough for a box selection. */
 const chords = (p: Piece): Pt[] => { const n = Math.max(1, Math.ceil(Math.abs(p.turn) / 10)), L = band.length(p); return Array.from({ length: n + 1 }, (_, i) => band.at(p, L * i / n, 0)); };

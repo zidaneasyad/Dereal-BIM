@@ -4,6 +4,7 @@
  * Lines behind something nearer are left out here, so every way of painting shows the same picture.
  */
 import type { Box, DeriveApi, DrawShadow, ElementRecord, Id, MaterialRecord, Mm, ModuleHost, Piece, PlanItem, Pt, Region, Solid, Store, StoryRecord, Vec } from '../contracts';
+import type { DatumLine } from '../abilities/datum';
 import type { Looks } from '../abilities/looks';
 import type { Room } from '../abilities/room';
 import { STEPS as FADE_STEPS } from '../draw/fade';
@@ -187,6 +188,8 @@ export interface Around {
   readonly scale?: number;
   readonly surfaceOf?: (mat: Id) => SurfaceLook | null;
   readonly shadow?: DrawShadow;
+  readonly datums?: readonly { readonly id: Id; readonly datum: DatumLine }[];
+  readonly elevation?: boolean;
 }
 
 /** Room labels in a section/interior elevation: only where the line cuts the room, no outline, no area. */
@@ -272,7 +275,7 @@ function placeRoomLabels(
   return { items, hits };
 }
 
-export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Looks, 'line' | 'depth' | 'cropped'>, { priority, stories, ground, rooms, roomLabelAt, showRoomLabels, scale = 100, surfaceOf, shadow }: Around): Picture {
+export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Looks, 'line' | 'depth' | 'cropped'>, { priority, stories, ground, rooms, roomLabelAt, showRoomLabels, scale = 100, surfaceOf, shadow, datums, elevation }: Around): Picture {
   const [ax, ay] = line.a, L = Math.hypot(line.b[0] - ax, line.b[1] - ay) || 1, ux = (line.b[0] - ax) / L, uy = (line.b[1] - ay) / L, u: Vec = [ux, uy];
   const [lo, hi] = cropped ? [0, L] : [-1e7, 1e7];
   const shadowOn = !!(shadow?.on && shadow.strength > 0);
@@ -575,16 +578,69 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   const rl = showRoomLabels !== false && rooms?.length ? placeRoomLabels(line, lo, hi, done, rooms, roomLabelAt ?? {}) : null;
   if (rl) items.push(...rl.items);
 
+  // Datum / axis lines shown upright from below lowest storey to above highest storey.
+  const datumHits: { id: Id; x: number; y0: number; y1: number; piece: Piece; items: PlanItem[] }[] = [];
+  if (datums?.length) {
+    const lowZ = stories.length ? Math.min(ground, ...stories.map(s => s.level)) : ground;
+    const highZ = stories.length ? Math.max(box[3], ...stories.map(s => s.level + ((s as { height?: Mm }).height ?? 3500))) : box[3];
+    const y0 = lowZ - 800, y1 = highZ + 1000;
+    const circlePts = (cx: number, cy: number, r: number) => {
+      const a: Pt = [cx - r, cy], b: Pt = [cx + r, cy];
+      return [{ a, b, turn: 180 }, { a: b, b: a, turn: 180 }];
+    };
+    for (const { id: did, datum } of datums) {
+      const p = datum.piece, dx = p.b[0] - p.a[0], dy = p.b[1] - p.a[1], lD = Math.hypot(dx, dy);
+      if (lD < 1) continue;
+      let xPos: number | null = null;
+      if (elevation) {
+        if (Math.abs((-uy * dx + ux * dy) / lD) > 0.7) {
+          xPos = ((p.a[0] + p.b[0]) / 2 - ax) * ux + ((p.a[1] + p.b[1]) / 2 - ay) * uy;
+        }
+      } else {
+        const cross = ux * dy - uy * dx;
+        if (Math.abs(cross / lD) >= 0.15) {
+          const rx = p.a[0] - ax, ry = p.a[1] - ay;
+          const t = (rx * dy - ry * dx) / cross;
+          const s = (rx * uy - ry * ux) / cross;
+          if (s >= -0.05 && s <= 1.05) xPos = t;
+        }
+      }
+      if (xPos === null || (cropped && (xPos < -1 || xPos > L + 1))) continue;
+      const linePiece = straight([xPos, y0], [xPos, y1]);
+      const dItems: PlanItem[] = [{ t: 'line', pen: 'reference', pieces: [linePiece] }];
+      const r = datum.bubble / 2, ts = datum.bubble * 0.45;
+      for (const [which, atY, k] of [['top', y1, 1], ['bottom', y0, -1]] as const) {
+        if (datum.secBubbles !== 'both' && datum.secBubbles !== which) continue;
+        const anchor: Pt = [xPos, atY], c: Pt = [xPos, atY + k * r], ring = circlePts(c[0], c[1], r);
+        dItems.push(
+          { t: 'fill', fill: 'white', mat: '', region: [ring], paper: anchor },
+          { t: 'line', pen: 'edge', pieces: ring, paper: anchor },
+          { t: 'text', at: [c[0], c[1] - ts * 0.35], text: datum.label, size: ts, angle: 0, align: 'centre', paper: anchor },
+        );
+      }
+      items.push(...dItems);
+      lines.push(linePiece);
+      points.push([xPos, y0], [xPos, y1]);
+      datumHits.push({ id: did, x: xPos, y0, y1, piece: linePiece, items: dItems });
+    }
+  }
+
   return {
     items, box, points, lines, ...(rl && { roomLabels: rl.hits }),
-    of: id => [...raw.filter(c => c.id === id).map((c): PlanItem => ({ t: 'fill', region: c.r, fill: 'cut', mat: c.mat })), ...(seen.has(id) ? [{ t: 'line', pieces: seen.get(id)!, pen: 'edge' } as const] : [])],
+    of: id => {
+      const dh = datumHits.find(d => d.id === id);
+      if (dh) return dh.items;
+      return [...raw.filter(c => c.id === id).map((c): PlanItem => ({ t: 'fill', region: c.r, fill: 'cut', mat: c.mat })), ...(seen.has(id) ? [{ t: 'line', pieces: seen.get(id)!, pen: 'edge' } as const] : [])];
+    },
     at([x, y]) {
       let best: { id: Id; size: number } | null = null;
       for (const c of raw) if (region.contains(c.r, [x, y])) { const size = priority(c.mat); if (!best || size > best.size) best = { id: c.id, size }; }
       if (best) return best.id;
       let id: Id | null = null, near = Infinity;
       for (const f of faces) { const d = f.A * x + f.B * y + f.C; if (d < near && x >= f.box[0] && x <= f.box[2] && y >= f.box[1] && y <= f.box[3] && within(f, x, y)) { near = d; id = f.id; } }
-      return id;
+      if (id) return id;
+      for (const dh of datumHits) if (Math.abs(x - dh.x) <= 120 && y >= dh.y0 && y <= dh.y1) return dh.id;
+      return null;
     },
   };
 }
@@ -595,20 +651,21 @@ const metres = (v: Mm) => `${Math.abs(v) < 5 ? '\u00b1' : v > 0 ? '+' : '\u2212'
 
 const known = new WeakMap<DeriveApi, Map<Id, { rev: number; readonly key: string; readonly input: readonly unknown[]; readonly picture: Picture }>>();
 /** The picture as the model is now. Worked out again only when something in it changed. */
-export function pictureOf(store: Store, derive: DeriveApi, host: ModuleHost, id: Id, opts?: { readonly roomLabels?: boolean; readonly labelAt?: { readonly [id: Id]: Pt }; readonly scale?: number; readonly shadow?: DrawShadow }): Picture | null {
+export function pictureOf(store: Store, derive: DeriveApi, host: ModuleHost, id: Id, opts?: { readonly roomLabels?: boolean; readonly labelAt?: { readonly [id: Id]: Pt }; readonly scale?: number; readonly shadow?: DrawShadow; readonly showGrid?: boolean }): Picture | null {
   const looks = looksOf(store, host, id);
   if (!looks) return null;
   const secEl = store.element(id);
   const scale = opts?.scale ?? 100;
   const showRoomLabels = opts?.roomLabels ?? (secEl?.set?.roomLabels !== false);
   const roomLabelAt = opts?.labelAt ?? ((secEl?.set?.labelAt as { readonly [id: Id]: Pt } | undefined) ?? {});
+  const showGrid = opts?.showGrid !== false;
   const shKey = opts?.shadow?.on ? `${opts.shadow.from},${opts.shadow.up},${opts.shadow.colour},${opts.shadow.strength}` : '';
-  const key = `${showRoomLabels ? 1 : 0}:${scale}:${shKey}:${JSON.stringify(roomLabelAt)}`;
+  const key = `${showRoomLabels ? 1 : 0}:${showGrid ? 1 : 0}:${scale}:${shKey}:${JSON.stringify(roomLabelAt)}`;
   let all = known.get(derive);
   if (!all) known.set(derive, all = new Map());
   const old = all.get(id);
   if (old?.rev === store.rev && old.key === key) return old.picture;
-  const parts: Part[] = [], rooms: RoomInput[] = [], stories: StoryRecord[] = [], input: unknown[] = [secEl, key], records = store.project.records;
+  const parts: Part[] = [], rooms: RoomInput[] = [], datums: { id: Id; datum: DatumLine }[] = [], stories: StoryRecord[] = [], input: unknown[] = [secEl, key], records = store.project.records;
   for (const r of records.values()) {
     if (r.k === 'story') { stories.push(r as StoryRecord); input.push(r); }
     else if (r.k === 'material' || r.k === 'scene') input.push(r);
@@ -617,6 +674,13 @@ export function pictureOf(store: Store, derive: DeriveApi, host: ModuleHost, id:
     if (mod?.offers.includes('volume')) {
       const solids = derive.of(r.id)?.built.offers.volume;
       if (solids?.length) { parts.push({ id: r.id, solids }); input.push(solids); }
+    }
+    if (showGrid && mod?.offers.includes('datum')) {
+      const l = store.get(r.layer ?? mod.defaultLayer) as { hidden?: boolean } | undefined;
+      if (!l?.hidden) {
+        const datum = derive.of(r.id)?.placed.offers.datum;
+        if (datum) { datums.push({ id: r.id, datum }); input.push(datum); }
+      }
     }
     if (showRoomLabels && mod?.offers.includes('room')) {
       const l = store.get(r.layer ?? mod.defaultLayer) as { hidden?: boolean } | undefined;
@@ -635,7 +699,7 @@ export function pictureOf(store: Store, derive: DeriveApi, host: ModuleHost, id:
     const record = m.surface.startsWith('h-') ? store.get(m.surface) as import('../contracts').HatchRecord | undefined : undefined;
     return { id: m.surface, record, size: m.surfaceSize, dir: m.surfaceDir };
   };
-  const picture = draw(parts, looks, { priority: mat => (store.get(mat) as MaterialRecord | undefined)?.priority ?? 0, stories, ground: Number(scene?.set?.['scene.groundLevel'] ?? -300), rooms, roomLabelAt, showRoomLabels, scale, surfaceOf, shadow: opts?.shadow });
+  const picture = draw(parts, looks, { priority: mat => (store.get(mat) as MaterialRecord | undefined)?.priority ?? 0, stories, ground: Number(scene?.set?.['scene.groundLevel'] ?? -300), rooms, roomLabelAt, showRoomLabels, scale, surfaceOf, shadow: opts?.shadow, datums, elevation: secEl?.set?.marker === 'elevation' });
   all.set(id, { rev: store.rev, key, input, picture });
   return picture;
 }

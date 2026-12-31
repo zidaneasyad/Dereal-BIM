@@ -62,7 +62,7 @@ export function hiddenDocCacheKey(app: App, v: ViewRecord, p: PlacedView): strin
   const sh = styleOf(app, v).shadow;
   return JSON.stringify([
     app.store.rev, v.id, v.view, v.combo, v.style, v.stories3d ?? 'all',
-    v.look3d ?? 'shaded', !!v.pattern3d, v.cutFill3d ?? 'hatch', v.cut3d ?? null, v.fade ?? 'off',
+    v.look3d ?? 'shaded', !!v.pattern3d, v.cutFill3d ?? 'hatch', v.cut3d ?? null, v.fade ?? 'off', !!v.showGrid,
     sh?.on ? [sh.from, sh.up, sh.colour, sh.strength] : null,
     cam.orbit.around, cam.orbit.up, cam.centre[0], cam.centre[1], cam.centreZ,
     cam.scale, cam.size[0], cam.size[1],
@@ -353,6 +353,33 @@ export function drawingToOps(
   }
   strokes(byKind.silhouette, planes.length ? edgeCol : cutCol, planes.length ? edge.width * 1.2 : cut.width * 1.2);
   strokes(byKind.cut, cutCol, cut.width);
+
+  // Vector datum lines at active storey level (also exported cleanly as lines in PDF).
+  if (v.showGrid === true) {
+    const zLvl = (app.store.get(v.story) as StoryRecord | undefined)?.level ?? 0;
+    const dCmds: Cmd[] = [];
+    for (const r of app.store.project.records.values()) {
+      if (!('shape' in r)) continue;
+      const layer = r.layer ?? app.host.modules.get(r.k)?.defaultLayer;
+      if (layer && (app.store.get(layer) as LayerRecord | undefined)?.hidden) continue;
+      const dm = app.derive.of(r.id)?.placed.offers.datum;
+      if (!dm) continue;
+      const a3: P3 = [dm.piece.a[0], dm.piece.a[1], zLvl], b3: P3 = [dm.piece.b[0], dm.piece.b[1], zLvl];
+      const pa = proj.projectPoint(a3), pb = proj.projectPoint(b3);
+      const clipped = clipLinesAgainstFaces([[[pa.x, pa.y], [pb.x, pb.y]]], { A: 0, B: 0, C: (pa.d + pb.d) / 2, near: Math.min(pa.d, pb.d), far: Math.max(pa.d, pb.d) }, d.faces, mode);
+      for (const [q0, q1] of clipped) dCmds.push(['M', mid[0] + q0[0], mid[1] + q0[1]], ['L', mid[0] + q1[0], mid[1] + q1[1]]);
+      for (const [which, pt] of [['start', pa], ['end', pb]] as const) {
+        if (dm.bubbles !== 'both' && dm.bubbles !== which) continue;
+        const cx = mid[0] + pt.x, cy = mid[1] + pt.y, rad = dm.bubble / 2, ts = dm.bubble * 0.45;
+        ops.push(
+          { t: 'fill', cmds: [['M', cx + rad, cy], ['A', cx, cy, rad, 0, Math.PI * 2]], colour: '#ffffff' },
+          { t: 'stroke', cmds: [['M', cx + rad, cy], ['A', cx, cy, rad, 0, Math.PI * 2]], colour: style.pens.reference.colour, width: style.pens.edge.width },
+          { t: 'text', at: [cx, cy - ts * 0.35], text: dm.label, size: ts, align: 'centre', colour: style.pens.cut.colour },
+        );
+      }
+    }
+    if (dCmds.length) ops.push({ t: 'stroke', cmds: dCmds, colour: style.pens.reference.colour, width: style.pens.reference.width, dash: style.pens.reference.dash, cap: 1 });
+  }
 
   // Nothing that stays lies before a cut, so their order doesn't matter.
   const cutStyle: DrawStyle = v.cutFill3d === 'solid' ? { ...style, poche: 'solid' } : style;

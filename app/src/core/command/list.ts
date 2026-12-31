@@ -127,11 +127,11 @@ function viewFrom(tx: Tx, look: ModelView, s: Args, name: string, old?: ViewReco
   const centreZ = typeof s.centreZ === 'number' && Number.isFinite(s.centreZ) ? s.centreZ : s.centreZ === null ? undefined : old?.centreZ;
   const stories3d = s.stories3d ?? old?.stories3d, showAbove = s.showAbove ?? old?.showAbove;
   const roomLabels = s.roomLabels ?? old?.roomLabels, labelAt = s.labelAt === null ? undefined : s.labelAt ?? old?.labelAt;
-  const look3d = s.look3d ?? old?.look3d, pattern3d = s.pattern3d ?? old?.pattern3d, cutFill3d = s.cutFill3d ?? old?.cutFill3d, cut3d = s.cut3d === null ? undefined : s.cut3d ?? old?.cut3d, fade = s.fade ?? old?.fade;
+  const look3d = s.look3d ?? old?.look3d, pattern3d = s.pattern3d ?? old?.pattern3d, cutFill3d = s.cutFill3d ?? old?.cutFill3d, cut3d = s.cut3d === null ? undefined : s.cut3d ?? old?.cut3d, fade = s.fade ?? old?.fade, showGrid = s.showGrid ?? old?.showGrid;
   if (cut3d && !isCut(cut3d)) return no('bad-argument', CUT);
   if (cutFill3d && !['hatch', 'solid'].includes(cutFill3d)) return no('bad-argument', 'cutFill3d is hatch or solid.');
   if (fade && !['off', 'soft', 'strong'].includes(fade)) return no('bad-argument', 'fade is off, soft or strong.');
-  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, ...(view !== 'plan' && !section && centreZ !== undefined && { centreZ }), mmPerPixel, ...(view !== 'plan' && !section && orbit && { orbit }), ...(crop && { crop }), ...(section && { section }), ...(stories3d && { stories3d }), ...(showAbove !== undefined && { showAbove }), ...(roomLabels !== undefined && { roomLabels }), ...(labelAt && { labelAt }), ...(look3d && { look3d }), ...(pattern3d !== undefined && { pattern3d }), ...(cutFill3d && { cutFill3d }), ...(cut3d && { cut3d }), ...(fade && { fade }) };
+  return { view, story, combo: comboFor(tx, look, name, s.combo ?? old?.combo, old), style: s.style || old?.style || 'st-ded', scale, centre, ...(view !== 'plan' && !section && centreZ !== undefined && { centreZ }), mmPerPixel, ...(view !== 'plan' && !section && orbit && { orbit }), ...(crop && { crop }), ...(section && { section }), ...(stories3d && { stories3d }), ...(showAbove !== undefined && { showAbove }), ...(roomLabels !== undefined && { roomLabels }), ...(labelAt && { labelAt }), ...(look3d && { look3d }), ...(pattern3d !== undefined && { pattern3d }), ...(cutFill3d && { cutFill3d }), ...(cut3d && { cut3d }), ...(fade && { fade }), ...(showGrid !== undefined && { showGrid }) };
 }
 /** Puts one record at a place in its list and numbers all of them again. */
 function reorder(tx: Tx, list: readonly (ViewRecord | SheetRecord)[], r: ViewRecord | SheetRecord, to: number): void {
@@ -769,6 +769,10 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
         ...(a.showAbove !== undefined && { showAbove: a.showAbove }),
         ...(a.stories3d && { stories3d: a.stories3d }),
       });
+    }),
+    inWindow('session', 'view.grid', 'on?:yes-no', (a, app) => {
+      const v = app.view.value, def = v.name === 'plan' || v.name === 'section';
+      app.setView({ showGrid: a.on !== undefined ? !!a.on : !(v.showGrid ?? def) });
     }),
     inWindow('session', 'view.style', 'style:text', a => setStyle(a.style)),
     // to: 'all', 'selection', elements, or a box [left, bottom, right, top].

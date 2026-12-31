@@ -1563,6 +1563,8 @@ The toolbar, shortcuts and AI all use these names. Modify commands are shared: `
 | `view.3d` | Show the building in 3D (perspective) | 1 |
 | `view.iso` | Show the building in isometric | 1 |
 | `view.style` | Switch drawing style | 3 |
+| `view.grid` | Show or hide datum/grid lines in the current view (`on?: yes-no`) | D |
+| `grid.showOn` | Choose which storeys display selected axes (`all`, `own`, `chosen`) | D |
 | `style.save` | Save or update a custom drawing look in the project (`DataRecord` `for: 'look'`) | D |
 | `style.delete` | Delete a custom drawing look from the project | D |
 | `view.story` | Go to a story, show trace | 4 |

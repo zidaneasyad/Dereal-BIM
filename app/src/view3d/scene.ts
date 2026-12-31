@@ -500,6 +500,28 @@ export const scene: SceneApi = {
   get ready() { return !!renderer; },
 };
 
+export interface DatumSeg3 { readonly a: P3; readonly b: P3 }
+let datumLines: LineSegments | null = null;
+const datumMat = new LineBasicMaterial({ color: 0x8b8b91, transparent: true, opacity: 0.72, depthTest: true });
+/** Updates depth-tested datum lines in the 3D scene (hidden behind building geometry). */
+export function setDatums(segs: readonly DatumSeg3[]): void {
+  if (datumLines) {
+    datumLines.geometry.dispose();
+    world.remove(datumLines);
+    datumLines = null;
+  }
+  if (!segs.length) return;
+  const arr = new Float32Array(segs.length * 6);
+  segs.forEach((s, i) => {
+    arr[i * 6] = s.a[0]; arr[i * 6 + 1] = s.a[1]; arr[i * 6 + 2] = s.a[2];
+    arr[i * 6 + 3] = s.b[0]; arr[i * 6 + 4] = s.b[1]; arr[i * 6 + 5] = s.b[2];
+  });
+  const g = new BufferGeometry();
+  g.setAttribute('position', new Float32BufferAttribute(arr, 3));
+  datumLines = new LineSegments(g, datumMat);
+  world.add(datumLines);
+}
+
 /** The camera and the picture as they are now. */
 function lens(): Lens | null {
   const at = view && canvas?.getBoundingClientRect();
