@@ -26,10 +26,13 @@ export function createSections(store: Store, derive: DeriveApi, host: ModuleHost
     const id = shown(), v = id ? store.get(id) : undefined;
     if (v?.k === 'view') { if (doc) return doc.documentPicture({ store, derive, host }, v as ViewRecord); load(true); return null; }
     if (id && !part) load();
-    return id && part ? part.pictureOf(store, derive, host, id) : null;
+    return id && part ? part.pictureOf(store, derive, host, id, { showGrid: session.view.value.showGrid !== false }) : null;
   };
   return {
     load, ready, now,
-    within() { const id = shown(), p = now(); return id ? p ? { id, points: p.points, lines: p.lines, at: p.at } : { id, points: [], lines: [], at: () => null } : null; },
+    within() {
+      const id = shown(), p = now();
+      return id ? p ? { id, points: p.points, lines: p.lines, pointIds: p.pointIds, lineIds: p.lineIds, boxOf: p.boxOf, at: p.at } : { id, points: [], lines: [], at: () => null } : null;
+    },
   };
 }

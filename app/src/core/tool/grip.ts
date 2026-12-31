@@ -22,6 +22,20 @@ export const footOn = (line: Piece, p: Pt): Pt => band.at(line, Math.max(0, Math
 export function gripAt(p: Pt, radius: Mm, look: ModelView, among: readonly Id[]): Grip | null {
   let best: Grip | null = null, rank = 9, far = 0;
   const take = (r: number, f: number, g: Omit<Grip, 'by'>) => { if (r < rank || (r === rank && f < far)) { best = { ...g, by: p }; rank = r; far = f; } };
+  if (look.within?.boxOf) {
+    for (const id of among) {
+      const el = look.store.element(id);
+      if (!el || el.story === look.within.id || look.derive.of(id)?.placed.offers.datum) continue;
+      if (!look.modules.get(el.k)?.settings.some(d => d.rises)) continue;
+      const b = look.within.boxOf(id);
+      if (!b || p[0] < b[0] - radius || p[0] > b[2] + radius || p[1] < b[1] - radius || p[1] > b[3] + radius) continue;
+      const cx = Math.max(b[0], Math.min(b[2], p[0]));
+      const dTop = Math.abs(p[1] - b[3]), dBase = Math.abs(p[1] - b[1]);
+      if (dTop <= radius && dTop <= dBase) take(0, dTop, { id, what: 'top', at: [cx, b[3]], z: b[3] });
+      else if (dBase <= radius) take(0, dBase, { id, what: 'base', at: [cx, b[1]], z: b[1] });
+      else if (p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]) take(2, 0, { id, what: 'body', at: p, z: p[1] });
+    }
+  }
   const hits = hit.at(p, radius, look, among), done = new Set<Id>();
   for (const { id, what, part, dist } of hits) {
     const el = look.store.element(id)!, d = look.derive.of(id)!, base = el.shape.base;

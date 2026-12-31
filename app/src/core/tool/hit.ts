@@ -62,8 +62,8 @@ export const hit: HitApi = {
         if (dist <= radius / 2) out.push({ id, what: 'body', dist, size });
       }
     }
-    const seen = among === 'all' && look.within?.at(p);
-    if (seen) out.push({ id: seen, what: 'body', dist: 0, size: Infinity });
+    const seen = look.within?.at(p);
+    if (seen && (among === 'all' || among.includes(seen))) out.push({ id: seen, what: 'body', dist: 0, size: Infinity });
     const rank = { handle: 0, edge: 2, body: 3 }, of = (h: typeof out[number]) => h.first ? 1 : rank[h.what];
     // Of two bodies on top of each other, the smaller one is meant.
     return out.sort((a, c) => of(a) - of(c) || Math.round((a.dist - c.dist) * 10) || a.size - c.size).map(({ size: _, first: __, ...h }) => h);

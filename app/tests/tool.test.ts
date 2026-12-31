@@ -295,11 +295,14 @@ test('P1 measure fixes: outward dims (CCW & CW), Z sync, 3D solid snap, and no 2
   const occludedBack = snapSolidEdge(rayAt(lens, sb[0], sb[1]), lens, [back], sb[0], sb[1], hitOnFront);
   expect(occludedBack).toBeNull();
   const mid = project(lens, [4260, -130, 1500])!;
+  const offMid = project(lens, [4260, -130, 900])!;
   const hitOnMid = { id: 'w1', at: [4260, -130, 1500] as const, normal: [0, -1, 0] as const, side: 'upright' as const };
+  const hitOffMid = { id: 'w1', at: [4260, -130, 900] as const, normal: [0, -1, 0] as const, side: 'upright' as const };
   // The body it belongs to, and an edge far outside the picture is left alone.
   const named = snapSolidEdge(rayAt(lens, sf[0], sf[1]), lens, [[90000, 0, 0, 90000, 0, 3000], front], sf[0], sf[1], null, (s) => (s === front ? 'w1' : 'far'));
   expect(named).toEqual({ p: [4260, -130, 3000], kind: 'corner', id: 'w1' });
-  const onEdge = snapSolidEdge(rayAt(lens, mid[0] + 3, mid[1]), lens, [front], mid[0] + 3, mid[1], hitOnMid);
+  expect(snapSolidEdge(rayAt(lens, mid[0] + 3, mid[1]), lens, [front], mid[0] + 3, mid[1], hitOnMid)?.kind).toBe('middle');
+  const onEdge = snapSolidEdge(rayAt(lens, offMid[0] + 3, offMid[1]), lens, [front], offMid[0] + 3, offMid[1], hitOffMid);
   expect(onEdge?.kind).toBe('edge');
   expect(onEdge?.p[0]).toBeCloseTo(4260, 1);
   expect(onEdge?.p[1]).toBeCloseTo(-130, 1);

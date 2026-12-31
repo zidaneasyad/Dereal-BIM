@@ -80,6 +80,7 @@ Three joined buttons at the left end of the bottom dock. One click each, and the
 - **On a layout, 3D and Isometric views are vector lines and fills** (no raster image): the Navigator View settings offer **Looks** (Lines, White, Colour, Shaded cubes), **Pattern** (material hatch on/off), and **Cut** (Off, Storey, Line, Height). Isometric keeps true scale and scale bar; perspective shows size only.
 - Switching keeps the selection, the zoom and the middle of the screen. If the whole building was fitted, it's fitted again.
 - **3D and Isometric work like the plan**, with the same clicks, tools, palette and tracker. Greyed there: tools whose result 3D doesn't show (grid, zone, dimension, text, line, fill), and the scale. Box selection is only in the plan.
+- **Alignments in every view:** 3D snaps to visible corners, edge middles, column centres and edge crossings (with remembered points and heights). Pulling heights in 3D or sections shows nearby storey lines with names and clears them after the click. Sections and elevations snap to visible geometry, storey lines, and axes when Grid is shown. `Q` turns all snapping off, `Shift` locks direction, and a typed number wins.
 
 ### Settings
 

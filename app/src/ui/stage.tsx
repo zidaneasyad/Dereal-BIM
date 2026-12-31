@@ -119,8 +119,15 @@ function load3d(el: HTMLCanvasElement, top: HTMLCanvasElement) {
 }
 /** Hands the pointer to the running tool. False when it points at nothing, such as the sky. */
 function follow(shift: boolean): boolean {
+  if (inSection.value && toolId.value === 'edit.height') {
+    const p = ground(mouse.x, mouse.y);
+    if (!p) return false;
+    const h = space?.aimSectionHeight(p, 8 * session.view.value.mmPerPixel, model());
+    app.tools.move(p, { shift, ...(h && { value: h.value }) });
+    return true;
+  }
   const p = inPlan.value && ground(mouse.x, mouse.y), a = p ? { p } : space?.aim(mouse.x, mouse.y);
-  if (a) app.tools.move(a.p, { shift, ...('value' in a && { value: a.value }), ...('caught' in a && { caught: a.caught }) });
+  if (a) app.tools.move(a.p, { shift, ...('value' in a && { value: a.value }), ...('caught' in a && { caught: a.caught }), ...('z' in a && { z: a.z }) });
   return !!a;
 }
 
@@ -377,7 +384,7 @@ export function Stage() {
     requestAnimationFrame(() => setTimeout(() => ('requestIdleCallback' in window ? requestIdleCallback(soon, { timeout: 4000 }) : soon()), 200));
     // A label in the hand belongs to the section it was taken from.
     effect(() => { toolId.value; inSection.value; dropLabel(); });
-    effect(() => { if (viewName.value === '3d' || viewName.value === 'iso') load3d(solid.current!, top.current!); });
+    effect(() => { if (viewName.value === '3d' || viewName.value === 'iso' || inSection.value) load3d(solid.current!, top.current!); });
     // Shift alone, with the mouse at rest, already shows what the next movement does. Alt / Ctrl+Alt previews Pipette / Syringe.
     const syncAlt = (e: KeyboardEvent) => {
       if (onSheet.value || toolId.value || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) { altMode.value = null; return; }

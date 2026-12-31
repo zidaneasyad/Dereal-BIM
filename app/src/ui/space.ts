@@ -8,8 +8,10 @@ import { band } from '../core/geo/band';
 import { whole as wholeGroup } from '../core/group';
 import { GROUND, planesOf } from '../core/slice';
 import { footOn, sidesOf } from '../core/tool/grip';
+import { marksAround, pullOf as pullOfEl, snapHeight, type HeightMark, type Pull } from '../core/tool/heights';
 import { distTo } from '../core/tool/hit';
-import { marker, node, plusBadge } from '../draw/canvas';
+import { snap } from '../core/tool/snap';
+import { marker, node, plusBadge, setSectionHeightGuide } from '../draw/canvas';
 import { merged } from '../draw/paths';
 import { palettes } from '../draw/style';
 import { isKept, onPlane, onUpright, paintCut, pickAt, preview, scene, setDatums, snapSolid, toScreen, type Hit3, type P3, type Snap3 } from '../view3d/index';
@@ -194,12 +196,34 @@ function snapCorner3d(x: number, y: number): { readonly p: Pt; readonly z: Mm } 
   }
   return best ? { p: best.p, z: best.z } : null;
 }
+const centresOf = (skip?: Id | ReadonlySet<Id>) => {
+  const out: { p: P3; id: Id }[] = [];
+  const skipOne = typeof skip === 'string' ? skip : undefined;
+  const skipSet = skip && typeof skip !== 'string' ? skip : undefined;
+  for (const el of elements()) {
+    if (el.shape.base !== 'point' || el.id === skipOne || skipSet?.has(el.id)) continue;
+    const d = visible(el.id);
+    if (!d?.built.offers.volume) continue;
+    const [x0, y0, x1, y1] = d.placed.box, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    out.push({ p: [cx, cy, d.placed.z[0]], id: el.id }, { p: [cx, cy, d.placed.z[1]], id: el.id });
+  }
+  return out;
+};
+const skipFor = (state: ReturnType<() => typeof app.tools.state.value>, g: Grip | null): Id | ReadonlySet<Id> | undefined => {
+  if (state.copying) return undefined;
+  if (g) return g.id;
+  const spec = app.toolSpecs.find((s) => s.id === state.tool);
+  if (!spec || !['edit.move', 'edit.rotate', 'edit.mirror'].includes(spec.command)) return undefined;
+  if (spec.steps.slice(state.step + 1).some((s) => s.ask === 'point')) return undefined;
+  const sel = session.selection.value;
+  return sel.length ? new Set(sel) : undefined;
+};
 /** The pointer for the running tool. Null on the sky. */
-export function aim(x: number, y: number): { readonly p: Pt; readonly value?: number; readonly caught?: 'corner' | 'edge' } | null {
+export function aim(x: number, y: number): { readonly p: Pt; readonly value?: number; readonly caught?: Snap3['kind']; readonly z?: Mm } | null {
   const state = app.tools.state.value, item = itemOf(state.tool), step = item?.specs.find((s) => s.id === state.tool)?.steps[state.step], g = palette.value?.grip;
   if (state.tool === 'measure') {
     const h = pickAt(x, y);
-    const s3 = session.snapOn.value ? snapSolid(x, y, { hit: h }) : null;
+    const s3 = session.snapOn.value ? snapSolid(x, y, { hit: h, centres: centresOf() }) : null;
     const fallback = !s3 && !h ? snapCorner3d(x, y) : null;
     snap3d = s3;
     const baseZ = measureUi.value?.lastMarkZ() ?? story();
@@ -209,7 +233,7 @@ export function aim(x: number, y: number): { readonly p: Pt; readonly value?: nu
     measureUi.value?.setHoverZ(plane);
     return last && { p: last };
   }
-  if (state.tool === HEIGHT) return rising && { p: rising.through, value: climb(x, y, rising) };
+  if (state.tool === HEIGHT) return rising && { p: snap3d ? [snap3d.p[0], snap3d.p[1]] : rising.through, value: climb(x, y, rising), ...(snap3d && { caught: snap3d.kind, z: snap3d.p[2] }) };
   const hole = g && app.store.element(g.id)?.shape.base === 'hole';
   if (step?.ask === 'point' && (step.only || hole)) { plane = story(); last = onHost(x, y) ?? onPlane(x, y, plane); }
   else if (step?.ask === 'element' || step?.ask === 'part' || (!g && !item?.draws && !fixed)) {
@@ -221,79 +245,61 @@ export function aim(x: number, y: number): { readonly p: Pt; readonly value?: nu
     else if (item?.draws) plane = drawnAt(item.id);
     last = onPlane(x, y, plane);
   }
-  // Any corner or edge I point at counts, however high it stands: what is drawn or moved comes straight above or below it.
-  snap3d = step?.ask === 'point' && !step.only && !hole && session.snapOn.value ? snapSolid(x, y, g && !state.copying ? { skip: g.id } : {}) : null;
+  // Any corner, middle, centre, crossing or edge I point at counts, however high it stands.
+  const skip = skipFor(state, g ?? null);
+  snap3d = step?.ask === 'point' && !step.only && !hole && session.snapOn.value ? snapSolid(x, y, { skip, centres: centresOf(skip) }) : null;
   if (!snap3d) return last && { p: last };
   if (!g && !item?.draws && !fixed) plane = snap3d.p[2];
   last = [snap3d.p[0], snap3d.p[1]];
-  return { p: last, caught: snap3d.kind };
+  return { p: last, caught: snap3d.kind, z: snap3d.p[2] };
 }
 
 // ───────────── up and down
 
-interface Mark { readonly z: Mm; readonly at: Pt; readonly name: string }
 /** z0, v0: height and value at the start. off: from the pointer to the place, so nothing jumps. */
-interface Rising { readonly id: Id; readonly through: Pt; readonly z0: Mm; readonly v0: number; readonly way: number; readonly off: Mm; readonly marks: readonly Mark[] }
-let rising: Rising | null = null, caught: string | null = null, height = 0, value = 0;
+interface Rising { readonly id: Id; readonly through: Pt; readonly z0: Mm; readonly v0: number; readonly way: number; readonly off: Mm; readonly marks: readonly HeightMark[] }
+let rising: Rising | null = null, caught: string | null = null, caughtFrom: P3 | null = null, nearStories: readonly HeightMark[] = [], height = 0, value = 0;
 
-/** The tops, bottoms and ends of everything else, and the stories. */
-function marksAround(id: Id): Mark[] {
-  const out: Mark[] = [];
-  for (const el of elements()) {
-    const d = el.id === id || (el.shape.base === 'hole' && el.shape.host === id) ? null : visible(el.id);
-    if (!d?.built.offers.volume) continue;
-    const [x0, y0, x1, y1] = d.placed.box, at: Pt = [(x0 + x1) / 2, (y0 + y1) / 2], name = labelOf(el);
-    out.push({ z: d.placed.z[1], at, name: `Top of ${name}` }, { z: d.placed.z[0], at, name: `Bottom of ${name}` });
-    if (heightsOf(model(), el)) for (const n of nodesOf(el.id)) out.push({ z: n.z[0]!, at: n.at, name: `End of ${name}` });
-  }
-  const stories = [...app.store.project.records.values()].filter((r): r is StoryRecord => r.k === 'story');
-  for (const s of stories) {
-    out.push({ z: s.level, at: [0, 0], name: s.name });
-    if (!stories.some((o) => Math.abs(o.level - s.level - s.height) < 1)) out.push({ z: s.level + s.height, at: [0, 0], name: `Top of ${s.name}` });
-  }
-  return out;
-}
-const heightName = (id: Id | undefined, z: Mm): string | null => {
-  const el = id && app.store.element(id), d = el && visible(el.id);
-  return el && d ? `${Math.abs(d.placed.z[1] - z) < 1 ? 'Top of ' : Math.abs(d.placed.z[0] - z) < 1 ? 'Bottom of ' : ''}${labelOf(el)}` : null;
-};
-/** The value for where the pointer is: the height of the corner or edge it points at, or how far it went up. From almost straight above the way up says nothing, and the last one stays. */
+/** The value for where the pointer is: the height of the corner or edge it points at, remembered height, nearby mark, or storey. */
 function climb(x: number, y: number, r: Rising): number {
-  snap3d = session.snapOn.value ? snapSolid(x, y, { skip: r.id, level: true }) : null;
-  if (snap3d) { caught = heightName(snap3d.id, snap3d.p[2]); return value = r.v0 + (snap3d.p[2] - r.z0) * r.way; }
+  const on = session.snapOn.value;
+  snap3d = on ? snapSolid(x, y, { skip: r.id, level: true, centres: centresOf(r.id) }) : null;
+  if (snap3d) {
+    const el = snap3d.id ? app.store.element(snap3d.id) : undefined, d = el && visible(el.id);
+    caught = el && d ? `${Math.abs(d.placed.z[1] - snap3d.p[2]) < 1 ? 'Top of ' : Math.abs(d.placed.z[0] - snap3d.p[2]) < 1 ? 'Bottom of ' : ''}${labelOf(el)}` : null;
+    caughtFrom = snap3d.p;
+    nearStories = [];
+    return value = r.v0 + (snap3d.p[2] - r.z0) * r.way;
+  }
   const raw = onUpright(x, y, r.through), scale = px(at3(r.through, r.z0), at3(r.through, r.z0 + 100)) / 100;
   if (raw === null || !(scale > 0.002) || scale === Infinity) return value;
-  let z = raw + r.off;
-  const far = (m: Mark) => Math.round(Math.abs(m.z - z)), hit = session.snapOn.value ? r.marks.filter((m) => far(m) * scale <= NEAR).sort((a, b) => far(a) - far(b) || gap(a.at, r.through) - gap(b.at, r.through))[0] : undefined;
-  const same = Math.abs(z - r.z0) * scale <= 4;
-  caught = same || !hit ? null : hit.name;
-  z = same ? r.z0 : hit ? hit.z : z;
-  const v = r.v0 + (z - r.z0) * r.way, step = same || hit ? 0 : scale < 0.03 ? 100 : scale < 0.3 ? 10 : 1;
+  const mem = (app.tools.state.value.hoverMarks ?? []).filter((m) => m.what === 'point' && m.z !== undefined).map((m): HeightMark => ({ z: m.what === 'point' ? m.z! : 0, at: m.what === 'point' ? m.at : [0, 0], name: 'Marked height', mark: true }));
+  const zRaw = raw + r.off;
+  const sh = snapHeight(zRaw, r.z0, scale, NEAR, on, [...mem, ...r.marks], r.through);
+  caught = sh.caught;
+  caughtFrom = sh.from ? [sh.from[0], sh.from[1], sh.z] : null;
+  nearStories = on ? r.marks.filter((m) => m.story && Math.abs(m.z - sh.z) * scale <= 45) : [];
+  const v = r.v0 + (sh.z - r.z0) * r.way, step = sh.z !== zRaw ? 0 : scale < 0.03 ? 100 : scale < 0.3 ? 10 : 1;
   return value = step ? Math.round(v / step) * step : v;
 }
 
-interface Pull { readonly field: 'level' | 'height'; readonly v0: number; readonly z0: Mm; readonly way: number; calls(v: number): readonly CommandCall[] }
-/** Which settings bring its top or its base up, found by trying: so it's right for every element, however it counts. */
-function pullOf(el: ElementRecord, which: 'top' | 'base'): Pull | null {
-  const z = app.derive.of(el.id)!.placed.z, to = (set: { readonly [key: string]: number }) => call('edit.settings', { els: [el.id], set });
-  const tried = risers(el).flatMap(({ key, ...def }) => {
-    const own = valueOf(app.store, el, { key, ...def }) as number;
-    // 0 can mean "as thick as it is", so the second try starts from the real size.
-    for (const v of own ? [own] : [0, z[1] - z[0]]) {
-      const r = app.commands.preview([to({ [key]: v + 10 })]), now = r.result.ok ? r.derive.of(el.id)?.placed.z : null;
-      if (!now) continue;
-      const low = Math.round(now[0] - z[0]) / 10, high = Math.round(now[1] - z[1]) / 10;
-      if ([low, high].every((n) => n === 0 || Math.abs(n) === 1) && (low || high)) return [{ key, v, low, high }];
-    }
-    return [];
-  });
-  const one = tried.find((t) => (which === 'top' ? t.high && !t.low : t.low && !t.high)), all = tried.find((t) => t.low && t.high), size = tried.find((t) => t.high && !t.low), main = one ?? all;
-  if (!main) return null;
-  const way = which === 'top' ? main.high : main.low;
-  // The base alone: where it stands goes up and its height gives way, so the top stays.
-  const give = !one && which === 'base' ? size : undefined;
-  return { field: one ? 'height' : 'level', v0: main.v, z0: z[which === 'top' ? 1 : 0], way, calls: (v) => [to({ [main.key]: v, ...(give && { [give.key]: give.v - (v - main.v) }) })] };
+/** Pulls a height in a section or elevation using the exact same `marksAround` and `snapHeight`. */
+export function aimSectionHeight(p: Pt, radius: Mm, look: ReturnType<typeof model>): { readonly value: number; readonly caught: string | null } | null {
+  if (!rising) { setSectionHeightGuide(null); return null; }
+  const on = session.snapOn.value, scale = 1 / (session.view.value.mmPerPixel || 1);
+  const s = on ? snap.find(p, radius, null, look, { on: true, lockDirection: null, skip: [rising.id], lastDirection: null, marks: app.tools.state.value.hoverMarks }) : null;
+  const rawZ = s && (s.kind === 'corner' || s.kind === 'middle' || s.kind === 'end' || s.kind === 'edge') ? s.at[1] : p[1] + rising.off;
+  const mem = (app.tools.state.value.hoverMarks ?? []).filter((m) => m.what === 'point' && m.z !== undefined).map((m): HeightMark => ({ z: m.what === 'point' ? m.z! : 0, at: m.what === 'point' ? m.at : [0, 0], name: 'Marked height', mark: true }));
+  const sh = snapHeight(rawZ, rising.z0, scale, NEAR, on, [...mem, ...rising.marks], p);
+  const stories = on ? rising.marks.filter((m) => m.story && Math.abs(m.z - sh.z) * scale <= 45) : [];
+  caught = s && s.of?.el ? (app.store.element(s.of.el) ? labelOf(app.store.element(s.of.el)!) : sh.caught) : sh.caught;
+  height = sh.z;
+  value = rising.v0 + (sh.z - rising.z0) * rising.way;
+  setSectionHeightGuide({ at: [p[0], sh.z], height: sh.z, caught, stories: stories.map((st) => ({ z: st.z, name: st.name })) });
+  return { value, caught };
 }
+
+const pullOf = (el: ElementRecord, which: 'top' | 'base') => pullOfEl(app, el, which);
 /** One node alone: its own height, or the slope of the top or bottom it belongs to. */
 function pullNode(el: ElementRecord, g: Grip): Pull | null {
   const own = heightsOf(model(), el), spot = spotOf(el, g.part);
@@ -325,7 +331,8 @@ function raise(g: Grip, which?: 'top' | 'base') {
   if (!pull) return null;
   // On a slope the place itself counts, not the highest one.
   const base = which === g.what ? g.z! : pull.z0, v = pull.v0, through = g.at, z0 = base, now = mouse.over ? onUpright(mouse.x, mouse.y, through) : null;
-  rising = { id: g.id, through, z0, v0: v, way: pull.way, off: now === null ? 0 : z0 - now, marks: marksAround(g.id) };
+  rising = { id: g.id, through, z0, v0: v, way: pull.way, off: now === null ? 0 : z0 - now, marks: marksAround(model(), [g.id], labelOf, app.tools.state.value.hoverMarks) };
+  caught = null; caughtFrom = null; nearStories = [];
   value = v;
   height = z0;
   const spec: ToolSpec = {
@@ -523,8 +530,28 @@ function paintOver() {
   };
   if (state.tool === HEIGHT && rising) {
     shadow(rising.through, height);
+    // Storey lines near the pulled height, gone after click.
+    for (const st of nearStories) {
+      const sp = toScreen(at3(rising.through, st.z));
+      if (!sp) continue;
+      ctx.strokeStyle = Math.abs(st.z - height) < 1 ? p.accent : p.fine;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(Math.max(24, sp[0] - 110), sp[1]); ctx.lineTo(sp[0] + 110, sp[1]); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.font = '11px "Segoe UI Variable Text", system-ui, sans-serif';
+      ctx.fillStyle = Math.abs(st.z - height) < 1 ? p.accent : p.fine;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.fillText(st.name, sp[0] + 114, sp[1] + 4);
+    }
+    // Remembered height marks while pulling.
+    for (const m of state.hoverMarks ?? []) {
+      if (m.what !== 'point') continue;
+      const ms = toScreen(at3(m.at, m.z ?? plane));
+      if (ms) { ctx.strokeStyle = p.accent; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(ms[0], ms[1], 6, 0, Math.PI * 2); ctx.stroke(); }
+    }
     // From what gives the height to the place that takes it.
-    if (snap3d) line(1, p.accent, [2, 4], snap3d.p, at3(rising.through, snap3d.p[2]));
+    if (caughtFrom) line(1, p.accent, [2, 4], caughtFrom, at3(rising.through, caughtFrom[2]));
     const s = toScreen(at3(rising.through, height));
     if (s) marker(ctx, p, s[0], s[1], [show(height - level), ...(caught ? [caught] : [])].join('   '), true);
     return;
@@ -540,7 +567,7 @@ function paintOver() {
   if (snap3d && Math.abs(snap3d.p[2] - plane) > 1) line(1, p.accent, [2, 4], snap3d.p, at3([snap3d.p[0], snap3d.p[1]], plane));
   for (const m of state.hoverMarks ?? []) {
     if (m.what === 'line') { ctx.globalAlpha = 0.55; line(1.5, p.accent, [4, 4], ...bent(m.line, () => plane)); ctx.globalAlpha = 1; }
-    else { const ms = toScreen(at3(m.at, plane)); if (ms) { ctx.strokeStyle = p.accent; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(ms[0], ms[1], 6, 0, Math.PI * 2); ctx.stroke(); } }
+    else { const ms = toScreen(at3(m.at, m.z ?? plane)); if (ms) { ctx.strokeStyle = p.accent; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(ms[0], ms[1], 6, 0, Math.PI * 2); ctx.stroke(); } }
   }
   const snapGuides = state.snap?.guides ?? (state.snap?.guide ? [state.snap.guide] : []);
   for (const sg of snapGuides) line(1, p.accent, [2, 4], ...bent(sg, () => plane));
@@ -567,7 +594,7 @@ export async function open(el: HTMLCanvasElement, top: HTMLCanvasElement) {
   await scene.prepare(el);
   app.store.onCommit((c) => { if ([...c.changes.values()].some((x) => (x.after ?? x.before)?.k === 'material')) seen = new Map(); });
   effect(() => { rev.value; LOOK.forEach(setting); dirty = true; });
-  effect(() => { if (!toolId.value) free = rising = snap3d = null; fixed = false; });
+  effect(() => { if (!toolId.value) { free = rising = snap3d = null; caught = null; caughtFrom = null; nearStories = []; fixed = false; setSectionHeightGuide(null); } });
   effect(() => { if (live(session.selection).value.length) cutChosen.value = null; });
   effect(() => { cutChosen.value; if (shown) ask(true); });
   effect(() => { resting.value; if (shown) { opened = ''; again = true; ask(); } });

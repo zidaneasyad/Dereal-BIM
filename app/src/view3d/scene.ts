@@ -120,7 +120,11 @@ export function edgesOf(bodies: readonly { id: Id; body: Body }[]): number[][] {
   for (const { id, body } of bodies) addFaces(planes, id, body);
   return [...planes.values()].flatMap(linesOf).map((l) => l.at);
 }
+let snapRev = 0, snapCacheRev = -1;
+let snapSegs: { readonly at: readonly [number, number, number, number, number, number]; readonly id: Id; readonly upright: boolean }[] = [];
+let snapIds = new Map<object, Id>();
 function addFaces(planes: Map<string, Plane>, id: Id, body: Body): string[] {
+  snapRev++;
   return body.uprights.map((f) => {
     const { key, u, offset, flat } = flatten(f, id, body.mat);
     let p = planes.get(key);
@@ -188,6 +192,7 @@ function make(id: Id, solids: readonly Solid[]): Shape {
 }
 /** Takes the faces of an element out of the planes for the edge lines. */
 function lift(id: Id, shape: Shape | undefined) {
+  snapRev++;
   for (const key of shape?.planes ?? []) {
     const p = planes.get(key);
     if (!p) continue;
@@ -495,6 +500,7 @@ export const scene: SceneApi = {
       if (renderer) renderer.shadowMap.needsUpdate = true;
     }
     cuts = next;
+    snapRev++;
     capped = false;
   },
   get ready() { return !!renderer; },
@@ -575,20 +581,33 @@ export function onFace(clientX: number, clientY: number, at: P3, normal: P3): P3
   const { ray: { origin: o, direction: d }, reach } = rayAt(l, clientX, clientY), k = d.x * normal[0] + d.y * normal[1] + d.z * normal[2], t = -behind({ at, normal }, [o.x, o.y, o.z]) / k;
   return Math.abs(k) > 1e-6 && t > 0 && t < reach ? [o.x + d.x * t, o.y + d.y * t, o.z + d.z * t] : null;
 }
-/** The nearest visible corner or edge of a body that stands still: what is being edited goes with the pointer. skip: not this one. level: no upright edges, for a height. */
-export function snapSolid(clientX: number, clientY: number, { hit, skip, level }: { readonly hit?: Hit3 | null; readonly skip?: Id; readonly level?: boolean } = {}): Snap3 | null {
+/** The nearest visible corner, middle, centre, crossing or edge of a body that stands still. skip: not these. level: no upright edges, for a height. */
+export function snapSolid(clientX: number, clientY: number, { hit, skip, level, centres }: { readonly hit?: Hit3 | null; readonly skip?: Id | ReadonlySet<Id>; readonly level?: boolean; readonly centres?: readonly { readonly p: P3; readonly id: Id }[] } = {}): Snap3 | null {
   const l = lens();
   if (!l) return null;
-  const segs: (readonly [number, number, number, number, number, number])[] = [], ids = new Map<object, Id>();
-  for (const p of planes.values()) for (const { id, at } of linesOf(p)) {
-    if (drafts.has(id) || id === skip || (level && Math.abs(at[5]! - at[2]!) > Math.hypot(at[3]! - at[0]!, at[4]! - at[1]!))) continue;
-    const s = kept(at);
-    if (!s) continue;
-    segs.push(s as unknown as typeof segs[number]);
-    ids.set(s, id);
+  if (snapCacheRev !== snapRev) {
+    snapSegs = [];
+    snapIds = new Map();
+    for (const p of planes.values()) for (const { id, at } of linesOf(p)) {
+      const s = kept(at);
+      if (!s) continue;
+      const tup = s as unknown as readonly [number, number, number, number, number, number];
+      snapSegs.push({ at: tup, id, upright: Math.abs(at[5]! - at[2]!) > Math.hypot(at[3]! - at[0]!, at[4]! - at[1]!) });
+      snapIds.set(tup, id);
+    }
+    snapCacheRev = snapRev;
   }
-  const still = () => pickAt(clientX, clientY, [...items.keys()].filter((id) => id !== skip && !drafts.has(id)));
-  return snapSolidEdge(rayAt(l, clientX, clientY), l, segs, clientX, clientY, hit !== undefined ? hit : skip || drafts.size ? still() : pickAt(clientX, clientY), (s) => ids.get(s));
+  const skipOne = typeof skip === 'string' ? skip : undefined;
+  const skipSet = skip && typeof skip !== 'string' ? skip : undefined;
+  const hasSkip = (id: Id) => id === skipOne || !!skipSet?.has(id) || drafts.has(id);
+  const filtered: (readonly [number, number, number, number, number, number])[] = [];
+  for (let i = 0; i < snapSegs.length; i++) {
+    const e = snapSegs[i]!;
+    if (hasSkip(e.id) || (level && e.upright)) continue;
+    filtered.push(e.at);
+  }
+  const still = () => pickAt(clientX, clientY, [...items.keys()].filter((id) => !hasSkip(id)));
+  return snapSolidEdge(rayAt(l, clientX, clientY), l, filtered, clientX, clientY, hit !== undefined ? hit : skip || drafts.size ? still() : pickAt(clientX, clientY), (s) => snapIds.get(s), centres);
 }
 /** Client pixels of a point in the model. Null behind the camera. */
 export function toScreen(p: P3): readonly [x: number, y: number] | null {

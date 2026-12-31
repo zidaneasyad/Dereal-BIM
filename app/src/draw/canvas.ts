@@ -13,6 +13,9 @@ import { inkAt, onWhite, widthAt } from './fade';
 import { commands, prepare, toPath2D, type Cmd, type Look, type Sheet } from './paths';
 import { fillColour, fillOrder, fillPass, palettes, penColour, penOrder, penPx, type Theme } from './style';
 
+export interface SectionHeightGuide { readonly at: Pt; readonly height: number; readonly caught: string | null; readonly stories: readonly { readonly z: number; readonly name: string }[] }
+let sectionHeightGuide: SectionHeightGuide | null = null;
+export const setSectionHeightGuide = (g: SectionHeightGuide | null) => { sectionHeightGuide = g; };
 export type MeasurePainter = (ctx: CanvasRenderingContext2D, pts: readonly import('../contracts').Pt[], cursor: import('../contracts').Pt | null, p: { readonly accent: string; readonly handle: string; readonly floor: string }, X: (x: number) => number, Y: (y: number) => number) => void;
 let measurePainter: MeasurePainter | null = null;
 export const setMeasurePainter = (fn: MeasurePainter) => { measurePainter = fn; };
@@ -620,6 +623,22 @@ export function createCanvas(app: App): Canvas {
     }
     for (const m of state.marks ?? []) marker(ctx, p, X(m[0]), Y(m[1]), null, false);
     if (state.tool && state.snap) marker(ctx, p, X(state.snap.at[0]), Y(state.snap.at[1]), state.snap.label ?? state.snap.kind, false);
+    if (state.tool === 'edit.height' && sectionHeightGuide && v.name === 'section') {
+      const sh = sectionHeightGuide, w = live.width / dpr;
+      for (const st of sh.stories) {
+        const sy = Y(st.z), hot = Math.abs(st.z - sh.height) < 1;
+        ctx.strokeStyle = hot ? p.accent : p.fine;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(w, sy); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '11px "Segoe UI Variable Text", system-ui, sans-serif';
+        ctx.fillStyle = hot ? p.accent : p.fine;
+        ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+        ctx.fillText(st.name, Math.max(12, Math.min(w - 90, X(sh.at[0]) + 18)), sy - 3);
+      }
+      marker(ctx, p, X(sh.at[0]), Y(sh.height), [`${Math.round(sh.height)}`, ...(sh.caught ? [sh.caught] : [])].join('   '), true);
+    }
     if (state.tool && state.copying) { const pt = state.snap?.at ?? state.cursor; if (pt) plusBadge(ctx, p, X(pt[0]) + 14, Y(pt[1]) + 14); }
     const am = activeMaster();
     if (am) masterHooks.paintLive?.(ctx, am, v, p, X, Y, !!state.tool);

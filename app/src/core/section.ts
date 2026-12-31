@@ -41,6 +41,9 @@ export interface Picture {
   at(p: Pt): Id | null;
   readonly points: readonly Pt[];
   readonly lines: readonly Piece[];
+  readonly pointIds?: readonly (Id | undefined)[];
+  readonly lineIds?: readonly (Id | undefined)[];
+  boxOf?(id: Id): Box | null;
   readonly roomLabels?: readonly RoomLabelHit[];
 }
 
@@ -342,7 +345,7 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   const slots: Cover[][] = Array.from({ length: STEPS }, () => []);
   for (const c of covers) for (let i = slot(c.box[0] - TOL); i <= slot(c.box[2] + TOL); i++) slots[i]!.push(c);
 
-  const seen = new Map<Id, Piece[]>(), leaves: Piece[] = [], depthEdges: { p: V; q: V }[] = [], points: Pt[] = [], lines: Piece[] = [];
+  const seen = new Map<Id, Piece[]>(), leaves: Piece[] = [], depthEdges: { p: V; q: V }[] = [], points: Pt[] = [], lines: Piece[] = [], pointIds: (Id | undefined)[] = [], lineIds: (Id | undefined)[] = [];
   for (const e of edgesOf(faces, thin)) {
     const x0 = Math.min(e.p.x, e.q.x), x1 = Math.max(e.p.x, e.q.x), y0 = Math.min(e.p.y, e.q.y), y1 = Math.max(e.p.y, e.q.y), far = Math.max(e.p.d, e.q.d) - BEHIND;
     const done = new Set<Cover>(), i1 = slot(x1);
@@ -362,10 +365,11 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
       if (e.fine) { leaves.push(piece); continue; }
       if (own) own.push(piece); else seen.set(e.id, [piece]);
       depthEdges.push({ p, q });
-      lines.push(piece); points.push(piece.a, piece.b);
+      lines.push(piece); lineIds.push(e.id);
+      points.push(piece.a, piece.b); pointIds.push(e.id, e.id);
     }
   }
-  for (const { r } of done) for (const p of r.flat()) { lines.push(p); points.push(p.a); }
+  for (const { id, r } of raw) for (const p of r.flat()) { lines.push(p); lineIds.push(id); points.push(p.a); pointIds.push(id); }
 
   // Skip faces completely hidden behind a single nearer convex cover (exact for planar convex covers).
   const isOccluded = (f: Face): boolean => {
@@ -566,14 +570,14 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
   for (const s of stories) {
     if (Math.abs(s.level) < 1) hasZero = true;
     const o: Pt = [from, s.level], p = (dx: number, dy: number): Pt => [o[0] + dx, o[1] + dy];
-    points.push(o);
-    lines.push(straight([from - 1500, s.level], [from, s.level]));
+    points.push(o); pointIds.push(undefined);
+    lines.push(straight([from - 1500, s.level], [to, s.level])); lineIds.push(undefined);
     items.push({ t: 'line', pen: 'reference', paper: o, pieces: [straight(p(-24, 0), p(-1, 0))] }, { t: 'line', pen: 'edge', paper: o, pieces: loopOf([p(-20, 0), p(-18.5, 2.4), p(-21.5, 2.4)]) },
       { t: 'text', paper: o, at: p(-17, 0.9), text: metres(s.level), size: 2.5, angle: 0, align: 'left' }, { t: 'text', paper: o, at: p(-17, -2.9), text: s.name, size: 2, angle: 0, align: 'left' });
   }
   if (!hasZero) {
-    points.push([from, 0]);
-    lines.push(straight([from - 1500, 0], [from, 0]));
+    points.push([from, 0]); pointIds.push(undefined);
+    lines.push(straight([from - 1500, 0], [to, 0])); lineIds.push(undefined);
   }
   const rl = showRoomLabels !== false && rooms?.length ? placeRoomLabels(line, lo, hi, done, rooms, roomLabelAt ?? {}) : null;
   if (rl) items.push(...rl.items);
@@ -619,14 +623,29 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
         );
       }
       items.push(...dItems);
-      lines.push(linePiece);
-      points.push([xPos, y0], [xPos, y1]);
+      lines.push(linePiece); lineIds.push(did);
+      points.push([xPos, y0], [xPos, y1]); pointIds.push(did, did);
       datumHits.push({ id: did, x: xPos, y0, y1, piece: linePiece, items: dItems });
     }
   }
 
+  const boxes = new Map<Id, Box | null>();
+  const boxOfId = (id: Id): Box | null => {
+    if (boxes.has(id)) return boxes.get(id)!;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const grow = (b: Box) => { if (b[0] < x0) x0 = b[0]; if (b[1] < y0) y0 = b[1]; if (b[2] > x1) x1 = b[2]; if (b[3] > y1) y1 = b[3]; };
+    for (const c of raw) if (c.id === id) grow(c.box);
+    const sp = seen.get(id);
+    if (sp) for (const pc of sp) grow([Math.min(pc.a[0], pc.b[0]), Math.min(pc.a[1], pc.b[1]), Math.max(pc.a[0], pc.b[0]), Math.max(pc.a[1], pc.b[1])]);
+    const dh = datumHits.find(d => d.id === id);
+    if (dh) grow([dh.x, dh.y0, dh.x, dh.y1]);
+    const res: Box | null = Number.isFinite(x0) ? [x0, y0, x1, y1] : null;
+    boxes.set(id, res);
+    return res;
+  };
+
   return {
-    items, box, points, lines, ...(rl && { roomLabels: rl.hits }),
+    items, box, points, lines, pointIds, lineIds, boxOf: boxOfId, ...(rl && { roomLabels: rl.hits }),
     of: id => {
       const dh = datumHits.find(d => d.id === id);
       if (dh) return dh.items;

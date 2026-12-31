@@ -62,9 +62,35 @@ export function nearest({ ray }: Aim, shown: Iterable<readonly [Id, { readonly b
   return hit;
 }
 
-export interface Snap3 { readonly p: P3; readonly kind: 'corner' | 'edge'; readonly id?: Id }
+export interface Snap3 { readonly p: P3; readonly kind: 'corner' | 'middle' | 'centre' | 'crossing' | 'edge'; readonly id?: Id }
 
-/** Snaps to visible solid corners first (within 12 px), then visible solid edges (within 10 px), skipping occluded geometry behind `hit`. */
+/** Closest points between two 3D line segments; returns null if nearly parallel or separated by > 5 mm. */
+function crossSegs(a: readonly number[], b: readonly number[]): P3 | null {
+  const ux = a[3]! - a[0]!, uy = a[4]! - a[1]!, uz = a[5]! - a[2]!;
+  const vx = b[3]! - b[0]!, vy = b[4]! - b[1]!, vz = b[5]! - b[2]!;
+  const wx = a[0]! - b[0]!, wy = a[1]! - b[1]!, wz = a[2]! - b[2]!;
+  const uu = ux * ux + uy * uy + uz * uz, vv = vx * vx + vy * vy + vz * vz;
+  if (uu < 1 || vv < 1) return null;
+  const uv = ux * vx + uy * vy + uz * vz, uw = ux * wx + uy * wy + uz * wz, vw = vx * wx + vy * wy + vz * wz;
+  const denom = uu * vv - uv * uv;
+  if (denom < 1e-4 * uu * vv) return null;
+  const s = Math.max(0, Math.min(1, (uv * vw - vv * uw) / denom));
+  const t = Math.max(0, Math.min(1, (uu * vw - uv * uw) / denom));
+  // Ignore shared corners at segment ends.
+  const endS = s * s * uu <= 25 || (1 - s) * (1 - s) * uu <= 25;
+  const endT = t * t * vv <= 25 || (1 - t) * (1 - t) * vv <= 25;
+  if (endS && endT) return null;
+  const px = a[0]! + s * ux, py = a[1]! + s * uy, pz = a[2]! + s * uz;
+  const qx = b[0]! + t * vx, qy = b[1]! + t * vy, qz = b[2]! + t * vz;
+  const gap2 = (px - qx) * (px - qx) + (py - qy) * (py - qy) + (pz - qz) * (pz - qz);
+  return gap2 <= 25 ? [(px + qx) / 2, (py + qy) / 2, (pz + qz) / 2] : null;
+}
+
+/**
+ * Snaps to visible solid points first (within 12 px: corner, middle, centre, crossing),
+ * then visible solid edges (within 10 px), skipping occluded geometry behind `hit`.
+ * Uses a single clip-space matrix with zero Vector3 allocations inside the loop.
+ */
 export function snapSolidEdge(
   aim: Aim,
   lens: Lens,
@@ -73,67 +99,116 @@ export function snapSolidEdge(
   y: number,
   hit: Hit3 | null,
   idOf?: (segment: object) => Id | undefined,
+  centres?: Iterable<{ readonly p: P3; readonly id: Id }>,
 ): Snap3 | null {
   const ox = aim.ray.origin.x, oy = aim.ray.origin.y, oz = aim.ray.origin.z;
   const dx = aim.ray.direction.x, dy = aim.ray.direction.y, dz = aim.ray.direction.z;
-  const depth = (p: P3) => (p[0] - ox) * dx + (p[1] - oy) * dy + (p[2] - oz) * dz;
-  const hitDepth = hit ? depth(hit.at) : Infinity;
-  type Best = { p: P3; dPx: number; z: number; s: object };
-  let bestCorner: Best | null = null, bestEdge: Best | null = null;
-  const better = (cur: { dPx: number; z: number } | null, dPx: number, z: number) =>
-    !cur || dPx < cur.dPx - 2.5 || (Math.abs(dPx - cur.dPx) <= 2.5 && z < cur.z);
+  const depth = (px: number, py: number, pz: number) => (px - ox) * dx + (py - oy) * dy + (pz - oz) * dz;
+  const hitDepth = hit ? depth(hit.at[0], hit.at[1], hit.at[2]) : Infinity;
 
-  // Thousands of edges, and few are near the pointer: one matrix sorts out the rest without making anything.
-  const e = lens.camera.projectionMatrix.clone().multiply(lens.camera.matrixWorldInverse).elements, { left, top, width, height } = lens.at;
-  const away = (s: readonly number[]) => {
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const i of [0, 3]) {
-      const u = s[i]!, v = s[i + 1]!, z = s[i + 2]!, w = e[3]! * u + e[7]! * v + e[11]! * z + e[15]!;
-      if (w <= 0) return true;
-      const px = left + ((e[0]! * u + e[4]! * v + e[8]! * z + e[12]!) / w + 1) / 2 * width, py = top + (1 - (e[1]! * u + e[5]! * v + e[9]! * z + e[13]!) / w) / 2 * height;
-      x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py);
-    }
-    return x < x0 - 12 || x > x1 + 12 || y < y0 - 12 || y > y1 + 12;
-  };
+  type Best = { p: P3; kind: Snap3['kind']; dPx: number; z: number; id?: Id };
+  let bestPt: Best | null = null, bestEdge: Best | null = null;
+  const take = (cur: Best | null, p: P3, kind: Snap3['kind'], dPx: number, z: number, id?: Id): Best =>
+    !cur || dPx < cur.dPx - 2.5 || (Math.abs(dPx - cur.dPx) <= 2.5 && z < cur.z) ? { p, kind, dPx, z, id } : cur;
+
+  const m = lens.camera.projectionMatrix.clone().multiply(lens.camera.matrixWorldInverse).elements;
+  const m0 = m[0]!, m1 = m[1]!, m3 = m[3]!, m4 = m[4]!, m5 = m[5]!, m7 = m[7]!, m8 = m[8]!, m9 = m[9]!, m11 = m[11]!, m12 = m[12]!, m13 = m[13]!, m15 = m[15]!;
+  const { left, top, width, height } = lens.at, hw = width * 0.5, hh = height * 0.5;
+  const near: { s: readonly [number, number, number, number, number, number]; id?: Id }[] = [];
+
   for (const s of segments) {
-    if (away(s)) continue;
-    const a: P3 = [s[0], s[1], s[2]], b: P3 = [s[3], s[4], s[5]];
-    const sa = project(lens, a), sb = project(lens, b);
-    if (sa) {
-      const dPx = Math.hypot(sa[0] - x, sa[1] - y);
-      if (dPx <= 12) {
-        const z = depth(a);
-        if ((!hit || z <= hitDepth + 35) && better(bestCorner, dPx, z)) bestCorner = { p: a, dPx, z, s };
+    const ax = s[0], ay = s[1], az = s[2], bx = s[3], by = s[4], bz = s[5];
+    const wa = m3 * ax + m7 * ay + m11 * az + m15;
+    if (wa <= 0) continue;
+    const wb = m3 * bx + m7 * by + m11 * bz + m15;
+    if (wb <= 0) continue;
+    const sax = left + ((m0 * ax + m4 * ay + m8 * az + m12) / wa + 1) * hw;
+    const say = top + (1 - (m1 * ax + m5 * ay + m9 * az + m13) / wa) * hh;
+    const sbx = left + ((m0 * bx + m4 * by + m8 * bz + m12) / wb + 1) * hw;
+    const sby = top + (1 - (m1 * bx + m5 * by + m9 * bz + m13) / wb) * hh;
+    const x0 = sax < sbx ? sax : sbx, x1 = sax > sbx ? sax : sbx;
+    if (x < x0 - 12 || x > x1 + 12) continue;
+    const y0 = say < sby ? say : sby, y1 = say > sby ? say : sby;
+    if (y < y0 - 12 || y > y1 + 12) continue;
+
+    const id = idOf?.(s);
+    const da = Math.hypot(sax - x, say - y);
+    if (da <= 12) {
+      const z = depth(ax, ay, az);
+      if (!hit || z <= hitDepth + 35) bestPt = take(bestPt, [ax, ay, az], 'corner', da, z, id);
+    }
+    const db = Math.hypot(sbx - x, sby - y);
+    if (db <= 12) {
+      const z = depth(bx, by, bz);
+      if (!hit || z <= hitDepth + 35) bestPt = take(bestPt, [bx, by, bz], 'corner', db, z, id);
+    }
+    const mx = (ax + bx) * 0.5, my = (ay + by) * 0.5, mz = (az + bz) * 0.5;
+    const wm = m3 * mx + m7 * my + m11 * mz + m15;
+    if (wm > 0) {
+      const smx = left + ((m0 * mx + m4 * my + m8 * mz + m12) / wm + 1) * hw;
+      const smy = top + (1 - (m1 * mx + m5 * my + m9 * mz + m13) / wm) * hh;
+      const dm = Math.hypot(smx - x, smy - y);
+      if (dm <= 12) {
+        const z = depth(mx, my, mz);
+        if (!hit || z <= hitDepth + 35) bestPt = take(bestPt, [mx, my, mz], 'middle', dm, z, id);
       }
     }
-    if (sb) {
-      const dPx = Math.hypot(sb[0] - x, sb[1] - y);
-      if (dPx <= 12) {
-        const z = depth(b);
-        if ((!hit || z <= hitDepth + 35) && better(bestCorner, dPx, z)) bestCorner = { p: b, dPx, z, s };
+    const vx = sbx - sax, vy = sby - say, len2 = vx * vx + vy * vy;
+    if (len2 > 1e-4) {
+      const s2 = Math.max(0, Math.min(1, ((x - sax) * vx + (y - say) * vy) / len2));
+      const dPx = Math.hypot(sax + s2 * vx - x, say + s2 * vy - y);
+      if (dPx <= 10) {
+        if (near.length < 12) near.push({ s, id });
+        const ex = bx - ax, ey = by - ay, ez = bz - az;
+        const wx = ox - ax, wy = oy - ay, wz = oz - az;
+        const ee = ex * ex + ey * ey + ez * ez;
+        const de = dx * ex + dy * ey + dz * ez;
+        const dw = dx * wx + dy * wy + dz * wz;
+        const ew = ex * wx + ey * wy + ez * wz;
+        const denom = ee - de * de;
+        const t = denom > 1e-6 ? Math.max(0, Math.min(1, (ew - de * dw) / denom)) : s2;
+        const px = ax + t * ex, py = ay + t * ey, pz = az + t * ez;
+        const z = depth(px, py, pz);
+        if (!hit || z <= hitDepth + 35) bestEdge = take(bestEdge, [px, py, pz], 'edge', dPx, z, id);
       }
     }
-    if (sa && sb) {
-      const vx = sb[0] - sa[0], vy = sb[1] - sa[1], len2 = vx * vx + vy * vy;
-      if (len2 > 1e-4) {
-        const s2 = Math.max(0, Math.min(1, ((x - sa[0]) * vx + (y - sa[1]) * vy) / len2));
-        const dPx = Math.hypot(sa[0] + s2 * vx - x, sa[1] + s2 * vy - y);
-        if (dPx <= 10) {
-          const ex = b[0] - a[0], ey = b[1] - a[1], ez = b[2] - a[2];
-          const wx = ox - a[0], wy = oy - a[1], wz = oz - a[2];
-          const ee = ex * ex + ey * ey + ez * ez;
-          const de = dx * ex + dy * ey + dz * ez;
-          const dw = dx * wx + dy * wy + dz * wz;
-          const ew = ex * wx + ey * wy + ez * wz;
-          const denom = ee - de * de;
-          const t = denom > 1e-6 ? Math.max(0, Math.min(1, (ew - de * dw) / denom)) : s2;
-          const p: P3 = [a[0] + t * ex, a[1] + t * ey, a[2] + t * ez];
-          const z = depth(p);
-          if ((!hit || z <= hitDepth + 35) && better(bestEdge, dPx, z)) bestEdge = { p, dPx, z, s };
+  }
+
+  if (centres) {
+    for (const c of centres) {
+      const cx = c.p[0], cy = c.p[1], cz = c.p[2];
+      const w = m3 * cx + m7 * cy + m11 * cz + m15;
+      if (w <= 0) continue;
+      const sx = left + ((m0 * cx + m4 * cy + m8 * cz + m12) / w + 1) * hw;
+      const sy = top + (1 - (m1 * cx + m5 * cy + m9 * cz + m13) / w) * hh;
+      const dPx = Math.hypot(sx - x, sy - y);
+      if (dPx <= 12) {
+        const z = depth(cx, cy, cz);
+        if (!hit || z <= hitDepth + 35) bestPt = take(bestPt, c.p, 'centre', dPx, z, c.id);
+      }
+    }
+  }
+
+  if (near.length > 1) {
+    for (let i = 0; i < near.length; i++) {
+      const a = near[i]!;
+      for (let j = i + 1; j < near.length; j++) {
+        const b = near[j]!;
+        const p = crossSegs(a.s, b.s);
+        if (!p) continue;
+        const w = m3 * p[0] + m7 * p[1] + m11 * p[2] + m15;
+        if (w <= 0) continue;
+        const sx = left + ((m0 * p[0] + m4 * p[1] + m8 * p[2] + m12) / w + 1) * hw;
+        const sy = top + (1 - (m1 * p[0] + m5 * p[1] + m9 * p[2] + m13) / w) * hh;
+        const dPx = Math.hypot(sx - x, sy - y);
+        if (dPx <= 12) {
+          const z = depth(p[0], p[1], p[2]);
+          if (!hit || z <= hitDepth + 35) bestPt = take(bestPt, p, 'crossing', dPx, z, a.id);
         }
       }
     }
   }
-  const best = bestCorner ?? bestEdge, id = best && idOf?.(best.s);
-  return best && { p: best.p, kind: bestCorner ? 'corner' : 'edge', ...(id && { id }) };
+
+  const best = bestPt ?? bestEdge;
+  return best && { p: best.p, kind: best.kind, ...(best.id && { id: best.id }) };
 }

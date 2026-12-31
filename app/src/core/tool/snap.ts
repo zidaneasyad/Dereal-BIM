@@ -64,8 +64,21 @@ function scanAll(p: Pt, radius: Mm, look: ModelView, skip: readonly Id[]) {
   if (!look.within && look.traceStory && look.traceStory !== look.story)
     scan(elementsOf(look.store).filter(el => el.story === look.traceStory && !layerOf(el, look.store, look.modules)?.hidden), false);
   if (look.within) {
-    for (const at of look.within.points) { const far = gap(p, at); if (far <= radius && (!point || far < point.d)) point = { at, kind: 'corner', d: far }; }
-    for (const line of look.within.lines) { const far = distTo(line, p); if (far <= radius) lines.push({ line, id: '', d: far }); }
+    const pids = look.within.pointIds, lids = look.within.lineIds;
+    for (let i = 0; i < look.within.points.length; i++) {
+      const pid = pids?.[i];
+      if (pid && skip.includes(pid)) continue;
+      const at = look.within.points[i]!, far = gap(p, at);
+      if (far <= radius && (!point || far < point.d)) point = { at, kind: 'corner', ...(pid && { of: { el: pid } }), d: far };
+    }
+    for (let i = 0; i < look.within.lines.length; i++) {
+      const lid = lids?.[i];
+      if (lid && skip.includes(lid)) continue;
+      const line = look.within.lines[i]!, far = distTo(line, p);
+      if (far <= radius) lines.push({ line, id: lid ?? '', d: far });
+      const mid = band.at(line, band.length(line) / 2, 0), dm = gap(p, mid);
+      if (dm <= radius && (!point || dm < point.d)) point = { at: mid, kind: 'middle', ...(lid && { of: { el: lid } }), d: dm };
+    }
   }
   lines.sort((a, b) => a.d - b.d);
   return { point: point as (SnapHit & { d: number }) | null, lines };

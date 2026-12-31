@@ -70,7 +70,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   let rest: { at: Pt; as: Pt; r: number } | null = null; // after a repeat with a typed distance, a resting pointer keeps to the same side
   let grip: Grip | null = null, pointed: number | null = null; // where the tool was taken up, and what the pointer says to a question for a number
   let aside: Vec | null = null; // taken well beside the place that moves, such as a door beside its middle: it keeps that distance
-  let caught: 'corner' | 'edge' | undefined;
+  let caught: 'corner' | 'middle' | 'centre' | 'crossing' | 'edge' | undefined, caughtZ: number | undefined;
   let moving = new Set<Id>(); // goes with the pointer, so it can't be snapped to
   let ctrlHeld = false, copyLatched = false, placed: CommandCall[] = [];
   const COPY_CMDS: readonly string[] = ['edit.move', 'edit.rotate', 'edit.mirror'];
@@ -214,8 +214,16 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
         if (!found) { const b = backdrop?.(pointer, r); if (b) found = { at: b, kind: 'guide' }; }
       }
     }
-    // A corner seen in 3D holds, also when the plan of this storey has nothing there.
-    if (caught === 'corner' && on && !lock && !(found?.of && POINTS.includes(found.kind))) found = { at: pointer, kind: 'corner' };
+    // A corner, middle, centre, crossing or edge seen in 3D holds, also when the plan of this storey has nothing there.
+    if (caught && on) {
+      if (!lock) {
+        if (caught !== 'edge' && !(found?.of && POINTS.includes(found.kind))) found = { at: pointer, kind: caught };
+        else if (caught === 'edge' && !found) found = { at: pointer, kind: 'edge' };
+      } else if (from && caught !== 'edge' && !found?.lookAt) {
+        const at = plus(from, lock, (pointer[0] - from[0]) * lock[0] + (pointer[1] - from[1]) * lock[1]);
+        found = { at, kind: 'locked', lookAt: pointer, guides: [{ a: from, b: at, turn: 0 }, ...(gap(pointer, at) > 1 ? [{ a: pointer, b: at, turn: 0 }] : [])] };
+      }
+    }
     lastAlign = found && !found.of && found.kind !== 'edge' && found.kind !== 'crossing' ? found : null;
     let at = found?.at ?? pointer;
     const v = typed(), side = edgeOf(s), turned = turnFrom(s);
@@ -557,10 +565,11 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       ready = true;
       show();
     },
-    move(p, { shift, value, caught: seen }) {
+    move(p, { shift, value, caught: seen, z }) {
       if (!spec) return;
       pointed = value ?? null;
       caught = seen;
+      caughtZ = z;
       if (aside && !seen) p = plus(p, aside);
       const s = now(), from = origin(s);
       if (shift && !lock && from) {
@@ -570,14 +579,17 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       if (rest && gap(p, rest.at) > rest.r) rest = null;
       pointer = rest?.as ?? p;
       refusal = null;
-      if (s?.ask === 'point' && !still() && (session()?.snapOn.value ?? true)) {
+      const canDwell = s?.ask === 'point' || (spec.id === 'edit.height' && !!caught && caught !== 'edge');
+      if (canDwell && !still() && (session()?.snapOn.value ?? true)) {
         if (!dwellAt || gap(pointer, dwellAt) > radius() * 0.4) {
           clearDwell();
           dwellAt = pointer;
           dwellTimer = setTimeout(() => {
             dwellTimer = undefined;
-            if (!spec || !pointer || now()?.ask !== 'point' || !(session()?.snapOn.value ?? true)) return;
-            const m = markAt(pointer, radius(), look, [...moving]) ?? (caught === 'corner' ? { what: 'point' as const, at: pointer } : null);
+            if (!spec || !pointer || !(session()?.snapOn.value ?? true)) return;
+            const m = caught && caught !== 'edge'
+              ? { what: 'point' as const, at: pointer, ...(caughtZ !== undefined && { z: caughtZ }) }
+              : markAt(pointer, radius(), look, [...moving]);
             if (!m) return;
             const i = hoverMarks.findIndex(x => sameMark(x, m));
             if (i >= 0) hoverMarks.splice(i, 1);
