@@ -150,7 +150,7 @@ const spec: ModuleSpec = {
     tx.patchSettings(el.id, { crown: Math.min(40000, wide) });
   },
   commands: [
-    model('plant.place', 'at:points angle?:deg layer?:layer story?:story set?:settings', (tx, a, look) => {
+    model('plant.place', 'at:points angle?:deg turn?:deg layer?:layer story?:story set?:settings', (tx, a, look) => {
       const set = (a.set ?? {}) as Record<string, string | number>, bad = checkSet(spec, set);
       if (bad) return bad;
       const layer = look.store.get(a.layer as string ?? spec.defaultLayer) as LayerRecord | undefined;
@@ -161,9 +161,10 @@ const spec: ModuleSpec = {
       for (const [id, name, priority, hatch, colour] of OWN) if (!tx.get(id)) tx.put({ k: 'material', id, name, priority, hatch, colour });
       const story = a.story as string ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
       // Every plant grows from its own number, so no two are the same, and the preview is the plant that will stand there.
+      const angle = ((a.angle as number ?? 0) + (a.turn as number ?? 0)) % 360;
       for (const p of points) {
         const id = tx.newId(spec.idPrefix), own = 1 + ([...id].reduce((n, c) => n * 31 + c.charCodeAt(0), 7) >>> 0) % 9999;
-        tx.add({ k: KIND, id, story, ...(a.layer && { layer: a.layer as string }), shape: { base: 'point', at: p, ...(a.angle && { angle: a.angle as number }) }, set: { ...set, seed: set.seed ?? own } });
+        tx.add({ k: KIND, id, story, ...(a.layer && { layer: a.layer as string }), shape: { base: 'point', at: p, ...(angle && { angle }) }, set: { ...set, seed: set.seed ?? own } });
       }
     }),
     model('plant.another', 'els:elements', (tx, a) => {

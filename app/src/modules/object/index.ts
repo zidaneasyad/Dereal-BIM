@@ -9,7 +9,7 @@ import { ensureDefaults } from '../../library/start';
 import { BLOCKS, type Shape } from './blocks';
 
 const KIND = 'object';
-/** How far behind the block's back a wall face may be and still catch it; and how far inside the wall the click may fall. */
+/** How far beyond the block a face may be and still catch it; and how far behind the face the click may fall. */
 const REACH = 300, INSIDE = 150;
 /** The white stays this far inside the outline, so it doesn't eat half of a wall line it touches. */
 const INSET = 25;
@@ -50,22 +50,47 @@ function shapeOf(el: ResolvedElement) {
   };
 }
 
-/** The nearest wall face within reach of p: the block's middle and angle with its back on that face. */
-function against(look: ModelView, p: Pt, depth: number, story: string | undefined): { at: Pt; angle: number } | null {
-  const s = story ? look.store.get(story) : undefined, lvl = s?.k === 'story' ? (s as StoryRecord).level : 0;
-  let best: { at: Pt; angle: number } | null = null, near = Infinity;
+/** A face or floor edge near p, with the way out of it towards p. */
+interface Side { readonly line: Piece; readonly s: number; readonly out: number; readonly u: Pt; readonly n: Pt; readonly rank: number }
+
+/**
+ * Where the block goes when p is near something: its back on the nearest face, and its side on a second one where two make a corner.
+ * half is how far it reaches along the face and away from it; nothing for a block that is held by its middle.
+ */
+function against(look: ModelView, p: Pt, [w, d]: readonly [number, number], story: string | undefined): { at: Pt; angle: number } | null {
+  const rec = story ? look.store.get(story) : undefined, lvl = rec?.k === 'story' ? (rec as StoryRecord).level : 0;
+  const near: Side[] = [];
   for (const r of look.store.project.records.values()) {
     if (!('shape' in r) || r.k === KIND || r.story !== story) continue;
     for (const f of look.derive.of(r.id)?.built.offers.faces ?? []) {
-      if (f.z[1] <= lvl || f.z[0] >= lvl + 500) continue;
-      const [s, t] = band.st(f.line, p), side = f.open === 'left' ? 1 : -1, out = t * side;
-      if (s < 0 || s > band.length(f.line) || out < -INSIDE || out > depth / 2 + REACH || Math.abs(out) >= near) continue;
+      // The edge of what one stands on takes a block from both sides; an upright face only from its open side.
+      const floor = Math.abs(f.z[1] - lvl) <= 50;
+      if (!floor && (f.z[1] <= lvl || f.z[0] >= lvl + 500)) continue;
+      const [s, t] = band.st(f.line, p), side = floor ? (t < 0 ? -1 : 1) : f.open === 'left' ? 1 : -1, out = t * side;
+      if (s < 0 || s > band.length(f.line) || out < -INSIDE || out > Math.max(w, d) + REACH) continue;
       const u = band.directionAt(f.line, s);
-      near = Math.abs(out);
-      best = { at: band.at(f.line, s, side * depth / 2), angle: look.num.deg(Math.atan2(u[0] * side, -u[1] * side) * 180 / Math.PI) };
+      near.push({ line: f.line, s, out, u, n: [-u[1] * side, u[0] * side], rank: Math.abs(out) + (floor ? 1 : 0) });
     }
   }
-  return best;
+  near.sort((a, b) => a.rank - b.rank);
+  const back = near.find(a => a.out <= d + REACH);
+  if (!back) return null;
+  const { n } = back, foot = band.at(back.line, back.s, 0);
+  let at: Pt = [foot[0] + n[0] * d, foot[1] + n[1] * d];
+  // The first other face it would stand in or nearly at turns the place into a corner.
+  for (const side of near) {
+    const u: Pt = [n[1], -n[0]], along = u[0] * side.n[0] + u[1] * side.n[1];
+    if (side === back || Math.abs(along) < 0.7 || side.out > w + REACH) continue;
+    // The corner of the block that is furthest into the second face comes to lie on it.
+    const a = band.at(side.line, side.s, 0);
+    const deepest = Math.min(...[-w, w].flatMap(x => [-d, d].map(y => (at[0] + u[0] * x + n[0] * y - a[0]) * side.n[0] + (at[1] + u[1] * x + n[1] * y - a[1]) * side.n[1])));
+    const to: Pt = [at[0] - u[0] * deepest / along, at[1] - u[1] * deepest / along];
+    const [s] = band.st(side.line, to);
+    if (s < -Math.max(w, d) - 1 || s > band.length(side.line) + Math.max(w, d) + 1) continue;
+    at = to;
+    break;
+  }
+  return { at, angle: look.num.deg(Math.atan2(n[1], n[0]) * 180 / Math.PI) };
 }
 
 const spec: ModuleSpec = {
@@ -103,7 +128,7 @@ const spec: ModuleSpec = {
     return [...white, ...lines];
   },
   commands: [
-    model('object.place', 'at:points angle?:deg layer?:layer story?:story set?:settings', (tx, a, look) => {
+    model('object.place', 'at:points angle?:deg turn?:deg layer?:layer story?:story set?:settings', (tx, a, look) => {
       const set = (a.set ?? {}) as Record<string, string | number>, bad = checkSet(spec, set);
       if (bad) return bad;
       const layer = look.store.get(a.layer as string ?? spec.defaultLayer) as LayerRecord | undefined;
@@ -113,12 +138,13 @@ const spec: ModuleSpec = {
       const story = a.story as string ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
       ensureDefaults(tx, spec);
       const own = (look.store.get(`d-${KIND}`) as { set?: Record<string, string | number> } | undefined)?.set;
-      const depth = Number(set.depth ?? own?.depth) || BLOCKS[String(set.block ?? own?.block ?? 'single-bed')]!.size[1];
+      const block = BLOCKS[String(set.block ?? own?.block ?? 'single-bed')]!, middle = block.snap === 'centre';
+      const half: [number, number] = middle ? [0, 0] : [(Number(set.width ?? own?.width) || block.size[0]) / 2, (Number(set.depth ?? own?.depth) || block.size[1]) / 2];
       for (const p of points) {
-        const wall = against(look, p, depth, story), angle = a.angle as number | undefined;
+        const wall = against(look, p, half, story), angle = a.angle as number | undefined;
         // A given angle wins; only when it is the wall's own does the block still touch the wall.
         const fit = wall && (angle === undefined || Math.abs(((angle - wall.angle) % 360 + 540) % 360 - 180) < 0.1) ? wall : null;
-        const turn = fit?.angle ?? angle ?? -90;
+        const turn = ((fit?.angle ?? angle ?? -90) + (a.turn as number ?? 0)) % 360;
         tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer as string }), shape: { base: 'point', at: fit?.at ?? p, ...(turn && { angle: turn }) }, set });
       }
     }),

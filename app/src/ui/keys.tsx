@@ -4,7 +4,7 @@ import { masterHooks } from '../draw/hooks';
 import { cutChosen, app, atHome, fold, gear, goBack, has, leave, live, menu, selected, session, step, toolId, transferMode } from './state';
 import { nextAction } from './palette';
 import { cut3d, dropBox, fit, mouse, nextUnder, pan } from './stage';
-import { allItems, drawWithPicked, flip, regroup, remove, use } from './tools';
+import { allItems, drawWithPicked, flip, nextMethod, regroup, remove, turn, use } from './tools';
 
 interface Key { readonly key: string; readonly does: string; readonly run: () => void }
 
@@ -16,6 +16,8 @@ function table(): Key[] {
       ...k(i.key, i.name, () => use(i)),
       ...k(i.key.replace('Ctrl+', 'Ctrl+Shift+'), `${i.name}, keep original`, () => use(i, undefined, undefined, true), ['edit.move', 'edit.rotate', 'edit.mirror'].includes(i.id)),
     ] : [])),
+    ...k('Ctrl+R', 'Turn a quarter', () => turn(90)),
+    ...k('Ctrl+Shift+R', 'Turn a quarter back', () => turn(-90)),
     ...k('Ctrl+Z', 'Undo', () => step(true)),
     ...k('Ctrl+Y', 'Redo', () => step(false)),
     ...k('Ctrl+Shift+Z', 'Redo', () => step(false)),
@@ -94,7 +96,22 @@ export function listen() {
   });
   addEventListener('blur', () => { if (ctrlDown) { ctrlDown = null; app.tools.setCtrl?.(false, false); } });
 
+  // Space held with a drawing tool is the magic wand; a short tap without a click turns the preview as before.
+  let wand: { t: number; clicked: boolean } | null = null;
+  const endWand = (tap: boolean) => {
+    if (!wand) return;
+    const flips = tap && !wand.clicked && Date.now() - wand.t < 250;
+    wand = null;
+    app.tools.wand?.(false);
+    if (flips) app.tools.key(' ');
+  };
+  addEventListener('pointerdown', (e) => { if (wand && !e.button) wand.clicked = true; }, true);
+  addEventListener('keyup', (e) => { if (e.key === ' ') endWand(true); });
+  addEventListener('blur', () => endWand(false));
+
   addEventListener('keydown', (e) => {
+    // Never a reload of the page, wherever this is pressed.
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'r') e.preventDefault();
     if (e.isComposing || atHome.value) return;
     if (e.key === 'Control') {
       if (!e.repeat) { ctrlDown = { t: Date.now(), x: mouse.x, y: mouse.y, used: false }; app.tools.setCtrl?.(true); }
@@ -120,6 +137,9 @@ export function listen() {
     const control = document.activeElement?.tagName === 'BUTTON';
     if (toolId.value && !e.ctrlKey && !e.altKey) {
       const typing = app.tools.state.value.tracker.some((f) => f.typing);
+      if (k === 'Space' && wand) return no();
+      if (k === 'Space' && !control && app.tools.wand?.(true)) { wand = { t: Date.now(), clicked: false }; return no(); }
+      if (name === 'G' && nextMethod()) return no();
       if ((name === 'F' || name === 'V') && nextAction(name === 'V')) return no();
       if (/^Arrow(Up|Left|Right)$/.test(name) && app.tools.state.value.axes) { no(); return app.tools.key(name); }
       // While a number is being typed, m and c are units, not tools.

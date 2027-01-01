@@ -1,5 +1,6 @@
 /** Hatches are ordinary lines clipped to a region. Screen, SVG and PDF use this one function. */
-import type { HatchId, HatchRecord, Pt, Region } from '../contracts';
+import type { HatchId, HatchRecord, Piece, Pt, Region } from '../contracts';
+import { band } from '../core/geo/band';
 import { flatten } from './paths';
 import { patternOf, type Family } from './patterns';
 
@@ -10,6 +11,8 @@ export interface HatchOptions {
   readonly size?: readonly [number] | readonly [number, number];
   /** Override orientation: 'level' (default) or 'along' the longest side. */
   readonly dir?: 'level' | 'along';
+  /** The line it runs along, such as the axis of a wall. */
+  readonly run?: Piece;
   /** True when used as a surface pattern (applies 0.5 mm decimation even to paper tiles like gravel). */
   readonly surface?: boolean;
 }
@@ -74,15 +77,23 @@ function across(loops: readonly (readonly Pt[])[], angle: number, out: Seg[]): v
   inside(loops, [at(a0, b1), at(a1, b0)], out);
 }
 /** Layers that run along the longest side: grain, plies, insulation. */
-function along(id: HatchId, loops: readonly (readonly Pt[])[], angle: number, k: number, out: Seg[]): number {
+function along(id: HatchId, loops: readonly (readonly Pt[])[], angle: number, k: number, out: Seg[], length = 0): number {
   const a = angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), us = loops[0]!.map(p => p[0] * c + p[1] * s), vs = loops[0]!.map(p => p[1] * c - p[0] * s);
-  const u0 = Math.min(...us), u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs), fill = id === 'soft' || id === 'rigid', most = (fill ? 8 : 1.3) * k;
+  let u0 = Math.min(...us);
+  const u1 = Math.max(...us), v0 = Math.min(...vs), v1 = Math.max(...vs), fill = id === 'soft' || id === 'rigid', most = (fill ? 8 : 1.3) * k;
   const rows = Math.max(1, Math.ceil((v1 - v0) / most - 1e-6)), h = (v1 - v0) / rows;
   // A very large floor gets longer steps, never an empty area.
-  const step = id === 'rigid' ? h / 1.7 : id === 'soft' ? h * WOOL / 48 : Math.max(0.5 * k, (u1 - u0) * rows / 60000), n = Math.ceil((u1 - u0) / step);
+  let step = id === 'rigid' ? h / 1.7 : id === 'soft' ? h * WOOL / 48 : Math.max(0.5 * k, (u1 - u0) * rows / 60000), wave = 1.6 * k;
   if (!(h > 0)) return Infinity;
+  if (length && id !== 'plywood') {
+    // A whole number of turns from corner to corner: every corner is a mirror, so the next layer goes on with it.
+    const whole = id === 'rigid' ? step * 2 : id === 'soft' ? step * 48 : 2 * Math.PI * wave, fit = length / Math.max(1, Math.round(length / whole)) / whole;
+    if (id === 'wood') wave *= fit; else step *= fit;
+    u0 = Math.floor(u0 / (whole * fit)) * whole * fit;
+  }
+  const n = Math.ceil((u1 - u0) / step);
   // A huge area gets a coarser pattern, never an empty one.
-  if (rows * n > 100000) return along(id, loops, angle, k * 2, out);
+  if (rows * n > 100000) return along(id, loops, angle, k * 2, out, length);
   for (let r = 0; r < rows; r++) {
     const path: Pt[] = [], put = (u: number, v: number) => { path.push([(u0 + u) * c - (v0 + v) * s, (u0 + u) * s + (v0 + v) * c]); };
     if (id === 'plywood') { if (r) { put(0, r * h); put(u1 - u0, r * h); } }
@@ -91,7 +102,7 @@ function along(id: HatchId, loops: readonly (readonly Pt[])[], angle: number, k:
       if (id === 'rigid') put(u, (r + 0.01 + i % 2 * 0.98) * h);
       // A rounded loop that leans over at every turn, as wool is drawn.
       else if (id === 'soft') { const t = i / 48 * Math.PI * 2; put(u + Math.sin(2 * t) * h * WOOL * 0.17, (r + 0.5 - 0.48 * Math.cos(t)) * h); }
-      else put(u, (r + 0.5 + 0.24 * Math.sin(u / (1.6 * k))) * h);
+      else put(u, (r + 0.5 + 0.24 * (length ? Math.cos : Math.sin)(u / wave)) * h);
     }
     inside(loops, path, out);
     // Every second ply is end grain.
@@ -144,8 +155,31 @@ function rectWhollyInside(loops: readonly (readonly Pt[])[], x0: number, y0: num
   return odd;
 }
 
+/** Laid out straight along its line, hatched, and put back: turned, and bent where the line bends. A mark of the pattern stands on both ends of the line. */
+function laid(region: Region, id: HatchId, scale: number, record: HatchRecord | undefined, real: number, { run, ...opts }: HatchOptions & { readonly run: Piece }): Hatch {
+  const L = band.length(run), own = record ? undefined : patternOf(id), [dx, dy] = band.directionAt(run, 0);
+  // A hatch at 45 degrees leans the same way in two walls that stand square on each other, so it runs on around their corner.
+  const quarter = ACROSS.has(id) ? 0 : Math.round(Math.atan2(dy, dx) / Math.PI * 2 + 1e-6), c = [1, 0, -1, 0][quarter & 3]!, s = [0, 1, 0, -1][quarter & 3]!;
+  const isReal = record?.size === 'real' || !!own?.real, k = isReal ? real : scale, side = quarter & 1;
+  const every = isReal ? 0 : own?.tile ? (side ? own.tile.h : own.tile.w) * k : Math.max(0, ...(record?.lines ?? own?.lines ?? []).map(f => { const a = Math.abs(Math.sin((f.angle - quarter * 90) * Math.PI / 180)); return a > 0.01 ? f.spacing * k / a : 0; }));
+  const times = every ? Math.round(L / every) : 0, fit = times > 3 ? L / times / every : 1;
+  const flat = region.map(l => { const q = flatten(l).map((p): Pt => { const [u, v] = band.st(run, p), w = u / fit; return [w * c - v * s, w * s + v * c]; }); return q.map((a, i) => ({ a, b: q[(i + 1) % q.length]!, turn: 0 })); });
+  const h = hatch(flat, id, scale, record, real, { ...opts, length: L }), lines: Seg[] = [], bends = Math.abs(run.turn) > 0.01, bow = bends ? L / Math.abs(run.turn) * 3 : Infinity;
+  const back = (x: number, y: number): [number, number] => [(x * c + y * s) * fit, y * c - x * s];
+  for (const [x0, y0, x1, y1] of h.lines) {
+    const [u0, v0] = back(x0, y0), [u1, v1] = back(x1, y1), n = Math.max(1, Math.ceil(Math.abs(u1 - u0) / bow));
+    let a = band.at(run, u0, v0);
+    for (let i = 1; i <= n; i++) { const b = band.at(run, u0 + (u1 - u0) * i / n, v0 + (v1 - v0) * i / n); lines.push([a[0], a[1], b[0], b[1]]); a = b; }
+  }
+  return { ...h, lines };
+}
+/** Hatches that stand to the layer itself and not to the sheet. */
+const ACROSS: ReadonlySet<HatchId> = new Set<HatchId>(['studs', 'waterproof', 'wood', 'plywood', 'soft', 'rigid', 'endgrain']);
+
 /** scale: 50 means 1:50. record: needed for ids that start with "h-". real: length of a millimetre in the building, when the region isn't in plan millimetres. */
-export function hatch(region: Region, id: HatchId, scale: number, record?: HatchRecord, real = 1, opts?: HatchOptions): Hatch {
+export function hatch(region: Region, id: HatchId, scale: number, record?: HatchRecord, real = 1, opts?: HatchOptions & { /** Set by itself, when it was laid out along a line this long. */ readonly length?: number }): Hatch {
+  if (opts?.run && band.length(opts.run) > 1 && id !== 'none' && id !== 'solid' && id !== 'endgrain' && !GREYS[id]) return laid(region, id, scale, record, real, { ...opts, run: opts.run });
+  const way = () => (opts?.length ? 0 : longest(region[0] ?? []));
   const none = { solid: false, lines: [], gap: Infinity };
   if (id === 'none') return none;
   if (id === 'solid') return { ...none, solid: true };
@@ -157,14 +191,14 @@ export function hatch(region: Region, id: HatchId, scale: number, record?: Hatch
   let k = isReal ? real : scale;
   if (id === 'studs') {
     // Studs stand across the longest side of the outline, every 600 mm in the building.
-    families = [{ angle: longest(region[0] ?? []) + 90, spacing: 600, from: [0, 0] }];
+    families = [{ angle: way() + 90, spacing: 600, from: [0, 0] }];
     k = 1;
   }
   // Too narrow on paper to show stones or fine lines: filled solid.
   if (((id === 'concrete' || id === 'reinforced') && meanWidth(loops) < 1.8 * scale) || (id === 'steel' && meanWidth(loops) < 1.5 * scale)) return { ...none, solid: true };
   if (id === 'waterproof' && loops[0]?.length) {
     const lines: Seg[] = [];
-    return { solid: false, gap: waterproof(loops, longest(region[0]!), scale, lines), lines };
+    return { solid: false, gap: waterproof(loops, way(), scale, lines), lines };
   }
   if (id === 'endgrain' && loops[0]?.length) {
     const lines: Seg[] = [];
@@ -173,7 +207,7 @@ export function hatch(region: Region, id: HatchId, scale: number, record?: Hatch
   }
   if (loops[0]?.length && ['wood', 'plywood', 'soft', 'rigid'].includes(id)) {
     const lines: Seg[] = [];
-    return { solid: false, gap: along(id, loops, longest(region[0]!), scale, lines), lines };
+    return { solid: false, gap: along(id, loops, way(), scale, lines, opts?.length), lines };
   }
 
   // Optional real-mm unit size override and longest-side rotation.

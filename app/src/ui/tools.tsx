@@ -1,5 +1,5 @@
 import { batch, computed, signal } from '@preact/signals';
-import type { Grip, Id, Kind, Shape, ToolInput, ToolSpec, TransferPart } from '../contracts';
+import type { Grip, Id, Kind, Pt, Shape, ToolInput, ToolSpec, TransferPart } from '../contracts';
 import { ALL_TRANSFER_PARTS, cleanPicked, transferPlan } from '../core/command/list';
 import { nextWay } from '../core/tool/runner';
 import { activeTransfer, altMode, app, call, gear, has, human, inSection, lastTransferMode, menu, modelView, nextAct, onMaster, onSheet, openSection, openView, palette, returnToPlan, run, say, selected, session, stories, toolId, transferHover, transferMode, transferParts, viewName, views } from './state';
@@ -158,6 +158,28 @@ export function toggle(item: Item) {
 export function remove() {
   const ids = session.selection.value;
   if (ids.length && has('edit.delete')) { stop(); run(call('edit.delete', { els: ids })); }
+}
+/** Ctrl+R: what is being placed, or else the selection, a quarter turn around its reference point. */
+export function turn(by: number) {
+  if (toolId.value && app.tools.turn?.(by)) return;
+  const ids = session.selection.value, els = ids.flatMap((id) => app.store.element(id) ?? []), section = inSection.value;
+  if (!els.length || !has('edit.rotate') || (section && els.some((e) => e.story !== section))) return;
+  const boxes = els.flatMap((e) => app.derive.of(e.id)?.placed.box ?? []), xs = boxes.flatMap((v, i) => (i % 2 ? [] : [v])), ys = boxes.flatMap((v, i) => (i % 2 ? [v] : []));
+  const one = els.length === 1 && els[0]!.shape.base === 'point' ? (els[0]!.shape as { at: Pt }).at : null;
+  run(call('edit.rotate', { els: [...ids], centre: [...(one ?? [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2])], angle: by }));
+}
+/** G while drawing: the next way of the same tool that can take the points clicked so far. False when nothing is being drawn. */
+export function nextMethod(): boolean {
+  const item = itemOf(toolId.value);
+  if (!item?.draws) return false;
+  const at = item.specs.findIndex((s) => s.id === toolId.value);
+  for (let i = 1; i < item.specs.length; i++) {
+    const spec = item.specs[(at + i) % item.specs.length]!;
+    let done: boolean | undefined = false;
+    batch(() => { done = app.tools.swap?.(spec.id); });
+    if (done) { lastSpec.set(item.id, spec); break; }
+  }
+  return true;
 }
 export function regroup(cmd: 'group.make' | 'group.release') {
   const els = session.selection.value;

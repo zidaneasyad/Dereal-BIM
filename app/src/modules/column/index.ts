@@ -101,7 +101,7 @@ const spec: ModuleSpec = {
     });
   },
   commands: [
-    model('column.place', 'at?:points axes?:elements angle?:deg layer?:layer story?:story set?:settings', (tx, a, look) => {
+    model('column.place', 'at?:points axes?:elements angle?:deg turn?:deg layer?:layer story?:story set?:settings', (tx, a, look) => {
       const set = (a.set ?? {}) as Record<string, string>, bad = checkSet(spec, set);
       if (bad) return bad;
       const layer = look.store.get(a.layer ?? spec.defaultLayer) as LayerRecord | undefined;
@@ -119,11 +119,12 @@ const spec: ModuleSpec = {
       }
       if (!points.length || !points.every(isPt)) return no('bad-argument', 'Give at (points) or axes (elements with crossings).');
       ensureDefaults(tx, spec);
+      const angle = ((a.angle ?? 0) + (a.turn ?? 0)) % 360;
       for (const at of points) {
         const axes = findAxesAt(look, story, at);
         tx.add({
           k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }),
-          shape: { base: 'point', at, ...(a.angle && { angle: a.angle }) }, set,
+          shape: { base: 'point', at, ...(angle && { angle }) }, set,
           ...(axes.length && { links: axisLinks('axis', axes) }),
         });
       }

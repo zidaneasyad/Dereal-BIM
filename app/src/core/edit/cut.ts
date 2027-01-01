@@ -15,6 +15,52 @@ function cutChange(c: EdgeChange, s: Mm, L: Mm): readonly [EdgeChange, EdgeChang
   return [{ steps: before }, { steps: [{ s: 0, z }, ...after.map(x => ({ s: x.s - s, z: x.z }))] }];
 }
 
+/** Where other paths of its story cross or end on one piece of a path. */
+function meets(p: Piece, el: ElementRecord, others: readonly ElementRecord[]): Pt[] {
+  return others.filter(o => o.id !== el.id && o.story === el.story).flatMap(o => {
+    const q = piecesOf(o.shape as Ring, false), tips = [q[0]!.a, q.at(-1)!.b].filter(e => { const [s, t] = band.st(p, e); return Math.abs(t) <= 1 && s > 0 && s < band.length(p); });
+    return [...q.flatMap(x => crossings(p, x, false, false)), ...tips];
+  });
+}
+const paths = (look: ModelView) => elementsOf(look.store).filter(o => o.shape.base === 'path' && !layerOf(o, look.store, look.modules)?.hidden);
+
+/** The stretch of a path around a place, between its two nearest crossings, as distances from its start. Null when nothing crosses it. */
+export function pieceAt(look: ModelView, id: Id, at: Pt): { readonly from: Mm; readonly to: Mm; readonly lines: readonly Piece[] } | null {
+  const el = look.store.element(id);
+  if (el?.shape.base !== 'path') return null;
+  const pieces = piecesOf(el.shape, false), starts = [0];
+  for (const p of pieces) starts.push(starts.at(-1)! + band.length(p));
+  const L = starts.at(-1)!, others = paths(look), cuts = pieces.flatMap((p, k) => meets(p, el, others).map(h => starts[k]! + band.st(p, h)[0])).filter(s => s > 1 && s < L - 1);
+  const here = pieces.map((p, k) => { const [s, t] = band.st(p, at), len = band.length(p); return { s: starts[k]! + Math.max(0, Math.min(len, s)), d: Math.hypot(t, Math.max(0, -s, s - len)) }; }).reduce((x, y) => y.d < x.d ? y : x).s;
+  const from = Math.max(0, ...cuts.filter(s => s <= here)), to = Math.min(L, ...cuts.filter(s => s > here));
+  if (from === 0 && to === L) return null;
+  const lines = pieces.flatMap((p, k) => {
+    const a = Math.max(from, starts[k]!), b = Math.min(to, starts[k + 1]!);
+    return b - a > 0.5 ? [{ a: band.at(p, a - starts[k]!, 0), b: band.at(p, b - starts[k]!, 0), turn: p.turn * (b - a) / band.length(p) }] : [];
+  });
+  return { from, to, lines };
+}
+
+/** Trim: the stretch around a place goes, what is left of the path stays. */
+export function cutPiece(tx: Tx, id: Id, at: Pt, look: ModelView): Refusal | void {
+  const el = tx.element(id), bad = flat(el, id);
+  if (bad || !el) return bad;
+  const found = pieceAt(look, id, at);
+  if (!found || el.shape.base !== 'path') return no('not-for-this-element', `Nothing crosses ${nameOf(el)}, so there is no piece to trim. Draw across it first, or delete it.`);
+  const { from, to } = found, lens = piecesOf(el.shape, false).map(p => band.length(p)), L = lens.reduce((a, b) => a + b, 0);
+  for (const o of elementsOf(look.store)) {
+    if (o.shape.base !== 'hole' || o.shape.host !== id) continue;
+    const span = look.derive.of(o.id)?.placed.hole?.s;
+    if (span && span[0] < to - 0.05 && span[1] > from + 0.05) return no('in-use', `This piece carries ${nameOf(o)}. Move or delete ${nameOf(o)} first.`);
+  }
+  const cut = (d: Mm) => { let k = 0; while (k < lens.length - 1 && d > lens[k]! + 0.5) d -= lens[k++]!; return cutPath(tx, id, k, Math.min(d, lens[k]!), look); };
+  // The far cut first, so the near one still measures from the start.
+  if (to < L) { const r = cut(to); if (typeof r !== 'string') return r; }
+  const middle = from > 0 ? cut(from) : id;
+  if (typeof middle !== 'string') return middle;
+  tx.remove(middle);
+}
+
 /** Cuts a path in two at distance s along piece k. The first part keeps the id; the answer is the id of the second. */
 export function cutPath(tx: Tx, id: Id, k: number, s: Mm, look: ModelView): Id | Refusal {
   const el = tx.element(id)!, shape = el.shape as PathShape, pieces = piecesOf(shape, false), p = pieces[k]!, Lk = band.length(p);
@@ -100,7 +146,7 @@ function splitArea(tx: Tx, el: ElementRecord, a: Pt, b: Pt, look: ModelView): Re
 export function split(tx: Tx, ids: readonly Id[], at: Pt | readonly [Pt, Pt] | 'crossings', look: ModelView): Refusal | void {
   const line = Array.isArray(at[0]) ? at as readonly [Pt, Pt] : null, point = line || at === 'crossings' ? null : at as Pt;
   if (line && gap(line[0], line[1]) < 0.1) return no('zero-size', 'The two points of the cut line are the same. Click the second one further away.');
-  const others = at === 'crossings' ? elementsOf(look.store).filter(o => o.shape.base === 'path' && !layerOf(o, look.store, look.modules)?.hidden) : [];
+  const others = at === 'crossings' ? paths(look) : [];
   const plans: { el: ElementRecord; cuts: { k: number; s: Mm }[]; off: number }[] = [];
   let atEnd = false;
   for (const id of ids) {
@@ -129,10 +175,7 @@ export function split(tx: Tx, ids: readonly Id[], at: Pt | readonly [Pt, Pt] | '
       add(best.k, best.s);
     } else pieces.forEach((p, k) => {
       const hits = line ? crossings(p, { a: line[0], b: line[1], turn: 0 }, false, false)
-        : others.filter(o => o.id !== id && o.story === el.story).flatMap(o => {
-          const q = piecesOf(o.shape as Ring, false), tips = [q[0]!.a, q.at(-1)!.b].filter(e => { const [s, t] = band.st(p, e); return Math.abs(t) <= 1 && s > 0 && s < band.length(p); });
-          return [...q.flatMap(x => crossings(p, x, false, false)), ...tips];
-        });
+        : meets(p, el, others);
       for (const h of hits) add(k, band.st(p, h)[0]);
     });
     plans.push({ el, cuts, off });

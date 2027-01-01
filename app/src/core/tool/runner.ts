@@ -11,6 +11,7 @@ import { resolveTrace } from '../stories';
 import { units } from '../units';
 import { answers, CARRIES, sidesAt } from './grip';
 import { hit } from './hit';
+import { wandCall } from './wand';
 import { markAt, markLines, sameMark, snap } from './snap';
 import type { SnapMark } from '../../contracts';
 
@@ -84,6 +85,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   const clearMarks = () => { clearDwell(); hoverMarks = []; lastAlign = null; };
   let shown: { key: string; rev: number; preview: DeriveApi | null; made: Id | undefined; same: boolean; refusal: Refusal | null } | null = null;
   let carrier: Host | null = null; // what an opening would sit in here
+  let turned = 0, wanding = false;
   /** Values used last, so a tool starts with what I typed the time before. */
   const last = new Map<string, number>();
 
@@ -340,12 +342,27 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   }
   function storyNow(): Id { const st = session()?.stage.value; if (st?.at === 'master') return st.master; const v = session()?.view.value; return (v?.name === 'section' && v.section) || v?.story || [...store.project.records.values()].find(r => r.k === 'story')?.id || ''; }
 
+  /** Ctrl+R while placing. */
+  const turn = (calls: readonly CommandCall[] | null) => (turned && calls ? calls.map(c => ({ ...c, args: { ...c.args, turn: turned } })) : calls);
+  const takes = (arg: string) => !!commands.specs.get(spec?.command ?? '')?.args.some(a => a.name === arg);
+  function wandHere(): CommandCall | null {
+    const own = owner();
+    return pointer && own ? wandCall(look, pointer, radius(), storyNow(), { command: spec!.command, kind: own.kind, area: own.base === 'area', closes: takes('close'), turns: takes('turns'), typed: takes('type'), settings: settings() }) : null;
+  }
+  /** The wand's own picture. Where it would do nothing, nothing is said. */
+  function showWand(): void {
+    const call = wandHere(), r = call && commands.preview([call]);
+    shown = null;
+    state.value = { tool: spec!.id, step, prompt: '', tracker: [], snap: null, preview: r?.result.ok ? r.derive : null, refusal, ...(pointer && { cursor: pointer }) };
+  }
+
   function show(): void {
     const s = now();
     if (!spec || !s) return;
+    if (wanding) return showWand();
     const { at, snap: marker } = aim(), typedNow = typed();
     const rawCalls = !s.many && (pointer || s.ask === 'number') ? spec.calls(known(at), s.ask === 'point' && !(s.corners && at && closes(at)) ? at : null) : null;
-    const liveCalls = rawCalls && mapSectionDatumMove(rawCalls);
+    const liveCalls = turn(rawCalls && mapSectionDatumMove(rawCalls));
     const calls: readonly CommandCall[] | null = placed.length ? (liveCalls ? [...placed, ...liveCalls] : placed) : liveCalls;
     const key = calls ? JSON.stringify(calls) : '';
     // The same question at the same state of the drawing has the same answer.
@@ -408,7 +425,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (placed.length) commitPlaced();
     stopWatching?.(); stopSnapWatch?.();
     stopWatching = stopSnapWatch = null; spec = null; shown = null; refusal = null; held = null; lock = null; axis = null; upTo = undefined; upright = holdsUp = false; zs = {}; rest = null; grip = null; aside = null; pointed = null; caught = undefined; moving = new Set(); attachedOver = undefined;
-    ctrlHeld = false; copyLatched = false; placed = [];
+    ctrlHeld = false; copyLatched = false; placed = []; turned = 0; wanding = false;
     chain = []; sides = new Set(); made = [];
     clearMarks();
     clearTyping();
@@ -424,7 +441,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   }
 
   function finish(input: ToolInput): void {
-    const raw = spec!.calls(input, null);
+    const raw = turn(spec!.calls(input, null));
     const calls = raw && mapSectionDatumMove(raw);
     if (!calls?.length) {
       if (!spec!.command) return;
@@ -478,6 +495,15 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (!spec) return;
     if (!s) return stop();
     refusal = null;
+    if (wanding) {
+      const call = wandHere();
+      if (!call) return;
+      own = true;
+      const r = commands.run([call], { by: 'user' });
+      own = false;
+      if (!r.ok) refusal = r;
+      return show();
+    }
     // Clicked again where it was taken: nothing was meant.
     show();
     const ctrl = keys?.ctrl ?? ctrlHeld;
@@ -560,8 +586,41 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     show();
   });
 
-  return {
+  const runner: ToolRunner = {
     state,
+    turn(by) {
+      if (!spec || !takes('turn')) return false;
+      turned = (turned + by + 360) % 360;
+      show();
+      return true;
+    },
+    swap(to) {
+      const next = specs.find(s => s.id === to);
+      if (!spec || !next) return false;
+      const lead = spec.steps[0]!, clicked = lead.corners || lead.many ? [...chain] : spec.steps.slice(0, step).flatMap(s => (s.ask === 'point' && points[s.key] ? [points[s.key]!] : []));
+      const corners = !!next.steps[0]?.corners, other = next.steps.findIndex(s => s.ask !== 'point'), places = other < 0 ? next.steps.length : other;
+      // At least one click stays to be made.
+      const n = corners ? clicked.length : Math.min(clicked.length, other < 0 ? places - 1 : places);
+      if (clicked.length && !n) return false;
+      const kept = { ...parts };
+      runner.start(next);
+      const carried = clicked.slice(0, n);
+      if (corners) chain = carried;
+      else if (n) {
+        carried.forEach((p, i) => { const key = next.steps[i]!.key; points[key] = p; parts[key] = kept[key]; });
+        step = n;
+        if (next.then === 'chain') chain = [carried[0]!];
+      }
+      show();
+      return true;
+    },
+    wand(on) {
+      if (!spec || (on && !takes('path'))) return false;
+      wanding = on;
+      refusal = null;
+      show();
+      return true;
+    },
     start(tool, preset = {}, at) {
       stop();
       spec = typeof tool === 'string' ? specs.find(s => s.id === tool) ?? null : tool;
@@ -592,6 +651,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     },
     move(p, { shift, value, caught: seen, z, up, upright: runs }) {
       if (!spec) return;
+      if (wanding) { pointer = p; refusal = null; return soon(); }
       pointed = value ?? null;
       caught = seen;
       caughtZ = z;
@@ -700,4 +760,5 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       }
     },
   };
+  return runner;
 }

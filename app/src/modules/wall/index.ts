@@ -283,12 +283,12 @@ const wall: ModuleSpec = {
 
     for (const w of wholeOf(s)) {
       const c = clip(w);
-      for (const r of c.regions) out.push({ t: 'fill', region: r, fill: 'cut', mat: main, when: 'merged' });
+      for (const r of c.regions) out.push({ t: 'fill', region: r, fill: 'cut', mat: main, run: strip.axis, when: 'merged' });
       line(c.ends, 'cut', 'merged');
     }
     for (const skin of s.skins) {
       const c = clip(skin.region), core = strip.layers[skin.layer]!.core;
-      for (const r of c.regions) out.push({ t: 'fill', region: r, fill: 'cut', mat: skin.mat, ...(!core && { bare: true as const }), when: 'fine' });
+      for (const r of c.regions) out.push({ t: 'fill', region: r, fill: 'cut', mat: skin.mat, run: strip.axis, ...(!core && { bare: true as const }), when: 'fine' });
       line(c.ends, core ? 'cut' : 'edge', 'fine');
     }
     line(pieces('core', true), 'cut');

@@ -1,6 +1,6 @@
 /** Two stacked canvases. base: background, backdrop, drawing. live: guides, preview, selection, hover, snap marker. */
 import type { App } from '../app-types';
-import type { Box, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, HatchRecord, Id, MasterRecord, MaterialRecord, LayerRecord, ModelView, PlanItem, Pt, Region, SnapHit, Solid, StoryRecord, ViewState } from '../contracts';
+import type { Box, Piece, CanvasApi, DeriveApi, Derived, DrawStyle, Grip, GuideRecord, HatchRecord, Id, MasterRecord, MaterialRecord, LayerRecord, ModelView, PlanItem, Pt, Region, SnapHit, Solid, StoryRecord, ViewState } from '../contracts';
 import { planScene } from '../core/shadow-scene';
 import { looksOf } from '../core/looks';
 import { attachedFor, followersOf } from '../core/edit/stretch';
@@ -27,6 +27,8 @@ export interface Canvas extends CanvasApi {
   hover(id: Id | null): void;
   /** What a click would take hold of on something that is selected. */
   grip(g: Grip | null): void;
+  /** The stretch a click would trim away; width is how thick it is. */
+  light(piece: { readonly lines: readonly Piece[]; readonly width: number } | null): void;
   /** Something that hangs on the pointer until the next click. */
   carry(items: readonly PlanItem[] | null): void;
 }
@@ -129,6 +131,7 @@ export function createCanvas(app: App): Canvas {
     return e;
   };
   let carried: readonly PlanItem[] | null = null;
+  let lit: Parameters<Canvas['light']>[0] = null;
   /** The picture of the section on screen, and what it shows of the elements that were pointed at. */
   let picture: { readonly of: Picture; readonly entry: Entry; readonly parts: Map<Id, Entry> } | null = null;
   let sectionMod: typeof import('../core/section') | null = null;
@@ -541,17 +544,21 @@ export function createCanvas(app: App): Canvas {
         ctx.globalAlpha = 1;
       }
     } else if (state.preview) {
-      const l = look(), ink: Entry[] = [], blue: Entry[] = [];
+      const l = look(), ink: Entry[] = [], blue: Entry[] = [], ghost: Entry[] = [];
       for (const id of previewIds(state.preview)) {
         const d = state.preview.of(id);
         if (!d || d.plans === entries.get(id)?.plans) continue;
         // New or selected elements are blue; neighbours that only follow keep their ink.
-        (selection.includes(id) || !app.store.get(id) ? blue : ink).push(entry(id, d.plans, l));
+        // What isn't there yet is see-through.
+        (!app.store.get(id) ? ghost : selection.includes(id) ? blue : ink).push(entry(id, d.plans, l));
       }
       ctx.globalAlpha = 0.85;
       draw(ctx, ink, v, false, activeMaster() ? 'light' : undefined);
       draw(ctx, blue, v, true, activeMaster() ? 'light' : undefined);
-      refLines(state.preview, blue);
+      ctx.globalAlpha = 0.65;
+      draw(ctx, ghost, v, true, activeMaster() ? 'light' : undefined);
+      ctx.globalAlpha = 0.85;
+      refLines(state.preview, [...blue, ...ghost]);
       ctx.globalAlpha = 1;
     }
 
@@ -588,6 +595,15 @@ export function createCanvas(app: App): Canvas {
         for (const id of mates) trace(drawnOf(id));
         ctx.globalAlpha = 1;
       }
+    }
+
+    if (!state.tool && lit) {
+      ctx.strokeStyle = p.accent;
+      ctx.lineCap = 'butt';
+      ctx.lineWidth = Math.max(lit.width, 5 * mpp);
+      ctx.globalAlpha = 0.4;
+      ctx.stroke(toPath2D(commands(lit.lines)));
+      ctx.globalAlpha = 1;
     }
 
     const line = !state.tool && held?.line;
@@ -815,6 +831,7 @@ export function createCanvas(app: App): Canvas {
     },
     repaintLive() { liveDue = true; ask(); },
     carry(items) { if (items || carried) { carried = items; liveDue = true; ask(); } },
+    light(piece) { if (piece || lit) { lit = piece; liveDue = true; ask(); } },
     grip(g) { if (g?.id !== held?.id || g?.part !== held?.part || g?.what !== held?.what || g?.blue !== held?.blue || (g?.blue && (g.line?.a !== held!.line?.a || g.line?.b !== held!.line?.b || (g.blue === 'node' && (g.at[0] !== held!.at[0] || g.at[1] !== held!.at[1]))))) { held = g; liveDue = true; ask(); } },
     hover(id) { if (id !== hovered) { hovered = id; liveDue = true; ask(); } },
   };

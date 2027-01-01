@@ -1393,6 +1393,12 @@ export interface ToolRunner {
   setCtrl?(down: boolean, tap?: boolean): void;
   /** Digits, Tab, Enter, Backspace, Escape. */
   key(k: string): void;
+  /** Turns what is being placed and what follows it. False when this tool places nothing that can turn. */
+  turn?(by: Deg): boolean;
+  /** Another way of drawing; the points clicked so far stay as far as it can take them. False when it can take none. */
+  swap?(tool: string): boolean;
+  /** The magic wand, held: what this tool would make along or around what is pointed at. False when it has none. */
+  wand?(on: boolean): boolean;
 }
 /** A clicked place on a selected element, and what it means there: one node, one side, its top or base, or all of it. */
 export interface Grip {
@@ -1566,6 +1572,8 @@ export interface SessionApi {
 
 /** core/edit/: one file per tool, each working on base shapes. */
 export interface EditApi {
+  /** Takes out the piece of a path around a place, between its two nearest crossings. */
+  cutPiece(tx: Tx, id: Id, at: Pt, look: ModelView): Refusal | void;
   /** up: also that much higher. */
   move(tx: Tx, ids: readonly Id[], by: Vec, keep: boolean, up?: Mm): Refusal | void;
   rotate(tx: Tx, ids: readonly Id[], centre: Pt, by: Deg, keep: boolean): Refusal | void;
@@ -1605,7 +1613,7 @@ export type PlanItem = PlanShape & {
 };
 export type PlanShape =
   | { readonly t: 'line'; readonly pieces: readonly Piece[]; readonly pen: PenRole; readonly part?: PartName; /** Normalized distance behind cut plane (0 nearest, 1 farthest) for fade. */ readonly depth?: number; /** Drawn on screen only (omitted from layout/PDF unless printable). */ readonly screenOnly?: true }
-  | { readonly t: 'fill'; readonly region: Region; readonly fill: 'cut' | 'surface' | 'white'; readonly mat: Id; /** With fill "cut": the hatch of the material on white, for what isn't structure. */ readonly bare?: true; /** Instead of the usual colour. */ readonly colour?: string; /** Lines at paper size over the fill. */ readonly hatch?: HatchId; /** Flat shading bucket (0 dark, 1 light, 2 top) for DrawStyle.tone. */ readonly tone?: 0 | 1 | 2; /** Floor/ceiling room tone band in sections, shown only when DrawStyle.tone.roomBand is true. */ readonly roomBand?: true; /** Source element id for DrawColour.only selective colouring. */ readonly el?: Id; /** Sharp vector cast shadow fill, painted with blended DrawStyle.shadow colour. */ readonly shadow?: true }
+  | { readonly t: 'fill'; readonly region: Region; readonly fill: 'cut' | 'surface' | 'white'; readonly mat: Id; /** With fill "cut": the hatch of the material on white, for what isn't structure. */ readonly bare?: true; /** Instead of the usual colour. */ readonly colour?: string; /** Lines at paper size over the fill. */ readonly hatch?: HatchId; /** The line the hatch of a cut runs along, from corner to corner: it turns and bends with it, and meets that of the next one at its ends. */ readonly run?: Piece; /** Flat shading bucket (0 dark, 1 light, 2 top) for DrawStyle.tone. */ readonly tone?: 0 | 1 | 2; /** Floor/ceiling room tone band in sections, shown only when DrawStyle.tone.roomBand is true. */ readonly roomBand?: true; /** Source element id for DrawColour.only selective colouring. */ readonly el?: Id; /** Sharp vector cast shadow fill, painted with blended DrawStyle.shadow colour. */ readonly shadow?: true }
   | { readonly t: 'text'; readonly at: Pt; readonly text: string; /** Height on paper. */ readonly size: Mm; readonly angle: Deg; readonly align: 'left' | 'centre' | 'right'; readonly bold?: true; /** Keeps the lines behind it away. For centred, level text. */ readonly clear?: true };
 
 export interface DrawTone {

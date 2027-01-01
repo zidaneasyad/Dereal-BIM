@@ -213,7 +213,7 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
       empty = false;
       if (!item.bare) core.push(...item.region.map(l => flatten(l)));
       if (look.style.cutHatch && m.id !== 'none') {
-        const h = hatch(item.region, m.id, look.scale, m.record);
+        const h = hatch(item.region, m.id, look.scale, m.record, 1, item.run && { run: item.run });
         if (h.lines.length) hatches.push({ gap: h.gap, count: h.lines.length, cmds: segCommands(h.lines) });
       }
     } else if (item.fill === 'cut' && item.bare) {
@@ -221,7 +221,7 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
       empty = true;
       // A thin layer of plaster or tiles stays white: marks that size would only be dirt.
       if (look.style.poche !== 'white' && item.region.reduce((sum, l) => sum + loopArea(l), 0) * 2 > around * look.scale) {
-        const h = hatch(item.region, m.id, look.scale, m.record);
+        const h = hatch(item.region, m.id, look.scale, m.record, 1, item.run && { run: item.run });
         colour = GREYS[m.id] ?? colour;
         solid = h.solid;
         if (h.solid) empty = false;
@@ -237,7 +237,7 @@ export function prepare(all: readonly PlanItem[], look: Look): Sheet {
       else if (GREYS[m.id]) colour = GREYS[m.id];
       else if (one || look.style.poche === 'solid') solid = true;
       else {
-        const h = hatch(item.region, m.id, look.scale, m.record);
+        const h = hatch(item.region, m.id, look.scale, m.record, 1, item.run && { run: item.run });
         solid = h.solid;
         empty = m.id === 'none' || m.id === 'studs';
         if (h.lines.length) hatches.push({ gap: h.gap, count: h.lines.length, cmds: segCommands(h.lines) });

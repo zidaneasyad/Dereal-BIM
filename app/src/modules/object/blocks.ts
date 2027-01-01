@@ -8,6 +8,8 @@ export interface Block {
   readonly size: readonly [width: number, depth: number];
   /** Ceramic or appliance instead of wood. */
   readonly ceramic?: true;
+  /** What goes to a wall, a floor edge or a corner: the back, unless this says the middle. */
+  readonly snap?: 'centre';
   parts(w: number, d: number): Shape[];
 }
 
@@ -40,9 +42,9 @@ export const BLOCKS: Record<string, Block> = {
   'sofa-2': { size: [1500, 850], parts: sofa(2) },
   'sofa-3': { size: [2100, 850], parts: sofa(3) },
   armchair: { size: [900, 850], parts: sofa(1) },
-  'coffee-table': { size: [1000, 550], parts: (w, d) => [[0, 0, w, d, 60, 400, 360], [60, 60, w - 60, d - 60, 30], [60, 60, 120, 120, 0, 360], [w - 120, 60, w - 60, 120, 0, 360], [60, d - 120, 120, d - 60, 0, 360], [w - 120, d - 120, w - 60, d - 60, 0, 360]] },
-  'dining-table-4': { size: [1200, 1600], parts: dining(2) },
-  'dining-table-6': { size: [1800, 1700], parts: dining(3) },
+  'coffee-table': { size: [1000, 550], snap: 'centre', parts: (w, d) => [[0, 0, w, d, 60, 400, 360], [60, 60, w - 60, d - 60, 30], [60, 60, 120, 120, 0, 360], [w - 120, 60, w - 60, 120, 0, 360], [60, d - 120, 120, d - 60, 0, 360], [w - 120, d - 120, w - 60, d - 60, 0, 360]] },
+  'dining-table-4': { size: [1200, 1600], snap: 'centre', parts: dining(2) },
+  'dining-table-6': { size: [1800, 1700], snap: 'centre', parts: dining(3) },
   'desk-chair': { size: [1400, 1150], parts: (w, d) => [[0, 0, w, 600, 0, 750, 720], [0, 0, 40, 600, 0, 720], [w - 40, 0, w, 600, 0, 720], [w / 2 - 225, d - 450, w / 2 + 225, d, 120, 450, 400], [w / 2 - 225, d - 60, w / 2 + 225, d, 30, 900, 450]] },
   'kitchen-counter': { size: [1800, 600], parts: (w, d) => [[0, 0, w, d, 0, 850], [0, d - 30, w, d - 30]] },
   sink: { size: [800, 600], ceramic: true, parts: (w, d) => [[0, 0, w, d, 0, 850], [80, 120, w - 80, d - 70, 70], tap(w, 60, 850)] },

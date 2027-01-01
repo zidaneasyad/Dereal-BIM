@@ -450,6 +450,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       const at = a.at ?? a.line ?? (a.crossings ? 'crossings' : null);
       return at ? look.edit.split(tx, idsOf(a.els), at, look) : no('bad-argument', 'Say where: at a point, along a line of two points, or crossings: true.');
     }, line),
+    model('edit.cutPiece', 'el:element at:point', (tx, a, look) => look.edit.cutPiece(tx, a.el.el, a.at, look), ['path']),
     model('edit.trim', 'part:part to:part both?:yes-no', (tx, a, look) => {
       const goal = look.store.element(a.to.el)!, layer = layerOf(goal, look.store, look.modules);
       if (a.both && layer?.locked) return no('locked', `${nameOf(goal)} is on the locked layer ${layer.name}. Unlock the layer, or turn off "both".`);

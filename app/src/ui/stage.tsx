@@ -8,6 +8,7 @@ import { outer } from '../core/group';
 import { num } from '../core/num';
 import type { RoomLabelHit } from '../core/section';
 import { resolveTrace } from '../core/stories';
+import { pieceAt } from '../core/edit/cut';
 import { gripsAt } from '../core/tool/grip';
 import { createCanvas, type Canvas } from '../draw/canvas';
 import { masterHooks } from '../draw/hooks';
@@ -186,6 +187,17 @@ function aimAt(p: Pt, shift: boolean): { readonly grip?: Grip; readonly next?: G
   return top && (free || !now.includes(top)) ? { other: top } : grip ? either({ grip, ...(next && { next }) }) : {};
 }
 
+/** Ctrl alone, with nothing running: trim. */
+let trimming = false;
+const trimKeys = (e: MouseEvent | KeyboardEvent) => (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+/** The piece of a wall or line under the pointer that a click would take out. What is selected is still taken as before. */
+function trimAt(p: Pt) {
+  if (onMaster.value || (session.selection.value.length && aimAt(p, false).grip)) return null;
+  const id = hits(p).find((h) => app.store.element(h.id)?.shape.base === 'path')?.id, found = id ? pieceAt(model(), id, p) : null;
+  const layers = id ? app.derive.of(id)?.placed.strip?.layers : undefined;
+  return found && { id: id!, lines: found.lines, width: layers ? layers.at(-1)!.t1 - layers[0]!.t0 : 0 };
+}
+
 // ───────────── mouse
 
 /** While the middle button is down, Shift decides at every moment: with it turn, without it pan. */
@@ -263,6 +275,8 @@ function press(e: PointerEvent) {
       return;
     }
   }
+  const cut = p && inPlan.value && trimKeys(e) ? trimAt(p) : null;
+  if (cut) { run(call('edit.cutPiece', { el: cut.id, at: [...p!] })); return; }
   if (!inPlan.value) {
     const at = space && either(space.over(e.clientX, e.clientY, e.shiftKey));
     const cut = at && !at.grip ? cutUnder(at) : null;
@@ -299,6 +313,7 @@ function take({ grip, other }: ReturnType<typeof aimAt>, shift: boolean): boolea
 }
 function move(e: PointerEvent) {
   mouse.x = e.clientX; mouse.y = e.clientY; mouse.over = true;
+  trimming = trimKeys(e);
   if (held) {
     const dx = e.clientX - held.x, dy = e.clientY - held.y;
     held.x = e.clientX; held.y = e.clientY;
@@ -333,6 +348,15 @@ function hover(shift: boolean) {
   both = false;
   const flat = inPlan.value, free = mouse.over && !toolId.value && !boxFrom.value && !onSheet.value && !held && !cutting.value, p = free && flat && ground(mouse.x, mouse.y);
   const tMode = free ? activeTransfer.value : null;
+  const trim = trimming && p && !tMode ? trimAt(p) : null;
+  canvas?.light(trim);
+  if (trim) {
+    canvas?.hover(null);
+    canvas?.grip(null);
+    holds.value = '';
+    if (stage) stage.dataset.grip = 'trim';
+    return;
+  }
   if (tMode) {
     const id = flat ? (p ? hits(p)[0]?.id ?? null : null) : (space?.over(mouse.x, mouse.y, true)?.other ?? null);
     canvas?.hover(flat ? id : null);
@@ -406,11 +430,13 @@ export function Stage() {
     };
     for (const k of ['keydown', 'keyup'] as const) addEventListener(k, (e) => {
       syncAlt(e);
+      const trims = !toolId.value && trimKeys(e);
+      if (trims !== trimming && mouse.over) { trimming = trims; hover(e.shiftKey); }
       if (held && e.key === 'Shift') box.current!.classList.toggle('turn', turns(e));
       else if (toolId.value && !onSheet.value && mouse.over && e.key === 'Shift') follow(e.shiftKey);
       else if (activeTransfer.value && mouse.over) hover(e.shiftKey);
     });
-    addEventListener('blur', () => { altMode.value = null; });
+    addEventListener('blur', () => { altMode.value = null; if (trimming) { trimming = false; hover(false); } });
     // A tool that starts, or a view that moves under a resting mouse, aims at where the mouse is now.
     effect(() => { live(session.view).value; if (toolId.value && !onSheet.value && mouse.over && !held) untracked(() => follow(false)); });
     // When an action ends, or the selection changes, the resting mouse shows what the next click does.

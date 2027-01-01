@@ -155,6 +155,8 @@ const world = new Scene();
 // Half a pixel of slope: enough for the edge lines; more lets hidden faces between joined parts shine through.
 const solid = new MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 1 });
 const glass = new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.38, depthWrite: false });
+/** What is being placed and isn't there yet. */
+const ghost = new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.55 });
 const pen = new LineBasicMaterial({ vertexColors: true });
 const environment = surroundings(world);
 /** One for every plane that was ever cut with. */
@@ -310,6 +312,7 @@ function sift() {
   for (const [id, d] of drafts) for (const key of [...(items.get(id)?.planes ?? []), ...d.planes]) bent.add(key);
   draftGroup.ids = new Set(drafts.keys());
   fill(draftGroup, drafts);
+  draftGroup.meshes[0].material = [[...drafts.keys()].some((id) => !items.has(id)) ? ghost : solid];
   drawLines(draftEdges, bent);
   for (const g of groups) for (const k of [0, 1] as const) mask(g.meshes[k], g.spans[k], (id) => drafts.has(id));
   mask(edges.o, edges.spans, (key) => bent.has(key));
@@ -496,7 +499,7 @@ export const scene: SceneApi = {
       const planes = next.map((c) => new Side().setFromNormalAndCoplanarPoint(new Vector3(...c.normal), new Vector3(...c.at)));
       // The graphics card stops for a second when their number changes, so there are always three; the spare ones cut nothing.
       while (planes.length < 3) planes.push(new Side(new Vector3(0, 0, 1), 1e8));
-      for (const m of [solid, glass, pen, environment.material]) { m.clippingPlanes = planes; m.clipShadows = true; }
+      for (const m of [solid, ghost, glass, pen, environment.material]) { m.clippingPlanes = planes; m.clipShadows = true; }
       if (renderer) renderer.shadowMap.needsUpdate = true;
     }
     cuts = next;

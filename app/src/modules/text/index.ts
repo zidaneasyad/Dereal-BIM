@@ -56,7 +56,7 @@ const spec: ModuleSpec = {
     });
   },
   commands: [
-    model('text.place', 'at?:point el?:element text?:text angle?:deg layer?:layer story?:story set?:settings', (tx, a, look) => {
+    model('text.place', 'at?:point el?:element text?:text angle?:deg turn?:deg layer?:layer story?:story set?:settings', (tx, a, look) => {
       const set = { ...(a.set ?? {}), ...(a.text !== undefined && { text: a.text }) } as Record<string, string>, bad = checkSet(spec, set);
       if (bad) return bad;
       if (a.el) {
@@ -77,7 +77,7 @@ const spec: ModuleSpec = {
       const finalSet = masterRec?.k === 'master'
         ? { ...set, onPaper: true, ...(!set.anchor && { anchor: autoAnchor(masterPaperOf(masterRec as any), [at[0], at[1], at[0], at[1]], false) }) }
         : set;
-      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'point', at, ...(a.angle && { angle: a.angle }) }, set: finalSet });
+      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'point', at, ...((a.angle || a.turn) && { angle: ((a.angle ?? 0) + (a.turn ?? 0)) % 360 }) }, set: finalSet });
     }),
   ],
   tools: [{
