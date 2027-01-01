@@ -633,6 +633,8 @@ export interface Hosting {
   /** Lowest and highest t of the element. */
   readonly across: readonly [t0: Mm, t1: Mm];
   readonly z: ZRange;
+  /** Clear panels of a grid: what is placed in one takes its size. */
+  readonly cells?: readonly { readonly s: readonly [from: Mm, to: Mm]; readonly z: ZRange }[];
 }
 /** Stands on something: its outline at the bottom. */
 export interface Footprint {
@@ -785,9 +787,30 @@ export interface ModuleSpec {
   readonly contextMenu?: readonly ContextActionSpec[];
   /** Visual properties picture shown at the top of the panel, declared as data. */
   readonly picture?: PictureSpec;
+  /** It is made of parts, and has a window to put them together. */
+  readonly scheme?: SchemeSpec;
   /** Offered on the right-click menu of any element that can host this kind (e.g. "Add door here"). */
   readonly onHostMenu?: HostMenuSpec;
 }
+
+/** What is made of parts, seen from the front: s runs along it, z up from its foot. The scheme window draws it and changes it through settings only. */
+export interface SchemeSpec {
+  /** The settings that make it up, under their headings. */
+  readonly keys: readonly (readonly [heading: string, keys: readonly string[]])[];
+  view(el: ResolvedElement, seen: { readonly z: ZRange; readonly holes: readonly HoleCut[] }): readonly SchemePart[];
+  /** What can be done with one part. */
+  acts(el: ResolvedElement, part: PartName, seen: { readonly z: ZRange; readonly holes: readonly HoleCut[] }): readonly SchemeAct[];
+  /** Settings that do nothing with these values. */
+  hides?(set: Settings): readonly string[];
+  /** The setting that keeps the changes by hand. */
+  readonly own?: string;
+  /** A line drawn by two points. */
+  draw?(el: ResolvedElement, a: Pt, b: Pt): { readonly key: string; readonly value: Json };
+}
+/** area: where it is picked, and its outline. lines: what it is made of inside, when that is more. */
+export interface SchemePart { readonly name: PartName; readonly what: string; readonly area: readonly Pt[]; readonly look: 'frame' | 'glass' | 'solid' | 'none'; readonly lines?: readonly (readonly Pt[])[] }
+/** Gives a setting a value, or a value made from a typed size. */
+export interface SchemeAct { readonly name: string; readonly key: string; readonly on?: boolean; readonly value?: Json; readonly mm?: Mm; with?(mm: Mm): Json }
 
 /** One right-click menu line declared by a module as data. */
 export type ContextActionSpec =

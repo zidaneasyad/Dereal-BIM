@@ -347,7 +347,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   const takes = (arg: string) => !!commands.specs.get(spec?.command ?? '')?.args.some(a => a.name === arg);
   function wandHere(): CommandCall | null {
     const own = owner();
-    return pointer && own ? wandCall(look, pointer, radius(), storyNow(), { command: spec!.command, kind: own.kind, area: own.base === 'area', closes: takes('close'), turns: takes('turns'), typed: takes('type'), settings: settings() }) : null;
+    return pointer && own ? wandCall(look, pointer, radius(), storyNow(), { command: spec!.command, kind: own.kind, area: own.base === 'area', closes: takes('close'), turns: takes('turns'), typed: takes('type'), stands: takes('on'), settings: settings() }) : null;
   }
   /** The wand's own picture. Where it would do nothing, nothing is said. */
   function showWand(): void {

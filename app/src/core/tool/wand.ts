@@ -1,12 +1,13 @@
 /** The magic wand: what the running tool would make along or around what is pointed at. */
-import type { CommandCall, Id, Kind, ModelView, Piece, Pt, ToolInput } from '../../contracts';
+import type { CommandCall, Id, Kind, ModelView, Piece, Pt, StoryRecord, ToolInput } from '../../contracts';
+import type { Ledge } from '../../abilities/ledges';
 import { band } from '../geo/band';
 import { inLoop, loopArea } from '../geo/region';
 import { roomAt } from '../geo/room';
 import { piecesOf } from '../edit/transform';
 import { distTo, hit, shown } from './hit';
 
-interface Tool { readonly command: string; readonly kind: Kind; /** It makes an area, so it needs a closed outline. */ readonly area: boolean; readonly closes: boolean; readonly turns: boolean; readonly typed: boolean; readonly settings: ToolInput['settings'] }
+interface Tool { readonly command: string; readonly kind: Kind; /** It makes an area, so it needs a closed outline. */ readonly area: boolean; readonly closes: boolean; readonly turns: boolean; readonly typed: boolean; /** It can stand on an edge and stay there. */ readonly stands: boolean; readonly settings: ToolInput['settings'] }
 interface Found { readonly pieces: readonly Piece[]; readonly closed: boolean }
 
 /** Room faces come cut wherever something meets them; one side is one line again. */
@@ -43,7 +44,20 @@ function target(look: ModelView, p: Pt, radius: number, story: Id, t: Tool): Fou
   return over ? { pieces: over, closed: true } : null;
 }
 
+/** The nearest edge to stand on; inside an area, all edges round it. */
+function edgeUnder(look: ModelView, p: Pt, radius: number, story: Id, kind: Kind): { readonly el: Id; readonly ledge: Ledge } | null {
+  const all = shown(look, 'all').flatMap(e => e.story === story && e.k !== kind ? (look.derive.of(e.id)?.placed.offers.ledges ?? []).map(ledge => ({ el: e.id, ledge, d: Math.min(...ledge.pieces.map(x => distTo(x, p))) - (ledge.half ?? 0) })) : []);
+  const near = all.filter(x => !x.ledge.round && x.d <= radius).sort((a, b) => a.d - b.d)[0];
+  return near ?? all.filter(x => x.ledge.round && inLoop(x.ledge.pieces, p[0], p[1])).sort((a, b) => Math.abs(loopArea(a.ledge.pieces)) - Math.abs(loopArea(b.ledge.pieces)))[0] ?? null;
+}
+
 export function wandCall(look: ModelView, p: Pt, radius: number, story: Id, t: Tool): CommandCall | null {
+  const edge = t.stands ? edgeUnder(look, p, radius, story, t.kind) : null;
+  if (edge) {
+    const { pieces, z, part, half } = edge.ledge, level = (look.store.get(story) as StoryRecord).level, { layer, set } = t.settings, turns = pieces.map(x => x.turn);
+    return { cmd: t.command, args: { path: [pieces[0]!.a, ...pieces.map(x => x.b)], story, heights: z.map(h => h - level), on: `${edge.el}:${part}`, ...(turns.some(x => x) && { turns }), ...(layer && { layer }), // On a floor it stands a little in from the edge.
+      set: half === undefined && !set.sideOffset ? { ...set, sideOffset: 50 } : set } };
+  }
   const found = target(look, p, radius, story, t);
   if (!found) return null;
   let { pieces } = found;

@@ -21,6 +21,9 @@ const WORDS: Record<string, string> = {
   reinforced: 'Reinforced concrete', lightblock: 'Light block', fill: 'Rubble fill', endgrain: 'End grain', 'f-brick': 'Brickwork', 'f-block': 'Blockwork', 'f-subway': 'Half bond', 'f-tile': 'Tile 600', 'f-tile-small': 'Tile 200', 'f-hexagon': 'Hexagon', 'f-plank': 'Boards', 'f-herringbone': 'Herringbone', 'f-parquet': 'Parquet', 'f-paving': 'Paving', 'f-roof': 'Roof tiles', 'f-corrugated': 'Corrugated', 'f-slats': 'Slats', 'f-mesh': 'Mesh',
   shade: 'Shadow', 'no shade': 'No shadow', 'grey shade': 'Grey', 'hatched shade': 'Hatched', bow: 'Bow upwards', cut: 'Ends', ends: 'Ends', plumb: 'Upright', refLine: 'Reference', ref: 'Reference', plane: 'Reference', soft: 'Soft insulation', rigid: 'Rigid insulation', dots: 'Sand, mortar', 'grey-25': 'Grey 25 %', 'grey-50': 'Grey 50 %', 'grey-75': 'Grey 75 %', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
   outside: 'Outside face', inside: 'Inside face', core: 'Core face',
+  colRule: 'Divided', rowRule: 'Divided', colSize: 'Width', rowSize: 'Height', colCount: 'Panels', rowCount: 'Panels', colSmall: 'Smallest', rowSmall: 'Smallest', colSizes: 'Widths in turn', rowSizes: 'Heights in turn', colFrom: 'Counted from', rowFrom: 'Counted from',
+  equal: 'Equal, at most this wide', number: 'A number of panels', fixed: 'Fixed size', sizes: 'Sizes in turn', wave: 'Wide and narrow in waves', through: 'Runs through', stagger: 'Shifted rows', diagonal: 'Diagonals', edgeWidth: 'Width at the edge', panelFill: 'Panels', panelMaterial: 'Solid panels',
+  railJoin: 'Rail', handrail: 'Handrail', handHeight: 'Handrail height', handSide: 'Handrail side', handSize: 'Diameter', handGap: 'Gap to posts', postShape: 'Post shape', postSize: 'Post size', postSpacing: 'Post spacing',
   wrap: 'Plaster wraps', flush: 'Stops flush', bare: 'Bare core', auto: 'Automatic', apart: 'Not joined',
   toTop: 'To the top of the wall', roomEdge: 'Up to', followWalls: 'Follows walls', followStory: 'Follows storey', side: 'Opens to', toward: 'Grows to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', mark: 'Type mark', across: 'Spacing across', up: 'Spacing up', ledge: 'Sill outside', nearer: 'Nearer wall',
   width2: 'Width, other wall', post: 'Corner post', glazing: 'Leaf fill', bars: 'Glazing bars', bar: 'Pull bar', showName: 'Plan: Name', showNumber: 'Plan: Number', showFloor: 'Plan: Floor level', showCeiling: 'Plan: Ceiling level', showClear: 'Plan: Clear height', showArea: 'Plan: Area', showPerimeter: 'Plan: Perimeter', showFinish: 'Plan: Finish',
@@ -115,6 +118,16 @@ const shadePicture = (c: string) => <svg width="28" height="18" viewBox="0 0 28 
   {SHADE[c] === 'fill' && <path d="M18.4 5.1A5.5 5.5 0 1 1 11.1 12.4 5.5 5.5 0 0 0 18.4 5.1z" fill="currentColor" opacity=".6" />}
   {SHADE[c] && SHADE[c] !== 'fill' && <path d={SHADE[c]} stroke="currentColor" stroke-width="1.1" stroke-linecap="round" />}
   <circle cx="13.5" cy="7.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>;
+/** Small drawings of the ways to divide, fill and carry. Filled parts are the second path. */
+export const PICTURES: Record<string, readonly [line: string, fill?: string]> = {
+  equal: ['M3 3h22v12H3zM8.5 3v12M14 3v12M19.5 3v12'], number: ['M3 3h22v12H3zM10.3 3v12M17.7 3v12M12.8 7h2.4M12.8 11h2.4'], fixed: ['M3 3h22v12H3zM10 3v12M17 3v12M24 3v12'], sizes: ['M3 3h22v12H3zM11 3v12M14 3v12M22 3v12'], wave: ['M3 3h22v12H3zM10 3v12M14 3v12M16 3v12M19 3v12'],
+  columns: ['M8 2v14M20 2v14M9.5 9h9M3 9h3.500M21.500 9H25'], rows: ['M3 5h22M3 13h22M14 6.500v5M8 2v1.500M20 2v1.500M8 14.500V16M20 14.500V16'],
+  glass: ['M5 3h18v12H5zM10 11l6-5M13 12l5-4'], solid: ['M5 3h18v12H5z', 'M5 3h18v12H5z'], louvre: ['M5 3h18v12H5zM5 6h18M5 9h18M5 12h18'], open: ['M5 3h18v12H5zM5 3l18 12M23 3L5 15'],
+  balusters: ['M3 3h22M3 15h22M6 3v12M10 3v12M14 3v12M18 3v12M22 3v12'], bars: ['M5 3h18v12M5 3v12M5 6h18M5 9h18M5 12h18'], slats: ['M3 3h22M3 15h22', 'M5 3h3v12H5zM10 3h3v12h-3zM15 3h3v12h-3zM20 3h3v12h-3z'], none: ['M3 3h22M5 3v12M23 3v12'],
+  'over posts': ['M3 3h22v3H3zM7 6v10M21 6v10'], 'between posts': ['M5 2h3v14H5zM20 2h3v14h-3zM8 4h12M8 7h12'],
+};
+export const smallPicture = (c: string) => <svg width="28" height="18" viewBox="0 0 28 18" aria-hidden="true">
+  {PICTURES[c]![1] && <path d={PICTURES[c]![1]} fill="currentColor" opacity=".35" />}<path d={PICTURES[c]![0]} fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" /></svg>;
 const EDITABLE = new Set(['mm', 'deg', 'number', 'count', 'choice', 'yes-no', 'text', 'material', 'composite', 'layer', 'story', 'side', 'end']);
 
 function Control({ def, value, set, tag, kind }: { def: SettingDef; value: Json | null; set(v: Json): boolean; tag?: string; kind?: Kind }) {
@@ -143,6 +156,7 @@ function Control({ def, value, set, tag, kind }: { def: SettingDef; value: Json 
   const choices = def.choices ?? (def.type === 'side' ? ['left', 'right'] : ['start', 'end']);
   if (choices.every((c) => c in EDGE)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: EDGES[c]!, draw: edgePicture(c) }))} set={set} />;
   if (choices.every((c) => c in ENDS)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: ENDS[c]!, draw: endPicture(choices.includes('plumb') && c !== 'plumb' ? `${c}/beam` : c) }))} set={set} />;
+  if (choices.length < 6 && choices.every((c) => c in PICTURES)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: word(c), draw: smallPicture(c) }))} set={set} />;
   if (choices.every((c) => c in SHADE)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: word(c), draw: shadePicture(c) }))} set={set} />;
   if (choices.every((c) => c in REF)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: word(c), draw: refPicture(c) }))} set={set} />;
   const ownHatches = def.allowOwnHatch
@@ -196,7 +210,7 @@ function NinePoints({ t }: { t: Target }) {
     {ROWS.flatMap((y) => COLS.map((x) => <button key={y + x} class="g2" aria-label={`${y} ${x}`} aria-pressed={on[0] === y && on[1] === x} onClick={() => pick(y, x)} />))}</div></Row>;
 }
 
-function Setting({ t, def: given }: { t: Target; def: SettingDef }) {
+export function Setting({ t, def: given }: { t: Target; def: SettingDef }) {
   if (given.key === 'anchor' && t.kind === 'column' || given.key === 'ref' && t.kind === 'beam') return <NinePoints t={t} />;
   if (given.key === 'at' && t.kind === 'beam') return null;
   // Only a build-up of several layers has a core to measure from.
@@ -353,6 +367,7 @@ function Body({ t }: { t: Target }) {
   const issues = t.els.length ? app.derive.issues().filter((i) => i.level !== 'note' && i.els.some((id) => t.els.some((e) => e.id === id))) : [];
   const hiddenKeys = t.spec.picture?.hides;
   return <>
+    {t.spec.scheme && <button class="fld g2 parts" onPointerEnter={() => { void library.fetch(); }} onClick={() => openLibrary(`scheme:${t.kind}`)}><span class="nm">Parts</span><Icon name="chev" small /></button>}
     {t.spec.picture && pictureUi.value && <pictureUi.value.ElementPicture t={t} hoveredKey={hoveredField} />}
     {issues.slice(0, 3).map((i) => <div class="notice g2" key={i.code + i.els}>{i.say}</div>)}
     {GROUPS.map(([g, title]) => {

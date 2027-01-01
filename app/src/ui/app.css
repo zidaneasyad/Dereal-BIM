@@ -307,3 +307,4 @@ input.bad{color:var(--warn);background:var(--warn-soft)}
 .nine button::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--canvas); border: 1px solid currentColor; }
 .nine button:hover::after { border-color: var(--accent); }
 .nine button[aria-pressed=true]::after { width: 9px; height: 9px; background: var(--accent); border-color: var(--accent); }
+.fld.parts{width:calc(100% - 32px);margin:0 16px 10px}

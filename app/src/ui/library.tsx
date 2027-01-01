@@ -9,6 +9,7 @@ import { Section, add, composites, copyOf, free, hatchLines, thick } from './com
 import { Field, Num, Option, Row, Seg } from './fields';
 import { Icon } from './icons';
 import './library.css';
+import { SchemeList, schemeBack } from './scheme';
 import { TypeList, picturedKinds } from './types';
 import { app, boxFrom, call, gear, menu, pages, rev, run, say, selected, session, show, toggleMenu, type Page } from './state';
 import { lastSettings, nameOfKind, pickSettings } from './tools';
@@ -292,7 +293,8 @@ export function LibraryPanel() {
   rev.value;
   const page = pages.value.at(-1)!, r = app.store.get(page) as CompositeRecord | MaterialRecord | undefined, list = page === 'composites' || page === 'materials';
   const types = page.startsWith('pick:') && picturedKinds().includes(page.slice(5)) ? page.slice(5) : null;
-  const gone = !list && !types && !r;
+  const parts = page.startsWith('scheme:') && app.host.modules.get(page.slice(7))?.scheme ? page.slice(7) : null;
+  const gone = !list && !types && !parts && !r;
   useLayoutEffect(() => {
     pick.value = undefined;
     // Undone while it was open.
@@ -305,7 +307,7 @@ export function LibraryPanel() {
     const esc = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || menu.value || boxFrom.value || e.target instanceof HTMLInputElement) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      back();
+      if (!schemeBack()) back();
     };
     addEventListener('keydown', esc, true);
     return () => removeEventListener('keydown', esc, true);
@@ -314,9 +316,9 @@ export function LibraryPanel() {
   return <>
     <header>
       {pages.value.length > 1 ? <button class="btn g2 back" aria-label="Back" data-tip="Back" data-key="Esc" onClick={back}><Icon name="chev" small /></button> : <Icon name="stack" />}
-      <h1>{list ? 'Library' : types ? nameOfKind(types) : r!.k === 'composite' ? 'Composite' : 'Material'}</h1>
+      <h1>{list ? 'Library' : types ? nameOfKind(types) : parts ? `${nameOfKind(parts)}: parts` : r!.k === 'composite' ? 'Composite' : 'Material'}</h1>
       <button class="btn g2" aria-label="Close" data-tip="Close" onClick={() => { gear.value = false; }}><Icon name="cross" small /></button>
     </header>
-    {types ? <TypeList key={types} kind={types} /> : list ? <List page={page} /> : r!.k === 'composite' ? <Composite key={page} c={r as CompositeRecord} /> : <Material key={page} m={r as MaterialRecord} />}
+    {types ? <TypeList key={types} kind={types} /> : parts ? <SchemeList key={parts} kind={parts} /> : list ? <List page={page} /> : r!.k === 'composite' ? <Composite key={page} c={r as CompositeRecord} /> : <Material key={page} m={r as MaterialRecord} />}
   </>;
 }

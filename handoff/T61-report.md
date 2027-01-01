@@ -34,3 +34,12 @@
 - Changed for older files: a door with a threshold now also has it in 3D and sections (5 mm). Before it was only in plan.
 - Missing: corner window only in straight walls of one segment, fixed glass only, not in the window schedule yet; "Move" on the window alone refuses (drag its middle to another corner instead). Plant pictures take about 100 ms each.
 - Not tried in the app: light theme, 1280 x 720, a corner window in a section, several doors at once in the window.
+
+## T61 D 11 and 12: railing, curtain wall, parts window
+
+- Works, seen in the app: a curtain wall as a chain with a corner; a door takes the place of a panel and gets frames around it; in the parts window one panel made solid and a slanted line drawn with two clicks, both right in 3D. Magic wand (Space held) on a floor puts a railing on all its edges in one click; it says "Stands on SL-001" with a button to let go. In the section the railing stands on the floor.
+- Works, in the tests only: two railings that meet share a post and a mitred rail; a railing follows the floor and lets go when it's moved by hand; a curtain wall joins a wall and closes a room; taking out, bringing back and moving a bar; shifted rows, diagonals, waves and free lines leave no gaps.
+- Not tried in the app: railing on a wall top, separate handrail, windows in a curtain wall, curved curtain wall, a railing on a curtain wall, a curtain wall cut by a section.
+- Missing: a railing on a stair (comes with the stair), panels of your own shape, corner panels of bent glass. Drawing a free line snaps to panel corners and middles, otherwise to steps of 50 mm.
+- Check: types, build (281.5 KB) and rules hold. One speed test fails: 40 columns and 40 beams on one axis took 16.9 ms, limit 16. Side by side on this PC the commit before this block takes 18 to 19 ms and this one 17 to 18 ms, so this block didn't cause it, but the limit isn't met today.
+- First download grew by 11 KB in this block and is well over the 180 KB in AGENTS.md. Loading elements only when they're used would be the way down.

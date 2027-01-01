@@ -1,4 +1,5 @@
 /** Wall: a straight or curved path with layers. Joints come from the core; this file turns them into drawing, solids and numbers. */
+import '../../abilities/ledges';
 import { heightAt, undersideAt } from '../../abilities/underside';
 import type { Ask, CompositeRecord, EdgeChange, Face, HoleCut, Joined, JoinedSlice, ModuleSpec, Part, PathShape, Piece, PlanItem, Prism, Quantity, Region, ResolvedElement, Side, SlopePlane, Solid, Strip, StripEnd, StripLayer, ZRange } from '../../contracts';
 import { type Track, at, band, loc, locate, meetAt, track } from '../../core/geo/band';
@@ -141,7 +142,7 @@ const wall: ModuleSpec = {
   kind: 'wall', name: 'Wall', version: 1, api: 1, base: 'path', shapeRule: { segments: 'one', curved: true },
   idPrefix: 'w', labelPrefix: 'WL', defaultLayer: 'l-dinding', joins: true,
   typeFrom: { library: 'composite', first: 'c-ringan-100' },
-  offers: ['axis', 'hosting', 'footprint', 'faces', 'volume'],
+  offers: ['axis', 'hosting', 'footprint', 'faces', 'volume', 'ledges'],
   picture: {
     views: ['section'],
     dims: [
@@ -178,7 +179,9 @@ const wall: ModuleSpec = {
     return {
       box: boxOf(outline[0]!), z,
       strip: { id: el.id, axis, layers, z, ends: [end(0), end(1)], wrapFrom: flip ? 'right' : 'left' },
-      offers: { axis: { pieces: [axis], z: [zAt(bottom, 0), zAt(bottom, T.L)] }, hosting: { axis: [axis], across: [t0, t1], z }, footprint: { region: outline, z: z[0] } },
+      offers: { axis: { pieces: [axis], z: [zAt(bottom, 0), zAt(bottom, T.L)] }, hosting: { axis: [axis], across: [t0, t1], z }, footprint: { region: outline, z: z[0] },
+        // Along its middle. One that ends under a roof or in steps has no top to stand on.
+        ledges: top.length === 1 && !top[0]!.roof ? [{ part: 'top', pieces: [{ a: at(T, 0, (t0 + t1) / 2), b: at(T, T.L, (t0 + t1) / 2), turn: axis.turn }], z: [zAt(top, 0), zAt(top, T.L)], half: (t1 - t0) / 2 }] : [] },
     };
   },
 

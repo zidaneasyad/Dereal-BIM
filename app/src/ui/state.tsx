@@ -44,7 +44,7 @@ export const cutting = signal(false);
 export const cutChosen = signal<number | null>(null);
 /** The page of the library that is open, after the pages that led to it. It shares the seat of the settings, so everything that closes those closes it. */
 /** pick:<kind> shows its types and parts by picture. */
-export type Page = 'composites' | 'materials' | `pick:${string}` | Id;
+export type Page = 'composites' | 'materials' | `pick:${string}` | `scheme:${string}` | Id;
 export const pages = signal<readonly Page[]>([]);
 export const inLibrary = computed(() => gear.value && pages.value.length > 0);
 export const openLibrary = (page: Page) => batch(() => { menu.value = null; pages.value = [page]; gear.value = true; });

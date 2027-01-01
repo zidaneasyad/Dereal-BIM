@@ -1,5 +1,5 @@
 /** What everything that sits in a host shares: its place, its problems, its commands and its tools. A module adds only what it looks like. */
-import type { ArgValue, Ask, Built, CommandSpec, DeriveApi, ElementRecord, HoleShape, Id, Issue, Json, LayerRecord, ModelView, ModuleSpec, Piece, Placed, PlanItem, Prism, Pt, Refusal, ResolvedElement, SettingDef, Settings, Solid, ToolInput, ToolSpec, ToolStep, Tx, ZRange } from '../../contracts';
+import type { ArgValue, Ask, Built, CommandSpec, DeriveApi, ElementRecord, HoleShape, Id, Issue, Json, LayerRecord, ModelView, ModuleSpec, Piece, Placed, PlanItem, Prism, Pt, Refusal, ResolvedElement, SettingDef, Settings, Solid, ToolInput, ToolSpec, ToolStep, Tx, ZRange, StoryRecord } from '../../contracts';
 import { ensureDefaults } from '../../library/start';
 import { checkSet, idsOf, model } from '../command/list';
 import { band } from '../geo/band';
@@ -158,7 +158,7 @@ export const typeMark = (K: string, settings: readonly SettingDef[], prefix: str
 };
 function resolveHost(derive: DeriveApi, id: Id, mode: 'strip' | 'open') {
   const d = derive.of(id), h = d?.placed.offers.hosting;
-  return d && h?.axis.length && (mode === 'strip') === !!d.placed.strip ? { id, axis: h.axis, ...segsOf(h.axis), across: h.across, z: h.z, single: h.axis.length === 1 ? hostOf(derive, id) : null } : null;
+  return d && h?.axis.length && (mode === 'strip') === !!d.placed.strip ? { id, axis: h.axis, ...segsOf(h.axis), across: h.across, z: h.z, cells: h.cells, single: h.axis.length === 1 ? hostOf(derive, id) : null } : null;
 }
 const nearSeg = (axis: readonly Piece[], p: Pt) => axis.reduce((best, line, k) => {
   const [u, t] = band.st(line, p), c = Math.max(0, Math.min(band.length(line), u)), d = Math.hypot(t, u - c);
@@ -210,19 +210,24 @@ export function openingCommands(spec: Pick<ModuleSpec, 'kind' | 'settings' | 'id
      * Without at: hold and dist count from the walls at the ends of the host. count: several with equal distances between the meeting walls.
      */
     model(`${K}.place`, 'host:element at?:point dist?:mm hold?:choice=nearer|start|end|middle toward?:point count?:count step?:mm layer?:layer label?:text set?:settings', (tx, a, look) => {
-      const rh = resolveHost(look.derive, a.host.el, mode), host = look.store.element(a.host.el)!, given = (a.set ?? {}) as Settings, bad = checkSet({ ...spec, kind: K } as ModuleSpec, given);
+      const rh = resolveHost(look.derive, a.host.el, mode), host = look.store.element(a.host.el)!, given = { ...(a.set ?? {}) as Settings } as Record<string, Json>, bad = checkSet({ ...spec, kind: K } as ModuleSpec, given);
       if (bad) return bad;
       if (!rh) return no('not-for-this-element', `${nameOf(host)} can't hold ${/^[aeiou]/.test(K) ? 'an' : 'a'} ${K}. ${opts.hostPrompt ?? 'Choose a wall.'}`);
       const layer = look.store.get(a.layer ?? spec.defaultLayer) as LayerRecord | undefined;
       if (layer?.hidden || layer?.locked) return no('locked', `The layer ${layer.name} is ${layer.hidden ? 'hidden' : 'locked'}. ${layer.hidden ? 'Show' : 'Unlock'} it, or use another layer.`);
       ensureDefaults(tx, { kind: K, settings: spec.settings });
-      const width = valueOf(tx, { k: K, set: given } as ElementRecord, def('width')) as number;
       const seg = a.at && !rh.single ? nearSeg(rh.axis, a.at) : { k: 0, u: 0 }, s = a.at ? (rh.single ? band.st(rh.single.line, a.at)[0] : rh.starts[seg.k]! + seg.u) : null;
+      // In a grid it takes the place of a panel: a door from the floor up, a window the panel at its own height.
+      const level = (look.store.get(host.story) as StoryRecord).level, own = (key: string) => valueOf(tx, { k: K, set: given } as ElementRecord, def(key)) as number, tall = has('sill') && has('height');
+      const sill = tall ? level + own('sill') : 0, here = s === null || a.count !== undefined || a.dist !== undefined || !tall ? [] : (rh.cells ?? []).filter(c => s >= c.s[0] && s <= c.s[1]).sort((x, y) => x.z[0] - y.z[0]);
+      const floor = sill <= rh.z[0] + 1, cell = floor ? here.find(c => c.z[1] - rh.z[0] >= 1800) ?? here.at(-1) : here.find(c => sill + own('height') / 2 < c.z[1]) ?? here.at(-1);
+      if (cell) Object.assign(given, { width: cell.s[1] - cell.s[0], height: cell.z[1] - (floor ? rh.z[0] : cell.z[0]), sill: (floor ? rh.z[0] : cell.z[0]) - level });
+      const width = own('width');
       const segRun: Run = [rh.starts[seg.k]!, rh.starts[seg.k]! + rh.lens[seg.k]!], freeAtS = (at: number): Run => (rh.single ? freeAt(rh.single.clear, rh.single.L, at) ?? rh.single.ends : segRun);
       const h: Host = rh.single ?? { id: rh.id, line: rh.axis[seg.k]!, L: rh.total, across: rh.across, z: rh.z, clear: () => segRun, ends: [0, rh.total] };
       let spans: Run[], shapes: Omit<HoleShape, 'base'>[];
       if (a.count !== undefined) { const free = freeAtS(s ?? h.L / 2), r = spread(free, width, a.count); if (failed(r)) return r; spans = r; shapes = r.map(x => put(h, x, free)); }
-      else if (s !== null) { const f = fitAt(h, s, width, { dist: a.dist, step: a.step }); spans = [f.span]; shapes = [{ host: h.id, ...holdFor(f.span, a.hold && a.hold !== 'nearer' ? a.hold : holdOfFit(h, f, a.dist !== undefined), h.ends) }]; }
+      else if (s !== null) { const f = fitAt(h, cell ? (cell.s[0] + cell.s[1]) / 2 : s, width, { dist: a.dist, step: a.step }); spans = [f.span]; shapes = [{ host: h.id, ...holdFor(f.span, a.hold && a.hold !== 'nearer' ? a.hold : holdOfFit(h, f, a.dist !== undefined), h.ends) }]; }
       else { const sh = { host: h.id, hold: (a.hold && a.hold !== 'nearer' ? a.hold : 'start') as Hold, dist: a.dist ?? 0 }; spans = [spanOf({ ...sh, base: 'hole' }, width, h.ends)]; shapes = [sh]; }
       const set: Record<string, Json> = { ...given }, label = a.label ?? typeMark(K, spec.settings, spec.labelPrefix)(tx, given, elementsOf(look.store).filter(e => e.k === K));
       if (a.toward) {

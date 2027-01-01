@@ -1,6 +1,7 @@
 /** Slab: a floor with a thickness. Its top is at `level` above the story. */
 import { cutsFor } from '../../abilities/pierces';
 import '../../abilities/floorTop';
+import '../../abilities/ledges';
 import '../../abilities/section';
 import '../../abilities/underside';
 import type { AreaShape, Ask, CompositeRecord, ElementRecord, Id, LayerRecord, Loop, ModelView, ModuleSpec, PartRef, Piece, PlanItem, Pt, Region, Ring, StoryRecord, ToolInput, ToolSpec, ZRange } from '../../contracts';
@@ -129,7 +130,7 @@ const tools: readonly ToolSpec[] = [
 ];
 const spec: ModuleSpec = {
   kind: KIND, name: 'Slab', version: 1, api: 1, base: 'area', shapeRule: { curved: true }, idPrefix: 'sl', labelPrefix: 'SL', defaultLayer: 'l-pelat',
-  typeFrom: { library: 'composite', first: 'c-lantai-120' }, offers: ['volume', 'faces', 'section', 'floorTop', 'underside'],
+  typeFrom: { library: 'composite', first: 'c-lantai-120' }, offers: ['volume', 'faces', 'section', 'floorTop', 'underside', 'ledges'],
   settings: [
     { key: 'level', type: 'mm', initial: 0, min: -30000, max: 30000, group: 'position', rises: true },
     // `level` is the height of this plane: another choice moves the slab, never the plane.
@@ -146,6 +147,7 @@ const spec: ModuleSpec = {
       box: boxOf(r[0]!), z, refZ, drawnBy: r.flat(),
       offers: {
         floorTop: [{ region: r, plane: { at: [0, 0], z: top, rise: [0, 0] } }],
+        ledges: r.flatMap((l, i) => [{ part: i ? `outline.${i - 1}` : 'outline', pieces: l, z: Array(l.length + 1).fill(top), round: true as const }, ...l.map((p, k) => ({ part: i ? `edge.${i - 1}.${k}` : `edge.${k}`, pieces: [p], z: [top, top] }))]),
         underside: [{ region: r, plane: { at: [0, 0], z: z[0], rise: [0, 0] } }],
       },
     };
