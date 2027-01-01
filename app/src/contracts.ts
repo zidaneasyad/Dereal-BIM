@@ -771,6 +771,10 @@ export interface ModuleSpec {
   /** How it looks in plan at one cut height. Asked once per cut that touches the element; the core trims the result to the cut's area. */
   plan(el: ResolvedElement, placed: Placed, joined: Joined | null, cut: Cut, ask: Ask): readonly PlanItem[];
 
+  /** Settings that mean nothing with these values, such as the length of piles when there are none. The panel leaves them out. */
+  hides?(set: Settings): readonly string[];
+  /** One quiet line at the top of its settings, for what the app can't judge. */
+  readonly note?: string;
   /** After every change to elements, in the same undo step: brings its elements in line with what stands around them. */
   follow?(tx: Tx, look: ModelView, changed: ReadonlyMap<Id, { readonly before?: AnyRecord; readonly after?: AnyRecord; readonly followed?: boolean }>): void;
   /** Pulls a place that follows from the settings, such as a ridge, to another place in plan (`at`) or height (`z`, absolute). False: this part is pulled like any other. */
@@ -1401,7 +1405,7 @@ export interface ToolStep {
   readonly from?: string;
   readonly fields?: readonly TrackerField[];
   /** Clickable only when this is true. */
-  readonly only?: { readonly base?: readonly Shape['base'][]; readonly part?: 'end' | 'edge' | 'corner' };
+  readonly only?: { readonly base?: readonly Shape['base'][]; readonly part?: 'end' | 'edge' | 'corner'; readonly offers?: AbilityName };
   readonly optional?: true;
   /** Any number of points on elements, until Enter, a second click on the last one, or a click beside everything. They come in chain and sides. */
   readonly many?: true;

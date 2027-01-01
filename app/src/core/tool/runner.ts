@@ -290,7 +290,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     const among = s.key === 'part' && selection.length ? selection : 'all';
     for (const h of hit.at(pointer, radius(), look, among)) {
       const el = store.element(h.id)!, want = s.only?.part, base = el.shape.base;
-      if ((s.only?.base && !s.only.base.includes(base)) || Object.values(parts).some(p => p?.el === h.id)) continue;
+      if ((s.only?.base && !s.only.base.includes(base)) || (s.only?.offers && ![look.derive.of(h.id)?.placed.offers, look.derive.of(h.id)?.built.offers].some(o => o?.[s.only!.offers!])) || Object.values(parts).some(p => p?.el === h.id)) continue;
       if (s.ask === 'element') return { el: h.id };
       if (base === 'hole') { if (want) continue; return { el: h.id, part: h.what === 'handle' ? h.part! : 'middle' }; }
       const spot = spotOf(el, h.part);

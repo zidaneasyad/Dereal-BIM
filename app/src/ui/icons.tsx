@@ -8,6 +8,8 @@ const PATHS: Record<string, string> = {
   window: '<rect class="x" x="1.5" y="8" width="4.5" height="8" rx=".5"/><rect class="x" x="18" y="8" width="4.5" height="8" rx=".5"/><path class="l" d="M6 8.7h12M6 15.3h12"/><path class="l" d="M6 12h12"/>',
   cornerwindow: '<rect class="x" x="3.5" y="18" width="5" height="4.5" rx=".5"/><rect class="x" x="18" y="3.5" width="4.5" height="5" rx=".5"/><rect class="x" x="17.5" y="17.5" width="5" height="5" rx=".5"/><path class="l" d="M8.5 18.7h9M8.5 21.8h9M18.7 8.5v9M21.8 8.5v9"/>',
   opening: '<rect class="x" x="1.5" y="8" width="5" height="8" rx=".5"/><rect class="x" x="17.5" y="8" width="5" height="8" rx=".5"/><path class="l" d="M7.5 8.6l9 6.8M7.5 15.4l9-6.8"/>',
+  stripfooting: '<path d="M2.5 6h19M2.5 18h19"/><path class="l" d="M2.5 9h19M2.5 15h19"/><path class="x" d="M2.5 11h19v2h-19z"/>',
+  footing: '<path d="M3.5 3.5h17v17h-17z"/><path class="l" d="M3.5 3.5l5 5M20.5 3.5l-5 5M3.5 20.5l5-5M20.5 20.5l-5-5"/><rect class="x" x="8.5" y="8.5" width="7" height="7" rx=".8"/>',
   column: '<path class="l" d="M12 2v4M12 18v4M2 12h4M18 12h4"/><rect class="x" x="7.5" y="7.5" width="9" height="9" rx=".8"/>',
   beam: '<path class="l" d="M8 9.5h2M11.3 9.5h2M14.5 9.5h1.5M8 14.5h2M11.3 14.5h2M14.5 14.5h1.5"/><rect class="x" x="2" y="9" width="5" height="6" rx=".6"/><rect class="x" x="17" y="9" width="5" height="6" rx=".6"/>',
   grid: '<circle cx="8" cy="5" r="3"/><circle cx="19" cy="15" r="3"/><path class="l" d="M8 8v6M8 16v.1M8 18v4M16 15h-6M8 15H8.1M6 15H2"/>',
@@ -128,7 +130,7 @@ export const hasIcon = (name: string) => name in PATHS;
 const TOOL_ICON: Record<string, string> = {
   'beam.between': 'beamcols',
   'column.place': 'col1', 'column.crossings': 'colgrid', 'column.slanted': 'lean',
-  'grid.axis': 'grid1', 'grid.set': 'gridset',
+  'stripfooting.walls': 'seg1', 'stripfooting.run': 'poly', 'stripfooting.path': 'chain', 'footing.place': 'seg1', 'footing.columns': 'beamcols', 'grid.axis': 'grid1', 'grid.set': 'gridset',
   'stair.slope': 'ramp', 'dimension.chain': 'dimchain', 'dimension.points': 'dimpts',
 };
 const MODE_ICON: Record<string, string> = {

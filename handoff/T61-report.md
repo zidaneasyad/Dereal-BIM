@@ -69,4 +69,13 @@
 - Changed: a selected object is caught by its outline box, not by every leg and cushion. Older files show the new drawings at the same sizes.
 - Missing: own objects made by the user, a look for each cushion or front, objects from a file. Cushions and mattresses use the white paint material, since the library has no fabric. 3D was seen from far only.
 - Check: types, build (288.7 KB) and rules hold. One test failed because of the new corners and is fixed. The two speed tests still miss, as before.
-- Noticed, not changed: after a new build the browser once opened an older copy of the app from its own memory, with a newer project in it. Before the app goes online, the first page must never be kept by the browser.
+
+## T17 / T61 F: foundation, pad and strip
+
+- Works, seen in the app: **pad** under a column (next to the column tool) with pedestal, sloping top, lean concrete, sand and piles; **strip** under walls: one click on a wall takes every wall that runs on from it, in river stone, with sloof, base layer and sand. In plan dashed under the floor, in section with its own hatch per layer, in 3D with the ground off.
+- Works, in the tests only: 20 columns, one step, 20 pads; 0.363 m3; a pad 200 aside stays 200 aside and its pedestal stays under the column; piles keep their distance to the edge; strip corners counted once; a split wall stays carried; a wall or column taken away leaves its foundation.
+- A strip moved by hand lets go of its walls and says nothing about it. A pad may stand aside; a strip has the setting "Aside" for that.
+- Not tried in the app: a foundation storey (there the lines are solid and the sloof is cut), the concrete strip, round columns, pulling the plate by its corners ("Size" on the middle point), curved walls.
+- Missing: raft (draw a slab for now, without piles), marks P1/P2 per equal size (each has its own number), a tie beam from pad to pad (use the beam), pile pattern as a picture (it follows from the number). Depth is measured from 0.00, not from the ground. Where an inner wall meets an outer one the two strips overlap, and that spot is counted twice.
+- Correction: the older copy of the app that once opened after a build was not the browser's memory. The preview server shows another copy while a build is being written. Nothing to fix in the app.
+- Check: types, build (295 KB) and rules hold. One speed test still misses (40 columns and 40 beams, 24 ms, limit 16), as before these blocks.

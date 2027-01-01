@@ -7,7 +7,7 @@ import { activeTransfer, altMode, app, call, gear, has, human, inSection, lastTr
 /** Name, key and icon. The arrays below are the fixed order of the dock: one array is one button, null is a divider. */
 const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]> = {
   grid: ['Grid', 'G'], wall: ['Wall', 'W'], curtainwall: ['Curtain wall', 'U', 'curtain'], door: ['Door', 'D'], window: ['Window', 'N'], cornerwindow: ['Corner window'],
-  opening: ['Opening', 'O'], column: ['Column', 'C'], beam: ['Beam', 'B'], slab: ['Slab', 'S'], roof: ['Roof', 'R'], stair: ['Stair', 'T'],
+  opening: ['Opening', 'O'], column: ['Column', 'C'], footing: ['Pad foundation'], stripfooting: ['Strip foundation'], beam: ['Beam', 'B'], slab: ['Slab', 'S'], roof: ['Roof', 'R'], stair: ['Stair', 'T'],
   railing: ['Railing', 'H'], gate: ['Gate'], zone: ['Zone', 'Z'], object: ['Object', 'I'], plant: ['Plant'], vine: ['Climbing plant'], dimension: ['Dimension', 'J', 'dim'], level: ['Level mark', 'E'],
   text: ['Text', 'X'], label: ['Label', 'A'], line: ['Line', 'L'], fill: ['Fill', 'F'], cutout: ['Cut-out', '', 'cutout'], section: ['Section', 'K'], elevation: ['Elevation', 'Y'], elevation4: ['Four elevations', '', 'elevations4'],
   'edit.move': ['Move', 'Ctrl+D'], 'edit.rotate': ['Rotate', 'Ctrl+E'], 'edit.mirror': ['Mirror', 'Ctrl+M'], 'edit.multiply': ['Multiply', 'Ctrl+U'],
@@ -17,7 +17,7 @@ const KNOWN: Record<string, readonly [name: string, key?: string, icon?: string]
   'edit.removeCorner': ['Remove a corner', '', 'corner'], 'edit.curveEdge': ['Curve an edge', '', 'edge'], 'edit.heightChange': ['Slope or step an edge', '', 'slope'],
 };
 const NEW = 'new';
-const DRAW = [['grid'], ['wall', 'curtainwall'], ['door'], ['window', 'cornerwindow', 'opening'], ['column'], ['beam'], ['slab'], ['roof'], ['stair'], ['railing', 'gate'], ['zone'], ['object'], ['plant', 'vine'], [NEW], null,
+const DRAW = [['grid'], ['wall', 'curtainwall'], ['door'], ['window', 'cornerwindow', 'opening'], ['column', 'footing', 'stripfooting'], ['beam'], ['slab'], ['roof'], ['stair'], ['railing', 'gate'], ['zone'], ['object'], ['plant', 'vine'], [NEW], null,
   ['dimension', 'level'], ['text', 'label', 'line', 'fill'], ['section', 'elevation', 'elevation4', 'cutout']];
 const MODIFY = [['edit.move'], ['edit.rotate'], ['edit.mirror'], ['edit.multiply'], null, ['edit.stretch'], ['edit.split'], ['edit.trim'], ['edit.offset'], ['edit.addArea', 'edit.cutArea'], null,
   ['edit.addCorner', 'edit.roundCorner', 'edit.chamferCorner', 'edit.removeCorner'], ['edit.curveEdge', 'edit.heightChange'], [NEW]];

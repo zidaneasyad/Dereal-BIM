@@ -23,6 +23,7 @@ const WORDS: Record<string, string> = {
   outside: 'Outside face', inside: 'Inside face', core: 'Core face',
   colRule: 'Divided', rowRule: 'Divided', colSize: 'Width', rowSize: 'Height', colCount: 'Panels', rowCount: 'Panels', colSmall: 'Smallest', rowSmall: 'Smallest', colSizes: 'Widths in turn', rowSizes: 'Heights in turn', colFrom: 'Counted from', rowFrom: 'Counted from',
   equal: 'Equal, at most this wide', number: 'A number of panels', fixed: 'Fixed size', sizes: 'Sizes in turn', wave: 'Wide and narrow in waves', through: 'Runs through', stagger: 'Shifted rows', diagonal: 'Diagonals', edgeWidth: 'Width at the edge', panelFill: 'Panels', panelMaterial: 'Solid panels',
+  underside: 'Underside, from 0', topWidth: 'Width on top', cast: 'Concrete', bedding: 'Base layer', plate: 'Plate thickness', sloofHeight: 'Sloof height', sloofWidth: 'Sloof width', stone: 'River stone', aside: 'Aside', pedestalWidth: 'Pedestal width', pedestalDepth: 'Pedestal depth', edge: 'Edge, lower', pileForm: 'Pile form', pileSize: 'Pile size', pileLength: 'Pile length', pileEdge: 'Pile to the edge', blinding: 'Lean concrete', sand: 'Sand bed', sticksOut: 'Beds stick out',
   steps: 'Steps', slope: 'Slope (%)', surface: 'Going up by', riserMin: 'Riser, smallest', riserMax: 'Riser, largest', tread: 'Going', treadMin: 'Going, smallest', treadMax: 'Going, largest', share: 'Flights', shared: 'Equal, as far as they fit', lockRisers: 'Number of risers', firstFlight: 'Steps in the first', winders: 'Steps in a turn', 'as drawn': 'As drawn, landings stay', run: 'Length', follows: 'What follows', slopeMax: 'Largest slope (%)', fit: 'Steps fit', 'keep tread': 'Keep going', 'fit to length': 'To the line', 'between limits': 'To the line, in limits',
   concrete: 'Monolithic', spine: 'Centre spine', cantilever: 'Cantilever', structure: 'Carried by', waist: 'Slab thickness', beamMaterial: 'Material', beamWidth: 'Width of carrier', beamDepth: 'Depth of carrier', holds: 'Held on', into: 'Into the wall', treadThickness: 'Step thickness', treadMaterial: 'Step material',
   railJoin: 'Rail', handrail: 'Handrail', handHeight: 'Handrail height', handSide: 'Handrail side', handSize: 'Diameter', handGap: 'Gap to posts', postShape: 'Post shape', postSize: 'Post size', postSpacing: 'Post spacing',
@@ -369,11 +370,12 @@ const KEEPS = ['edit.move', 'edit.rotate', 'edit.mirror'];
 function Body({ t }: { t: Target }) {
   const drawn = t.spec.typeFrom?.library === 'composite', types = [...new Set(t.all.flatMap((r) => r.type ?? []))];
   const issues = t.els.length ? app.derive.issues().filter((i) => i.level !== 'note' && i.els.some((id) => t.els.some((e) => e.id === id))) : [];
-  const hiddenKeys = [...(t.spec.picture?.hides ?? []), ...(t.all[0] && t.all.every((r) => r.set.surface === t.all[0]!.set.surface && r.set.structure === t.all[0]!.set.structure) ? t.spec.scheme?.hides?.(t.all[0].set) ?? [] : [])];
+  const hiddenKeys = [...(t.spec.picture?.hides ?? []), ...(t.spec.hides && t.all.length ? t.all.map((r) => t.spec.hides!(r.set)).reduce((a, b) => a.filter((k) => b.includes(k))) : []), ...(t.all[0] && t.all.every((r) => r.set.surface === t.all[0]!.set.surface && r.set.structure === t.all[0]!.set.structure) ? t.spec.scheme?.hides?.(t.all[0].set) ?? [] : [])];
   return <>
     {t.spec.scheme && <button class="fld g2 parts" onPointerEnter={() => { void library.fetch(); }} onClick={() => openLibrary(`scheme:${t.kind}`)}><span class="nm">Parts</span><Icon name="chev" small /></button>}
     {t.spec.picture && pictureUi.value && <pictureUi.value.ElementPicture t={t} hoveredKey={hoveredField} />}
     {issues.slice(0, 3).map((i) => <div class="notice g2" key={i.code + i.els}>{i.say}</div>)}
+    {t.spec.note && <p style={{ margin: 0, padding: '10px 16px 0', color: 'var(--ink-2)' }}>{t.spec.note}</p>}
     {GROUPS.map(([g, title]) => {
       const defs = t.spec.settings.filter((d) => d.group === g && !d.quiet && !hiddenKeys?.includes(d.key) && (!d.tool || d.tool === toolId.value) && (!d.placed || t.els.length > 0) && EDITABLE.has(d.type) && (d.key !== 'followStory' || !!inSection.value || t.els.some((e) => !!app.store.element(e.story))));
       const place = g === 'position' && t.els.length > 0, comp = g === 'build-up' && drawn;
