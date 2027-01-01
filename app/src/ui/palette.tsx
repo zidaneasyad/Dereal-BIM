@@ -6,7 +6,7 @@ import { outer, whole } from '../core/group';
 import { sidesAt } from '../core/tool/grip';
 import { Icon } from './icons';
 import { model, mouse, screenOf, seat, seatTracker } from './stage';
-import { app, call, has, human, live, onSheet, palette, run, selected, session, size } from './state';
+import { app, call, has, human, inSection, live, onSheet, palette, run, selected, session, size } from './state';
 import { allItems, quickCommands, runQuick, stop, takeUp, wayOf } from './tools';
 
 /** One icon. tool: goes on from the clicked spot. once: done at once, so stepping through with F passes it by. */
@@ -15,6 +15,7 @@ export interface Action { readonly name: string; readonly icon: string; readonly
 export const extras: { of?(g: Grip, plan: readonly Action[]): readonly Action[]; at?(g: Grip): readonly [number, number] | null } = {};
 
 const MOVE: Action = { name: 'Move', icon: 'move', tool: 'edit.move' }, COPY: Action = { name: 'Copy', icon: 'copy', tool: 'edit.move', keep: true };
+const ROTATE: Action = { name: 'Rotate', icon: 'rotate', tool: 'edit.rotate' };
 const CURVE: Action = { name: 'Curve this side', icon: 'arcm', tool: 'edit.curveEdge.curve' };
 const AREA: readonly Action[] = [{ name: 'Add an area', icon: 'plusarea', tool: 'edit.addArea' }, { name: 'Take away an area', icon: 'minusarea', tool: 'edit.cutArea' }];
 const QICON: Record<string, string> = { reverse: 'flip', flip: 'flip', hinge: 'mirror', centre: 'onlines', attach: 'lock', detach: 'unlock' };
@@ -63,11 +64,11 @@ function inPlace(g: Grip): readonly Action[] {
     // A node the element works out itself, such as the end of a ridge.
     const acts = app.derive.of(el.id)?.built.handles.find((h) => h.name === g.part)?.acts;
     if (acts) return acts.filter((a) => !a.rises).map(({ name, icon, part, call: c }): Action => (c ? { name, icon, once: true, run: () => { run(c); } } : { name, icon, tool: 'edit.stretch', from: (x) => ({ spec: app.toolSpecs.find((t) => t.id === 'edit.stretch')!, grip: { ...x, part: part ?? x.part } }) }));
-    if (spot?.at === 'whole') return [{ name: 'Move this node', icon: 'node', tool: 'edit.stretch' }];
+    if (spot?.at === 'whole') return [{ name: 'Move this node', icon: 'node', tool: 'edit.stretch' }, MOVE, ROTATE];
     return [{ name: 'Move this node', icon: 'node', tool: 'edit.stretch' },
       ...alt,
       ...(canCorner ? [{ name: 'Round', icon: 'round', tool: 'edit.roundCorner' }, { name: 'Chamfer', icon: 'chamfer', tool: 'edit.chamferCorner' }, { name: 'Remove this node', icon: 'nodeout', tool: 'edit.removeCorner', once: true as const }] : []),
-      ...(i === null ? [] : jointHere(el, i, met))];
+      ...(i === null ? [] : jointHere(el, i, met)), MOVE, ROTATE];
   }
   if (g.what === 'side') {
     const push: Action = { name: 'Push this side', icon: 'push', tool: 'edit.stretch' };
@@ -83,11 +84,14 @@ function inPlace(g: Grip): readonly Action[] {
           : []
       : [];
     return [push, ...alt, { name: 'Add a node here', icon: 'nodein', tool: 'edit.addCorner' }, ...(rule?.curved === false ? [] : [CURVE]), ...(g.line?.turn ? [{ name: 'Straighten this side', icon: 'line', tool: 'edit.curveEdge.straighten', once: true as const }] : []),
-      ...(area ? [{ name: 'Offset all sides', icon: 'offset', tool: 'edit.offset' }, ...AREA] : [MOVE, COPY]),
+      ...(area ? [{ name: 'Offset all sides', icon: 'offset', tool: 'edit.offset' }, ...AREA] : []), MOVE, ROTATE,
       ...(g.z !== undefined ? quickActions(el) : [])].filter((a) => a.run || specOf(a));
   }
+  // Seen from the side, turning and mirroring in plan mean nothing.
+  const side = inSection.value && el.story !== inSection.value, acts = g.what === 'body' && !g.blue ? app.derive.of(el.id)?.built.handles.find((h) => h.name === g.part)?.acts ?? [] : [];
+  if (side) return [MOVE, COPY];
   return [
-    ...(base === 'hole' ? [{ name: 'Move along', icon: 'move', tool: 'edit.stretch' }, COPY] : [MOVE, COPY, { name: 'Rotate', icon: 'rotate', tool: 'edit.rotate' }, { name: 'Mirror', icon: 'mirror', tool: 'edit.mirror' }]),
+    ...(base === 'hole' ? [{ name: 'Move along', icon: 'move', tool: 'edit.stretch' }, COPY] : [MOVE, ROTATE, ...acts.map(({ name, icon, part }): Action => ({ name, icon, tool: 'edit.stretch', from: (x) => ({ spec: app.toolSpecs.find((t) => t.id === 'edit.stretch')!, grip: { ...x, what: 'node', part: part ?? x.part } }) })), COPY, { name: 'Mirror', icon: 'mirror', tool: 'edit.mirror' }]),
     ...(area ? AREA.filter(specOf) : []),
     // What its own tool can do to an element that is there, such as cutting a hole in this floor.
     ...allItems().flatMap((i) => (i.draws && i.id === el.k ? i.specs.filter((s) => s.steps[0]?.ask === 'element' && s.steps[0].only?.base?.includes(base)).map((s): Action => ({ name: human(s.mode ?? i.name), icon: 'opening', tool: s.id })) : [])),

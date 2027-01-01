@@ -121,6 +121,7 @@ export function listen() {
     if (toolId.value && !e.ctrlKey && !e.altKey) {
       const typing = app.tools.state.value.tracker.some((f) => f.typing);
       if ((name === 'F' || name === 'V') && nextAction(name === 'V')) return no();
+      if (/^Arrow(Up|Left|Right)$/.test(name) && app.tools.state.value.axes) { no(); return app.tools.key(name); }
       // While a number is being typed, m and c are units, not tools.
       if (/^[\d.,+\-*/]$/.test(e.key) || (typing && /^[cm]$/i.test(e.key)) || k === 'Tab' || k === 'Backspace' || (!control && (k === 'Enter' || k === 'Space'))) {
         no();

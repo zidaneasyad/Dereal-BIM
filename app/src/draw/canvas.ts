@@ -5,6 +5,8 @@ import { planScene } from '../core/shadow-scene';
 import { looksOf } from '../core/looks';
 import { attachedFor, followersOf } from '../core/edit/stretch';
 import { outer, whole } from '../core/group';
+import { blueOf, flatBlue } from '../core/tool/box';
+import { boxOfAll, cornersOf, lookLine, refInSection } from '../core/tool/grip';
 import { resolveTrace } from '../core/stories';
 import { masterHooks } from './hooks';
 import { createBackdrop } from './backdrop';
@@ -498,19 +500,29 @@ export function createCanvas(app: App): Canvas {
     const selection = session.selection.value, groups = !session.suspended.value, chosen = selection.flatMap(id => (!away.has(id) && drawnOf(id)) || []);
     draw(ctx, chosen, v, true);
     refLines(app.derive, chosen);
-    // The box or plane it fills: its outline in plan, bottom to top from the side.
-    if (chosen.length <= 50) for (const { id } of chosen) {
-      const at = app.derive.of(id)?.placed, from = picture && looksOf(app.store, app.host, v.section ?? '')?.line, out: Cmd[] = [];
-      if (!at?.bounds?.length || (picture && !from)) continue;
-      if (from) {
-        const long = Math.hypot(from.b[0] - from.a[0], from.b[1] - from.a[1]) || 1, xs = at.bounds.flatMap(l => [l.a, l.b]).map(q => ((q[0] - from.a[0]) * (from.b[0] - from.a[0]) + (q[1] - from.a[1]) * (from.b[1] - from.a[1])) / long), x0 = Math.min(...xs), x1 = Math.max(...xs), [z0, z1] = at.z;
-        commands(([[x0, z0], [x1, z0], [x1, z1], [x0, z1]] as Pt[]).map((a, i, all) => ({ a, b: all[(i + 1) % 4]!, turn: 0 })), true, out);
-      } else commands(at.bounds, false, out);
-      ctx.strokeStyle = p.refLine;
+    // What takes all of it, in blue: the box around it, and its own line from the side.
+    const spots: Pt[] = [], eye = { store: app.store, derive: app.derive, modules: app.host.modules, ...(picture && v.section && { within: { id: v.section } }) } as unknown as ModelView;
+    if (!state.tool) {
+      const from = picture ? lookLine(eye) : null, out: Cmd[] = [], own: Cmd[] = [], all = boxOfAll(eye, selection);
+      if (all && !picture) { const ring = cornersOf(all.box); spots.push(...ring); commands(ring.map((a, i) => ({ a, b: ring[(i + 1) % 4]!, turn: 0 })), true, out); }
+      else if (chosen.length <= 50) for (const { id } of chosen) {
+        const el = app.store.element(id), d = el && app.derive.of(id);
+        if (!el || !d) continue;
+        const inside = el.story === v.section;
+        if (picture && !inside && !from) continue;
+        const seen = flatBlue(blueOf(el, d), inside ? null : from), ref = picture && !inside ? refInSection(eye, id) : null;
+        spots.push(...seen.nodes);
+        for (const l of seen.box) commands([l], false, out);
+        if (ref) commands([ref], false, own);
+      }
+      ctx.strokeStyle = p.accent;
       ctx.lineWidth = mpp;
       ctx.setLineDash([4 * mpp, 4 * mpp]);
       ctx.stroke(toPath2D(out));
       ctx.setLineDash([]);
+      ctx.strokeStyle = p.refLine;
+      ctx.lineWidth = 1.75 * mpp;
+      ctx.stroke(toPath2D(own));
     }
 
     if (state.preview && v.name === 'section') {
@@ -521,7 +533,9 @@ export function createCanvas(app: App): Canvas {
         let only = sectionPreviews.get(to);
         if (!only) sectionPreviews.set(to, only = { ...to, of: id => (changed.has(id) ? to.of(id) : undefined) } as DeriveApi);
         const seen = sectionMod.pictureOf(app.store, only, app.host, v.section, { scale: v.scale, showGrid: false, roomLabels: false });
-        const items = seen?.items.filter(i => 'el' in i && !!i.el && changed.has(i.el as Id)) ?? [];
+        // What was cut is joined and no longer says whose it is, but only what changes is in here. The ground and the storey marks stay as they are.
+        const level = (i: PlanItem) => i.t === 'line' && i.pen === 'cut' && i.pieces.every(l => l.a[1] === i.pieces[0]!.a[1] && l.b[1] === l.a[1]);
+        const items = seen?.items.filter(i => i.t !== 'text' && !('paper' in i && i.paper) && !level(i)) ?? [];
         ctx.globalAlpha = 0.85;
         if (items.length) draw(ctx, [entry('', flat(items), look())], v, true);
         ctx.globalAlpha = 1;
@@ -576,12 +590,20 @@ export function createCanvas(app: App): Canvas {
       }
     }
 
-    ctx.strokeStyle = p.accent;
     const line = !state.tool && held?.line;
+    ctx.strokeStyle = held && !held.blue ? p.refLine : p.accent;
     if (line) {
       ctx.lineCap = 'round';
       ctx.lineWidth = 3.5 * mpp;
       ctx.stroke(toPath2D(commands([line])));
+    }
+    ctx.strokeStyle = p.accent;
+    if (state.from && state.axis) {
+      const [ox, oy] = state.from, { name, locked } = state.axis, far = (live.width + live.height) * mpp / dpr;
+      ctx.strokeStyle = name === 'x' ? p.axisX : name === 'y' ? p.axisY : p.accent;
+      ctx.lineWidth = (locked ? 1.75 : 1) * mpp;
+      ctx.stroke(toPath2D(commands([name === 'x' ? { a: [ox - far, oy], b: [ox + far, oy], turn: 0 } : { a: [ox, oy - far], b: [ox, oy + far], turn: 0 }])));
+      ctx.strokeStyle = p.accent;
     }
     for (const m of state.hoverMarks ?? []) {
       if (m.what !== 'line') continue;
@@ -623,9 +645,10 @@ export function createCanvas(app: App): Canvas {
         if (!entries.has(id)) continue;
         for (const h of app.derive.of(id)?.built.handles ?? []) {
           const x = X(h.at[0]), y = Y(h.at[1]), on = held?.what === 'node' && held.at[0] === h.at[0] && held.at[1] === h.at[1], r = on ? 6.5 : h.kind === 'edge' ? 3.5 : 4.5;
-          node(ctx, p, x, y, r, on, h.kind === 'middle');
+          node(ctx, { ...p, accent: p.refLine }, x, y, r, on, h.kind === 'middle');
         }
       }
+      for (const at of spots) { const on = held?.blue === 'node' && Math.abs(held.at[0] - at[0]) < 1 && Math.abs(held.at[1] - at[1]) < 1; node(ctx, p, X(at[0]), Y(at[1]), on ? 6 : 3.5, on); }
     }
 
     ctx.fillStyle = p.refLine;
@@ -792,7 +815,7 @@ export function createCanvas(app: App): Canvas {
     },
     repaintLive() { liveDue = true; ask(); },
     carry(items) { if (items || carried) { carried = items; liveDue = true; ask(); } },
-    grip(g) { if (g?.id !== held?.id || g?.part !== held?.part || g?.what !== held?.what) { held = g; liveDue = true; ask(); } },
+    grip(g) { if (g?.id !== held?.id || g?.part !== held?.part || g?.what !== held?.what || g?.blue !== held?.blue || (g?.blue && (g.line?.a !== held!.line?.a || g.line?.b !== held!.line?.b || (g.blue === 'node' && (g.at[0] !== held!.at[0] || g.at[1] !== held!.at[1]))))) { held = g; liveDue = true; ask(); } },
     hover(id) { if (id !== hovered) { hovered = id; liveDue = true; ask(); } },
   };
 }

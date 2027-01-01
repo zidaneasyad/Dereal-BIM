@@ -141,8 +141,9 @@ test('T48: section snaps to solids, full-width storey lines, T46 axes when shown
   // Window head grip in section + pull to neighbour window head (win1 head = 900+1400 = 2300).
   const b2 = picOn.boxOf!(win2)!;
   expect(b2).not.toBeNull();
-  const gTop = gripAt([(b2[0] + b2[2]) / 2, b2[3]], 120, secLook, [win2]);
-  expect(gTop?.what).toBe('top');
+  // Its head moves all of it; the line it is measured from gives the height.
+  expect(gripAt([(b2[0] + b2[2]) / 2, b2[3]], 120, secLook, [win2])).toMatchObject({ what: 'body', blue: 'edge' });
+  expect(gripAt([(b2[0] + b2[2]) / 2, b2[1]], 120, secLook, [win2])?.what).toBe('base');
   const pullTop = pullOf({ store, derive, host, commands }, store.element(win2)!, 'top')!;
   const marks = marksAround(secLook, [win2], labelOf);
   const shHead = snapHeight(2315, b2[3], 0.5, 16, true, marks, [(b2[0] + b2[2]) / 2, b2[3]]);

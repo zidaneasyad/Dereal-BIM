@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import type { Attached, Within, CommandApi, CommandCall, DeriveApi, ElementRecord, Grip, Id, ModelView, ModuleHost, PartRef, Pt, Refusal, SessionApi, SettingDef, SnapHit, Store, ToolInput, ToolRunner, ToolSpec, ToolState, ToolStep, TrackerField, Vec } from '../../contracts';
+import type { Attached, Mm, Within, CommandApi, CommandCall, DeriveApi, ElementRecord, Grip, Id, ModelView, ModuleHost, PartRef, Pt, Refusal, SessionApi, SettingDef, SnapHit, Store, ToolInput, ToolRunner, ToolSpec, ToolState, ToolStep, TrackerField, Vec } from '../../contracts';
 import { looksOf } from '../looks';
 import { createLook } from '../command/run';
 import { type Host, fitAt, freeAt, hostAt, hostOf } from '../edit/holes';
@@ -71,6 +71,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   let grip: Grip | null = null, pointed: number | null = null; // where the tool was taken up, and what the pointer says to a question for a number
   let aside: Vec | null = null; // taken well beside the place that moves, such as a door beside its middle: it keeps that distance
   let caught: 'corner' | 'middle' | 'centre' | 'crossing' | 'edge' | undefined, caughtZ: number | undefined;
+  /** Moving on three axes: the one an arrow key has locked, the height pointed at, whether the pointer runs upright, and the heights of the points already clicked. */
+  let axis: 'x' | 'y' | 'z' | null = null, upTo: Mm | undefined, upright = false, holdsUp = false, zs: Record<string, Mm | undefined> = {};
   let moving = new Set<Id>(); // goes with the pointer, so it can't be snapped to
   let ctrlHeld = false, copyLatched = false, placed: CommandCall[] = [];
   const COPY_CMDS: readonly string[] = ['edit.move', 'edit.rotate', 'edit.mirror'];
@@ -86,6 +88,17 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   const last = new Map<string, number>();
 
   const now = (): ToolStep | undefined => spec?.steps[step];
+  const moves = () => spec?.command === 'edit.move' && now()?.key === 'to', inSection = () => !!within?.();
+  /** Straight up or down from where it started, in 3D. */
+  const rises = () => moves() && !inSection() && zs.from !== undefined && (axis ? axis === 'z' : holdsUp || (upright && !lock));
+  /** The locked direction, in the plan or the section. */
+  const way = (): Vec | null => (moves() && axis ? (axis === 'x' ? [1, 0] : axis === 'y' || inSection() ? [0, 1] : null) : lock);
+  /** How much higher the place pointed at is. */
+  function lift(): Mm {
+    if (!moves() || inSection() || zs.from === undefined || upTo === undefined || still() || (axis && axis !== 'z')) return 0;
+    const raw = upTo - zs.from, v = typed().length;
+    return rises() ? (v === undefined ? raw : v * (raw < 0 ? -1 : 1)) : lock || Object.keys(typed()).length ? 0 : raw;
+  }
   /** The module this tool belongs to. Shared tools, which change what is there, have none. */
   const owner = () => [...host.modules.values()].find(m => m.tools.includes(spec!));
   const radius = () => CATCH * (session()?.view.value.mmPerPixel ?? 10);
@@ -122,7 +135,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (s?.corners) return chain.at(-1) ?? null;
     if (!s?.from) return loose(s)?.at ?? null;
     const p = points[s.from], part = parts[s.from], el = part && store.element(part.el), spot = el ? spotOf(el, part.part) : null;
-    if (!p && el && spot?.at === 'whole' && part?.part && !ownLine(el, part.part)) return derive.of(el.id)?.built.handles.find(h => h.name === part.part)?.at ?? null;
+    if (!p && el && spot?.at === 'whole' && part?.part && !ownLine(el, part.part)) return derive.of(el.id)?.built.handles.find(h => h.name === part.part)?.at ?? (grip?.id === el.id ? grip.at : null);
     if (p || !el || !spot || spot.at === 'whole' || spot.at === 'edge') return p ?? null;
     if (spot.at === 'end') { const pts = (el.shape as { pts: readonly Pt[] }).pts; return spot.i ? pts.at(-1)! : pts[0]!; }
     return ringOf(el, spot.ring)!.pts[spot.i]!;
@@ -183,7 +196,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (inHost(s)) return aimHost(s);
     // After a place in a host only the side of the pointer counts.
     if (inHost(spec!.steps[0]) && !s.fields) return { at: pointer, snap: null };
-    const from = origin(s), r = radius(), on = !still() && (session()?.snapOn.value ?? true), ways = grip?.what === 'node' && CARRIES.includes(spec!.command) ? sidesAt(store.element(grip.id)!, grip.part) : [], many = !!spec!.steps[0]!.many, prev = !many && chain.length > 1 ? minus(chain.at(-1)!, chain.at(-2)!) : null, L = prev && Math.hypot(...prev);
+    if (rises()) return { at: points.from!, snap: { at: points.from!, kind: 'locked', label: 'Up and down' } };
+    const lock = way(), from = origin(s), r = radius(), on = !still() && (session()?.snapOn.value ?? true), ways = grip?.what === 'node' && CARRIES.includes(spec!.command) ? sidesAt(store.element(grip.id)!, grip.part) : [], many = !!spec!.steps[0]!.many, prev = !many && chain.length > 1 ? minus(chain.at(-1)!, chain.at(-2)!) : null, L = prev && Math.hypot(...prev);
     const vName = session()?.view.value.name, in3dMeasure = spec!.id === 'measure' && (vName === '3d' || vName === 'iso');
     let found: SnapHit | null;
     if (in3dMeasure) {
@@ -249,7 +263,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (s.ask === 'number') return pointed ?? (grip && !rest && pointer && (f === 'radius' || f === 'distance') ? Math.max(1, round(gap(pointer, grip.at))) : grip?.value ?? start(s, f));
     if (inHost(s)) return besideHost(s, at);
     if (!at) return 0;
-    const from = origin(s), side = edgeOf(s), turned = turnFrom(s);
+    const from = origin(s), side = edgeOf(s), turned = turnFrom(s), up = f === 'length' ? lift() : 0;
+    if (up) return Math.hypot(up, ...minus(at, from ?? at));
     if (f === 'radius') {
       const before = spec!.steps.slice(0, step).map(x => points[x.key]).filter(x => x !== undefined), a = side?.line.a ?? before.at(-2), b = side?.line.b ?? before.at(-1), t = a && b ? band.turnThrough(a, b, at) : 0;
       return a && b && Math.abs(t) > 0.5 ? gap(centreOf({ a, b, turn: t }), a) : 0;
@@ -320,7 +335,8 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     const elId = p.part?.el ?? p.el?.el ?? grip?.id ?? selection[0];
     const attached: Attached = attachedOver !== undefined ? attachedOver : elId ? attachedFor(store, elId, !!session()?.suspended.value) : false;
     const baseSet = settings(), set = canCopy() ? { ...baseSet, set: { ...baseSet.set, keep: isCopy() } } : baseSet;
-    return { points, parts: p, numbers: n, chain, sides: [...sides], settings: set, story: storyNow(), selection, attached };
+    const up = lift();
+    return { points, parts: p, numbers: n, chain, sides: [...sides], settings: set, story: storyNow(), selection, attached, ...(up && { up }) };
   }
   function storyNow(): Id { const st = session()?.stage.value; if (st?.at === 'master') return st.master; const v = session()?.view.value; return (v?.name === 'section' && v.section) || v?.story || [...store.project.records.values()].find(r => r.k === 'story')?.id || ''; }
 
@@ -340,10 +356,15 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     }
     state.value = {
       tool: spec.id, step, prompt: s.prompt, snap: marker, ...((spec.steps[0]!.many || s.corners) && { marks: [...chain] }), ...(hoverMarks.length && { hoverMarks: [...hoverMarks] }),
-      ...(isCopy() && { copying: true }), ...(placed.length && { copyCount: placed.length }), ...(pointer && { cursor: pointer }),
+      ...axisNow(marker), ...(isCopy() && { copying: true }), ...(placed.length && { copyCount: placed.length }), ...(pointer && { cursor: pointer }),
       preview: shown.preview, refusal: refusal ?? shown.refusal,
       tracker: fieldsOf(s).map((field, i) => ({ field, value: measure(field, s, at), fixed: fixed[field] !== undefined || (i === active && !!typing && typedNow[field] !== undefined), typing: i === active ? typing : null })),
     };
+  }
+
+  function axisNow(marker: SnapHit | null): Pick<ToolState, 'axes' | 'axis' | 'heights'> {
+    const up = inSection() ? 'z' : 'y', kind = marker?.kind, name = !moves() ? null : rises() ? 'z' : axis ?? (lock ? (Math.abs(lock[1]) < 1e-3 ? 'x' : Math.abs(lock[0]) < 1e-3 ? up : null) : kind === 'horizontal' ? 'x' : kind === 'vertical' ? up : null);
+    return { ...((moves() || spec?.command === 'edit.rotate') && { axes: true }), ...(name && { axis: { name, locked: !!axis || !!lock || holdsUp } }), ...(moves() && points.from && { from: points.from }), ...(moves() && zs.from !== undefined && { heights: [zs.from, zs.from + lift()] }) };
   }
 
   // At most one preview per frame: the first move shows at once, more of them wait for the next frame.
@@ -366,8 +387,10 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     return calls.map(c => {
       if (c.cmd !== 'edit.move' || !Array.isArray(c.args.by) || !Array.isArray(c.args.els)) return c;
       const ids = (c.args.els as readonly unknown[]).map(x => typeof x === 'string' ? x : (x as { el?: Id })?.el).filter((x): x is Id => !!x);
-      if (!ids.length || !ids.every(id => !!derive.of(id)?.placed.offers.datum)) return c;
-      const dx = Number((c.args.by as readonly number[])[0] ?? 0);
+      // What belongs to the section itself moves in it.
+      if (!ids.length || ids.every(id => store.element(id)?.story === w.id)) return c;
+      const [dx, dz] = c.args.by as unknown as Pt;
+      if (!ids.every(id => !!derive.of(id)?.placed.offers.datum)) return { ...c, args: { ...c.args, by: [dx * ux, dx * uy], ...(Math.abs(dz) > 0.01 && { up: dz }) } };
       return { ...c, args: { ...c.args, by: [dx * ux, dx * uy] } };
     });
   }
@@ -384,7 +407,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   function stop(): void {
     if (placed.length) commitPlaced();
     stopWatching?.(); stopSnapWatch?.();
-    stopWatching = stopSnapWatch = null; spec = null; shown = null; refusal = null; held = null; lock = null; rest = null; grip = null; aside = null; pointed = null; caught = undefined; moving = new Set(); attachedOver = undefined;
+    stopWatching = stopSnapWatch = null; spec = null; shown = null; refusal = null; held = null; lock = null; axis = null; upTo = undefined; upright = holdsUp = false; zs = {}; rest = null; grip = null; aside = null; pointed = null; caught = undefined; moving = new Set(); attachedOver = undefined;
     ctrlHeld = false; copyLatched = false; placed = [];
     chain = []; sides = new Set(); made = [];
     clearMarks();
@@ -394,7 +417,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
   /** Back to the first question, with the same tool. */
   function restart(): void {
     const kept = Object.fromEntries(spec!.steps.slice(0, first).map(s => [s.key, parts[s.key]]));
-    step = first; points = {}; parts = kept; numbers = {}; chain = []; sides = new Set(); made = []; held = null; lock = null;
+    step = first; points = {}; zs = {}; axis = null; parts = kept; numbers = {}; chain = []; sides = new Set(); made = []; held = null; lock = null;
     clearMarks();
     clearTyping();
     show();
@@ -493,6 +516,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       if (!at) { if (inHost(s)) { refusal = no('not-found', `There is nothing here it can sit in. ${s.prompt}`); show(); } return; }
       const v = typed();
       points[s.key] = at;
+      zs[s.key] = upTo;
       if (s.only && carrier) parts[s.key] = { el: carrier.id };
       Object.assign(numbers, along(s.key, at));
       for (const f of fieldsOf(s)) if (v[f] !== undefined) numbers[f] = v[f];
@@ -552,6 +576,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       first = step;
       if (at) {
         grip = at;
+        if (!inSection()) zs = { from: at.z };
         pointer = at.at;
         aside = gap(at.at, at.by) > radius() ? minus(at.at, at.by) : null;
         rest = { at: aside ? at.at : at.by, as: at.at, r: radius() * 0.4 };
@@ -565,14 +590,19 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       ready = true;
       show();
     },
-    move(p, { shift, value, caught: seen, z }) {
+    move(p, { shift, value, caught: seen, z, up, upright: runs }) {
       if (!spec) return;
       pointed = value ?? null;
       caught = seen;
       caughtZ = z;
-      if (aside && !seen) p = plus(p, aside);
+      upTo = up;
+      upright = !!runs;
+      if (upright) rest = null;
+      if (!shift) holdsUp = false;
+      else if (upright && !axis && !lock) holdsUp = true;
+      if (aside && !seen && !upright) p = plus(p, aside);
       const s = now(), from = origin(s);
-      if (shift && !lock && from) {
+      if (shift && !lock && !holdsUp && from) {
         const at = state.value.snap?.at ?? pointer ?? p, d = minus(at, from), L = Math.hypot(...d);
         if (L > 1) lock = [d[0] / L, d[1] / L];
       } else if (!shift) lock = null;
@@ -613,6 +643,16 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       const fields = fieldsOf(s);
       refusal = null;
       if (k === 'Escape') return back();
+      if (k.startsWith('Arrow')) {
+        const to = ({ ArrowRight: 'x', ArrowLeft: 'y', ArrowUp: 'z' } as Record<string, 'x' | 'y' | 'z' | undefined>)[k], name = session()?.view.value.name;
+        if (!to) return;
+        if (spec.command === 'edit.rotate') { if (to !== 'z') refusal = no('not-for-this-element', 'These can only turn around the upright axis. Give a beam, column or roof a slope instead.'); return show(); }
+        if (!moves()) return;
+        if (to === 'z' && name === 'plan') refusal = no('not-for-this-element', 'In the plan things move along X and Y. Open 3D or a section to move them up.');
+        else if (to === 'y' && inSection()) refusal = no('not-for-this-element', 'In a section things move along it or up and down.');
+        else { axis = axis === to ? null : to; rest = null; lock = null; holdsUp = false; held = null; clearTyping(); }
+        return show();
+      }
       if (k === 'Enter') {
         if (typing && read(fields[active]!, typing) === null) { refusal = no('bad-argument', `"${typing}" isn't a number. Type something like 3000 or 3000/2.`); return show(); }
         if (!spec.command) {

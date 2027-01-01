@@ -73,9 +73,19 @@ export const newIdFor = (tx: Tx, el: ElementRecord, modules: ModuleSet): Id => t
 
 // ───────────── move, rotate, mirror, multiply
 
-interface Motion { readonly to: (p: Pt) => Pt; readonly turn: Deg; readonly mirror?: Deg; readonly by?: Vec }
+interface Motion { readonly to: (p: Pt) => Pt; readonly turn: Deg; readonly mirror?: Deg; readonly by?: Vec; readonly up?: Mm }
 
-const moving = (by: Vec): Motion => ({ to: p => plus(p, by), turn: 0, by });
+const moving = (by: Vec, up?: Mm): Motion => ({ to: p => plus(p, by), turn: 0, by, ...(up && { up }) });
+/** All of an element up or down: the settings that carry it, the heights of its points, and what its edges were given. Null when it has none of these. */
+function raised(tx: Pick<Tx, 'get'>, el: ElementRecord, modules: ModuleSet, up: Mm): { readonly set: Settings; readonly shape: Shape; readonly edges?: ElementRecord['edges'] } | null {
+  const defs = modules.get(el.k)?.settings ?? [], on = (key: string) => { const d = defs.find(x => x.key === key); return !!d && valueOf(tx, el, d) === true; };
+  // A height that runs up to the next floor keeps doing so, and the distance to that floor only counts while it is linked.
+  const keys = defs.filter(d => d.rises && d.group === 'position' && !d.zero && (d.key !== 'topOffset' || on('linkTop')));
+  if (!keys.length) return null;
+  const shape = el.shape.base === 'path' && el.shape.heights ? { ...el.shape, heights: el.shape.heights.map(z => z + up) } : el.shape;
+  const edges = el.edges && Object.fromEntries(Object.entries(el.edges).map(([part, c]) => [part, 'slope' in c ? { slope: [c.slope[0] + up, c.slope[1] + up] as const } : 'steps' in c ? { steps: c.steps.map(s => ({ ...s, z: s.z + up })) } : c]));
+  return { set: { ...el.set, ...Object.fromEntries(keys.map(d => [d.key, valueOf(tx, el, d) as number + up])) }, shape, ...(edges && { edges }) };
+}
 function turning(c: Pt, by: Deg): Motion {
   // Quarter turns stay exact.
   const r = by * Math.PI / 180, q = ((by / 90) % 4 + 4) % 4;
@@ -130,12 +140,14 @@ export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi,
   function apply(tx: Tx, ids: readonly Id[], motions: readonly Motion[], keep: boolean): Refusal | void {
     const named = new Set(ids);
     const all = [...named, ...elementsOf(store).filter(e => e.shape.base === 'hole' && named.has(e.shape.host) && !named.has(e.id)).map(e => e.id)];
-    const els = all.map(id => tx.element(id)!);
+    const els = all.map(id => tx.element(id)!), lifts = motions.some(m => m.up);
+    if (lifts && !els.some(el => raised(tx, el, modules, 0))) return no('not-for-this-element', `${nameOf(els[0]!)} has no height of its own, so it can't go up or down.`);
     for (const el of els) if ('on' in el.shape && el.shape.on) return no('not-for-this-element', `${nameOf(el)} lies on a face of ${el.shape.on.el}, which can't be changed in the plan yet.`);
     for (const m of motions) {
       const ids2 = new Map<Id, Id>(keep ? els.map(el => [el.id, newIdFor(tx, el, modules)]) : []);
       const to = (id: Id) => ids2.get(id) ?? id, groupOf = copier(tx);
-      for (const el of els) {
+      for (const own of els) {
+        const el = m.up ? { ...own, ...raised(tx, own, modules, m.up) } : own;
         const alone = el.shape.base === 'hole' && !all.includes(el.shape.host);
         const shape = alone ? slide(tx, el, el.shape as HoleShape, m) : moveShape(el.shape, m);
         if ('refused' in shape) return shape;
@@ -165,7 +177,7 @@ export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi,
   }
 
   return {
-    move: (tx, ids, by, keep) => apply(tx, ids, [moving(by)], keep),
+    move: (tx, ids, by, keep, up) => apply(tx, ids, [moving(by, up)], keep),
     rotate: (tx, ids, centre, by, keep) => apply(tx, ids, [turning(centre, by)], keep),
     mirror(tx, ids, a, b, keep) {
       if (gap(a, b) < 0.1) return no('zero-size', 'The two points of the mirror line are the same. Click the second one further away.');

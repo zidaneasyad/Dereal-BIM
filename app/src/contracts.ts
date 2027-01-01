@@ -926,7 +926,7 @@ export interface Handle {
   readonly z?: Mm;
   /** It only moves square to this line. */
   readonly line?: Piece;
-  /** The buttons for this place, instead of the usual ones: pulling this or another part, or a command. The first one runs at once. */
+  /** The buttons for this place, instead of the usual ones: pulling this or another part, or a command. The first one runs at once. In the middle of an element they come after moving and turning. */
   readonly acts?: readonly { readonly name: string; readonly icon: string; readonly part?: PartName; readonly call?: CommandCall; /** Up and down, only in 3D. */ readonly rises?: true }[];
 }
 export interface Quantity {
@@ -1375,6 +1375,8 @@ export interface ToolInput {
   readonly selection: readonly Id[];
   /** Which neighbours follow a change: true = all touching, false = none, list = only those ids. */
   readonly attached?: Attached;
+  /** How much higher the place pointed at is than where it started. */
+  readonly up?: Mm;
 }
 export type Attached = boolean | readonly Id[];
 
@@ -1385,7 +1387,7 @@ export interface ToolRunner {
   start(tool: string | ToolSpec, preset?: Partial<ToolInput>, grip?: Grip): void;
   /** value: what the pointer means for a step that asks for a number, such as a height in 3D. */
   /** caught: p is exactly a corner, middle, centre, crossing or on an edge that is seen in 3D, perhaps on another storey. */
-  move(p: Pt, keys: { readonly shift: boolean; readonly value?: number; readonly caught?: 'corner' | 'middle' | 'centre' | 'crossing' | 'edge'; readonly z?: Mm }): void;
+  move(p: Pt, keys: { readonly shift: boolean; readonly value?: number; readonly caught?: 'corner' | 'middle' | 'centre' | 'crossing' | 'edge'; readonly z?: Mm; /** Height of the place pointed at, when it counts. */ readonly up?: Mm; /** The pointer runs up or down from the start. */ readonly upright?: boolean }): void;
   click(keys?: { readonly ctrl?: boolean }): void;
   /** Ctrl held or tapped while moving, rotating or mirroring. */
   setCtrl?(down: boolean, tap?: boolean): void;
@@ -1407,6 +1409,8 @@ export interface Grip {
   readonly z?: Mm;
   /** What a number asked here begins with. */
   readonly value?: number;
+  /** Taken by a corner or an edge of its body, or by the box around it: all of it moves and turns from there, and nothing is stretched. */
+  readonly blue?: 'node' | 'edge';
 }
 export interface ToolState {
   readonly tool: string | null;
@@ -1421,6 +1425,14 @@ export interface ToolState {
   readonly copying?: boolean;
   readonly copyCount?: number;
   readonly cursor?: Pt;
+  /** The arrow keys choose an axis here. */
+  readonly axes?: true;
+  /** The axis it goes along now, locked by an arrow key or only found by the pointer. In a section, x runs along it. */
+  readonly axis?: { readonly name: 'x' | 'y' | 'z'; readonly locked: boolean };
+  /** Where a move started. */
+  readonly from?: Pt;
+  /** Height of the place it started from, and of the place pointed at. */
+  readonly heights?: readonly [from: Mm, to: Mm];
   readonly preview: DeriveApi | null;
   readonly refusal: Refusal | null;
 }
@@ -1554,7 +1566,8 @@ export interface SessionApi {
 
 /** core/edit/: one file per tool, each working on base shapes. */
 export interface EditApi {
-  move(tx: Tx, ids: readonly Id[], by: Vec, keep: boolean): Refusal | void;
+  /** up: also that much higher. */
+  move(tx: Tx, ids: readonly Id[], by: Vec, keep: boolean, up?: Mm): Refusal | void;
   rotate(tx: Tx, ids: readonly Id[], centre: Pt, by: Deg, keep: boolean): Refusal | void;
   /** A mirrored path also swaps its start and end, so its left side stays its left side. */
   mirror(tx: Tx, ids: readonly Id[], a: Pt, b: Pt, keep: boolean): Refusal | void;

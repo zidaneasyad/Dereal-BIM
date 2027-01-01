@@ -2,17 +2,18 @@ import type { DeriveApi, Derived, ElementRecord, GuideRecord, Id, ModelView, Par
 import { band } from '../geo/band';
 import { gap, piecesOf, plus } from '../edit/transform';
 import { centreOf } from '../edit/stretch';
+import { blueOf, boxSpots } from './box';
 import { distTo, shown } from './hit';
 import { elementsOf, layerOf } from '../edit/transform';
 
-interface Spots { readonly points: readonly { readonly at: Pt; readonly kind: SnapHit['kind']; readonly part?: PartName }[]; readonly lines: readonly { readonly line: Piece; readonly part?: PartName }[] }
+interface Spots { readonly points: readonly { readonly at: Pt; readonly kind: SnapHit['kind']; readonly part?: PartName; readonly label?: string }[]; readonly lines: readonly { readonly line: Piece; readonly part?: PartName }[] }
 const cache = new WeakMap<Derived, Spots>();
 
 /** Everything on one element that can be snapped to. */
 function spotsOf(el: ElementRecord, d: Derived): Spots {
   let r = cache.get(d);
   if (r) return r;
-  const points: { at: Pt; kind: SnapHit['kind']; part?: PartName }[] = [], lines: { line: Piece; part?: PartName }[] = [], s = el.shape;
+  const points: { at: Pt; kind: SnapHit['kind']; part?: PartName; label?: string }[] = [], lines: { line: Piece; part?: PartName }[] = [], s = el.shape;
   // A path linked to others, such as a dimension, isn't drawn through its own points; they'd be caught without being seen.
   const linked = s.base === 'path' && Object.keys(el.links ?? {}).length > 0;
   const own = linked ? [] : s.base === 'path' ? piecesOf(s, false) : s.base === 'area' ? [s.outline, ...(s.holes ?? [])].flatMap(x => piecesOf(x, true)) : [];
@@ -28,6 +29,12 @@ function spotsOf(el: ElementRecord, d: Derived): Spots {
     points.push({ at: at.a, kind: 'corner', part }, { at: at.b, kind: 'corner', part });
     lines.push({ line: at, part });
   }
+  // The corners and edges of its body, and of the box around something irregular.
+  const blue = blueOf(el, d), has = (q: Pt) => points.some(x => gap(x.at, q) < 1);
+  for (const [x, y] of blue.nodes) if (!has([x, y])) points.push({ at: [x, y], kind: 'corner' });
+  for (const { line } of blue.edges) if (gap(line.a, line.b) > 1 && !lines.some(l => l.line.turn === line.turn && ((gap(l.line.a, line.a) < 1 && gap(l.line.b, line.b) < 1) || (gap(l.line.a, line.b) < 1 && gap(l.line.b, line.a) < 1)))) lines.push({ line });
+  for (const { line } of lines) { const at = band.at(line, band.length(line) / 2, 0); if (!has(at)) points.push({ at, kind: 'middle' }); }
+  for (const [x, y] of boxSpots(blue).nodes) if (!has([x, y])) points.push({ at: [x, y], kind: 'corner', label: 'Box corner' });
   cache.set(d, r = { points, lines });
   return r;
 }
@@ -68,8 +75,8 @@ function scanAll(p: Pt, radius: Mm, look: ModelView, skip: readonly Id[], after?
         const far = gap(p, x.at);
         if (far > radius) continue;
         // The end of the drawn line always wins over a face or core corner beside it, or walls would look joined without being joined.
-        const rank = far - (x.kind === 'end' ? radius : 0);
-        if (!point || rank < point.d) point = { at: x.at, kind: x.kind, ...(keepRef && { of: { el: el.id, ...(x.part && { part: x.part }) } }), d: rank };
+        const rank = far - (x.kind === 'end' ? radius : 0) + (x.label ? radius * 0.5 : 0);
+        if (!point || rank < point.d) point = { at: x.at, kind: x.kind, ...(x.label && { label: x.label }), ...(keepRef && { of: { el: el.id, ...(x.part && { part: x.part }) } }), d: rank };
       }
       const b = d.placed.box;
       if (p[0] < b[0] - radius || p[0] > b[2] + radius || p[1] < b[1] - radius || p[1] > b[3] + radius) continue;

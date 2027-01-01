@@ -77,7 +77,7 @@ const spec: ModuleSpec = {
     { key: 'width', type: 'mm', zero: 'Own size', initial: 0, min: 0, max: 6000, group: 'shape' },
     { key: 'depth', type: 'mm', zero: 'Own size', initial: 0, min: 0, max: 6000, group: 'shape' },
     { key: 'flip', type: 'yes-no', initial: false, group: 'position' },
-    { key: 'offset', type: 'mm', initial: 0, min: -3000, max: 30000, group: 'position' },
+    { key: 'offset', type: 'mm', initial: 0, min: -3000, max: 30000, group: 'position', rises: true },
   ],
   place(el, ask) {
     const g = shapeOf(el), z0 = ask.story.level + g.offset;
@@ -90,7 +90,7 @@ const spec: ModuleSpec = {
     return {
       offers: { ...placed.offers, volume },
       parts: [{ name: 'centre', at: g.at }, { name: 'back', at: g.back }, ...corners, ...g.outline.map((at, i) => ({ name: `side.${i}`, at }))],
-      handles: [{ name: 'centre', at: g.at, kind: 'middle' }, ...corners.map(c => ({ ...c, kind: 'corner' as const }))],
+      handles: [{ name: 'centre', at: g.at, kind: 'middle' }],
       quantities: [{ key: 'count', unit: 'count', value: 1 }, { key: `count.${el.set.block}`, unit: 'count', value: 1 }],
       issues: [],
     };

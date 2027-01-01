@@ -9,11 +9,11 @@ export type Theme = 'light' | 'dark';
 export const palettes = {
   light: {
     canvas: '#fafaf9', floor: '#ffffff', plaster: '#ffffff', core: '#ececea', solid: '#161617', dot: '#d3d3d0', fine: '#8b8b91',
-    accent: '#2354d8', soft: '#dfe7fc', selectHatch: '#7d99e8', handle: '#ffffff', refLine: '#d9730d',
+    accent: '#2354d8', soft: '#dfe7fc', selectHatch: '#7d99e8', handle: '#ffffff', refLine: '#d9730d', axisX: '#c8322b', axisY: '#2f8a3c',
   },
   dark: {
     canvas: '#1f1f21', floor: '#252527', plaster: '#262628', core: '#38383b', solid: '#dededb', dot: '#3a3a3e', fine: '#7d7d83',
-    accent: '#86a6ff', soft: '#2f3b5e', selectHatch: '#6b86d2', handle: '#1f1f21', refLine: '#ffb35c',
+    accent: '#86a6ff', soft: '#2f3b5e', selectHatch: '#6b86d2', handle: '#1f1f21', refLine: '#ffb35c', axisX: '#ff7a70', axisY: '#74c77f',
   },
 } as const;
 

@@ -76,7 +76,7 @@ const spec: ModuleSpec = {
     { key: 'leaves', type: 'yes-no', initial: true, group: 'look' },
     { key: 'fallen', type: 'yes-no', initial: true, group: 'look' },
     { key: 'shade', type: 'choice', choices: ['no shade', 'grey shade', 'hatched shade'], initial: 'grey shade', group: 'look' },
-    { key: 'offset', type: 'mm', initial: 0, min: -30000, max: 30000, group: 'position' },
+    { key: 'offset', type: 'mm', initial: 0, min: -30000, max: 30000, group: 'position', rises: true },
   ],
   place(el, ask) {
     const { plant, height, crown } = plantOf(el), { at, put } = around(el), z0 = ask.story.level + (el.set.offset as number), R = Math.max(...plant.crown.map((p) => Math.hypot(...p)), el.set.fallen ? crown * 0.75 : 0) * 1.1;
@@ -84,7 +84,7 @@ const spec: ModuleSpec = {
     return { drawnBy: [{ a: at, b: at, turn: 0 }], bounds: piecesOf({ pts: box }, true), box: [at[0] - R, at[1] - R, at[0] + R, at[1] + R], z: [z0, z0 + height], offers: { footprint: { region: [circle(at, plant.trunk?.r[0] ?? 50)], z: z0 } } };
   },
   build(el, placed) {
-    const { plant, crown } = plantOf(el), { at, r, put } = around(el), z0 = placed.z[0], c = Math.cos(r), n = Math.sin(r);
+    const { plant } = plantOf(el), { at, r } = around(el), z0 = placed.z[0], c = Math.cos(r), n = Math.sin(r);
     const volume = plant.bodies.filter((b) => b.mesh.faces.length && (b.what === 'wood' || el.set[b.what === 'leaf' ? 'leaves' : 'fallen'])).map(({ mesh }): Solid => {
       const pts = new Array<number>(mesh.at.length);
       for (let i = 0; i < pts.length; i += 3) { const x = mesh.at[i]!, y = mesh.at[i + 1]!; pts[i] = at[0] + x * c - y * n; pts[i + 1] = at[1] + x * n + y * c; pts[i + 2] = z0 + mesh.at[i + 2]!; }
@@ -92,7 +92,7 @@ const spec: ModuleSpec = {
     });
     return {
       offers: { ...placed.offers, volume },
-      parts: [{ name: 'centre', at }], handles: [{ name: 'centre', at, kind: 'middle' }, ...CORNERS.map(([x, y], i) => ({ name: `corner.${i}`, at: put(x * halves(plant, crown)[0], y * halves(plant, crown)[1]), kind: 'corner' as const, z: placed.z[1], acts: [{ name: 'Width', icon: 'along' }, { name: 'Height', icon: 'updown', rises: true as const }] }))],
+      parts: [{ name: 'centre', at }], handles: [{ name: 'centre', at, kind: 'middle', acts: [{ name: 'Width', icon: 'along', part: 'corner.0' }] }],
       quantities: [{ key: 'count', unit: 'count', value: 1 }, { key: `count.${el.set.species}`, unit: 'count', value: 1 }], issues: [],
     };
   },

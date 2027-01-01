@@ -8,7 +8,7 @@ import { outer } from '../core/group';
 import { num } from '../core/num';
 import type { RoomLabelHit } from '../core/section';
 import { resolveTrace } from '../core/stories';
-import { gripAt } from '../core/tool/grip';
+import { gripsAt } from '../core/tool/grip';
 import { createCanvas, type Canvas } from '../draw/canvas';
 import { masterHooks } from '../draw/hooks';
 import { bands, sizes } from './docks';
@@ -127,7 +127,7 @@ function follow(shift: boolean): boolean {
     return true;
   }
   const p = inPlan.value && ground(mouse.x, mouse.y), a = p ? { p } : space?.aim(mouse.x, mouse.y);
-  if (a) app.tools.move(a.p, { shift, ...('value' in a && { value: a.value }), ...('caught' in a && { caught: a.caught }), ...('z' in a && { z: a.z }) });
+  if (a) app.tools.move(a.p, { shift, ...('value' in a && { value: a.value }), ...('caught' in a && { caught: a.caught }), ...('z' in a && { z: a.z }), ...('up' in a && { up: a.up }), ...('upright' in a && { upright: a.upright }) });
   return !!a;
 }
 
@@ -145,6 +145,15 @@ export const model = (): ModelView => {
   return { store: app.store, derive: app.derive, modules: app.host.modules, geo, num, within, ...(v.name === 'plan' && { story: v.story, traceStory }) } as unknown as ModelView;
 };
 export const mouse = { x: 0, y: 0, over: false, tab: 0 };
+/** Where a body and its own line lie on each other, Tab takes the other one until the pointer goes elsewhere. */
+let swap: { readonly x: number; readonly y: number } | null = null, both = false;
+/** What a click takes here, said only where it could be either. */
+const holds = signal('');
+function either<T extends { readonly grip?: Grip; readonly next?: Grip }>(at: T): T {
+  if (swap && Math.hypot(mouse.x - swap.x, mouse.y - swap.y) > 8) swap = null;
+  both = !!at.next;
+  return swap && at.next ? { ...at, grip: at.next, next: at.grip } : at;
+}
 /** Handles show only on what is selected, so for anything else they come last: a click takes what is seen under it. */
 const hits = (p: Pt, among: 'all' | readonly Id[] = 'all') => {
   const list = app.hit.at(p, 8 * session.view.value.mmPerPixel, model(), among);
@@ -160,6 +169,7 @@ export const over3d = (x: number, y: number) => space?.over(x, y, false) ?? null
 
 /** Tab: the next element under the pointer. False when there is nothing to choose between. */
 export function nextUnder(): boolean {
+  if (mouse.over && both) { swap = swap ? null : { x: mouse.x, y: mouse.y }; hover(false); return true; }
   const p = mouse.over && inPlan.value && ground(mouse.x, mouse.y);
   if (!p) return false;
   // Members of one group count as one.
@@ -169,11 +179,11 @@ export function nextUnder(): boolean {
   return true;
 }
 /** What a click here does: something with what is selected, or another element that it takes. */
-function aimAt(p: Pt, shift: boolean): { readonly grip?: Grip; readonly other?: Id } {
-  const now = session.selection.value, free = shift || !now.length, grip = free ? null : gripAt(p, 8 * session.view.value.mmPerPixel, model(), now);
+function aimAt(p: Pt, shift: boolean): { readonly grip?: Grip; readonly next?: Grip; readonly other?: Id } {
+  const now = session.selection.value, free = shift || !now.length, [grip, next] = free ? [] : gripsAt(p, 8 * session.view.value.mmPerPixel, model(), now);
   // While something is selected everything else is locked. Suspending groups is for one member after another, so there the next one is one click away.
   const top = free || (session.suspended.value && (!grip || grip.what === 'body')) ? hits(p)[0]?.id : undefined;
-  return top && (free || !now.includes(top)) ? { other: top } : grip ? { grip } : {};
+  return top && (free || !now.includes(top)) ? { other: top } : grip ? either({ grip, ...(next && { next }) }) : {};
 }
 
 // ───────────── mouse
@@ -254,7 +264,7 @@ function press(e: PointerEvent) {
     }
   }
   if (!inPlan.value) {
-    const at = space?.over(e.clientX, e.clientY, e.shiftKey);
+    const at = space && either(space.over(e.clientX, e.clientY, e.shiftKey));
     const cut = at && !at.grip ? cutUnder(at) : null;
     if (cut) space!.takeCut(cut);
     else if (at) { cutChosen.value = null; take(at, e.shiftKey); }
@@ -320,6 +330,7 @@ function move(e: PointerEvent) {
 const cutUnder = (at: { readonly other?: Id }, x = mouse.x, y = mouse.y) => space!.overCut(x, y, !!at.other || session.selection.value.length > 0);
 /** Shows what a click would do: which element it takes, or which node, side or body of the selection it acts on. */
 function hover(shift: boolean) {
+  both = false;
   const flat = inPlan.value, free = mouse.over && !toolId.value && !boxFrom.value && !onSheet.value && !held && !cutting.value, p = free && flat && ground(mouse.x, mouse.y);
   const tMode = free ? activeTransfer.value : null;
   if (tMode) {
@@ -339,11 +350,13 @@ function hover(shift: boolean) {
   }
   if (!movingRoomLabel && transferHover.value !== null) { transferHover.value = null; syringePreview.value = null; canvas?.carry(null); }
   const label = !!movingRoomLabel || !!(p && roomLabelAt(p));
-  const at = (p ? (label ? null : aimAt(p, shift)) : free && !flat && space?.over(mouse.x, mouse.y, shift)) || {}, cut = free && !flat && space && !at.grip ? cutUnder(at) : null, { grip = null } = at, other = cut ? null : at.other ?? null;
+  const at = (p ? (label ? null : aimAt(p, shift)) : free && !flat && space && either(space.over(mouse.x, mouse.y, shift))) || {}, cut = free && !flat && space && !at.grip ? cutUnder(at) : null, { grip = null } = at, other = cut ? null : at.other ?? null;
   canvas?.hover(flat ? other : null);
   canvas?.grip(flat ? grip : null);
+  holds.value = both && grip ? (grip.blue || grip.what === 'body' ? 'Body: move, rotate' : 'Own line: change') : '';
+  if (holds.value) seatTracker();
   if (!flat) space?.hover(grip, other, cut);
-  if (stage) stage.dataset.grip = label ? 'body' : cut ? (cut.part === 'turn' ? 'turn' : cutChosen.value === cut.i ? 'body' : 'cut') : grip ? grip.what === 'top' || grip.what === 'base' ? 'ns' : grip.z !== undefined && grip.what === 'side' ? 'node' : grip.line ? across(grip) : grip.what : '';
+  if (stage) stage.dataset.grip = label ? 'body' : cut ? (cut.part === 'turn' ? 'turn' : cutChosen.value === cut.i ? 'body' : 'cut') : grip ? grip.what === 'top' || grip.what === 'base' ? 'ns' : grip.blue ? 'body' : grip.z !== undefined && grip.what === 'side' ? 'node' : grip.line ? across(grip) : grip.what : '';
 }
 /** After the picture has changed under a resting mouse. */
 export const hoverAgain = () => hover(false);
@@ -461,8 +474,8 @@ export function Tracker() {
   const ref = useRef<HTMLDivElement>(null), s = live(app.tools.state).value, fields = s.tracker;
   const tMode = activeTransfer.value, chip = tMode === 'apply' ? transferChipInfo(transferHover.value) : null;
   const plain = itemOf(s.tool)?.draws && !s.marks?.length && app.toolSpecs.find((t) => t.id === s.tool)?.steps[0]?.ask === 'point';
-  const words = s.refusal?.say ?? (fields.length || plain ? '' : s.prompt);
-  const on = !onSheet.value && ((!!s.tool && (fields.length > 0 || !!words || !!s.copying)) || !!chip);
+  const which = s.tool ? '' : holds.value, words = (which && `${which} · Tab`) || (s.refusal?.say ?? (fields.length || plain ? '' : s.prompt));
+  const on = !onSheet.value && ((!!s.tool && (fields.length > 0 || !!words || !!s.copying)) || !!chip || !!which);
   useLayoutEffect(() => {
     track.el = on ? ref.current : null;
     if (track.el) { track.w = track.el.offsetWidth; track.h = track.el.offsetHeight; seatTracker(); }

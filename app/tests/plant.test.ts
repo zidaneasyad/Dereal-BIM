@@ -119,10 +119,10 @@ test('stretching a line adds strands at its end and leaves the others as they we
     expect(long.limbs.length, name).toBeGreaterThan(short.limbs.length);
   }
 });
-test('the box of a standing plant is pulled by its corners: width in plan, height upwards', () => {
+test('a standing plant is held by its foot: width in plan, height upwards', () => {
   const { derive, run, set, commands } = setup(), id = run('plant.place', { at: [[1000, 1000]], angle: 30, story: 's1', set: { species: 'bugenvil' } });
-  const corner = derive.of(id)!.built.handles.find((h) => h.name === 'corner.2')!;
-  expect(corner.z).toBe(2000);
+  const ring = derive.of(id)!.placed.bounds!, corner = { at: ring[2]!.a };
+  expect(derive.of(id)!.built.handles.map((h) => h.name)).toEqual(['centre']);
   run('edit.stretch', { part: `${id}:corner.2`, to: [1000 + (corner.at[0] - 1000) * 1.5, 1000 + (corner.at[1] - 1000) * 1.5] });
   expect(set(id).crown).toBe(3300);
   run('edit.pointHeight', { part: `${id}:corner.0`, z: 2600 });

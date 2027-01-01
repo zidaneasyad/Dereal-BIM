@@ -41,11 +41,13 @@ test('a node sticks to the pointer, and a click where it was taken changes nothi
   expect(session.selection.value).toEqual([id]);
 });
 
-test('a side goes parallel to itself; the middle of a thin wall takes all of it', () => {
-  const { tools, session, add, grip, to, path } = open(), [w] = add('wall.draw', { path: [[0, 0], [4000, 0]] });
+test('the line a wall is drawn by goes parallel to itself; its faces and corners take all of it', () => {
+  const { tools, session, add, grip, to, path, derive } = open(), [w] = add('wall.draw', { path: [[0, 0], [4000, 0]] });
   session.select([w!], 'replace');
-  const sides = [-200, 0, 200].map(y => grip(1000, y)).filter(Boolean);
-  expect(sides.every(g => g.what === 'side')).toBe(true);
+  const faces = derive.of(w!)!.built.offers.faces!.filter(f => Math.abs(f.line.a[1] - f.line.b[1]) < 1).map(f => f.line.a[1]), own = faces.find(y => Math.abs(y) < 1) ?? 0;
+  for (const y of faces) if (Math.abs(y - own) > 1) expect(grip(1000, y * 1.3)).toMatchObject({ what: 'body', blue: 'edge' });
+  const sides = [grip(1000, 0)];
+  expect(sides[0]).toMatchObject({ what: 'side', part: 'edge.0' });
   tools.start('edit.stretch', {}, sides[0]!);
   to(1000, sides[0]!.at[1] - 300);
   for (const k of '500') tools.key(k);

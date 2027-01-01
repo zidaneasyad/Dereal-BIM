@@ -7,7 +7,8 @@ import { gap, valueOf } from '../core/edit/transform';
 import { band } from '../core/geo/band';
 import { whole as wholeGroup } from '../core/group';
 import { GROUND, planesOf } from '../core/slice';
-import { footOn, sidesOf } from '../core/tool/grip';
+import { allBlue, blueOf, boxSpots, type Edge3 } from '../core/tool/box';
+import { boxOfAll, cornersOf, refLines } from '../core/tool/grip';
 import { marksAround, pullMany, snapHeight, type HeightMark, type Pull } from '../core/tool/heights';
 import { distTo } from '../core/tool/hit';
 import { snap } from '../core/tool/snap';
@@ -98,12 +99,15 @@ const known = new WeakMap<Derived, readonly Node3[]>();
 function nodesOf(id: Id): readonly Node3[] {
   const el = app.store.element(id), d = el && visible(id), old = d && known.get(d);
   if (old) return old;
-  if (!el || !d?.built.offers.volume || (el.shape.base === 'point' && !app.host.modules.get(el.k)?.pull) || el.shape.base === 'hole') return [];
+  if (!el || !d?.built.offers.volume || el.shape.base === 'hole') return [];
+  // Something that stands on a point has its foot and its top.
+  if (el.shape.base === 'point') { const at = el.shape.at, out = [{ part: 'centre', at, z: risers(el).length ? d.placed.z : [d.placed.z[0]] }]; known.set(d, out); return out; }
+  const plane = el.shape.base === 'area' ? d.placed.refZ : undefined;
   const own = heightsOf(model(), el), path = el.shape.base === 'path' ? el.shape : null, low = d.placed.offers.axis?.z, top = el.edges?.top;
   const nodes = d.built.handles.filter((h) => h.kind === 'end' || h.kind === 'corner' || (h.kind === 'edge' && h.z !== undefined)).map((h): Node3 => {
     if (h.z !== undefined) { const line = h.kind === 'edge' && d.built.parts.find((x) => x.name === h.name)?.at; return { part: h.name, at: h.at, z: [h.z], ...(line && 'turn' in line && { line }) }; }
     const spot = spotOf(el, h.name), i = spot?.at === 'end' ? spot.i && path!.pts.length - 1 : spot?.at === 'corner' ? spot.i : 0;
-    return { part: h.name, at: h.at, z: own ? [own[i]!] : [path && low?.[i] !== undefined ? low[i]! : d.placed.z[0], path?.pts.length === 2 && top && 'slope' in top ? story() + top.slope[i as 0 | 1] : d.placed.z[1]] };
+    return { part: h.name, at: h.at, z: plane !== undefined ? [plane] : own ? [own[i]!] : [path && low?.[i] !== undefined ? low[i]! : d.placed.z[0], path?.pts.length === 2 && top && 'slope' in top ? story() + top.slope[i as 0 | 1] : d.placed.z[1]] };
   });
   known.set(d, nodes);
   return nodes;
@@ -117,43 +121,58 @@ function reach(el: ElementRecord, d: Derived, p: Pt): readonly [Mm, Mm] {
   const f = Math.max(0, Math.min(1, gap(a.at, p) / (gap(a.at, b.at) || 1)));
   return [a.z[0]! + (b.z[0]! - a.z[0]!) * f, a.z[1]! + (b.z[1]! - a.z[1]!) * f];
 }
-function gripOn({ id, at: [ax, ay, az], normal, side, cut }: Hit3): Grip {
-  const el = app.store.element(id)!, d = app.derive.of(id)!, p: Pt = [ax, ay], here = at3(p, az), can = risers(el).length > 0, own = { id, at: p, by: p, z: az };
-  // The face of a cut is no side of the element.
-  if (cut) return { ...own, what: 'body' };
-  if (can && side !== 'upright') return { ...own, what: side === 'top' ? 'top' : 'base' };
-  if (can) {
-    const [low, high] = reach(el, d, p), up = px(here, at3(p, high)), down = px(here, at3(p, low)), zone = Math.min(NEAR, (up + down) * 0.3);
-    if (up <= zone) return { ...own, what: 'top', z: high };
-    if (down <= zone) return { ...own, what: 'base', z: low };
+/** Where a line with two heights runs, as points close enough together for the eye. */
+const along3 = ({ line: l, z }: Edge3): P3[] => { const n = Math.max(1, Math.ceil(Math.abs(l.turn) / 6)), L = band.length(l); return Array.from({ length: n + 1 }, (_, i) => at3(L ? band.at(l, L * i / n, 0) : l.a, z[0] + (z[1] - z[0]) * i / n)); };
+/** The closest place on it to the pointer, as the eye sees it. */
+function nearLine(e: Edge3, x: number, y: number): { readonly far: number; readonly p: P3 } | null {
+  let best: { far: number; p: P3 } | null = null, a: P3 | null = null, s: readonly [number, number] | null = null;
+  for (const b of along3(e)) {
+    const t = toScreen(b);
+    if (a && s && t) {
+      const vx = t[0] - s[0], vy = t[1] - s[1], k = Math.max(0, Math.min(1, ((x - s[0]) * vx + (y - s[1]) * vy) / (vx * vx + vy * vy || 1))), far = Math.hypot(s[0] + vx * k - x, s[1] + vy * k - y);
+      if (far < (best?.far ?? NEAR + 1)) best = { far, p: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k] };
+    }
+    a = b; s = t;
   }
-  const { base } = el.shape, [s, other] = sidesOf(model(), el, d).map((x) => ({ ...x, d: distTo(x.line, p) })).sort((a, b) => a.d - b.d);
-  if (base === 'hole') {
-    const foot = s && footOn(s.line, p);
-    if (s && other && px(here, at3(foot!, az)) <= Math.min(NEAR, 0.3 * px(at3(foot!, az), at3(footOn(other.line, p), az)))) return { ...own, what: 'side', part: s.part, at: foot!, line: s.line };
-    return { ...own, what: 'body', part: 'middle', at: d.built.handles.find((h) => h.name === 'middle')?.at ?? p };
-  }
-  if (!s || side !== 'upright') return { ...own, what: 'body' };
-  const foot = footOn(s.line, p), way = band.directionAt(s.line, band.st(s.line, foot)[0]);
-  // The short face at the end of a wall or beam means that end.
-  if (base === 'path' && Math.abs(way[0] * normal[0] + way[1] * normal[1]) > 0.7) {
-    const end = d.built.handles.filter((h) => h.kind === 'end').reduce((a, b) => (gap(b.at, p) < gap(a.at, p) ? b : a));
-    return { ...own, what: 'node', part: end.name, at: end.at };
-  }
-  return { ...own, what: 'side', part: s.part, at: foot, line: s.line };
+  return best;
 }
-/** What a click here does, as in the plan. A node shows through everything, so it can be taken through everything. */
-export function over(x: number, y: number, shift: boolean): { readonly grip?: Grip; readonly other?: Id } {
-  const now = session.selection.value, free = shift || !now.length;
-  let best: Grip | null = null, far = NEAR + 1;
-  if (!free && now.length <= 50) for (const id of now) for (const n of nodesOf(id)) for (const z of shownAt(n)) {
-    const s = toScreen(at3(n.at, z)), d = s ? Math.hypot(s[0] - x, s[1] - y) : Infinity;
-    if (d < far) { far = d; best = { id, what: n.line ? 'side' : 'node', ...(n.line && { line: n.line }), part: n.part, at: n.at, by: onPlane(x, y, z) ?? n.at, z }; }
+/** What it is drawn by, at the height it is measured from. */
+export function refEdges(id: Id): readonly (Edge3 & { readonly part: string })[] {
+  const el = app.store.element(id), d = el && visible(id);
+  if (!el || !d?.built.offers.volume) return [];
+  const at = d.placed, axis = at.offers.axis?.z, flat = at.refZ ?? at.z[0], own = at.refZ === undefined && el.shape.base === 'path' && axis?.length === el.shape.pts.length ? axis : null, ends = d.built.parts;
+  return refLines(model(), el, d).map(({ part, line }, i) => { const p = el.shape.base === 'area' ? ends.find((x) => x.name === part) : null; return { part, line, z: p?.ends ?? (own ? [own[i]!, own[i + 1]!] : [flat, flat]) }; });
+}
+/** What a click here does, as in the plan: nodes before lines, lines before the body, and its own line before a blue one. A node shows through everything, so it can be taken through everything. */
+export function over(x: number, y: number, shift: boolean): { readonly grip?: Grip; readonly next?: Grip; readonly other?: Id } {
+  const now = session.selection.value, free = shift || !now.length, found: { rank: number; far: number; g: Grip }[] = [], LATER = 2, h = pickAt(x, y);
+  const grip = (rank: number, far: number, [ax, ay, z]: P3, g: Pick<Grip, 'id' | 'what'> & Partial<Grip>) => found.push({ rank, far, g: { at: [ax, ay], by: onPlane(x, y, z) ?? [ax, ay], z, ...g } });
+  if (!free) {
+    const look = model(), all = boxOfAll(look, now);
+    if (all) { for (const q of cornersOf(all.box)) for (const z of all.z) { const s = toScreen(at3(q, z)), far = s ? Math.hypot(s[0] - x, s[1] - y) : Infinity; if (far <= NEAR) grip(0, far, at3(q, z), { id: now[0]!, what: 'body', blue: 'node' }); } }
+    else for (const id of now) {
+      const el = app.store.element(id), d = el && visible(id);
+      if (!el || !d) continue;
+      for (const n of nodesOf(id)) for (const z of shownAt(n)) {
+        const s = toScreen(at3(n.at, z)), far = s ? Math.hypot(s[0] - x, s[1] - y) : Infinity;
+        if (far <= NEAR) grip(0, far, at3(n.at, z), el.shape.base === 'point' ? { id, what: z > n.z[0]! ? 'top' : 'body', part: n.part } : { id, what: n.line ? 'side' : 'node', part: n.part, ...(n.line && { line: n.line }) });
+      }
+      for (const r of refEdges(id)) { const near = nearLine(r, x, y); if (near) grip(1, near.far, near.p, { id, what: 'side', part: r.part, line: r.line }); }
+      // An opening slides with its middle, wherever it was taken.
+      const slides = el.shape.base === 'hole' ? d.built.handles.find((q) => q.name === 'middle') : null, more = slides ? { part: 'middle', at: slides.at } : {}, blue = allBlue(blueOf(el, d));
+      for (const q of slides ? d.built.handles.filter((k) => k.kind === 'edge') : []) { const z = (d.placed.z[0] + d.placed.z[1]) / 2, s = toScreen(at3(q.at, z)), far = s ? Math.hypot(s[0] - x, s[1] - y) : Infinity, line = d.built.parts.find((k) => k.name === q.name)?.at; if (far <= NEAR) grip(0, far, at3(q.at, z), { id, what: 'side', part: q.name, ...(line && 'turn' in line && { line }) }); }
+      for (const q of blue.nodes) { const s = toScreen(q), far = s ? Math.hypot(s[0] - x, s[1] - y) : Infinity; if (far <= NEAR) grip(0, far + LATER, q, { id, what: 'body', blue: 'node', ...more }); }
+      for (const e of blue.edges) { const near = nearLine(e, x, y); if (near && !isOccluded3d(near.p, x, y)) grip(1, near.far + LATER, near.p, { id, what: 'body', blue: 'edge', line: e.line, ...more }); }
+    }
+    found.sort((a, b) => a.rank - b.rank || a.far - b.far);
   }
-  if (best) return { grip: best };
-  const h = pickAt(x, y);
+  const best = found[0], next = best && found.find((q) => !q.g.blue !== !best.g.blue && q.far <= best.far + NEAR);
+  if (best) return { grip: best.g, ...(next && { next: next.g }) };
   if (!h) return {};
-  if (!free && now.includes(h.id)) return { grip: gripOn(h) };
+  if (!free && now.includes(h.id)) {
+    const el = app.store.element(h.id)!, [ax, ay, az] = h.at, middle = el.shape.base === 'hole' ? app.derive.of(h.id)!.built.handles.find((q) => q.name === 'middle') : null;
+    return { grip: { id: h.id, what: 'body', at: middle?.at ?? [ax, ay], by: [ax, ay], z: az, ...(middle && { part: 'middle' }) } };
+  }
   return free || session.suspended.value ? { other: h.id } : {};
 }
 /** Exact 3D surface point under the pointer, for orbiting around what I point at. */
@@ -197,7 +216,7 @@ function snapCorner3d(x: number, y: number): { readonly p: Pt; readonly z: Mm } 
   return best ? { p: best.p, z: best.z } : null;
 }
 const centresOf = (skip?: Id | ReadonlySet<Id>) => {
-  const out: { p: P3; id: Id }[] = [];
+  const out: { p: P3; id: Id; kind?: 'corner' }[] = [];
   const skipOne = typeof skip === 'string' ? skip : undefined;
   const skipSet = skip && typeof skip !== 'string' ? skip : undefined;
   for (const el of elements()) {
@@ -207,6 +226,8 @@ const centresOf = (skip?: Id | ReadonlySet<Id>) => {
     const [x0, y0, x1, y1] = d.placed.box, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     out.push({ p: [cx, cy, d.placed.z[0]], id: el.id }, { p: [cx, cy, d.placed.z[1]], id: el.id });
   }
+  // The box around something irregular, seen or not.
+  for (const el of elements()) { const d = el.id !== skipOne && !skipSet?.has(el.id) && visible(el.id); if (d) for (const p of boxSpots(blueOf(el, d)).nodes) out.push({ p, id: el.id, kind: 'corner' }); }
   return out;
 };
 const skipFor = (state: ReturnType<() => typeof app.tools.state.value>, g: Grip | null): Id | ReadonlySet<Id> | undefined => {
@@ -219,7 +240,7 @@ const skipFor = (state: ReturnType<() => typeof app.tools.state.value>, g: Grip 
   return sel.length ? new Set(sel) : undefined;
 };
 /** The pointer for the running tool. Null on the sky. */
-export function aim(x: number, y: number): { readonly p: Pt; readonly value?: number; readonly caught?: Snap3['kind']; readonly z?: Mm } | null {
+export function aim(x: number, y: number): { readonly p: Pt; readonly value?: number; readonly caught?: Snap3['kind']; readonly z?: Mm; readonly up?: Mm; readonly upright?: boolean } | null {
   const state = app.tools.state.value, item = itemOf(state.tool), step = item?.specs.find((s) => s.id === state.tool)?.steps[state.step], g = palette.value?.grip;
   if (state.tool === 'measure') {
     const h = pickAt(x, y);
@@ -248,10 +269,31 @@ export function aim(x: number, y: number): { readonly p: Pt; readonly value?: nu
   // Any corner, middle, centre, crossing or edge I point at counts, however high it stands.
   const skip = skipFor(state, g ?? null);
   snap3d = step?.ask === 'point' && !step.only && !hole && session.snapOn.value ? snapSolid(x, y, { skip, centres: centresOf(skip) }) : null;
-  if (!snap3d) return last && { p: last };
+  if (state.heights && state.axes) return onAxes(x, y, state.heights[0], state.axis);
+  if (!snap3d) return last && { p: last, up: plane };
   if (!g && !item?.draws && !fixed) plane = snap3d.p[2];
   last = [snap3d.p[0], snap3d.p[1]];
-  return { p: last, caught: snap3d.kind, z: snap3d.p[2] };
+  return { p: last, caught: snap3d.kind, z: snap3d.p[2], up: snap3d.p[2] };
+}
+
+/** Moving in space: to what is caught, else level, or upright when the pointer runs along that line. */
+function onAxes(x: number, y: number, z0: Mm, axis: typeof app.tools.state.value.axis): ReturnType<typeof aim> {
+  const from = app.tools.state.value.from;
+  if (!from) return null;
+  const o = toScreen(at3(from, z0)), t = toScreen(at3(from, z0 + 1000)), long = o && t ? Math.hypot(t[0] - o[0], t[1] - o[1]) : 0;
+  // How far the pointer lies beside the upright line, and how far along it.
+  const beside = o && t && long > 2 ? Math.abs((x - o[0]) * (t[1] - o[1]) - (y - o[1]) * (t[0] - o[0])) / long : Infinity, along = o ? Math.hypot(x - o[0], y - o[1]) : 0;
+  const upright = axis?.locked ? axis.name === 'z' : !snap3d && beside < 6 && along > 14;
+  plane = z0;
+  if (upright) {
+    if (snap3d?.kind === 'edge') snap3d = null;
+    const raw = snap3d ? snap3d.p[2] : onUpright(x, y, from), step = long > 300 ? 1 : long > 30 ? 10 : 100;
+    last = from;
+    return raw === null ? null : { p: from, up: snap3d ? raw : z0 + Math.round((raw - z0) / step) * step, upright: true };
+  }
+  if (snap3d) { last = [snap3d.p[0], snap3d.p[1]]; return { p: last, caught: snap3d.kind, z: snap3d.p[2], up: snap3d.p[2] }; }
+  last = onPlane(x, y, z0);
+  return last && { p: last, up: z0 };
 }
 
 // ───────────── up and down
@@ -357,8 +399,10 @@ extras.of = (g, list) => {
     const after = acts ? 1 : mapped[1]?.tool === 'edit.stretch' ? 2 : 1;
     return [...mapped.slice(0, after), ...(lifts && freeOf(g).pull ? [up('Up and down')] : []), ...mapped.slice(after)];
   }
-  if (!risers(app.store.element(g.id)!).length) return list;
-  return g.what === 'top' ? [up('Height', 'top'), ...list] : g.what === 'base' ? [up('Base', 'base'), ...list] : [list[0]!, up('Height', 'top'), ...list.slice(1)];
+  // A blue place and the body only move and turn.
+  if (!risers(app.store.element(g.id)!).length || (g.what === 'body' && (g.blue || !g.part || app.store.element(g.id)!.shape.base !== 'point'))) return list;
+  const both = [up('Height', 'top'), up('Base', 'base')];
+  return g.what === 'top' ? [...both, ...list] : g.what === 'base' ? [both[1]!, both[0]!, ...list] : [list[0]!, ...both, ...list.slice(1)];
 };
 extras.at = (g) => toScreen(at3(g.at, g.z!));
 
@@ -504,21 +548,28 @@ function paintOver() {
       const mates = followersOf(model(), held, attachedFor(app.store, held.id, !groups));
       if (mates.length) { ctx.globalAlpha = 0.38; for (const id of mates) outline(id, 2.5, [0, 1]); ctx.globalAlpha = 1; }
       if (held.what === 'top' || held.what === 'base') outline(held.id, 3, [held.what === 'top' ? 1 : 0]);
-      const own = held.what === 'side' && d.built.parts.find((x) => x.name === held!.part), ends = own && own.ends;
+      if (held.what === 'side') { const e = refEdges(held.id).find((q) => q.part === held!.part); if (e) line(3, p.refLine, [], ...along3(e)); }
+      const own = held.what === 'side' && !refEdges(held.id).some((q) => q.part === held!.part) && d.built.parts.find((x) => x.name === held!.part), ends = own && own.ends;
       if (own && ends && 'turn' in own.at) line(3, p.accent, [], ...sloped(own.at, own.steps ?? ends));
-      else if (held.what === 'side') { const low = bent(held.line!, (q) => reach(el, d, q)[0]), high = bent(held.line!, (q) => reach(el, d, q)[1]); line(3, p.accent, [], ...low, ...high.reverse(), low[0]!); }
+      else if (held.what === 'side' && held.line && !refEdges(held.id).some((q) => q.part === held!.part)) { const low = bent(held.line!, (q) => reach(el, d, q)[0]), high = bent(held.line!, (q) => reach(el, d, q)[1]); line(3, p.accent, [], ...low, ...high.reverse(), low[0]!); }
     }
     const ids = session.selection.value;
     // What it was drawn by, in the colour it has in plan.
-    if (ids.length <= 50) for (const id of ids) { const at = visible(id)?.placed; if (at?.refZ !== undefined) for (const l of at.drawnBy ?? []) line(1.75, p.refLine, [], ...bent(l, () => at.refZ!)); }
+    if (ids.length <= 50) for (const id of ids) { const at = visible(id)?.placed, own = refEdges(id); if (own.length) for (const e of own) line(1.75, p.refLine, [], ...along3(e)); else if (at?.refZ !== undefined) for (const l of at.drawnBy ?? []) line(1.75, p.refLine, [], ...bent(l, () => at.refZ!)); }
     // The box or plane it fills.
     if (ids.length <= 50) for (const id of ids) {
-      const at = visible(id)?.placed;
-      for (const l of at?.bounds ?? []) { for (const z of at!.z) line(1, p.refLine, [4, 4], ...bent(l, () => z)); for (const q of [l.a, l.b]) line(1, p.refLine, [4, 4], at3(q, at!.z[0]), at3(q, at!.z[1])); }
+      const el = app.store.element(id), d = el && visible(id);
+      if (!el || !d) continue;
+      const blue = blueOf(el, d);
+      for (const e of boxSpots(blue).edges) line(1, p.accent, [4, 4], ...along3(e));
+      for (const [qx, qy, z] of allBlue(blue).nodes) { const s = toScreen([qx, qy, z]), on = held?.blue === 'node' && held.id === id && held.z === z && gap(held.at, [qx, qy]) < 1; if (s) node(ctx, p, s[0], s[1], on ? 6 : 3.5, on); }
     }
+    if (held?.blue === 'edge' && held.line) { const e = el && d && allBlue(blueOf(el, d)).edges.find((q) => q.line === held!.line && (gap(q.line.a, q.line.b) > 1 || Math.abs(held!.z! - q.z[0]) + Math.abs(held!.z! - q.z[1]) <= Math.abs(q.z[1] - q.z[0]) + 1)); if (e) line(3, p.accent, [], ...along3(e)); }
+    const all = boxOfAll(model(), ids);
+    if (all) { const ring = cornersOf(all.box); ring.forEach((q, i) => { for (const z of all.z) { line(1, p.accent, [4, 4], at3(q, z), at3(ring[(i + 1) % 4]!, z)); const s = toScreen(at3(q, z)), on = held?.blue === 'node' && held.z === z && gap(held.at, q) < 1; if (s) node(ctx, p, s[0], s[1], on ? 6 : 3.5, on); } line(1, p.accent, [4, 4], at3(q, all.z[0]), at3(q, all.z[1])); }); }
     if (ids.length <= 50) for (const id of ids) for (const n of nodesOf(id)) for (const z of shownAt(n)) {
       const s = toScreen(at3(n.at, z)), on = (held?.what === 'node' || (!!n.line && held?.what === 'side')) && held.id === id && held.part === n.part && held.z === z;
-      if (s) node(ctx, p, s[0], s[1], on ? 6.5 : 4.5, on);
+      if (s) node(ctx, { ...p, accent: p.refLine }, s[0], s[1], on ? 6.5 : 4.5, on);
     }
     return;
   }
@@ -571,6 +622,17 @@ function paintOver() {
     return;
   }
   const at = state.snap?.at ?? last;
+  // Moving in space: the axis it goes along, and where it stands now.
+  if (state.from && state.heights) {
+    const [z0, z1] = state.heights, name = state.axis?.name, to = state.snap?.at ?? state.cursor ?? state.from, far = 4000 * session.view.value.mmPerPixel, [ox, oy] = state.from, wide = state.axis?.locked ? 1.75 : 1;
+    if (name) line(wide, name === 'x' ? p.axisX : name === 'y' ? p.axisY : p.accent, [], ...(name === 'z' ? [at3(state.from, z0 - far / 4), at3(state.from, z0), at3(state.from, z0 + far / 4)] : name === 'x' ? [at3([ox - far, oy], z0), at3(state.from, z0), at3([ox + far, oy], z0)] : [at3([ox, oy - far], z0), at3(state.from, z0), at3([ox, oy + far], z0)]));
+    if (Math.abs(z1 - level) > 1) shadow(to, z1);
+    if (snap3d) line(1, p.accent, [2, 4], snap3d.p, at3(to, z1));
+    const s = toScreen(at3(to, z1)), up = z1 - z0;
+    if (s) marker(ctx, p, s[0], s[1], [...(Math.abs(up) > 0.5 ? [`${up > 0 ? '+' : ''}${show(up)}`] : []), ...(snap3d ? [snap3d.kind] : state.snap?.label ? [state.snap.label] : [])].join('   ') || null, !!snap3d);
+    if (state.copying && s) plusBadge(ctx, p, s[0] + 14, s[1] + 14);
+    return;
+  }
   if (at && Math.abs(plane - level) > 1) shadow(at, plane);
   if (snap3d && Math.abs(snap3d.p[2] - plane) > 1) line(1, p.accent, [2, 4], snap3d.p, at3([snap3d.p[0], snap3d.p[1]], plane));
   for (const m of state.hoverMarks ?? []) {
@@ -592,7 +654,7 @@ function paintOver() {
 /** Shows what a click takes, over the picture. */
 export function hover(grip: Grip | null, other: Id | null, cut: CutGrip | null = null) {
   if (lightCut(cut) && shown) ask(true);
-  if (grip?.id === held?.id && grip?.part === held?.part && grip?.what === held?.what && grip?.z === held?.z && other === hovered) return;
+  if (grip?.id === held?.id && grip?.part === held?.part && grip?.what === held?.what && grip?.z === held?.z && grip?.blue === held?.blue && (!grip?.blue || (grip.blue === 'node' ? gap(grip.at, held!.at) < 1 : grip.line === held!.line)) && other === hovered) return;
   held = grip;
   hovered = other;
   if (shown) ask(true);

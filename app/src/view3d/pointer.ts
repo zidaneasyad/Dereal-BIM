@@ -121,7 +121,7 @@ export function snapSolidEdge(
   y: number,
   hit: Hit3 | null,
   idOf?: (segment: object) => Id | undefined,
-  centres?: Iterable<{ readonly p: P3; readonly id: Id }>,
+  centres?: Iterable<{ readonly p: P3; readonly id: Id; readonly kind?: 'corner' }>,
 ): Snap3 | null {
   const ox = aim.ray.origin.x, oy = aim.ray.origin.y, oz = aim.ray.origin.z;
   const dx = aim.ray.direction.x, dy = aim.ray.direction.y, dz = aim.ray.direction.z;
@@ -206,7 +206,7 @@ export function snapSolidEdge(
       const dPx = Math.hypot(sx - x, sy - y);
       if (dPx <= 12) {
         const z = depth(cx, cy, cz);
-        if (!hit || z <= hitDepth + 35) bestPt = take(bestPt, c.p, 'centre', dPx, z, c.id);
+        if (!hit || z <= hitDepth + 35) bestPt = take(bestPt, c.p, c.kind ?? 'centre', dPx, z, c.id);
       }
     }
   }
