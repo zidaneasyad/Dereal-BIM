@@ -408,6 +408,8 @@ function wheel(e: WheelEvent) {
   zoomAt(e.clientX, e.clientY, Math.exp(clamp(e.deltaY * u, -240, 240) * (e.ctrlKey ? 0.008 : 0.0016)));
 }
 
+/** Drawn over the model without being in it. */
+export const carry = (items: readonly import('../contracts').PlanItem[] | null) => canvas?.carry(items);
 export function Stage() {
   const base = useRef<HTMLCanvasElement>(null), top = useRef<HTMLCanvasElement>(null), solid = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

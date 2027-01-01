@@ -77,6 +77,7 @@ const PATHS: Record<string, string> = {
   lock: '<path d="M5 13a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM8 11V7a4 4 0 1 1 8 0v4"/>',
   unlock: '<path d="M5 13a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM8 11V6a4 4 0 0 1 7.8-1.2"/>',
   search: '<path d="M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0M21 21l-6-6"/>',
+  magic: '<path d="M10 4.5q1 5.5 6.5 6.5q-5.5 1-6.5 6.5q-1-5.5-6.5-6.5q5.5-1 6.5-6.5z"/><path class="l" d="M18.5 3.5v4M16.5 5.5h4M18 16.5v4M16 18.5h4"/>',
   magnet: '<path d="M4 13V5a2 2 0 0 1 2-2h1a2 2 0 0 1 2 2v8a3 3 0 0 0 6 0V5a2 2 0 0 1 2-2h1a2 2 0 0 1 2 2v8a8 8 0 0 1-16 0M4 8h5M15 8h5"/>',
   guide: '<path d="M2.5 3.5h19v5.5h-19z"/><path class="l" d="M7 3.5v2.5M17 3.5v2.5M12 3.5v3"/><path d="M12 12v2.5M12 17v2.5M12 21.9v.1"/>',
   style: '<rect class="x" x="3.5" y="3.5" width="8.5" height="17" rx="1"/><path class="l" d="M12 10l6.5-6.5M12 15.5l8.5-8.5M12 20.5l8.5-8.5M16.5 20.5l4-4"/><rect x="3.5" y="3.5" width="17" height="17" rx="2"/>',

@@ -53,3 +53,11 @@
 - Changed: the separate straight, L, U and four-point tools are gone. Older stairs keep their own way of dividing steps.
 - Missing: round stairs (later round); a spine under winders is level, not stepped; Round and Chamfer still show at a stair's corner but do nothing useful; the slope that follows from length and height is written in the plan, not in the panel.
 - Check: types, build (286 KB) and rules hold. One speed test missed in the check (17.2 ms, limit 16), then passed 3 of 3 alone; the version before these two blocks also missed it once in 3.
+
+## T61 H 19: magic button, first two rules
+
+- Works, seen in the app: a button in the view bar lists what the open drawing misses. Pointing at a line shows its ghost, a switch takes it in or out, the cross stops it for that drawing, "Add all" is one undo step.
+- Plan: chains around the building with walls and openings, axes, and the total; a slanted wall gets its own. What one side says isn't repeated on the other. A door added later joins the chain that is there (tested, not seen in the app). Section: storey to storey, attached to the storeys.
+- Not tried in the app: axes, the cross, an elevation.
+- Missing: every other rule in the list (room names, marks, levels, north, heights of openings, build-up notes). A chain may cross something else that stands outside the building, such as a stair: it only looks at walls. Axes that belong to another storey are measured but don't stay attached. What is dismissed is kept in this browser, not in the file.
+- Check: types, build (286.2 KB) and rules hold. Two speed tests miss 16 ms, one of them by much (23 to 29 ms, PC busy). Side by side the version before these blocks is as slow (27 to 30 against 25 to 29).

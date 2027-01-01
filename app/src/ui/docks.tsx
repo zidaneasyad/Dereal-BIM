@@ -5,7 +5,7 @@ import { isOpen as isCutOpen } from '../core/slice';
 import { outer, units } from '../core/group';
 import { Option } from './fields';
 import { Icon } from './icons';
-import { measureUi, navSettings, projectMenuUi, sheet as sheetPart, toLayout } from './later';
+import { measureUi, navSettings, projectMenuUi, sheet as sheetPart, suggestUi, toLayout } from './later';
 import { LayerList, ScaleList, StyleList, styleName } from './lists';
 import { turnView, cut3d } from './stage';
 import { activePublisher, app, call, combo, fold, fromSheet, goHome, has, isOpen, inPlan, lastTransferMode, leave, live, menu, modelView, onMaster, onSheet, openSaved, openView, redoable, rev, run, say, scale, selected, session, setting, sheets, size, step, stories, storyId, toggleMenu, toolId, transferMode, transferParts, undoable, viewName } from './state';
@@ -213,6 +213,10 @@ export function ViewDock() {
         const vv = live(session.view).value, gridOn = vv.showGrid ?? (vv.name === 'plan' || vv.name === 'section');
         return <button class={`opt ic g2 ${gridOn ? 'on' : ''}`} id="opt-grid" aria-pressed={gridOn} aria-label="Grid" data-tip={`Grid ${gridOn ? 'on' : 'off'}`} onClick={() => run(call('view.grid', { on: !gridOn }))}><Icon name="grid" small /></button>;
       })()}
+      {flat && !onM && <button class={`opt ic g2 ${now === 'suggest' ? 'open' : ''}`} id="opt-suggest" aria-haspopup="menu" aria-expanded={now === 'suggest'} aria-label="What is missing" data-tip="What is missing in this drawing" onClick={(e) => toggleMenu({
+        id: 'suggest', by: e.currentTarget, place: 'up', width: 304, keys: false,
+        body: () => { const m = suggestUi.value; return m ? <m.SuggestList /> : <div class="cap">Looking…</div>; },
+      })}><Icon name="magic" small /></button>}
       {opt('style', styleName(live(app.style).value.id), 'Drawing style', { icon: 'style' }, (e) => toggleMenu({ id: 'style', by: e.currentTarget, place: 'up', width: 304, keys: false, body: () => <StyleList /> }))}
       {!onSheet.value && has('sheet.place') && opt('tolayout', 'To layout', 'Send to layout', { icon: 'tolayout' }, (e) => toggleMenu({
         id: 'tolayout', by: e.currentTarget, place: 'up', width: 272,
