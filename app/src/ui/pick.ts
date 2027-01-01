@@ -61,7 +61,7 @@ export function picture(host: ModuleHost, kind: Kind, set: Settings, { closeUp, 
   // Openings are seen from the side they open to; a corner window from outside its corner; what stands alone from the front right.
   const around = d.placed.also ? 225 : walls.length ? ((set.side ?? d.placed.box[3] > 60) === 'right' ? 300 : 60) : 300;
   const orbit = { around: behind ? around + 180 : around, up: walls.length ? 20 : 32 }, ax = axes(orbit);
-  if (meshes.length) return { plan, view: url(painted(meshes, ax)) };
+  if (meshes.length && meshes.length === solids.length) return { plan, view: url(painted(meshes, ax)) };
   const z = d.placed.z, centre: Pt = [(bx0 + bx1) / 2, (by0 + by1) / 2], centreZ = (z[0] + z[1]) / 2;
   const drawn = computeHidden([{ id, solids }], { mode: 'iso', orbit, centre, centreZ, scale: 1, size: [1e6, 1e6] });
   let box: [number, number, number, number] = [drawn.box[0], -drawn.box[3], drawn.box[2], -drawn.box[1]];

@@ -74,7 +74,8 @@ describe('object', () => {
       const built = m.derive.of(id)!;
       expect(built.built.issues).toEqual([]);
       for (const s of built.built.offers.volume as Solid[]) {
-        const box = boxOf((s as Prism).region[0]!);
+        const xs = s.solid === 'mesh' ? s.at.filter((_, i) => i % 3 === 0) : [], ys = s.solid === 'mesh' ? s.at.filter((_, i) => i % 3 === 1) : [];
+        const box = s.solid === 'mesh' ? [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] as const : boxOf((s as Prism).region[0]!);
         expect(Math.max(-box[0], box[2]) - d / 2, block).toBeLessThan(0.1);
         expect(Math.max(-box[1], box[3]) - w / 2, block).toBeLessThan(0.1);
       }
@@ -83,6 +84,15 @@ describe('object', () => {
     const id = m.made({ at: [[0, 0]], angle: 0, set: { block: 'sofa-3', width: 3000 } });
     const arm = boxOf((m.derive.of(id)!.built.offers.volume as readonly Prism[])[2]!.region[0]!);
     expect(arm[3] - arm[1]).toBeCloseTo(180, 1);
+  });
+
+  it('a bowl is hollow, details stay out of small scales, and what hangs above the cut is dashed', () => {
+    const m = open();
+    const plan = (block: string) => m.derive.of(m.made({ at: [[0, 0]], angle: 0, set: { block } }))!.plans[0]!.items;
+    const tub = m.derive.of(m.made({ at: [[0, 0]], angle: 0, set: { block: 'bathtub' } }))!.built.offers.volume as readonly Prism[];
+    expect(tub.slice(0, 2).map(s => [s.region.length, s.z])).toEqual([[1, [0, 130]], [2, [130, 560]]]);
+    expect(plan('wardrobe').filter(i => i.when === 'fine').length).toBeGreaterThan(5);
+    expect(plan('wall-cabinet').every(i => i.t === 'line' && i.pen === 'above')).toBe(true);
   });
 
   it('undo gives the same text', () => {

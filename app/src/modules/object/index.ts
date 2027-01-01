@@ -6,7 +6,7 @@ import { band } from '../../core/geo/band';
 import { boxOf } from '../../core/geo/region';
 import { isPt } from '../../core/where';
 import { ensureDefaults } from '../../library/start';
-import { BLOCKS, type Shape } from './blocks';
+import { BLOCKS, GROUPS, type Shape } from './blocks';
 
 const KIND = 'object';
 /** How far beyond the block a face may be and still catch it; and how far behind the face the click may fall. */
@@ -25,6 +25,18 @@ function rounded(x0: number, y0: number, x1: number, y1: number, r: number, at: 
   });
 }
 
+/** Two round faces and the tread between them. The loop's first side runs along the direction it rolls. */
+function wheel(loop: Loop, low: number, high: number, mat: string): Solid {
+  const N = 20, r = (high - low) / 2, [a, b, c, d] = loop.map(p => p.a) as [Pt, Pt, Pt, Pt], at: number[] = [];
+  for (const [p, q] of [[a, b], [d, c]] as const) for (let i = 0; i < N; i++) {
+    const t = i * 2 * Math.PI / N, k = (1 + Math.cos(t)) / 2;
+    at.push(p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k, low + r + r * Math.sin(t));
+  }
+  const all = Array.from({ length: N }, (_, i) => i);
+  return { solid: 'mesh', mat, at, faces: [all, all.map(i => 2 * N - 1 - i), ...all.map(i => { const j = (i + 1) % N; return [j, i, i + N, j + N]; })], built: true } as Solid;
+}
+const turned = (l: Loop): Loop => [...l].reverse().map(p => ({ a: p.b, b: p.a, turn: -p.turn }));
+
 function shapeOf(el: ResolvedElement) {
   const s = el.shape as { at: Pt; angle?: number }, set = el.set, block = BLOCKS[String(set.block)]!;
   const w = (set.width as number) || block.size[0], d = (set.depth as number) || block.size[1];
@@ -32,21 +44,24 @@ function shapeOf(el: ResolvedElement) {
   // Local x points to the front, so the shared mirror (which only changes the angle) stays right.
   const at = (x: number, y: number): Pt => [s.at[0] + x * c - y * n, s.at[1] + x * n + y * c];
   const clamp = (v: number, max: number) => Math.max(0, Math.min(max, v));
-  const parts = block.parts(w, d).map(([u0, v0, u1, v1, k = 0, z1, z0 = 0]: Shape) => {
-    let a = clamp(u0, w), b = clamp(u1, w);
-    if (set.flip) [a, b] = [w - b, w - a];
-    const x0 = clamp(v0, d) - d / 2, x1 = clamp(v1, d) - d / 2, y0 = a - w / 2, y1 = b - w / 2;
-    const line = x1 - x0 < 0.1 || y1 - y0 < 0.1;
+  const box = (u0: number, v0: number, u1: number, v1: number) => (set.flip ? [v0 - d / 2, w / 2 - u1, v1 - d / 2, w / 2 - u0] : [v0 - d / 2, u0 - w / 2, v1 - d / 2, u1 - w / 2]) as [number, number, number, number];
+  const parts = block.parts(w, d).map(([a0, b0, a1, b1, k = 0, z1, z0 = 0, more = {}]: Shape) => {
+    const u0 = clamp(a0, w), u1 = clamp(a1, w), v0 = clamp(b0, d), v1 = clamp(b1, d);
+    // A block made very small may turn a part inside out: it stays as thin as a line.
+    const flat = Math.abs(u1 - u0) < 0.1 || Math.abs(v1 - v0) < 0.1 || (z1 !== undefined && (u1 < u0 || v1 < v0));
+    const [x0, y0, x1, y1] = box(u0, v0, flat && z1 !== undefined ? u0 : u1, v1), b = more.bowl, c = b && b[2] > b[0] && b[3] > b[1] ? box(b[0], b[1], b[2], b[3]) : null;
     return {
-      z1, z0,
-      loop: line ? [{ a: at(x0, y0), b: at(x1, y1), turn: 0 }] : rounded(x0, y0, x1, y1, k, at),
-      white: z1 === undefined || line ? null : rounded(x0 + INSET, y0 + INSET, Math.max(x0 + INSET, x1 - INSET), Math.max(y0 + INSET, y1 - INSET), k - INSET, at),
+      z1, z0, more, floor: b?.[5] ?? 0,
+      loop: flat ? [{ a: at(x0, set.flip ? y1 : y0), b: at(x1, set.flip ? y0 : y1), turn: 0 }] : rounded(x0, y0, x1, y1, k, at),
+      bowl: c ? rounded(...c, b![4], at) : null,
+      white: z1 === undefined || flat || more.hidden ? null : rounded(x0 + INSET, y0 + INSET, Math.max(x0 + INSET, x1 - INSET), Math.max(y0 + INSET, y1 - INSET), k - INSET, at),
+      solid: z1 !== undefined && !flat,
     };
   });
   const corners = [at(-d / 2, -w / 2), at(d / 2, -w / 2), at(d / 2, w / 2), at(-d / 2, w / 2)];
   return {
     at: s.at, block, parts, corners, back: at(-d / 2, 0), outline: piecesOf({ pts: corners }, true),
-    offset: set.offset as number, height: Math.max(...parts.map(p => p.z1 ?? 0)),
+    offset: set.offset as number, low: Math.min(...parts.map(p => p.z1 === undefined ? Infinity : p.z0)), height: Math.max(...parts.map(p => p.z1 ?? 0)),
   };
 }
 
@@ -97,23 +112,26 @@ const spec: ModuleSpec = {
   kind: KIND, name: 'Object', version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'ob', labelPrefix: 'OB', defaultLayer: 'l-furnitur',
   offers: ['footprint', 'volume'],
   settings: [
-    { key: 'block', type: 'choice', choices: Object.keys(BLOCKS), initial: 'single-bed', group: 'shape', pictured: { groups: [
-      ['Bedroom', ['single-bed', 'double-bed', 'wardrobe']], ['Living', ['sofa-2', 'sofa-3', 'armchair', 'coffee-table']],
-      ['Dining and work', ['dining-table-4', 'dining-table-6', 'desk-chair']], ['Kitchen', ['kitchen-counter', 'sink', 'stove', 'fridge']], ['Bathroom', ['toilet', 'basin', 'shower']],
-    ] } },
+    { key: 'block', type: 'choice', choices: Object.keys(BLOCKS), initial: 'single-bed', group: 'shape', pictured: { groups: GROUPS } },
     // 0 = the block's own size.
-    { key: 'width', type: 'mm', zero: 'Own size', initial: 0, min: 0, max: 6000, group: 'shape' },
-    { key: 'depth', type: 'mm', zero: 'Own size', initial: 0, min: 0, max: 6000, group: 'shape' },
+    { key: 'width', type: 'mm', zero: 'Own size', initial: 0, min: 0, max: 8000, group: 'shape' },
+    { key: 'depth', type: 'mm', zero: 'Own size', initial: 0, min: 0, max: 8000, group: 'shape' },
     { key: 'flip', type: 'yes-no', initial: false, group: 'position' },
     { key: 'offset', type: 'mm', initial: 0, min: -3000, max: 30000, group: 'position', rises: true },
   ],
   place(el, ask) {
     const g = shapeOf(el), z0 = ask.story.level + g.offset;
-    return { box: boxOf(g.outline), z: [z0, z0 + g.height], offers: { footprint: { region: [g.outline], z: z0 } } };
+    return { box: boxOf(g.outline), z: [z0 + g.low, z0 + g.height], bounds: g.outline, offers: { footprint: { region: [g.outline], z: z0 } } };
   },
   build(el, placed, _joined, ask) {
-    const g = shapeOf(el), z0 = ask.story.level + g.offset, mat = g.block.ceramic ? 'm-keramik' : 'm-kayu';
-    const volume: Solid[] = g.parts.flatMap(p => p.z1 === undefined || !p.white ? [] : [{ solid: 'prism', region: [p.loop], z: [z0 + p.z0, z0 + p.z1], mat }]);
+    const g = shapeOf(el), z0 = ask.story.level + g.offset;
+    const volume: Solid[] = g.parts.flatMap((p): Solid[] => {
+      if (!p.solid) return [];
+      const mat = p.more.mat ?? 'm-kayu';
+      if (p.more.wheel) return [wheel(p.loop, z0 + p.z0, z0 + p.z1!, mat)];
+      const body = (region: Loop[], from: number, to: number): Solid => ({ solid: 'prism', region, z: [z0 + from, z0 + to], mat });
+      return p.bowl ? [body([p.loop], p.z0, p.floor), body([p.loop, turned(p.bowl)], p.floor, p.z1!)] : [body([p.loop], p.z0, p.z1!)];
+    });
     const corners = g.corners.map((at, i) => ({ name: `corner.${i}`, at }));
     return {
       offers: { ...placed.offers, volume },
@@ -124,10 +142,15 @@ const spec: ModuleSpec = {
     };
   },
   plan(el, _placed, _joined, cut, ask) {
-    const g = shapeOf(el), above = ask.story.level + g.offset > cut.z, mat = g.block.ceramic ? 'm-keramik' : 'm-kayu';
-    const lines: PlanItem[] = g.parts.map((p, i) => ({ t: 'line', pieces: p.loop, pen: above ? 'above' : i ? 'skin' : 'edge', over: true }));
-    // "over" is the only way the white also hides floor pattern lines.
-    const white: PlanItem[] = above ? [] : g.parts.flatMap(p => p.white ? [{ t: 'fill', fill: 'white', mat, region: [p.white], over: true }] : []);
+    const g = shapeOf(el), base = ask.story.level + g.offset, first = base + g.low > cut.z;
+    const lines: PlanItem[] = [], white: PlanItem[] = [];
+    g.parts.forEach((p) => {
+      if (p.more.hidden) return;
+      const above = p.solid ? base + p.z0 > cut.z : first, when = p.more.fine && { when: 'fine' as const };
+      for (const pieces of p.bowl ? [p.loop, p.bowl] : [p.loop]) lines.push({ t: 'line', pieces, pen: above ? 'above' : p.solid && !p.more.fine && pieces === p.loop ? 'edge' : 'skin', over: true, ...when });
+      // "over" is the only way the white also hides floor pattern lines.
+      if (!above && p.white) white.push({ t: 'fill', fill: 'white', mat: p.more.mat ?? 'm-kayu', region: [p.white], over: true, ...when });
+    });
     return [...white, ...lines];
   },
   commands: [

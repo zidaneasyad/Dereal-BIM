@@ -61,3 +61,12 @@
 - Not tried in the app: axes, the cross, an elevation.
 - Missing: every other rule in the list (room names, marks, levels, north, heights of openings, build-up notes). A chain may cross something else that stands outside the building, such as a stair: it only looks at walls. Axes that belong to another storey are measured but don't stay attached. What is dismissed is kept in this browser, not in the file.
 - Check: types, build (286.2 KB) and rules hold. Two speed tests miss 16 ms, one of them by much (23 to 29 ms, PC busy). Side by side the version before these blocks is as slow (27 to 30 against 25 to 29).
+
+## T61 C 10: objects with a symbol per scale and a real body
+
+- Works, seen in the app: 30 objects instead of 16, each from one description that gives the plan symbol, its details at 1:50 and larger, and the 3D body. New: nightstand, corner sofa, TV unit, bookshelf, round and meeting table, wall cabinet, washing machine, squat toilet, bathtub, car, motorbike. Cupboards, sofas and tables add doors, seats and chairs when they get wider. Basins, baths and toilets are hollow. Each part has its own material.
+- Tested only: details left out at 1:100, a wall cabinet dashed in plan, a narrowed or widened object stays inside its size.
+- Changed: a selected object is caught by its outline box, not by every leg and cushion. Older files show the new drawings at the same sizes.
+- Missing: own objects made by the user, a look for each cushion or front, objects from a file. Cushions and mattresses use the white paint material, since the library has no fabric. 3D was seen from far only.
+- Check: types, build (288.7 KB) and rules hold. One test failed because of the new corners and is fixed. The two speed tests still miss, as before.
+- Noticed, not changed: after a new build the browser once opened an older copy of the app from its own memory, with a newer project in it. Before the app goes online, the first page must never be kept by the browser.

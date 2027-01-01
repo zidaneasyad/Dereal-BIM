@@ -54,7 +54,7 @@ function work(el: ElementRecord, d: Derived, solids: readonly Solid[]): Blue {
   }
   const at = (u: Mm, v: Mm): Pt => [u * c - v * s, u * s + v * c], pts = [at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)], box = { pts, z: [z0, z1] as const };
 
-  const nodes: P3[] = [], edges: Edge3[] = [], prisms = solids.filter(x => x.solid === 'prism');
+  const nodes: P3[] = [], edges: Edge3[] = [], prisms = own ? [] : solids.filter(x => x.solid === 'prism');
   const add = (p: P3) => { if (!nodes.some(q => Math.abs(q[2] - p[2]) < 1 && Math.abs(q[0] - p[0]) < 1 && Math.abs(q[1] - p[1]) < 1)) nodes.push(p); };
   const edge = (line: Piece, a: Mm, b: Mm) => {
     const same = (e: Edge3) => Math.abs(e.line.turn) === Math.abs(line.turn) && ((gap(e.line.a, line.a) < 1 && gap(e.line.b, line.b) < 1 && Math.abs(e.z[0] - a) < 1 && Math.abs(e.z[1] - b) < 1) || (gap(e.line.a, line.b) < 1 && gap(e.line.b, line.a) < 1 && Math.abs(e.z[0] - b) < 1 && Math.abs(e.z[1] - a) < 1));
