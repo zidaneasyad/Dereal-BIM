@@ -101,7 +101,7 @@ function nodesOf(id: Id): readonly Node3[] {
   if (old) return old;
   if (!el || !d?.built.offers.volume || el.shape.base === 'hole') return [];
   // Something that stands on a point has its foot and its top.
-  if (el.shape.base === 'point') { const at = el.shape.at, out = [{ part: 'centre', at, z: risers(el).length ? d.placed.z : [d.placed.z[0]] }]; known.set(d, out); return out; }
+  if (el.shape.base === 'point') { const at = el.shape.at, top = el.shape.head && d.built.handles.find((h) => h.name === 'head' && h.z !== undefined), out = top ? [{ part: 'centre', at, z: [d.placed.z[0]] }, { part: 'head', at: top.at, z: [top.z!] }] : [{ part: 'centre', at, z: risers(el).length ? d.placed.z : [d.placed.z[0]] }]; known.set(d, out); return out; }
   const plane = el.shape.base === 'area' ? d.placed.refZ : undefined;
   const own = heightsOf(model(), el), path = el.shape.base === 'path' ? el.shape : null, low = d.placed.offers.axis?.z, top = el.edges?.top;
   const nodes = d.built.handles.filter((h) => h.kind === 'end' || h.kind === 'corner' || (h.kind === 'edge' && h.z !== undefined)).map((h): Node3 => {
@@ -155,7 +155,7 @@ export function over(x: number, y: number, shift: boolean): { readonly grip?: Gr
       if (!el || !d) continue;
       for (const n of nodesOf(id)) for (const z of shownAt(n)) {
         const s = toScreen(at3(n.at, z)), far = s ? Math.hypot(s[0] - x, s[1] - y) : Infinity;
-        if (far <= NEAR) grip(0, far, at3(n.at, z), el.shape.base === 'point' ? { id, what: z > n.z[0]! ? 'top' : 'body', part: n.part } : { id, what: n.line ? 'side' : 'node', part: n.part, ...(n.line && { line: n.line }) });
+        if (far <= NEAR) grip(0, far, at3(n.at, z), el.shape.base === 'point' && n.part === 'centre' ? { id, what: z > n.z[0]! ? 'top' : 'body', part: n.part } : { id, what: n.line ? 'side' : 'node', part: n.part, ...(n.line && { line: n.line }) });
       }
       for (const r of refEdges(id)) { const near = nearLine(r, x, y); if (near) grip(1, near.far, near.p, { id, what: 'side', part: r.part, line: r.line }); }
       // An opening slides with its middle, wherever it was taken.

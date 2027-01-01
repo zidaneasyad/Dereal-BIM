@@ -18,7 +18,7 @@ export interface Upright {
   readonly smoothA?: boolean; readonly smoothB?: boolean;
 }
 /** What a file in solids/ makes: triangles for the faces, and upright faces from which the edge lines are worked out. */
-export interface Body { mat: Id; pos: number[]; nor: number[]; uprights: Upright[] }
+export interface Body { mat: Id; pos: number[]; nor: number[]; uprights: Upright[]; /** Lines along its edges, from and to, for what has no upright sides. */ edges?: number[] }
 export interface SolidKind<T> { readonly solid: string; build(s: T): Body }
 
 const kinds = new Map(Object.values(import.meta.glob<SolidKind<Solid>>('./solids/*.ts', { eager: true, import: 'default' })).map((k) => [k.solid, k]));
@@ -125,7 +125,9 @@ let snapSegs: { readonly at: readonly [number, number, number, number, number, n
 let snapIds = new Map<object, Id>();
 function addFaces(planes: Map<string, Plane>, id: Id, body: Body): string[] {
   snapRev++;
-  return body.uprights.map((f) => {
+  const own = body.edges, name = own && `${id}/${own.slice(0, 9).join()}`;
+  if (own) planes.set(name!, { u: [0, 0], offset: 0, faces: new Map([[id, []]]), lines: Array.from({ length: own.length / 6 }, (_, i) => ({ id, at: own.slice(i * 6, i * 6 + 6) })) });
+  return [...(name ? [name] : []), ...body.uprights.map((f) => {
     const { key, u, offset, flat } = flatten(f, id, body.mat);
     let p = planes.get(key);
     if (!p) planes.set(key, p = { u, offset, faces: new Map(), lines: null });
@@ -134,7 +136,7 @@ function addFaces(planes: Map<string, Plane>, id: Id, body: Body): string[] {
     list.push(flat);
     p.lines = null;
     return key;
-  });
+  })];
 }
 /** Worked out again only when the plane changed. */
 const linesOf = (p: Plane) => p.lines ??= outline([...p.faces.values()].flat()).map(({ at: [s0, z0, s1, z1], id }) => {

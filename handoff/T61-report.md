@@ -17,3 +17,11 @@
 - Clashes: `G` was and is the grid tool when nothing is being drawn. While drawing it belongs to the way of drawing. `Space` tapped still flips, only held it is the wand.
 - `Ctrl` held cuts off a piece between two crossings, in plan only, for walls, beams and lines; not for slab outlines, and not where a door or window sits. Tested, but not looked at in the app. Nor were `Ctrl+R` and the corner snap.
 - A table is caught by its centre, as the list says, so half of it lies over the wall. Please say if that is meant.
+
+## T61 B: beams and the slanted column
+
+- Beams join as walls do: mitre, T, and the deeper one runs through the shallower one. They use the same joint solver, kept apart from the walls. An end can be left apart. Seen in the app: a mitre in plan and 3D. In tests: T, deeper beam, steel I through a corner.
+- A beam can bow upwards (setting, or pull its middle up in 3D), curve sideways, or both. Its ends are cut upright, square or level, with icons.
+- Slanted column: a third way to place a column, or `Lean` on the middle of one that stands. Seen in the app: pulling the head with distance and angle, plan with cut, foot, head and line, 3D, and after a reload. The head goes along with the beam it holds on to; "Let go" frees it. Ends level, square or along what they meet. The schedule has the true length. `Lean` and `Towards` can be typed.
+- Changed on purpose: two equal beams in a corner now make a mitre (one ran through before), and a deeper beam goes on to the far side of the shallower one.
+- Missing: `Shift` for upright again (there is an `Upright` button on the head), joints for a beam of several segments in one element (it is still only trimmed), foundation pads (they don't exist yet). A beam around a column that leans is trimmed by the outline of its head. Not looked at: the slanted column in a section, and pulling the bow in 3D.

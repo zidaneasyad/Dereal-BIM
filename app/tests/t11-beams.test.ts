@@ -120,20 +120,19 @@ test('beam meeting beam: deeper girder runs through, higher beam runs through, e
 
   // Reverse depths: higher incoming beam runs through, host stays trimmed only if it ends inside.
   m.run('edit.settings', { els: [sec], set: { height: 600 } });
-  expect(m.qty(sec, 'length')).toBeCloseTo(4000, 1);
-  expect(m.ySpanOfSolids(sec)).toEqual([0, 4000]);
+  expect(m.qty(sec, 'length')).toBeCloseTo(4125, 1);
+  expect(m.ySpanOfSolids(sec)).toEqual([-125, 4000]);
 
   // Equal depth T-junction: incoming beam stops at host side.
   m.run('edit.settings', { els: [sec], set: { height: 500 } });
   expect(m.qty(girder, 'length')).toBeCloseTo(6000, 1);
   expect(m.qty(sec, 'length')).toBeCloseTo(3875, 1);
 
-  // Equal depth L-corner: lower id runs through, higher id stops at its side.
+  // Equal depth L-corner: a mitre, as walls make it.
   const l = open();
   const b1 = l.run('beam.draw', { path: [[0, 0], [3000, 0]], set: { width: 200, height: 400 } }).created[0]!.id;
   const b2 = l.run('beam.draw', { path: [[3000, 0], [3000, 3000]], set: { width: 200, height: 400 } }).created[0]!.id;
-  expect([l.qty(b1, 'length'), l.qty(b2, 'length')].sort((a, b) => a - b)).toEqual([2900, 3000]);
-  expect(b1 < b2 ? l.qty(b1, 'length') : l.qty(b2, 'length')).toBeCloseTo(3000, 1);
+  for (const b of [b1, b2]) expect(l.qty(b, 'length')).toBeCloseTo(3000, 1);
 
   // Different Z / no overlap -> no trim.
   const z = open();

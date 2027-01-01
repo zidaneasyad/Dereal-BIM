@@ -88,7 +88,7 @@ function inPlace(g: Grip): readonly Action[] {
       ...(g.z !== undefined ? quickActions(el) : [])].filter((a) => a.run || specOf(a));
   }
   // Seen from the side, turning and mirroring in plan mean nothing.
-  const side = inSection.value && el.story !== inSection.value, acts = g.what === 'body' && !g.blue ? app.derive.of(el.id)?.built.handles.find((h) => h.name === g.part)?.acts ?? [] : [];
+  const side = inSection.value && el.story !== inSection.value, acts = (g.what === 'body' || g.what === 'top') && !g.blue ? app.derive.of(el.id)?.built.handles.find((h) => h.name === g.part)?.acts ?? [] : [];
   if (side) return [MOVE, COPY];
   return [
     ...(base === 'hole' ? [{ name: 'Move along', icon: 'move', tool: 'edit.stretch' }, COPY] : [MOVE, ROTATE, ...acts.map(({ name, icon, part }): Action => ({ name, icon, tool: 'edit.stretch', from: (x) => ({ spec: app.toolSpecs.find((t) => t.id === 'edit.stretch')!, grip: { ...x, what: 'node', part: part ?? x.part } }) })), COPY, { name: 'Mirror', icon: 'mirror', tool: 'edit.mirror' }]),

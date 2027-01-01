@@ -1,4 +1,4 @@
-import type { ElementRecord, Id, LayerRecord, Mm, ModelView, Piece, Pt, ZRange } from '../contracts';
+import type { ElementRecord, Id, LayerRecord, Mm, ModelView, Piece, Pt, SlopePlane, ZRange } from '../contracts';
 import { at, band, loc, locate, meetAt, track } from '../core/geo/band';
 import { inLoop } from '../core/geo/region';
 
@@ -10,6 +10,11 @@ export interface FrameMember {
   readonly depth: Mm;
   readonly width: Mm;
   readonly tips?: readonly Pt[];
+  /** Lower and upper face, when each is one plane. */
+  readonly low?: SlopePlane;
+  readonly high?: SlopePlane;
+  /** Joined with its own kind already, so those don't cut each other off here. */
+  readonly joins?: true;
 }
 
 declare module '../contracts' {
@@ -39,13 +44,14 @@ export function trimEndDist(
   myDepth: Mm,
   myId: Id,
   candidates: readonly { readonly id: Id; readonly value: FrameMember }[],
+  joins = false,
 ): Mm {
   const T = track(piece);
   if (T.L < 2) return 0;
   const endPt = end ? piece.b : piece.a;
   let best = 0;
   for (const { id, value: f } of candidates) {
-    if (id === myId || !(endZ[1] > f.z[0] + 1 && endZ[0] < f.z[1] - 1)) continue;
+    if (id === myId || (joins && f.joins) || !(endZ[1] > f.z[0] + 1 && endZ[0] < f.z[1] - 1)) continue;
     if (f.role === 'span') {
       // A beam that runs the same way lies beside this one; only a crossing one carries it.
       const [q, r] = [f.tips?.[0], f.tips?.at(-1)], w = q && r ? [r[0] - q[0], r[1] - q[1]] as const : null;

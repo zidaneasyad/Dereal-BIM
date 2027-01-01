@@ -23,7 +23,7 @@ function spotsOf(el: ElementRecord, d: Derived): Spots {
     lines.push({ line: p });
   });
   if (s.base === 'path' && !linked) points.push({ at: own.at(-1)!.b, kind: 'end', part: 'end.end' });
-  if (s.base === 'point') points.push({ at: s.at, kind: 'centre' });
+  if (s.base === 'point') points.push({ at: s.at, kind: 'centre' }, ...(s.head ? [{ at: s.head, kind: 'end' as const, part: 'head' }] : []));
   for (const { name: part, at } of d.built.parts) {
     if (!('turn' in at)) { if (s.base !== 'path') points.push({ at, kind: 'corner', part }); continue; }
     points.push({ at: at.a, kind: 'corner', part }, { at: at.b, kind: 'corner', part });

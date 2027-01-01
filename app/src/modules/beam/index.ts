@@ -2,20 +2,24 @@
 import { axisLinks, findAxesAt, syncAxisLinks } from '../../abilities/datum';
 import { findPostAt, trimEndDist } from '../../abilities/frame';
 import '../../abilities/section';
-import type { ArgValue, Ask, CommandCall, ElementRecord, Id, LayerRecord, Loop, ModuleSpec, PartRef, PathShape, Piece, Placed, PlanItem, Pt, ResolvedElement, SettingDef, Solid, ToolInput, ToolStep, ZRange } from '../../contracts';
+import type { ArgValue, Ask, CommandCall, ElementRecord, EndState, Id, Joined, JoinedSlice, LayerRecord, Region, Loop, ModuleSpec, PartRef, PathShape, Piece, Placed, PlanItem, PointShape, Pt, ResolvedElement, SettingDef, Solid, ToolInput, ToolStep, ZRange } from '../../contracts';
 import { checkSet, idsOf, model } from '../../core/command/list';
 import { pushEdges } from '../../core/edit/stretch';
 import { gap, no, piecesOf, valueOf } from '../../core/edit/transform';
-import { band } from '../../core/geo/band';
-import { boxOf } from '../../core/geo/region';
+import { at as at3, band, type Track, track } from '../../core/geo/band';
+import { combine } from '../../core/geo/combine';
+import { boxOf, clipPieces, clipRegion, region } from '../../core/geo/region';
 import { ensureDefaults } from '../../library/start';
 
 const KIND = 'beam';
+/** Height of its line in the middle, without the bow. */
+const straightMiddle = (el: ResolvedElement, level: number) => { const h = (el.shape as PathShape).heights; return level + (h ? (h[0]! + h.at(-1)!) / 2 : el.set.level as number); };
 const LEVEL: SettingDef = { key: 'level', type: 'mm', initial: 3500, min: -30000, max: 30000, group: 'position', rises: true };
 type Z = readonly [top: number, bottom: number];
 /** A stretch of one segment over which top and bottom run evenly. f0, f1: fractions of the segment. */
 interface Run { readonly k: number; readonly f0: number; readonly f1: number; readonly z0: Z; readonly z1: Z }
 
+const FAR = 1e6, CUTS = ['plumb', 'square', 'level'];
 /** Lowest and highest t: the drawn line is the middle or the named side of the beam. */
 function across(set: ResolvedElement['set']): readonly [number, number] {
   const w = set.width as number;
@@ -46,14 +50,16 @@ function shapeOf(el: ResolvedElement, level: number) {
     if (c && 'steps' in c) return level + (c.steps.filter(x => x.s <= before[k]! + long[k]! * within).at(-1) ?? c.steps[0]!).z;
     return normal;
   };
+  /** How much higher the middle of the whole beam is than a straight one: a parabola. */
+  const bow = set.bow as number, high = (k: number, f: number) => { const g = (before[k]! + long[k]! * f) / total; return 4 * bow * g * (1 - g); };
   const steps = Object.values(el.edges).flatMap(c => c && 'steps' in c ? c.steps.map(x => x.s) : []);
   const runs: Run[] = pieces.flatMap((p, k) => {
     const sloped = zs[k]![0] !== zs[k]![1] || Object.values(el.edges).some(c => c && 'slope' in c);
-    const n = p.turn && sloped ? Math.ceil(Math.abs(p.turn) / 7.5) : 1;
+    const n = Math.max(p.turn && (sloped || bow) ? Math.ceil(Math.abs(p.turn) / 7.5) : 1, bow ? Math.max(4, Math.ceil(Math.atan(4 * Math.abs(bow) / total) * 2 * 57.3 / 5 * long[k]! / total)) : 1);
     const cuts = [...new Set([...Array.from({ length: n + 1 }, (_, i) => i / n), ...steps.map(x => (x - before[k]!) / long[k]!).filter(f => f > 0 && f < 1)])].sort((a, b) => a - b);
     return cuts.slice(1).map((f1, i): Run => {
       const f0 = cuts[i]!, z = (f: number): Z => {
-        const top = edge('top', k, f, (f0 + f1) / 2, zs[k]![0] + (zs[k]![1] - zs[k]![0]) * f + up);
+        const top = edge('top', k, f, (f0 + f1) / 2, zs[k]![0] + (zs[k]![1] - zs[k]![0]) * f + high(k, f) + up);
         return [top, Math.min(edge('bottom', k, f, (f0 + f1) / 2, top - depth), top - 1)];
       };
       return { k, f0, f1, z0: z(f0), z1: z(f1) };
@@ -74,6 +80,8 @@ const outlineOf = (R: readonly Piece[], L: readonly Piece[]): Loop =>
 const endBox = (p: Pt): readonly [number, number, number, number] => [p[0] - 2, p[1] - 2, p[0] + 2, p[1] + 2];
 const lerpZ = (a: Z, b: Z, t: number): Z => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
+/** The upper (0) or lower (1) face of a straight run. */
+const planeOf = (p: Piece, r: Run, i: 0 | 1) => { const L = gap(p.a, p.b) || 1, k = (r.z1[i] - r.z0[i]) / L / L; return { at: p.a, z: r.z0[i], rise: [(p.b[0] - p.a[0]) * k, (p.b[1] - p.a[1]) * k] as const }; };
 const lastTrim = new WeakMap<Placed, ReturnType<typeof trimmedOf>>();
 
 /** Computes trimmed runs and sliced plan edges for a beam whose ends sit in posts or deeper beams. */
@@ -81,11 +89,11 @@ function trimmedOf(el: ResolvedElement, g: ReturnType<typeof shapeOf>, ask: Ask)
   const n = g.pieces.length, first = g.mid[0]!, last = g.mid.at(-1)!;
   const r0 = g.runs[0]!, r1 = g.runs.at(-1)!, depth = el.set.height as number;
   const z0: ZRange = [r0.z0[1], r0.z0[0]], z1: ZRange = [r1.z1[1], r1.z1[0]];
-  const d0 = trimEndDist(first, 0, z0, depth, el.id, ask.around(endBox(first.a), 'frame'));
-  const d1 = trimEndDist(last, 1, z1, depth, el.id, ask.around(endBox(last.b), 'frame'));
-  if (!d0 && !d1) return { runs: g.runs, R: g.R, L: g.L, mid: g.mid };
+  const d0 = trimEndDist(first, 0, z0, depth, el.id, ask.around(endBox(first.a), 'frame'), n === 1);
+  const d1 = trimEndDist(last, 1, z1, depth, el.id, ask.around(endBox(last.b), 'frame'), n === 1);
+  if (!d0 && !d1) return { runs: g.runs, R: g.R, L: g.L, mid: g.mid, d0, d1 };
   const L0 = band.length(first), L1 = band.length(last), f0 = d0 / L0, f1 = 1 - d1 / L1;
-  if (n === 1 && f0 >= f1 - 1 / L0) return { runs: g.runs, R: g.R, L: g.L, mid: g.mid };
+  if (n === 1 && f0 >= f1 - 1 / L0) return { runs: g.runs, R: g.R, L: g.L, mid: g.mid, d0: 0, d1: 0 };
   const runs: Run[] = [];
   for (const r of g.runs) {
     const a = r.k === 0 ? Math.max(r.f0, f0) : r.f0;
@@ -98,14 +106,64 @@ function trimmedOf(el: ResolvedElement, g: ReturnType<typeof shapeOf>, ask: Ask)
       z1: b < r.f1 ? lerpZ(r.z0, r.z1, (b - r.f0) / span) : r.z1,
     });
   }
-  if (!runs.length) return { runs: g.runs, R: g.R, L: g.L, mid: g.mid };
+  if (!runs.length) return { runs: g.runs, R: g.R, L: g.L, mid: g.mid, d0: 0, d1: 0 };
   const clip = (arr: readonly Piece[]) => arr.map((p, k) =>
     n === 1 ? partOf(p, f0, f1) : k === 0 ? partOf(p, f0, 1) : k === n - 1 ? partOf(p, 0, f1) : p);
-  return { runs, R: clip(g.R), L: clip(g.L), mid: clip(g.mid) };
+  return { runs, R: clip(g.R), L: clip(g.L), mid: clip(g.mid), d0, d1 };
+}
+
+/** What the joints made of it: at which ends it meets another beam, or is cut in its own way. */
+function joinedOf(el: ResolvedElement, g: ReturnType<typeof shapeOf>, joined: Joined | null | undefined): { readonly slices: readonly JoinedSlice[]; readonly T: Track } | null {
+  if (g.pieces.length > 1) return null;
+  const tilts = (el.set.cut as readonly string[]).some(c => c !== 'plumb') && g.runs.some(r => r.z0[0] !== r.z1[0]), free: EndState = { joint: 'free', with: [] };
+  // Standing alone it has no joints, but its ends may still be cut.
+  const slices = joined?.slices.length || !tilts ? joined?.slices ?? [] : [{ z: g.z, ends: [free, free] as const, skins: [{ layer: 0, mat: '', region: [outlineOf(g.R, g.L)] }], lines: outlineOf(g.R, g.L).map(piece => ({ piece, kind: 'core' as const, open: true, layer: 0 })) }];
+  return slices.length && (tilts || slices.length > 1 || slices.some(s => s.ends.some(e => e.joint !== 'free'))) ? { slices, T: track(g.pieces[0]!) } : null;
+}
+/** The joint at the height of an end, or of the part of it that is nearest. */
+const sliceAt = (slices: readonly JoinedSlice[], z: number): JoinedSlice => slices.reduce((a, b) => { const off = (s: JoinedSlice) => Math.max(0, s.z[0] - z, z - s.z[1]); return off(b) < off(a) ? b : a; });
+
+/** The same strip with its ends as the joints left them. */
+function joinedStrip(el: ResolvedElement, g: ReturnType<typeof shapeOf>, j: NonNullable<ReturnType<typeof joinedOf>>, [d0, d1]: readonly [number, number], right: number, left: number, z: (at: Z) => Z, mat: string) {
+  const { T, slices } = j, whole = right === g.t0 && left === g.t1, solids: Solid[] = [], cut = el.set.cut as readonly string[], up = el.set.at === 'bottom' ? el.set.height as number : el.set.at === 'middle' ? el.set.height as number / 2 : 0;
+  let volume = 0;
+  /** Everything beside the web, far past both ends. */
+  const beside = whole ? [] : [[g.t0 - 50, right], [left, g.t1 + 50]].filter(([a, b]) => b! - a! > 0.05).map(([a, b]): Region => { const line = (t: number) => { const p = at3(T, -FAR / 100, t), q = at3(T, 0, t), u = at3(T, T.L, t), v = at3(T, T.L + FAR / 100, t); return T.arc ? [straight(p, q), { a: q, b: u, turn: g.pieces[0]!.turn }, straight(u, v)] : [straight(p, v)]; }; return [outlineOf(line(a!), line(b!))]; });
+  const put = (r: Region, top: readonly [number, number], low: readonly [number, number], s0: number, s1: number, zs: ZRange = [-FAR, FAR]) => {
+    const level = top[0] === top[1] && low[0] === low[1], at = at3(T, s0, 0), to = at3(T, s1, 0), run = gap(at, to) || 1;
+    const plane = ([from, end]: readonly [number, number]) => ({ at, z: from, rise: [(to[0] - at[0]) / run * (end - from) / run, (to[1] - at[1]) / run * (end - from) / run] as const });
+    const hi = Math.min(Math.max(...top), zs[1]), lo = Math.max(Math.min(...low), zs[0]);
+    if (hi - lo < 0.05) return;
+    solids.push({ solid: 'prism', region: r, z: [lo, hi], mat, ...(!level && { top: plane(top), bottom: plane(low) }) });
+    volume += region.area(r) * (level ? hi - lo : (top[0] + top[1] - low[0] - low[1]) / 2);
+  };
+  g.runs.forEach((r, n) => {
+    const first = !n, last = n === g.runs.length - 1, [t0, l0] = z(r.z0), [t1, l1] = z(r.z1), level = t0 === t1 && l0 === l1, s0 = r.f0 * T.L, s1 = r.f1 * T.L;
+    const from = first ? d0 || -FAR : Math.max(s0, d0), to = last ? (d1 ? T.L - d1 : FAR) : Math.min(s1, T.L - d1);
+    if (to - from < 0.05) return;
+    const own = (s: JoinedSlice, a: number, b: number): Region[] => beside.reduce((all, b) => all.flatMap(x => combine(x, b, 'cut')), s.skins.map(k => k.region)).flatMap(x => a <= -FAR && b >= FAR ? [x] : clipRegion(x, T, a, b, 'inside').regions);
+    if (level) { for (const s of slices) for (const x of own(s, from, to)) put(x, [t0, t1], [l0, l1], s0, s1, s.z); return; }
+    const m = (t1 - t0) / (s1 - s0 || 1), mid = (s0 + s1) / 2;
+    for (const i of [0, 1] as const) {
+      const ends = i ? last : first, s = sliceAt(slices, (i ? r.z1[0] + r.z1[1] : r.z0[0] + r.z0[1]) / 2), a = i ? mid : from, b = i ? to : mid, kind = cut[i], out = i ? m : -m;
+      if (b - a < 0.05) continue;
+      const free = ends && !(i ? d1 : d0) && s.ends[i].joint === 'free' && kind !== 'plumb' && Math.abs(out) > (kind === 'level' ? 0.2 : 0.01);
+      if (!free) { for (const x of own(s, a, b)) put(x, [t0, t1], [l0, l1], s0, s1); continue; }
+      // Cut by a plane through the end of the drawn line. Beyond the place where it meets the top or the bottom, that plane takes its place.
+      const at = i ? T.L : 0, way = i ? 1 : -1, zt = i ? t1 : t0, zl = i ? l1 : l0, ref = (i ? r.z1[0] : r.z0[0]) - up, k = kind === 'level' ? 0 : -1 / out;
+      const ot = (ref - zt) / (out - k), ol = (ref - zl) / (out - k), lo = Math.min(ot, ol), hi = Math.max(ot, ol), P = (o: number) => ref + k * o, near = (o: number) => at + way * o;
+      const long = (o0: number, o1: number): Region[] => { const e0 = near(o0), e1 = near(o1), x0 = Math.min(e0, e1), x1 = Math.max(e0, e1), R = at3(T, x0, right), L = at3(T, x0, left), R1 = at3(T, x1, right), L1 = at3(T, x1, left); return x1 - x0 < 0.05 ? [] : [[[straight(R, R1), straight(R1, L1), straight(L1, L), straight(L, R)]]]; };
+      const inner = Math.abs(at - (i ? a : b));
+      const top = (o: number) => zt + out * o, low = (o: number) => zl + out * o, flat = (f: (o: number) => number, o0: number, o1: number): readonly [number, number] => way > 0 ? [f(o0), f(o1)] : [f(o1), f(o0)], span = (o0: number, o1: number): readonly [number, number] => way > 0 ? [near(o0), near(o1)] : [near(o1), near(o0)];
+      for (const x of long(-inner, lo)) put(x, flat(top, -inner, lo), flat(low, -inner, lo), ...span(-inner, lo));
+      for (const x of long(lo, hi)) put(x, flat(out > 0 ? P : top, lo, hi), flat(out > 0 ? low : P, lo, hi), ...span(lo, hi));
+    }
+  });
+  return { solids, volume };
 }
 
 /** One strip of the profile (right and left side lines) between two depths, as prisms. */
-function strip(g: ReturnType<typeof shapeOf>, runs: readonly Run[], right: number, left: number, z: (at: Z) => Z, mat: string) {
+function stripOf(g: ReturnType<typeof shapeOf>, runs: readonly Run[], right: number, left: number, z: (at: Z) => Z, mat: string) {
   const R = right === g.t0 ? g.R : sideOf(g.s, g.pieces, right), L = left === g.t1 ? g.L : sideOf(g.s, g.pieces, left), solids: Solid[] = [];
   let volume = 0;
   for (const r of runs) {
@@ -130,7 +188,7 @@ const spec: ModuleSpec = {
     { name: 'hostStart', needs: 'frame', whenGone: 'let-go' },
     { name: 'hostEnd', needs: 'frame', whenGone: 'let-go' },
   ],
-  offers: ['axis', 'section', 'volume', 'frame'],
+  offers: ['axis', 'section', 'volume', 'frame'], joins: 'own',
   settings: [
     { key: 'ref', type: 'choice', choices: ['left', 'centre', 'right'], initial: 'centre', group: 'position' },
     { key: 'at', type: 'choice', choices: ['top', 'middle', 'bottom'], initial: 'top', group: 'position' },
@@ -138,6 +196,9 @@ const spec: ModuleSpec = {
     { key: 'profile', type: 'choice', choices: ['rectangle', 'I'], initial: 'rectangle', group: 'shape' },
     { key: 'width', type: 'mm', initial: 200, min: 20, max: 5000, group: 'shape' },
     { key: 'height', type: 'mm', initial: 400, min: 20, max: 5000, group: 'shape', rises: true },
+    { key: 'bow', type: 'mm', initial: 0, min: -20000, max: 20000, group: 'shape' },
+    { key: 'cut', type: 'choice', choices: CUTS, initial: 'plumb', per: 'end', group: 'shape' },
+    { key: 'joint', type: 'text', initial: 'auto', per: 'end', group: 'build-up', quiet: true },
     { key: 'web', type: 'mm', initial: 8, min: 1, max: 500, group: 'shape' },
     { key: 'flange', type: 'mm', initial: 13, min: 1, max: 500, group: 'shape' },
     { key: 'material', type: 'material', initial: 'm-beton', group: 'build-up' },
@@ -146,21 +207,30 @@ const spec: ModuleSpec = {
     { key: 'mark', type: 'text', initial: 'B1', group: 'info' },
   ],
   place(el, ask) {
-    const level = ask.story.level, g = shapeOf(el, level);
+    const level = ask.story.level, g = shapeOf(el, level), one = g.pieces.length === 1, joint = el.set.joint as readonly string[];
+    const end = (i: 0 | 1) => ({ finish: 'bare' as const, ...(joint[i] === 'apart' && { apart: true as const }) });
     return {
+      // The deeper beam runs through, as the stronger wall does.
+      ...(one && { bar: { id: el.id, axis: g.pieces[0]!, layers: [{ t0: g.t0, t1: g.t1, mat: el.set.material as string, priority: el.set.height as number, core: true }], z: g.z, ends: [end(0), end(1)] as const, wrapFrom: 'left' as const } }),
       box: boxOf([...g.R, ...g.L]), z: g.z, drawnBy: g.pieces,
       offers: {
         axis: { pieces: g.pieces, z: g.s.pts.map((_, i) => level + (g.s.heights?.[i] ?? (el.set.level as number))) },
-        frame: { role: 'span', boundary: outlineOf(g.R, g.L), z: g.z, depth: el.set.height as number, width: el.set.width as number, tips: [g.s.pts[0]!, g.s.pts.at(-1)!] },
+        frame: { role: 'span', boundary: outlineOf(g.R, g.L), z: g.z, depth: el.set.height as number, width: el.set.width as number, tips: [g.s.pts[0]!, g.s.pts.at(-1)!], ...(one && { joins: true as const }), ...(g.runs.length === 1 && one && { low: planeOf(g.pieces[0]!, g.runs[0]!, 1), high: planeOf(g.pieces[0]!, g.runs[0]!, 0) }) },
       },
       g,
     } as Solved;
   },
-  build(el, placed, _joined, ask) {
-    const g = (placed as Solved).g, tr = trimmedOf(el, g, ask);
+  pull(tx, el, part, { z }, look) {
+    if (part !== 'edge.0' || z === undefined || (el.shape as PathShape).pts.length > 2) return false;
+    const h = (el.shape as PathShape).heights, level = (look.store.get(el.story) as { level?: number } | undefined)?.level ?? 0;
+    tx.patchSettings(el.id, { bow: Math.round((z - level - (h ? (h[0]! + h[1]!) / 2 : valueOf(tx, el, LEVEL) as number)) * 100) / 100 });
+  },
+  build(el, placed, joined, ask) {
+    const g = (placed as Solved).g, tr = trimmedOf(el, g, ask), j = joinedOf(el, g, joined);
     lastTrim.set(placed, tr);
     const set = el.set, mat = set.material as string, w = set.width as number, h = set.height as number, i = set.profile === 'I';
     const { web, flange } = steel(set), m = (g.t0 + g.t1) / 2;
+    const strip = (_g: typeof g, runs: readonly Run[], right: number, left: number, z: (at: Z) => Z, m: string) => j ? joinedStrip(el, g, j, [tr.d0, tr.d1], right, left, z, m) : stripOf(g, runs, right, left, z, m);
     const strips = i ? [
       strip(g, tr.runs, g.t0, g.t1, ([top]) => [top, top - flange], mat),
       strip(g, tr.runs, m - web / 2, m + web / 2, ([top, low]) => [top - flange, low + flange], mat),
@@ -174,8 +244,10 @@ const spec: ModuleSpec = {
     const length = g.pieces.reduce((sum, _, k) => {
       const own = tr.runs.filter(r => r.k === k);
       if (!own.length) return sum;
-      const flat = own.reduce((s, r) => s + band.length(partOf(g.mid[k]!, r.f0, r.f1)), 0);
-      return sum + Math.hypot(flat, own.at(-1)!.z1[0] - own[0]!.z0[0]);
+      const long = own.reduce((s, r) => s + Math.hypot(band.length(partOf(g.mid[k]!, r.f0, r.f1)), r.z1[0] - r.z0[0]), 0);
+      // What the joints took or added, measured on its plan area.
+      const net = j && sliceAt(j.slices, g.z[1]).skins.flatMap(s => clipRegion(s.region, j.T, tr.d0 || -FAR, tr.d1 ? j.T.L - tr.d1 : FAR, 'inside').regions).reduce((n, x) => n + region.area(x), 0);
+      return sum + (net ? long * net / w / own.reduce((s, r) => s + band.length(partOf(g.mid[k]!, r.f0, r.f1)), 0) : long);
     }, 0);
     const named = g.pieces.map((at, k) => ({ name: n > 1 ? `edge.${k}` : 'ref', at }));
     return {
@@ -183,7 +255,8 @@ const spec: ModuleSpec = {
       parts: [...named, { name: 'top', at: g.pieces[0]! }, { name: 'bottom', at: g.pieces[0]! }],
       handles: [
         ...ends.map((at, k) => ({ name: !k ? 'end.start' : k === n ? 'end.end' : `corner.${k}`, at, kind: !k || k === n ? 'end' as const : 'corner' as const })),
-        ...g.pieces.map((p, k) => ({ name: `edge.${k}`, at: band.at(p, band.length(p) / 2, 0), kind: 'edge' as const })),
+        // The middle of one piece can be pulled up into a bow.
+        ...g.pieces.map((p, k) => ({ name: `edge.${k}`, at: band.at(p, band.length(p) / 2, 0), kind: 'edge' as const, ...(n === 1 && !el.edges.top && { z: straightMiddle(el, ask.story.level) + (set.bow as number) }) })),
       ],
       quantities: [
         { key: 'length', unit: 'mm', value: length },
@@ -194,10 +267,15 @@ const spec: ModuleSpec = {
         ? [{ code: 'beam:profile', level: 'warning', els: [el.id], say: `The web ${set.web} and flange ${set.flange} don't fit in ${w} x ${h}, so they are drawn smaller.` }] : [],
     };
   },
-  plan(el, placed, _joined, cut, ask) {
+  plan(el, placed, joined, cut, ask) {
     const g = (placed as Solved).g, tr = lastTrim.get(placed) ?? trimmedOf(el, g, ask), set = el.set;
     const pen = g.z[1] <= cut.z ? 'below' : 'above';
-    const out: PlanItem[] = [{ t: 'line', pen, pieces: outlineOf(tr.R, tr.L) }];
+    const j = joinedOf(el, g, joined), out: PlanItem[] = [];
+    if (j) {
+      const s = sliceAt(j.slices, g.z[1]), a = tr.d0 || -FAR, b = tr.d1 ? j.T.L - tr.d1 : FAR, whole = a === -FAR && b === FAR;
+      const open = s.lines.filter(l => l.open || (set.profile === 'I' && l.kind === 'core')).map(l => l.piece), ends = whole ? [] : s.skins.flatMap(k => clipRegion(k.region, j.T, a, b, 'inside').ends);
+      out.push({ t: 'line', pen, pieces: [...(whole ? open : clipPieces(open, j.T, a, b, 'inside')), ...ends] });
+    } else out.push({ t: 'line', pen, pieces: outlineOf(tr.R, tr.L) });
     if (set.centreline) out.push({ t: 'line', pen: 'reference', pieces: tr.mid });
     if (set.showSize) {
       const p = g.pieces.reduce((a, b) => band.length(b) > band.length(a) ? b : a), s = band.length(p) / 2, u = band.directionAt(p, s);
@@ -236,7 +314,7 @@ const spec: ModuleSpec = {
       if (!r || !('shape' in r)) continue;
       if (r.k === KIND && !c.followed && c.after) anyDirectBeam = true;
       if (r.shape.base === 'point' && c.before && c.after && 'shape' in c.before && look.modules.get(r.k)?.offers.includes('frame')) {
-        const bp = (c.before as ElementRecord & { shape: { at: Pt } }).shape.at, ap = (c.after as ElementRecord & { shape: { at: Pt } }).shape.at;
+        const [bp, ap] = [c.before, c.after].map(x => { const s = (x as ElementRecord).shape as PointShape; return s.head ?? s.at; }) as [Pt, Pt];
         if (gap(bp, ap) > 1e-4) movedPosts.set(id, { delta: [ap[0] - bp[0], ap[1] - bp[1]], followed: !!c.followed });
       }
     }
@@ -325,6 +403,13 @@ const spec: ModuleSpec = {
         ...(he && { hostEnd: { el: he, part: 'centre' } }),
       };
       tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'path', pts, ...(turns.some(t => t) && { turns }), ...(heights && { heights }) }, set, ...(Object.keys(links).length && { links }) });
+    }),
+    model('beam.jointOverride', 'el:element end:end do:choice=auto|apart', (tx, a, look) => {
+      const el = tx.element((a.el as PartRef).el)!;
+      if (el.k !== KIND) return no('not-for-this-element', `${el.label ?? el.id} isn't a beam.`);
+      const now = valueOf(look.store, el, spec.settings.find(d => d.key === 'joint')!) as string | readonly string[], both = Array.isArray(now) ? [...now] : [now as string, now as string];
+      both[a.end === 'end' ? 1 : 0] = a.do as string;
+      tx.patchSettings(el.id, { joint: both });
     }),
     model('beam.endLevel', 'el:element end:end z:mm', (tx, a, look) => {
       const el = tx.element((a.el as PartRef).el)!;

@@ -11,11 +11,21 @@ export function normalOf(m: Mesh, f: readonly number[]): P3 {
   for (let i = 0; i < f.length; i++) { const a = point(m, f[i]!), b = point(m, f[(i + 1) % f.length]!); x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]); }
   return [x, y, z];
 }
-export const flatsOfMesh = (m: Mesh): MeshFlat[] => m.faces.flatMap((f): MeshFlat[] => {
-  const n = normalOf(m, f), ring = f.map((i) => ({ p: point(m, i), ...(m.smooth && { soft: true }) }));
+/** Whether two faces that share an edge run on smoothly over it: everywhere on something round, and on something built only where it bends little. */
+export function bendsOf(m: Mesh): (a: number, b: number) => boolean {
+  if (!m.built) return () => !!m.smooth;
+  const first = new Map<string, P3>(), sharp = new Set<string>(), key = (a: number, b: number) => (a < b ? `${a}/${b}` : `${b}/${a}`);
+  for (const f of m.faces) {
+    const n = normalOf(m, f), l = Math.hypot(...n) || 1;
+    f.forEach((a, i) => { const k = key(a, f[(i + 1) % f.length]!), o = first.get(k); if (!o) first.set(k, [n[0] / l, n[1] / l, n[2] / l]); else if ((o[0] * n[0] + o[1] * n[1] + o[2] * n[2]) / l < 0.8) sharp.add(k); });
+  }
+  return (a, b) => !sharp.has(key(a, b));
+}
+export const flatsOfMesh = (m: Mesh): MeshFlat[] => { const smooth = bendsOf(m); return m.faces.flatMap((f): MeshFlat[] => {
+  const n = normalOf(m, f), ring = f.map((i, k) => ({ p: point(m, i), ...(smooth(i, f[(k + 1) % f.length]!) && { soft: true }) }));
   if (Math.hypot(...n) < 1) return [];
   return m.sheet ? [{ n, rings: [ring] }, { n: [-n[0], -n[1], -n[2]], rings: [[...ring].reverse()] }] : [{ n, rings: [ring] }];
-});
+}); };
 /** The outlines where side() is zero, flattened by flat(). Tubes that are open at an end close over it. */
 export function cutMesh(m: Mesh, side: (p: P3) => number, flat: (p: P3) => Pt): Pt[][] {
   if (m.sheet) return [];

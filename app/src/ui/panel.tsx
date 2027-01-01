@@ -19,7 +19,7 @@ const GROUPS: readonly (readonly [Group, string])[] = [['position', 'Position'],
 /** Words for keys and choices that would read badly as they are. Everything else is made readable by human(). */
 const WORDS: Record<string, string> = {
   reinforced: 'Reinforced concrete', lightblock: 'Light block', fill: 'Rubble fill', endgrain: 'End grain', 'f-brick': 'Brickwork', 'f-block': 'Blockwork', 'f-subway': 'Half bond', 'f-tile': 'Tile 600', 'f-tile-small': 'Tile 200', 'f-hexagon': 'Hexagon', 'f-plank': 'Boards', 'f-herringbone': 'Herringbone', 'f-parquet': 'Parquet', 'f-paving': 'Paving', 'f-roof': 'Roof tiles', 'f-corrugated': 'Corrugated', 'f-slats': 'Slats', 'f-mesh': 'Mesh',
-  shade: 'Shadow', 'no shade': 'No shadow', 'grey shade': 'Grey', 'hatched shade': 'Hatched', refLine: 'Reference', ref: 'Reference', plane: 'Reference', soft: 'Soft insulation', rigid: 'Rigid insulation', dots: 'Sand, mortar', 'grey-25': 'Grey 25 %', 'grey-50': 'Grey 50 %', 'grey-75': 'Grey 75 %', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
+  shade: 'Shadow', 'no shade': 'No shadow', 'grey shade': 'Grey', 'hatched shade': 'Hatched', bow: 'Bow upwards', cut: 'Ends', ends: 'Ends', plumb: 'Upright', refLine: 'Reference', ref: 'Reference', plane: 'Reference', soft: 'Soft insulation', rigid: 'Rigid insulation', dots: 'Sand, mortar', 'grey-25': 'Grey 25 %', 'grey-50': 'Grey 50 %', 'grey-75': 'Grey 75 %', refOffset: 'Line offset', endFinish: 'Free end', showLines: 'Lines above',
   outside: 'Outside face', inside: 'Inside face', core: 'Core face',
   wrap: 'Plaster wraps', flush: 'Stops flush', bare: 'Bare core', auto: 'Automatic', apart: 'Not joined',
   toTop: 'To the top of the wall', roomEdge: 'Up to', followWalls: 'Follows walls', followStory: 'Follows storey', side: 'Opens to', toward: 'Grows to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', mark: 'Type mark', across: 'Spacing across', up: 'Spacing up', ledge: 'Sill outside', nearer: 'Nearer wall',
@@ -103,6 +103,12 @@ const CUT: Record<string, string> = { perpendicular: 'M7 9l2.3 6', horizontal: '
 const edgePicture = (c: string) => <svg width="28" height="18" viewBox="0 0 28 18" aria-hidden="true">
   <path d={`${EDGE[c]}z`} fill="currentColor" opacity=".22" /><path d={EDGE[c]} fill="none" stroke="currentColor" stroke-width=".9" opacity=".7" /><path d={CUT[c]} stroke="var(--accent)" stroke-width="2" stroke-linecap="round" /></svg>;
 
+/** How the end of a beam or a column is cut: with its direction across, and the blue line where it ends. */
+const END: Record<string, readonly [body: string, cut: string]> = { plumb: ['M25 2L7 9v6.5L25 8.5', 'M7 9v6.5'], 'square/beam': ['M25 2L5 9.6l2.4 6L25 8.5', 'M5 9.6l2.4 6'], 'level/beam': ['M25 2L2.5 11h15.3L25 8.3', 'M2.5 11h15.3'], level: ['M7 16L12 3h7l-5 13', 'M10 3h11'], square: ['M7 16L12.2 2l6.3 2.4L14 16', 'M11 1.6l8.8 3.3'], along: ['M7 16l4-10.6 7-2.7L13.5 16', 'M7 7l15-6'] };
+const endPicture = (c: string) => <svg width="28" height="18" viewBox="0 0 28 18" aria-hidden="true">
+  <path d={`${END[c]![0]}z`} fill="currentColor" opacity=".22" /><path d={END[c]![0]} fill="none" stroke="currentColor" stroke-width=".9" opacity=".7" /><path d={END[c]![1]} stroke="var(--accent)" stroke-width="2" stroke-linecap="round" /></svg>;
+const ENDS: Record<string, string> = { plumb: 'Upright', square: 'Square to it', level: 'Level', along: 'Along what it meets' };
+
 /** A round crown with its shadow at the lower right. */
 const SHADE: Record<string, string> = { 'no shade': '', 'grey shade': 'fill', 'hatched shade': 'M12.4 15.4l1.9-1.9M15.2 16l5.9-5.9M18.9 15.2l2.3-2.3M19.4 8.8l1-1' };
 const shadePicture = (c: string) => <svg width="28" height="18" viewBox="0 0 28 18" aria-hidden="true">
@@ -133,6 +139,7 @@ function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null
   }
   const choices = def.choices ?? (def.type === 'side' ? ['left', 'right'] : ['start', 'end']);
   if (choices.every((c) => c in EDGE)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: EDGES[c]!, draw: edgePicture(c) }))} set={set} />;
+  if (choices.every((c) => c in ENDS)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: ENDS[c]!, draw: endPicture(choices.includes('plumb') && c !== 'plumb' ? `${c}/beam` : c) }))} set={set} />;
   if (choices.every((c) => c in SHADE)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: word(c), draw: shadePicture(c) }))} set={set} />;
   if (choices.every((c) => c in REF)) return <Seg label={label} value={t} list={choices.map((c) => ({ v: c, name: word(c), draw: refPicture(c) }))} set={set} />;
   const ownHatches = def.allowOwnHatch
@@ -245,7 +252,8 @@ function Place({ t }: { t: Target }) {
   const linkRows = linkDefs.map((def) => {
     const shown = common(t.els.map((e) => linkWords(e, def.name))) ?? 'Various';
     const anyLinked = t.els.some((e) => Object.entries(e.links ?? {}).some(([k, r]) => (k === def.name || k.startsWith(`${def.name}.`)) && r.el));
-    return <Row key={def.name} label={def.label!}>
+    // What an end happens to hold on to is only worth a line when it does.
+    return (def.needs || anyLinked) && <Row key={def.name} label={def.label!}>
       <span class="say">{shown}</span>
       {anyLinked && has('edit.unlink') && <button class="act g2" onClick={() => run(call('edit.unlink', { els: t.els.map((e) => e.id), link: def.name }))}>Let go</button>}
     </Row>;
@@ -268,7 +276,11 @@ function Place({ t }: { t: Target }) {
     shapeRows = <>{(['X', 'Y'] as const).map((axis, k) => <Row key={axis} label={axis}>
       <Num label={axis} value={common(points.map((p) => p.at[k]!), near)}
         set={(v) => change((id, i) => { const d = v - points[i]!.at[k]!; return call('edit.move', { els: [id], by: k ? [0, d] : [d, 0] }); })} />
-    </Row>)}</>;
+    </Row>)}
+      {has(`${t.kind}.lean`) && (['Lean', 'Towards'] as const).map((name, k) => {
+        const all = points.map((p, i) => { const z = app.derive.of(t.els[i]!.id)?.placed.z ?? [0, 1], d = p.head ? [p.head[0] - p.at[0], p.head[1] - p.at[1]] : [0, 0]; return k ? heading([0, 0], d as unknown as Pt) : Math.atan2(Math.hypot(d[0]!, d[1]!), z[1] - z[0]) * 180 / Math.PI; });
+        return (!k || points.some((p) => p.head)) && <Row key={name} label={name}><Num label={name} value={common(all, near)} show={showDeg} parse={parseDeg} step={1} unit="°" set={(v) => !!run(call(`${t.kind}.lean`, { els: t.els.map((e) => e.id), [k ? 'toward' : 'angle']: v }))?.ok} /></Row>;
+      })}</>;
   } else if (shapes[0]?.base === 'hole' && has(`${t.kind}.hold`)) {
     const held = t.els.map((e) => heldAt(app, e.id)), hold = common(held.map((h) => h?.hold ?? null)), put = (more: { hold: string } | { dist: number }) => !!run(call(`${t.kind}.hold`, { els: t.els.map((e) => e.id), ...more }))?.ok;
     shapeRows = <>

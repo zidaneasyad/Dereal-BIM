@@ -119,7 +119,7 @@ function moveShape(s: Shape, m: Motion): Shape {
     return { ...s, pts: s.pts.map(m.to).reverse(), ...(s.turns && { turns: [...s.turns].reverse() }), ...(s.heights && { heights: [...s.heights].reverse() }) };
   }
   if (s.base === 'area') return { ...s, outline: moveRing(s.outline, m), ...(s.holes && { holes: s.holes.map(h => moveRing(h, m)) }) };
-  if (s.base === 'point') return { ...s, at: m.to(s.at), angle: m.mirror === undefined ? (s.angle ?? 0) + m.turn : m.mirror - (s.angle ?? 0) };
+  if (s.base === 'point') return { ...s, at: m.to(s.at), ...(s.head && { head: m.to(s.head) }), angle: m.mirror === undefined ? (s.angle ?? 0) + m.turn : m.mirror - (s.angle ?? 0) };
   return s.outline ? { ...s, outline: moveRing(s.outline, m) } : m.mirror === undefined ? s : { ...s, ...flipHold(s) };
 }
 export const shiftShape = (s: Shape, by: Vec): Shape => moveShape(s, moving(by));

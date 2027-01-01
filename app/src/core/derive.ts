@@ -329,7 +329,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       e.build!.issues.length > 0 ||
       e.plan!.issues.length > 0 ||
       e.build!.v.issues.length > 0 ||
-      (state.joints.get(e.rec.story)?.results.get(id)?.issues.length ?? 0) > 0
+      (state.joints.get(joinKey(e.rec))?.results.get(id)?.issues.length ?? 0) > 0
     );
     if (has) {
       if (!state.withIssues.has(id)) { state.withIssues = ownSetObj(state.withIssues); state.withIssues.add(id); }
@@ -483,6 +483,8 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     if (p.offers[ability] !== undefined) return p.offers[ability];
     return host.modules.get(e.rec.k)?.offers.includes(ability) ? built(id, me, issues)?.offers[ability] ?? null : null;
   }
+  /** Strips join on one story; what joins only with its own kind has joints of its own there. */
+  const joinKey = (r: ElementRecord) => (host.modules.get(r.k)?.joins === 'own' ? `${r.story}|${r.k}` : r.story);
   const circle = (me: Id | undefined, id: Id, issues?: Issue[]): null => {
     if (me && issues && !issues.some(i => i.code === 'circle')) issues.push({ code: 'circle', level: 'warning', els: [me, id], say: `${me} and ${id} depend on each other, so that link is ignored.` });
     return null;
@@ -492,7 +494,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
   function clearRun(id: Id, side: Side, s: number): readonly [number, number] | null {
     const e = state.entries.get(id), strip = e && placed(id)?.strip;
     if (!strip) return null;
-    const J = joined ? state.joints.get(e.rec.story)?.results.get(id)?.joined : null;
+    const J = joined ? state.joints.get(joinKey(e.rec))?.results.get(id)?.joined : null;
     if (J) return freeRun(strip, J, side, s);
     const L = track(strip.axis).L;
     return s >= 0 && s <= L ? [0, L] : null;
@@ -610,7 +612,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       let p = placed(id, me, issues);
       if (!p) return null;
       const asked: Asked[] = [], own: Issue[] = [], e = state.entries.get(id)!, old = e.build;
-      const J = e.hidden ? null : state.joints.get(e.rec.story)?.results.get(id)?.joined ?? null;
+      const J = e.hidden ? null : state.joints.get(joinKey(e.rec))?.results.get(id)?.joined ?? null;
       if (p.hole) {
         const hole = answer(['settled'], id) as HoleCut | null, first = p.hole;
         asked.push({ q: ['settled'], a: hole });
@@ -815,9 +817,9 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       // If moved story or hidden or changed kind, unregister old offer & strip from old story.
       const oldStory = old.rec.story;
       if (oldStory !== rec.story || hidden !== old.hidden || old.rec.k !== rec.k) {
-        if (state.joinedIds.get(oldStory)?.has(id)) {
-          addGoneStrip(oldStory, id);
-          delFromSetMap('joinedIds', oldStory, id);
+        if (state.joinedIds.get(joinKey(old.rec))?.has(id)) {
+          addGoneStrip(joinKey(old.rec), id);
+          delFromSetMap('joinedIds', joinKey(old.rec), id);
         }
         if (old.offerBox && old.offerAbs) {
           markAround(old.offerBox, old.offerAbs);
@@ -861,9 +863,9 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
         if (defaults === e.defaults && hidden === e.hidden) continue;
         const el = defaults !== e.defaults ? resolve(store, host, e.rec) : e.el;
         if (hidden !== e.hidden) {
-          if (hidden && state.joinedIds.get(e.rec.story)?.has(id)) {
-            addGoneStrip(e.rec.story, id);
-            delFromSetMap('joinedIds', e.rec.story, id);
+          if (hidden && state.joinedIds.get(joinKey(e.rec))?.has(id)) {
+            addGoneStrip(joinKey(e.rec), id);
+            delFromSetMap('joinedIds', joinKey(e.rec), id);
           }
           if (e.offerBox && e.offerAbs) {
             markAround(e.offerBox, e.offerAbs);
@@ -889,9 +891,9 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
         if (e.place) unregStage(id, e.place.reg);
         if (e.build) unregStage(id, e.build.reg);
         if (e.plan) unregStage(id, e.plan.reg);
-        if (state.joinedIds.get(e.rec.story)?.has(id)) {
-          addGoneStrip(e.rec.story, id);
-          delFromSetMap('joinedIds', e.rec.story, id);
+        if (state.joinedIds.get(joinKey(e.rec))?.has(id)) {
+          addGoneStrip(joinKey(e.rec), id);
+          delFromSetMap('joinedIds', joinKey(e.rec), id);
         }
         if (e.rec.shape.base === 'hole') { delHostHole(e.rec.shape.host, id); hostDirty.add(e.rec.shape.host); }
         for (const link in e.rec.links) { const to = e.rec.links[link]!.el; delNamed(to, id, link); linkDirty.add(to); }
@@ -982,9 +984,9 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       if (!isJoin && !isOfferer) continue;
       const p = placed(id);
       if (!isJoin) continue;
-      const strip = p?.strip;
+      const strip = p?.strip ?? p?.bar;
       const valid = !!strip?.layers.length && dist(strip.axis.a, strip.axis.b) > 0;
-      const story = e.rec.story;
+      const story = joinKey(e.rec);
       if (valid) {
         const oldBar = state.joints.get(story)?.bars.get(id);
         if (!oldBar || oldBar.strip !== strip) {
@@ -1006,7 +1008,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       const gone = goneStrips.get(story) ?? [];
       if (!put.length && !gone.length) continue;
       const old = state.joints.get(story) ?? noJoints;
-      const res = updateJoints(old, put, gone);
+      const res = updateJoints(old, put, gone, story.includes('|'));
       state.joints = ownMap(state.joints);
       state.joints.set(story, res.state);
       for (const jid of res.changed) {
@@ -1120,7 +1122,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       for (const id of ids) {
         const e = state.entries.get(id);
         if (!e?.out) continue;
-        for (const i of [...e.place!.issues, ...e.build!.issues, ...e.plan!.issues, ...e.build!.v.issues, ...state.joints.get(e.rec.story)?.results.get(id)?.issues ?? []]) {
+        for (const i of [...e.place!.issues, ...e.build!.issues, ...e.plan!.issues, ...e.build!.v.issues, ...state.joints.get(joinKey(e.rec))?.results.get(id)?.issues ?? []]) {
           const key = `${i.code}/${i.els.join()}/${i.say}`;
           if (!seen.has(key)) { seen.add(key); all.push(i); }
         }

@@ -113,6 +113,8 @@ export interface AreaShape {
 export interface PointShape {
   readonly base: 'point';
   readonly at: Pt;
+  /** The other end of something slanted, in plan. Left out, it stands upright. */
+  readonly head?: Pt;
   readonly angle?: Deg;
   readonly on?: OnFace;
 }
@@ -676,6 +678,8 @@ export interface Mesh {
   readonly faces: readonly (readonly number[])[];
   /** Round: a side shows only where it turns out of sight. */
   readonly smooth?: true;
+  /** Something built: its sharp edges are drawn and the light breaks there, also when the rest is round. */
+  readonly built?: true;
   /** Without thickness, such as leaves: seen from both sides, never cut. */
   readonly sheet?: true;
   /** In sections and 3D documents its outline is never heavy. */
@@ -754,7 +758,7 @@ export interface ModuleSpec {
   readonly links?: readonly LinkDef[];
   readonly offers: readonly AbilityName[];
   /** True when the element takes part in layered joints. place() must then return a strip. */
-  readonly joins?: true;
+  readonly joins?: true | 'own';
 
   /** Own position and size, before neighbours are looked at. */
   place(el: ResolvedElement, ask: Ask): Placed;
@@ -890,6 +894,8 @@ export interface Placed {
   /** Height of the plane it is measured from; `drawnBy` lies in it. Lit in sections and 3D too. */
   readonly refZ?: Mm;
   readonly strip?: Strip;
+  /** The same for what joins only with its own kind, such as beams. */
+  readonly bar?: Strip;
   readonly hole?: HoleCut;
   readonly offers: Partial<AbilityMap>;
 }

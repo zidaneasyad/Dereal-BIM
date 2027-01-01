@@ -51,7 +51,7 @@ function roomAround(look: ModelView, story: Id | undefined, places: readonly Pt[
     if (el.story !== story || el.shape.base !== 'path') continue;
     const d = look.derive.of(el.id), layers = d?.placed.strip?.layers;
     // With a wall out of sight the room looks open or bigger than it is; the floor then stays as it was.
-    if (!d && box && look.modules.get(el.k)?.joins && boxesTouch(box, boxOf(piecesOf(el.shape, false)))) return null;
+    if (!d && box && look.modules.get(el.k)?.joins === true && boxesTouch(box, boxOf(piecesOf(el.shape, false)))) return null;
     lines.push(...(d?.placed.offers.divides ?? d?.built.offers.divides ?? []));
     if (!layers) continue;
     const faces = (d!.built.offers.faces ?? []).filter(f => f.z[0] <= cutZ && f.z[1] >= cutZ).map(f => f.line), core = layers.filter(l => l.core);

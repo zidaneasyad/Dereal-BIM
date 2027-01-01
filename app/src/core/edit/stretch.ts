@@ -128,10 +128,10 @@ export function attachedFor(store: Store, id: Id, suspended: boolean): Attached 
 /** What is attached to a path: same story, visible and open layers, and not told to stay apart. */
 export function linksOf(look: ModelView, el: ElementRecord, allow: ReadonlySet<Id> | null | false = null): Links {
   if (allow === false) return { same: [[], []], landers: [], onto: [null, null] };
-  const { store, modules } = look, near = growBox(reachOf(look, el), 2), joins = modules.get(el.k)?.joins;
+  const { store, modules } = look, near = growBox(reachOf(look, el), 2), joins = modules.get(el.k)?.joins === true;
   const apart = (id: Id, i: 0 | 1) => look.derive.of(id)?.placed.strip?.ends[i].apart === true;
   const others = elementsOf(store).filter(o => {
-    if (o.id === el.id || (allow && !allow.has(o.id)) || o.shape.base !== 'path' || o.shape.on || o.story !== el.story || (o.k !== el.k && !(joins && modules.get(o.k)?.joins))) return false;
+    if (o.id === el.id || (allow && !allow.has(o.id)) || o.shape.base !== 'path' || o.shape.on || o.story !== el.story || (o.k !== el.k && !(joins && modules.get(o.k)?.joins === true))) return false;
     if (!boxesTouch(near, reachOf(look, o))) return false;
     const l = layerOf(o, store, modules);
     return !l?.hidden && !l?.locked;

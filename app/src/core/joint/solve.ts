@@ -547,8 +547,8 @@ function assemble(w: Bar, groups: readonly Group[], contacts: readonly Contact[]
 
 // ───────────── changes
 
-/** Takes strips in and out. changed: every id whose result is new, changed or gone. */
-export function updateJoints(old: JointState, put: readonly Strip[], gone: readonly Id[]): { readonly state: JointState; readonly changed: ReadonlySet<Id> } {
+/** Takes strips in and out. changed: every id whose result is new, changed or gone. loose: a strip that touches nothing gets no slices, as its own module draws it. */
+export function updateJoints(old: JointState, put: readonly Strip[], gone: readonly Id[], loose = false): { readonly state: JointState; readonly changed: ReadonlySet<Id> } {
   const bars = new Map(old.bars), contacts = new Map(old.contacts), knots = new Map(old.knots), groups = new Map(old.groups), results = new Map(old.results);
   const dead = new Set<Knot>(), fresh = new Set<Bar>(), changed = new Set<Id>(), redo: Tip[] = [];
   const kill = (k: Knot) => {
@@ -574,6 +574,8 @@ export function updateJoints(old: JointState, put: readonly Strip[], gone: reado
       const found = contactsOf(w, o);
       if (!found.length) continue;
       own.push(...found);
+      // It stood alone until now, so its ends still have to be worked out.
+      if (loose && !knots.get(o.id)?.length) redo.push([o, 0], [o, 1]);
       contacts.set(o.id, [...(contacts.get(o.id) ?? []), ...found]);
       for (const c of found) {
         if (c.k === 'overlap') changed.add(o.id);
@@ -588,8 +590,10 @@ export function updateJoints(old: JointState, put: readonly Strip[], gone: reado
   }
 
   const made = new Set<Knot>(), seen = new Set<string>(), live = (w: Bar) => bars.get(w.id) === w;
+  const alone = (w: Bar) => loose && fresh.has(w) && !contacts.get(w.id)!.length;
+  for (const w of fresh) if (alone(w)) knots.set(w.id, []);
   for (const e of redo) {
-    if (!live(e[0]) || seen.has(tipKey(...e))) continue;
+    if (!live(e[0]) || seen.has(tipKey(...e)) || alone(e[0])) continue;
     const ends = gather(e, contacts, () => true);
     ends.forEach(x => seen.add(tipKey(...x)));
     const k = endKnot(ends, contacts);
@@ -639,7 +643,7 @@ export function updateJoints(old: JointState, put: readonly Strip[], gone: reado
   for (const w of new Set([...stale, ...[...changed].map(id => bars.get(id)).filter(x => !!x)])) {
     const from = (g: Group) => g.spans.get(w)![0]![0], own = [...new Set(knots.get(w.id)!.map(k => groups.get(k)!))].sort((a, b) => from(a) - from(b)), was = results.get(w.id);
     if (was && !changed.has(w.id) && was.src.length === own.length + 1 && was.src[0] === w && own.every(g => was.src.includes(g))) continue;
-    const r = assemble(w, own, contacts.get(w.id)!);
+    const r = alone(w) ? { joined: { id: w.id, slices: [] }, issues: [], src: [w] } : assemble(w, own, contacts.get(w.id)!);
     if (was && same(was.joined, r.joined) && same(was.issues, r.issues)) { results.set(w.id, { ...r, joined: was.joined, issues: was.issues }); changed.delete(w.id); continue; }
     results.set(w.id, r);
     changed.add(w.id);
