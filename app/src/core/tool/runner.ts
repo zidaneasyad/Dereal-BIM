@@ -316,7 +316,10 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     return wall ? { at: pointer, side: true } : s ? { at, side: false } : null;
   }
   /** On the first corner of an outline again, or on the last one. */
-  const closes = (at: Pt) => chain.length > 0 && Math.min(gap(at, chain[0]!), gap(at, chain.at(-1)!)) < 1;
+  const closes = (at: Pt) => chain.length > 0 && Math.min(now()?.open ? Infinity : gap(at, chain[0]!), gap(at, chain.at(-1)!)) < 1;
+  /** Corners needed before it can be finished. */
+  const least = () => (now()?.open ? 2 : 3);
+  const tells = (at: Pt | null) => (at && now()?.corners && chain.length && !closes(at) ? spec?.tells?.(known(at), at, look) ?? null : null);
   /** One wall is already two points. */
   const enough = () => chain.length > 1 || sides.size > 0;
   const toNext = () => { step++; held = null; lock = null; clearTyping(); show(); };
@@ -374,7 +377,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     state.value = {
       tool: spec.id, step, prompt: s.prompt, snap: marker, ...((spec.steps[0]!.many || s.corners) && { marks: [...chain] }), ...(hoverMarks.length && { hoverMarks: [...hoverMarks] }),
       ...axisNow(marker), ...(isCopy() && { copying: true }), ...(placed.length && { copyCount: placed.length }), ...(pointer && { cursor: pointer }),
-      preview: shown.preview, refusal: refusal ?? shown.refusal,
+      preview: shown.preview, refusal: refusal ?? shown.refusal, ...(spec.tells && { says: tells(at)?.say ?? '' }),
       tracker: fieldsOf(s).map((field, i) => ({ field, value: measure(field, s, at), fixed: fixed[field] !== undefined || (i === active && !!typing && typedNow[field] !== undefined), typing: i === active ? typing : null })),
     };
   }
@@ -523,8 +526,9 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
         if (chain.length && gap(at, chain.at(-1)!) < 1) return show();
         chain.push(at); held = null; lock = null; rest = null; clearTyping(); return show();
       }
-      if (!closes(at)) { chain.push(at); held = null; lock = null; rest = null; clearTyping(); return show(); }
-      return chain.length > 2 ? finish(known(null)) : show();
+      const ends = tells(at)?.ends;
+      if (!closes(at)) { chain.push(at); if (ends) return finish(known(null)); held = null; lock = null; rest = null; clearTyping(); return show(); }
+      return chain.length >= least() ? finish(known(null)) : show();
     }
     if (canCopy() && step === spec.steps.length - 1 && s.ask === 'point' && at && (ctrl || placed.length > 0)) {
       const v = typed(), n = { ...numbers, ...along(s.key, at) };
@@ -721,7 +725,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
         }
         if (typing !== null || Object.keys(fixed).length || s.ask === 'number') return click();
         if (s.many && enough()) return toNext();
-        if (s.corners) return chain.length > 2 ? finish(known(null)) : undefined;
+        if (s.corners) return chain.length >= least() ? finish(known(null)) : undefined;
         if (spec.then === 'chain' && chain.length) return restart();
         return step > first ? click() : stop();
       }

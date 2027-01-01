@@ -46,7 +46,7 @@ function target(look: ModelView, p: Pt, radius: number, story: Id, t: Tool): Fou
 
 /** The nearest edge to stand on; inside an area, all edges round it. */
 function edgeUnder(look: ModelView, p: Pt, radius: number, story: Id, kind: Kind): { readonly el: Id; readonly ledge: Ledge } | null {
-  const all = shown(look, 'all').flatMap(e => e.story === story && e.k !== kind ? (look.derive.of(e.id)?.placed.offers.ledges ?? []).map(ledge => ({ el: e.id, ledge, d: Math.min(...ledge.pieces.map(x => distTo(x, p))) - (ledge.half ?? 0) })) : []);
+  const all = shown(look, 'all').flatMap(e => e.story === story && e.k !== kind ? (look.derive.of(e.id)?.placed.offers.ledges ?? []).filter(l => !l.level).map(ledge => ({ el: e.id, ledge, d: Math.min(...ledge.pieces.map(x => distTo(x, p))) - (ledge.half ?? 0) })) : []);
   const near = all.filter(x => !x.ledge.round && x.d <= radius).sort((a, b) => a.d - b.d)[0];
   return near ?? all.filter(x => x.ledge.round && inLoop(x.ledge.pieces, p[0], p[1])).sort((a, b) => Math.abs(loopArea(a.ledge.pieces)) - Math.abs(loopArea(b.ledge.pieces)))[0] ?? null;
 }

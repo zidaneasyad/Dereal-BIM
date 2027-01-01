@@ -500,7 +500,7 @@ export function Tracker() {
   const ref = useRef<HTMLDivElement>(null), s = live(app.tools.state).value, fields = s.tracker;
   const tMode = activeTransfer.value, chip = tMode === 'apply' ? transferChipInfo(transferHover.value) : null;
   const plain = itemOf(s.tool)?.draws && !s.marks?.length && app.toolSpecs.find((t) => t.id === s.tool)?.steps[0]?.ask === 'point';
-  const which = s.tool ? '' : holds.value, words = (which && `${which} · Tab`) || (s.refusal?.say ?? (fields.length || plain ? '' : s.prompt));
+  const which = s.tool ? '' : holds.value, words = (which && `${which} · Tab`) || (s.refusal?.say ?? (s.says || (fields.length || plain ? '' : s.prompt)));
   const on = !onSheet.value && ((!!s.tool && (fields.length > 0 || !!words || !!s.copying)) || !!chip || !!which);
   useLayoutEffect(() => {
     track.el = on ? ref.current : null;

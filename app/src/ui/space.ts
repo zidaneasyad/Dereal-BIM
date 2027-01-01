@@ -393,10 +393,10 @@ function raise(g: Grip, which?: 'top' | 'base') {
 /** The palette in 3D: what the plan offers, and heights. */
 extras.of = (g, list) => {
   const up = (name: string, which?: 'top' | 'base'): Action => ({ name, icon: 'updown', tool: HEIGHT, from: (x) => raise(x, which) });
-  const acts = g.what === 'node' && app.derive.of(g.id)?.built.handles.find((h) => h.name === g.part)?.acts, lifts = acts ? acts.some((a) => a.rises) : !!freeOf(g).pull;
+  const acts = g.what === 'node' ? app.derive.of(g.id)?.built.handles.find((h) => h.name === g.part)?.acts?.filter((a) => !a.beside) : undefined, lifts = acts?.length ? acts.some((a) => a.rises) : !!freeOf(g).pull;
   if (g.what === 'node' || (g.what === 'side' && lifts)) {
     const mapped = list.map((a) => (a.tool === 'edit.stretch' ? { ...a, from: (x: Grip) => flat(a.from?.(x)?.grip ?? x) } : a));
-    const after = acts ? 1 : mapped[1]?.tool === 'edit.stretch' ? 2 : 1;
+    const after = acts?.length ? 1 : mapped[1]?.tool === 'edit.stretch' ? 2 : 1;
     return [...mapped.slice(0, after), ...(lifts && freeOf(g).pull ? [up('Up and down')] : []), ...mapped.slice(after)];
   }
   // A blue place and the body only move and turn.

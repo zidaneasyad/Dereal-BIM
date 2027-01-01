@@ -8,6 +8,8 @@ export interface Ledge {
   readonly z: readonly Mm[];
   /** All round: found from inside the area instead of from the edge itself. */
   readonly round?: true;
+  /** Only a height to start or arrive at, such as a landing: nothing stands along it. */
+  readonly level?: true;
   /** How far beside the line it is still meant, such as half the thickness of a wall. */
   readonly half?: Mm;
 }

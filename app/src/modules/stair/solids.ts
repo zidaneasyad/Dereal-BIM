@@ -1,4 +1,4 @@
-/** The body of a stair: a concrete waist slab, or treads between two stringers. */
+/** The body of a stair or slope: one solid slab, or treads carried by two stringers, by a spine in the middle, or only from one side. */
 import type { Id, Loop, Mm, Prism, Pt, Settings, SlopePlane, Solid } from '../../contracts';
 import { pushEdges } from '../../core/edit/stretch';
 import { piecesOf } from '../../core/edit/transform';
@@ -30,23 +30,37 @@ export function solidsOf(l: Layout, set: Settings, base: Mm, floor?: Mm): Solid[
     });
   };
 
+  const waist = set.waist as Mm, f0 = set.finish as Mm, face = set.finishMaterial as Id;
   if (set.structure !== 'concrete') {
-    const mat = set.structure === 'steel' ? 'm-baja' : 'm-kayu', thick = set.structure === 'steel' ? 12 : 50, tread = set.treadMaterial as Id, plate = set.treadThickness as Mm, deep = 250;
+    const k = set.structure, mat = set.beamMaterial as Id, tread = set.treadMaterial as Id, plate = set.treadThickness as Mm, deep = (set.beamDepth as Mm) || 250, thick = Math.min(h, (set.beamWidth as Mm) || (k === 'spine' ? 200 : mat === 'm-baja' ? 12 : 50));
+    // Between stringers, over a spine, or a little into the wall that holds them.
+    const into = k === 'cantilever' ? set.into as Mm : 0, [r, e] = k === 'side stringers' ? [thick - h, h - thick] : [-h - (set.holds === 'right' ? into : 0), h + (set.holds === 'right' ? 0 : into)];
     for (const f of l.flights) {
-      for (let j = 1; j <= f.n; j++) put(strip(f.leg, f.s0 + (j - 1) * l.tread - (set.nosing as Mm), f.s0 + j * l.tread, thick - h, h - thick), z(f.from + j) - plate, z(f.from + j), tread);
-      const line = { s: f.s0, z: z(f.from + 1), g };
-      for (const [t0, t1] of [[-h, thick - h], [h - thick, h]] as const) over(f.leg, f.s0, f.s1, t0, t1, line, { ...line, z: line.z - deep * steep }, base, mat);
+      const line = { s: f.s0, z: z(l.slope ? f.from : f.from + 1), g };
+      if (l.slope) over(f.leg, f.s0, f.s1, r, e, line, { ...line, z: line.z - plate * steep }, base, tread);
+      else for (let j = 1; j <= f.n; j++) put(strip(f.leg, f.s0 + (j - 1) * l.tread - (set.nosing as Mm), f.s0 + j * l.tread, r, e), z(f.from + j) - plate, z(f.from + j), tread);
+      if (k === 'side stringers') for (const [t0, t1] of [[-h, thick - h], [h - thick, h]] as const) over(f.leg, f.s0, f.s1, t0, t1, line, { ...line, z: line.z - deep * steep }, base, mat);
+      if (k !== 'spine') continue;
+      // The spine is stepped on top, so every tread lies on it.
+      const half = thick / 2, drop = l.slope ? plate * steep : plate, under = { s: f.s0, z: z(f.from) - drop - deep * steep, g };
+      if (l.slope) { const top = { ...line, z: line.z - drop }; over(f.leg, Math.max(f.s0, top.s + (base - top.z) / g), f.s1, -half, half, top, under, base, mat); }
+      else for (let j = 1; j <= f.n; j++) over(f.leg, f.s0 + (j - 1) * l.tread, f.s0 + j * l.tread, -half, half, z(f.from + j) - plate, under, base, mat);
     }
     for (const t of l.turns) {
       // A frame around the landing, the plate on top of it.
       const all = landing(t), inner = pushEdges({ pts: all.map(p => p.a) }, true, all.map(() => thick)), top = z(t.from + 1);
       if (!t.winders.length) {
         put(all, top - plate, top, tread);
-        if (inner) out.push({ solid: 'prism', region: [all, [...piecesOf(inner, true)].reverse().map(band.reverse)], z: [Math.max(base, top - deep), top - plate], mat });
+        if (inner && k === 'side stringers') out.push({ solid: 'prism', region: [all, [...piecesOf(inner, true)].reverse().map(band.reverse)], z: [Math.max(base, top - deep), top - plate], mat });
+      }
+      if (k === 'spine') for (let leg = t.a - 1; leg <= t.b; leg++) {
+        // It goes on under the landing from corner to corner.
+        const half = thick / 2, past = (k: number) => { const u = l.way(k - 1), v = l.way(k); return Math.abs(u[0] * v[1] - u[1] * v[0]) > 0.1 ? half : 0; };
+        put(strip(leg, leg === t.a - 1 ? t.in : past(leg), leg === t.b ? t.out : l.long(leg) + past(leg + 1), -half, half), Math.max(base, top - plate - deep), top - plate, mat);
       }
       for (const w of t.winders) {
         put(w.loop, z(w.level) - plate, z(w.level), tread);
-        for (const p of piecesOf({ pts: w.outer }, false)) {
+        if (k === 'side stringers') for (const p of piecesOf({ pts: w.outer }, false)) {
           const way = band.directionAt(p, 0), side = band.st(p, w.ray[0])[1] > 0 ? -1 : 1, by = ([x, y]: Pt): Pt => [x + way[1] * thick * side, y - way[0] * thick * side];
           const wall = loopFrom([p.a, p.b, by(p.b), by(p.a)]);
           put(loopArea(wall) > 0 ? wall : [...wall].reverse().map(band.reverse), Math.max(base, z(w.level) - deep), z(w.level) + R, mat);
@@ -56,7 +70,16 @@ export function solidsOf(l: Layout, set: Settings, base: Mm, floor?: Mm): Solid[
     return out;
   }
 
-  const mat = 'm-beton', waist = set.waist as Mm, f0 = set.finish as Mm, face = set.finishMaterial as Id, down = waist * steep;
+  const mat = 'm-beton', down = waist * steep;
+  if (l.slope) {
+    for (const f of l.flights) {
+      const top = { s: f.s0, z: z(f.from), g }, rough = { ...top, z: top.z - f0 * steep };
+      over(f.leg, Math.max(f.s0, f.s0 + (base - rough.z) / g), f.s1, -h, h, rough, { ...top, z: top.z - down }, base, mat);
+      if (f0) over(f.leg, f.s0, f.s1, -h, h, top, rough, base, face);
+    }
+    for (const t of l.turns) { const all = landing(t), top = z(t.from + 1); put(all, Math.max(base, top - waist), top - f0, mat); if (f0) put(all, top - f0, top, face); }
+    return out;
+  }
   l.flights.forEach((f, i) => {
     const before = l.turns[i - 1], after = l.turns[i], rest = before && !before.winders.length ? Math.max(base, z(f.from) - waist) : base;
     // The line through the inner corners of the steps, moved down by the waist.

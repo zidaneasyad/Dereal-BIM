@@ -23,6 +23,8 @@ const WORDS: Record<string, string> = {
   outside: 'Outside face', inside: 'Inside face', core: 'Core face',
   colRule: 'Divided', rowRule: 'Divided', colSize: 'Width', rowSize: 'Height', colCount: 'Panels', rowCount: 'Panels', colSmall: 'Smallest', rowSmall: 'Smallest', colSizes: 'Widths in turn', rowSizes: 'Heights in turn', colFrom: 'Counted from', rowFrom: 'Counted from',
   equal: 'Equal, at most this wide', number: 'A number of panels', fixed: 'Fixed size', sizes: 'Sizes in turn', wave: 'Wide and narrow in waves', through: 'Runs through', stagger: 'Shifted rows', diagonal: 'Diagonals', edgeWidth: 'Width at the edge', panelFill: 'Panels', panelMaterial: 'Solid panels',
+  steps: 'Steps', slope: 'Slope (%)', surface: 'Going up by', riserMin: 'Riser, smallest', riserMax: 'Riser, largest', tread: 'Going', treadMin: 'Going, smallest', treadMax: 'Going, largest', share: 'Flights', shared: 'Equal, as far as they fit', lockRisers: 'Number of risers', firstFlight: 'Steps in the first', winders: 'Steps in a turn', 'as drawn': 'As drawn, landings stay', run: 'Length', follows: 'What follows', slopeMax: 'Largest slope (%)', fit: 'Steps fit', 'keep tread': 'Keep going', 'fit to length': 'To the line', 'between limits': 'To the line, in limits',
+  concrete: 'Monolithic', spine: 'Centre spine', cantilever: 'Cantilever', structure: 'Carried by', waist: 'Slab thickness', beamMaterial: 'Material', beamWidth: 'Width of carrier', beamDepth: 'Depth of carrier', holds: 'Held on', into: 'Into the wall', treadThickness: 'Step thickness', treadMaterial: 'Step material',
   railJoin: 'Rail', handrail: 'Handrail', handHeight: 'Handrail height', handSide: 'Handrail side', handSize: 'Diameter', handGap: 'Gap to posts', postShape: 'Post shape', postSize: 'Post size', postSpacing: 'Post spacing',
   wrap: 'Plaster wraps', flush: 'Stops flush', bare: 'Bare core', auto: 'Automatic', apart: 'Not joined',
   toTop: 'To the top of the wall', roomEdge: 'Up to', followWalls: 'Follows walls', followStory: 'Follows storey', side: 'Opens to', toward: 'Grows to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', mark: 'Type mark', across: 'Spacing across', up: 'Spacing up', ledge: 'Sill outside', nearer: 'Nearer wall',
@@ -67,7 +69,7 @@ export const target = computed((): Target | null => {
   const tool = itemOf(toolId.value);
   if (tool?.draws) {
     const spec = app.host.modules.get(tool.kind)!, now: ToolInput['settings'] = live(session.picked).value ?? { set: {} };
-    const r = app.resolve({ k: spec.kind, id: '', story: storyId.value, shape: DUMMY[spec.base], set: now.set, ...(now.type && { type: now.type }) });
+    const r = app.resolve({ k: spec.kind, id: '', story: storyId.value, shape: DUMMY[spec.base], set: { ...now.set, ...tool.specs.find((s) => s.id === toolId.value)?.gives }, ...(now.type && { type: now.type }) });
     const put = (more: Partial<ToolInput['settings']>) => pickSettings(spec.kind, { ...now, ...more });
     return {
       kind: spec.kind, spec, els: [], all: [r], layer: now.layer ?? spec.defaultLayer,
@@ -124,6 +126,8 @@ export const PICTURES: Record<string, readonly [line: string, fill?: string]> = 
   columns: ['M8 2v14M20 2v14M9.5 9h9M3 9h3.500M21.500 9H25'], rows: ['M3 5h22M3 13h22M14 6.500v5M8 2v1.500M20 2v1.500M8 14.500V16M20 14.500V16'],
   glass: ['M5 3h18v12H5zM10 11l6-5M13 12l5-4'], solid: ['M5 3h18v12H5z', 'M5 3h18v12H5z'], louvre: ['M5 3h18v12H5zM5 6h18M5 9h18M5 12h18'], open: ['M5 3h18v12H5zM5 3l18 12M23 3L5 15'],
   balusters: ['M3 3h22M3 15h22M6 3v12M10 3v12M14 3v12M18 3v12M22 3v12'], bars: ['M5 3h18v12M5 3v12M5 6h18M5 9h18M5 12h18'], slats: ['M3 3h22M3 15h22', 'M5 3h3v12H5zM10 3h3v12h-3zM15 3h3v12h-3zM20 3h3v12h-3z'], none: ['M3 3h22M5 3v12M23 3v12'],
+  steps: ['M3 15h5V11h5V7h5V3h7'], slope: ['M3 15L25 4M3 15h22'],
+  concrete: ['M3 13h5V9.500h5V6h5V2.500h6v3.500L10 15.500H3z', 'M3 13h5V9.500h5V6h5V2.500h6v3.500L10 15.500H3z'], 'side stringers': ['M4 3v12M24 3v12M4 9h20', 'M3 3h2v12H3zM23 3h2v12h-2z'], spine: ['M3 6h22', 'M12 7h4v8h-4z'], cantilever: ['M7 2v14M7 8h17', 'M3 2h4v14H3z'],
   'over posts': ['M3 3h22v3H3zM7 6v10M21 6v10'], 'between posts': ['M5 2h3v14H5zM20 2h3v14h-3zM8 4h12M8 7h12'],
 };
 export const smallPicture = (c: string) => <svg width="28" height="18" viewBox="0 0 28 18" aria-hidden="true">
@@ -365,7 +369,7 @@ const KEEPS = ['edit.move', 'edit.rotate', 'edit.mirror'];
 function Body({ t }: { t: Target }) {
   const drawn = t.spec.typeFrom?.library === 'composite', types = [...new Set(t.all.flatMap((r) => r.type ?? []))];
   const issues = t.els.length ? app.derive.issues().filter((i) => i.level !== 'note' && i.els.some((id) => t.els.some((e) => e.id === id))) : [];
-  const hiddenKeys = t.spec.picture?.hides;
+  const hiddenKeys = [...(t.spec.picture?.hides ?? []), ...(t.all[0] && t.all.every((r) => r.set.surface === t.all[0]!.set.surface && r.set.structure === t.all[0]!.set.structure) ? t.spec.scheme?.hides?.(t.all[0].set) ?? [] : [])];
   return <>
     {t.spec.scheme && <button class="fld g2 parts" onPointerEnter={() => { void library.fetch(); }} onClick={() => openLibrary(`scheme:${t.kind}`)}><span class="nm">Parts</span><Icon name="chev" small /></button>}
     {t.spec.picture && pictureUi.value && <pictureUi.value.ElementPicture t={t} hoveredKey={hoveredField} />}

@@ -22,7 +22,7 @@ export function planOf(l: Layout, set: Settings, cut: Mm): PlanItem[] {
   for (const t of l.turns) for (const loop of t.winders.length ? t.winders.map(w => w.loop) : [landing(t)]) out.push({ t: 'fill', fill: 'surface', mat, region: [loop] });
 
   const edges = (x: Flight, i: number) => {
-    const steps = Array.from({ length: x.n + 1 }, (_, j) => j < x.n ? x.s0 + j * l.tread : x.s1), nose = set.nosing as Mm;
+    const steps = l.slope ? [x.s0, x.s1] : Array.from({ length: x.n + 1 }, (_, j) => j < x.n ? x.s0 + j * l.tread : x.s1), nose = set.nosing as Mm;
     /** Lines across at s and along the sides, cut where the break runs. */
     const across = (s: Mm, pen: PenRole) => {
       const from = i !== broken || !f ? (i < broken ? -h : h) : Math.max(-h, Math.min(h, (s - mid + OPEN) / SLANT)), to = i !== broken || !f ? from : Math.max(-h, Math.min(h, (s - mid - OPEN) / SLANT));
@@ -40,7 +40,7 @@ export function planOf(l: Layout, set: Settings, cut: Mm): PlanItem[] {
     steps.forEach((s, j) => {
       across(s, 'skin');
       if (nose && s + nose < x.s1) across(s + nose, 'hatch');
-      if (set.numbers && j < x.n) out.push({ t: 'text', at: l.at(x.leg, s + l.tread / 2, h * 0.72), text: String(x.from + j + 1), size: 1.5, angle: 0, align: 'centre' });
+      if (set.numbers && !l.slope && j < x.n) out.push({ t: 'text', at: l.at(x.leg, s + l.tread / 2, h * 0.72), text: String(x.from + j + 1), size: 1.5, angle: 0, align: 'centre' });
     });
   };
   l.flights.forEach(edges);
@@ -68,7 +68,9 @@ export function planOf(l: Layout, set: Settings, cut: Mm): PlanItem[] {
     if (angle > 90.01 || angle <= -89.99) angle += angle > 0 ? -180 : 180;
     const up = [-Math.sin(angle * Math.PI / 180), Math.cos(angle * Math.PI / 180)] as const;
     const say = (text: string, size: Mm, off: Mm) => out.push({ t: 'text', at: [at[0] + up[0] * off, at[1] + up[1] * off], text, size, angle, align: 'centre', paper: at });
-    say(`UP ${l.risers}`, 2, 0.7);
+    const percent = Math.round(l.slope * 1000) / 10;
+    say(l.slope ? `UP ${percent} %` : `UP ${l.risers}`, 2, 0.7);
+    if (l.slope) { if (set.text !== 'steps') say(`1 : ${Math.round(10 / l.slope) / 10}`, 1.6, -2.3); return out; }
     if (set.text !== 'steps') say(`${show(l.riser)} / ${show(l.tread)}`, 1.6, -2.3);
     if (set.text === 'steps, size, 2R+T') say(`2R+T ${show(2 * l.riser + l.tread)}`, 1.6, -4.5);
   }

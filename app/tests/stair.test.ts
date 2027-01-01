@@ -19,7 +19,7 @@ function open() {
     if (!r.ok) throw new Error(r.say);
     return r;
   };
-  const made = (path: number[][], set = {}) => run('stair.draw', { path, set }).created[0]!.id;
+  const made = (path: number[][], set = {}) => run('stair.draw', { path, set: { fit: 'keep tread', share: 'shared', ...set } }).created[0]!.id;
   const value = (id: string, key: string) => derive.of(id)!.built.quantities.find(q => q.key === key)!.value;
   const pts = (id: string) => (store.element(id)!.shape as PathShape).pts;
   const solids = (id: string) => derive.of(id)!.built.offers.volume as unknown as Prism[];

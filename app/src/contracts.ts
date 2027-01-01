@@ -973,11 +973,11 @@ export interface Handle {
   /** It only moves square to this line. */
   readonly line?: Piece;
   /** The buttons for this place, instead of the usual ones: pulling this or another part, or a command. The first one runs at once. In the middle of an element they come after moving and turning. */
-  readonly acts?: readonly { readonly name: string; readonly icon: string; readonly part?: PartName; readonly call?: CommandCall; /** Up and down, only in 3D. */ readonly rises?: true }[];
+  readonly acts?: readonly { readonly name: string; readonly icon: string; readonly part?: PartName; readonly call?: CommandCall; /** Up and down, only in 3D. */ readonly rises?: true; /** It comes after the usual buttons of a node instead of replacing them. */ readonly beside?: true }[];
 }
 export interface Quantity {
   readonly key: string;
-  readonly unit: 'mm' | 'm2' | 'm3' | 'kg' | 'count';
+  readonly unit: 'mm' | 'm2' | 'm3' | 'kg' | 'count' | 'percent';
   readonly value: number;
   readonly mat?: Id;
 }
@@ -1389,6 +1389,10 @@ export interface ToolSpec {
   readonly mode?: string;
   /** Builds the calls from what is known so far. Null = nothing to preview yet. cursor fills the step in progress. */
   calls(known: ToolInput, cursor: Pt | null): readonly CommandCall[] | null;
+  /** Settings this way of drawing always gives, so the panel shows what belongs to them. */
+  readonly gives?: Settings;
+  /** What stands beside the pointer while drawing. ends: a click here finishes it. */
+  tells?(known: ToolInput, cursor: Pt, look: ModelView): { readonly say: string; readonly ends: boolean } | null;
 }
 export interface ToolStep {
   readonly key: string;
@@ -1403,6 +1407,8 @@ export interface ToolStep {
   readonly many?: true;
   /** The corners of an outline, each measured from the one before, until Enter, the first corner again or a second click on the last one. They come in chain. */
   readonly corners?: true;
+  /** With corners: a line, not an outline. Two points are enough, and it doesn't close on its first one. */
+  readonly open?: true;
   readonly prompt: string;
 }
 export type TrackerField = 'level' | 'length' | 'angle' | 'x' | 'y' | 'radius' | 'height' | 'width' | 'distance' | 'count' | 'spacing';
@@ -1487,6 +1493,8 @@ export interface ToolState {
   readonly heights?: readonly [from: Mm, to: Mm];
   readonly preview: DeriveApi | null;
   readonly refusal: Refusal | null;
+  /** What the tool tells about the line so far. */
+  readonly says?: string;
 }
 
 export type SnapMark =

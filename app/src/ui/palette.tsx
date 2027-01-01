@@ -63,11 +63,13 @@ function inPlace(g: Grip): readonly Action[] {
     const canCorner = i === null || allLinks?.same[i]!.length === 1;
     // A node the element works out itself, such as the end of a ridge.
     const acts = app.derive.of(el.id)?.built.handles.find((h) => h.name === g.part)?.acts;
-    if (acts) return acts.filter((a) => !a.rises).map(({ name, icon, part, call: c }): Action => (c ? { name, icon, once: true, run: () => { run(c); } } : { name, icon, tool: 'edit.stretch', from: (x) => ({ spec: app.toolSpecs.find((t) => t.id === 'edit.stretch')!, grip: { ...x, part: part ?? x.part } }) }));
+    const own = acts?.filter((a) => !a.rises).map(({ name, icon, part, call: c }): Action => (c ? { name, icon, once: true, run: () => { run(c); } } : { name, icon, tool: 'edit.stretch', from: (x) => ({ spec: app.toolSpecs.find((t) => t.id === 'edit.stretch')!, grip: { ...x, part: part ?? x.part } }) }));
+    if (own && !acts!.some((a) => a.beside)) return own;
     if (spot?.at === 'whole') return [{ name: 'Move this node', icon: 'node', tool: 'edit.stretch' }, MOVE, ROTATE];
     return [{ name: 'Move this node', icon: 'node', tool: 'edit.stretch' },
       ...alt,
       ...(canCorner ? [{ name: 'Round', icon: 'round', tool: 'edit.roundCorner' }, { name: 'Chamfer', icon: 'chamfer', tool: 'edit.chamferCorner' }, { name: 'Remove this node', icon: 'nodeout', tool: 'edit.removeCorner', once: true as const }] : []),
+      ...(own ?? []),
       ...(i === null ? [] : jointHere(el, i, met)), MOVE, ROTATE];
   }
   if (g.what === 'side') {

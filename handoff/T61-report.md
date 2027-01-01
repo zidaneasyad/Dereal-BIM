@@ -43,3 +43,13 @@
 - Missing: a railing on a stair (comes with the stair), panels of your own shape, corner panels of bent glass. Drawing a free line snaps to panel corners and middles, otherwise to steps of 50 mm.
 - Check: types, build (281.5 KB) and rules hold. One speed test fails: 40 columns and 40 beams on one axis took 16.9 ms, limit 16. Side by side on this PC the commit before this block takes 18 to 19 ms and this one 17 to 18 ms, so this block didn't cause it, but the limit isn't met today.
 - First download grew by 11 KB in this block and is well over the 180 KB in AGENTS.md. Loading elements only when they're used would be the way down.
+
+## T61 E 14 and 15: stair and slope
+
+- Works, seen in the app: a stair drawn click by click; at the pointer stands "20 × 175 / 280 · 525 left to climb", and when riser and going fit inside their limits "arrives at 3500", where the click ends it. A click on a straight line makes a landing. A corner changes between landing and winders with a button at its node. The icons choose only how it's carried (monolithic, side stringers, centre spine, cantilever); the Parts window shows it from the side and cut across, with its sizes.
+- Works, seen in the app: a slope of 8 % to 500 high ends at the right length by itself. The wand puts a railing on the side of a stair, over its landing, and on a slope.
+- Works, in the tests only: a stair or slope arrives at a floor of another height in the same storey, follows it when it moves, and lets go when the height is typed; two of slope, length and height give the third; a warning above the largest slope; all four ways of being carried for steps and slope, with landings and winders.
+- Not tried in the app: side stringers and cantilever in 3D, a slope with turns, arriving at a landing of another stair, old files with steel or wood stairs (tested on the settings only).
+- Changed: the separate straight, L, U and four-point tools are gone. Older stairs keep their own way of dividing steps.
+- Missing: round stairs (later round); a spine under winders is level, not stepped; Round and Chamfer still show at a stair's corner but do nothing useful; the slope that follows from length and height is written in the plan, not in the panel.
+- Check: types, build (286 KB) and rules hold. One speed test missed in the check (17.2 ms, limit 16), then passed 3 of 3 alone; the version before these two blocks also missed it once in 3.
