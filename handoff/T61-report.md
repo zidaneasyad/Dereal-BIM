@@ -88,3 +88,13 @@
 - **Limits:** the inside face is the drawn surface and the thickness grows outward. A round rise above half the width becomes half an ellipse. An opening can't cross the line where the dome starts. Domes are made of flat pieces. There is no free-drawn profile to extrude or revolve.
 - **Changed in the core:** in `core/tool/grip.ts` an element with a line and a body can also be taken by its drawn outline.
 - **Check:** types, rules and build pass, first download 300.0 KB. In the full run 6 of 339 tests failed in the crowded first pass; run again alone, one still fails: `t11-axes`, 40 columns and 40 beams, limit 16 ms. Run by itself the latest version takes about 17 to 19 ms and missed every time. The version before these blocks (`731ceb1`) missed 4 of 10 runs, at 16.6 to 19.4 ms. So these blocks probably made it a little slower, and I didn't find one cause. The full check ran on the final code.
+
+## Stopped here on 1 January 2027, at the user's wish
+
+- **State:** all T61 blocks including the shell are pushed. No unfinished code anywhere. Order for the next time: back to the wall, [T62](T62.md), [T63](T63.md).
+- **Next step, back to the wall** (only read so far, nothing changed). The user decided about the table that catches by its centre: "Back to the wall".
+  - Near a wall side the back edge lies flush on it, on whichever side the pointer is, and the object faces away from the wall. In a corner, back and side both lie flush. Claude's reading: the same for slab edges; on a column centre the centre stays.
+  - Anything turned by hand (`Ctrl+R`) keeps its turn: then the edge nearest to the wall lies flush.
+  - Preview equals result, one undo step, in plan, and in 3D if the same snap is used there.
+  - Where: `against()` in `modules/object/index.ts` already lays backs and corners flush. Tables, car and motorbike skip it through `snap: 'centre'` in `blocks.ts`. Still to find out: what moving an existing object does, and how `turn` from `Ctrl+R` goes with the wall.
+  - Then: one short test, one look in the app, the line about the table under A and G above, and point 4 in `T61-elements.md`, which says "centre of a table".
