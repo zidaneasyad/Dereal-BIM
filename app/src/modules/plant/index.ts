@@ -69,7 +69,7 @@ const spec: ModuleSpec = {
   kind: KIND, name: 'Plant', version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'pl', labelPrefix: 'PL', defaultLayer: 'l-lanskap',
   offers: ['footprint', 'volume'],
   settings: [
-    { key: 'species', type: 'choice', choices: STANDING, initial: 'ketapang-kencana', group: 'shape' },
+    { key: 'species', type: 'choice', choices: STANDING, initial: 'ketapang-kencana', group: 'shape', pictured: { groups: ([['Trees', 'branching'], ['Shrubs', 'shrub'], ['Ground plants', 'tuft'], ['Palms and bananas', 'paddle']] as const).map(([name, way]) => [name, STANDING.filter((k) => SPECIES[k]!.way === way)] as const) } },
     { key: 'height', type: 'mm', zero: 'Usual', initial: 0, min: 0, max: 40000, group: 'shape', rises: true },
     { key: 'crown', type: 'mm', zero: 'Usual', initial: 0, min: 0, max: 40000, group: 'shape' },
     { key: 'seed', type: 'count', initial: 1, min: 1, max: 9999, group: 'shape' },

@@ -95,6 +95,7 @@ export function buildPictureData(store: Store, derive: DeriveApi, t: PictureTarg
     frontItems = openingFront(frontWidth, frontHeight, {
       sill: isWindow,
       frame: fw,
+      bars: String(isWindow ? first.set.bars ?? 'none' : first.set.glazing ?? 'solid'),
       leaf: leaf ?? (first.set.leaf ? String(first.set.leaf) : undefined),
       swing: hinge ?? (first.set.hinge === 'end' ? 'end' : 'start'),
       panes: Number(first.set.panels ?? 2),

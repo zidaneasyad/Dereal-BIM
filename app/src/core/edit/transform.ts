@@ -120,7 +120,7 @@ function moveShape(s: Shape, m: Motion): Shape {
   }
   if (s.base === 'area') return { ...s, outline: moveRing(s.outline, m), ...(s.holes && { holes: s.holes.map(h => moveRing(h, m)) }) };
   if (s.base === 'point') return { ...s, at: m.to(s.at), ...(s.head && { head: m.to(s.head) }), angle: m.mirror === undefined ? (s.angle ?? 0) + m.turn : m.mirror - (s.angle ?? 0) };
-  return s.outline ? { ...s, outline: moveRing(s.outline, m) } : m.mirror === undefined ? s : { ...s, ...flipHold(s) };
+  return s.outline ? { ...s, outline: moveRing(s.outline, m) } : m.mirror === undefined || s.also ? s : { ...s, ...flipHold(s) };
 }
 export const shiftShape = (s: Shape, by: Vec): Shape => moveShape(s, moving(by));
 
@@ -128,6 +128,7 @@ export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi,
   /** What a hole does when it is moved without its host: it slides along. */
   function slide(tx: Tx, el: ElementRecord, s: HoleShape, m: Motion): HoleShape | Refusal {
     const carrier = tx.element(s.host), on = carrier ? nameOf(carrier) : s.host;
+    if (s.also) return no('not-for-this-element', `${nameOf(el)} sits in the corner of two walls. Move the walls, or drag it to another corner.`);
     if (!m.by) return no('not-for-this-element', `${nameOf(el)} sits in ${on} and turns with it. Select ${on} instead, or move ${nameOf(el)} along it.`);
     const host = carrier?.shape;
     if (host?.base !== 'path') return s.outline ? moveShape(s, m) as HoleShape : s;
@@ -139,7 +140,7 @@ export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi,
 
   function apply(tx: Tx, ids: readonly Id[], motions: readonly Motion[], keep: boolean): Refusal | void {
     const named = new Set(ids);
-    const all = [...named, ...elementsOf(store).filter(e => e.shape.base === 'hole' && named.has(e.shape.host) && !named.has(e.id)).map(e => e.id)];
+    const all = [...named, ...elementsOf(store).filter(e => e.shape.base === 'hole' && named.has(e.shape.host) && (!e.shape.also || named.has(e.shape.also)) && !named.has(e.id)).map(e => e.id)];
     const els = all.map(id => tx.element(id)!), lifts = motions.some(m => m.up);
     if (lifts && !els.some(el => raised(tx, el, modules, 0))) return no('not-for-this-element', `${nameOf(els[0]!)} has no height of its own, so it can't go up or down.`);
     for (const el of els) if ('on' in el.shape && el.shape.on) return no('not-for-this-element', `${nameOf(el)} lies on a face of ${el.shape.on.el}, which can't be changed in the plan yet.`);
@@ -164,7 +165,7 @@ export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi,
         }
         const { label, group: old, ...rest } = el, group = keep ? groupOf(old) : old;
         // The label of an opening is its type mark, so a copy has the same one.
-        const next: ElementRecord = { ...rest, ...((!keep || el.shape.base === 'hole') && label !== undefined && { label }), ...(group && { group }), id: to(el.id), shape: shape.base === 'hole' ? { ...shape, host: to(shape.host) } : shape, set, ...(edges && { edges }),
+        const next: ElementRecord = { ...rest, ...((!keep || el.shape.base === 'hole') && label !== undefined && { label }), ...(group && { group }), id: to(el.id), shape: shape.base === 'hole' ? { ...shape, ...(shape.also && { also: to(shape.also) }), host: to(shape.host) } : shape, set, ...(edges && { edges }),
           ...(el.links && { links: Object.fromEntries(Object.entries(el.links).map(([n, r]): [string, PartRef] => [n, { ...r, el: to(r.el) }])) }) };
         if (keep) tx.add(next);
         else {

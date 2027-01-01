@@ -43,7 +43,8 @@ export const cutting = signal(false);
 /** The selected cut of the 3D view. */
 export const cutChosen = signal<number | null>(null);
 /** The page of the library that is open, after the pages that led to it. It shares the seat of the settings, so everything that closes those closes it. */
-export type Page = 'composites' | 'materials' | Id;
+/** pick:<kind> shows its types and parts by picture. */
+export type Page = 'composites' | 'materials' | `pick:${string}` | Id;
 export const pages = signal<readonly Page[]>([]);
 export const inLibrary = computed(() => gear.value && pages.value.length > 0);
 export const openLibrary = (page: Page) => batch(() => { menu.value = null; pages.value = [page]; gear.value = true; });
@@ -191,7 +192,7 @@ export function run(...calls: CommandCall[]): RunResult | null {
   say.value = '';
   nextAct.value = null;
   if (!calls.length) return null;
-  const tell = (r: RunResult) => { if (!r.ok) say.value = r.say; return r; };
+  const tell = (r: RunResult) => { if (!r.ok) say.value = r.say; else if (r.note && r.removed.length) say.value = r.note; return r; };
   if (app.commands.specs.get(calls[0]!.cmd)?.scope === 'model') return tell(app.commands.run(calls, { by: 'user' }));
   app.commands.send(calls, { by: 'user' }).then(tell, (e) => { say.value = String(e?.message ?? e); });
   return null;

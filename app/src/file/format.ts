@@ -23,7 +23,7 @@ const ORDER: Record<string, readonly string[]> = {
   data: ['for', 'name', 'set'],
 };
 const KINDS = Object.keys(ORDER);
-const SHAPE_KEYS = ['head', 'path', 'area', 'at', 'in', 'turns', 'heights', 'holes', 'angle', 'hold', 'dist', 'on'];
+const SHAPE_KEYS = ['head', 'path', 'area', 'at', 'in', 'also', 'turns', 'heights', 'holes', 'angle', 'hold', 'dist', 'on'];
 
 const sorted = (v: any): any =>
   Array.isArray(v) ? v.map(sorted)
@@ -55,7 +55,7 @@ function shapeKeys(s: Obj): Obj {
     case 'path': return { path: s.pts, turns: s.turns, heights: s.heights, on };
     case 'area': return { area: s.outline.pts, turns: s.outline.turns, holes: s.holes?.map(sorted), on };
     case 'point': return { at: s.at, head: s.head, angle: s.angle, on };
-    default: return { in: s.host, hold: s.hold, dist: s.dist, area: s.outline?.pts, turns: s.outline?.turns };
+    default: return { in: s.host, also: s.also, hold: s.hold, dist: s.dist, area: s.outline?.pts, turns: s.outline?.turns };
   }
 }
 
@@ -86,7 +86,7 @@ function record(o: Obj): AnyRecord | null {
     return { ...o, skins: o.skins.map(([mat, t, role]: any[]) => ({ mat, t, role })) } as AnyRecord;
   }
   let shape: Obj;
-  if (o.in !== undefined) shape = { base: 'hole', host: o.in, hold: o.hold, dist: o.dist, outline: o.area && clean({ pts: o.area, turns: o.turns }) };
+  if (o.in !== undefined) shape = { base: 'hole', host: o.in, also: o.also, hold: o.hold, dist: o.dist, outline: o.area && clean({ pts: o.area, turns: o.turns }) };
   else if (Array.isArray(o.path)) shape = { base: 'path', pts: o.path, turns: o.turns, heights: o.heights };
   else if (Array.isArray(o.area)) shape = { base: 'area', outline: clean({ pts: o.area, turns: o.turns }), holes: o.holes };
   else if (Array.isArray(o.at)) shape = { base: 'point', at: o.at, head: o.head, angle: o.angle };

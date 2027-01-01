@@ -118,6 +118,10 @@ function refs(el: ElementRecord, f: (ref: PartRef, where: 'link' | 'host' | 'on'
     const n = visit({ el: shape.host }, 'host');
     if (n) shape.host = n.el; else gone = true;
   }
+  if (shape.also) {
+    const n = visit({ el: shape.also }, 'host');
+    if (n) shape.also = n.el; else gone = true;
+  }
   if (shape.on) {
     const n = visit(shape.on, 'on');
     if (n) shape.on = n; else gone = true;

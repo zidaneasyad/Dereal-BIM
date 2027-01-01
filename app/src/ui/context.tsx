@@ -45,7 +45,7 @@ export function copySelection(): boolean {
   const ids = new Set(sel.map((e) => e.id));
   const extras: ElementRecord[] = [];
   for (const r of app.store.project.records.values()) {
-    if ('shape' in r && r.shape.base === 'hole' && ids.has(r.shape.host) && !ids.has(r.id)) {
+    if ('shape' in r && r.shape.base === 'hole' && ids.has(r.shape.host) && (!r.shape.also || ids.has(r.shape.also)) && !ids.has(r.id)) {
       ids.add(r.id);
       extras.push(r);
     }

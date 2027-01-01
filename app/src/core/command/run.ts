@@ -218,7 +218,12 @@ export function createCommands(store: Store, derive: DeriveApi, host: ModuleHost
     }
     const before = derive.issues(), after = d.derive.issues();
     const nothing = !created.length && !changed.length && !followed.length && !removed.length;
-    return { ok: true, rev, dry, created, changed, followed, removed, newIssues: without(after, before), solved: without(before, after), ...(nothing && { note: 'Nothing changed: everything already was like this.' }) };
+    // What sits in two hosts goes with either one. That is said, so it never just vanishes.
+    const lost = [...d.changes.values()].flatMap(c => {
+      const e = !c.after && c.before && isElement(c.before) ? c.before : null;
+      return e?.shape.base === 'hole' && e.shape.also && [e.shape.host, e.shape.also].some(h => removed.includes(h)) ? [nameOf(e)] : [];
+    });
+    return { ok: true, rev, dry, created, changed, followed, removed, newIssues: without(after, before), solved: without(before, after), ...(nothing && { note: 'Nothing changed: everything already was like this.' }), ...(lost.length && { note: `${lost.join(' and ')} needs both its walls, so it was deleted with the one that went. Undo brings both back.` }) };
   }
 
   const run = (calls: readonly CommandCall[], options: RunOptions): RunResult => {

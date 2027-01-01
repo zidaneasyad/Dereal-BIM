@@ -25,3 +25,12 @@
 - Slanted column: a third way to place a column, or `Lean` on the middle of one that stands. Seen in the app: pulling the head with distance and angle, plan with cut, foot, head and line, 3D, and after a reload. The head goes along with the beam it holds on to; "Let go" frees it. Ends level, square or along what they meet. The schedule has the true length. `Lean` and `Towards` can be typed.
 - Changed on purpose: two equal beams in a corner now make a mitre (one ran through before), and a deeper beam goes on to the far side of the shallower one.
 - Missing: `Shift` for upright again (there is an `Upright` button on the head), joints for a beam of several segments in one element (it is still only trimmed), foundation pads (they don't exist yet). A beam around a column that leans is trimmed by the outline of its head. Not looked at: the slanted column in a section, and pulling the bow in 3D.
+
+## T61 C 8 and 9: library with pictures, door and window parts, corner window
+
+- One window for objects, plants, doors, windows and corner windows: every item with its real plan and 3D view, drawn by the element itself when you scroll to it. Search, groups, recent, favourites. Seen in the app: objects, corner window, doors.
+- New parts: leaf fill (solid, glass, cross, grid) and handle for doors, glazing bars and handle for windows. Everything new starts as "none", and the small front picture in the panel shows fills and bars.
+- Corner window: one element in two walls, with a width along each, a post or glass to glass. Seen: placed with one click, plan and 3D. In tests: follows both walls, other angles, save and open, deleting a wall takes it along with a sentence, undo brings both back.
+- Changed for older files: a door with a threshold now also has it in 3D and sections (5 mm). Before it was only in plan.
+- Missing: corner window only in straight walls of one segment, fixed glass only, not in the window schedule yet; "Move" on the window alone refuses (drag its middle to another corner instead). Plant pictures take about 100 ms each.
+- Not tried in the app: light theme, 1280 x 720, a corner window in a section, several doors at once in the window.

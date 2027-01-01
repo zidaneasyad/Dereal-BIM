@@ -121,6 +121,8 @@ export interface PointShape {
 export interface HoleShape {
   readonly base: 'hole';
   readonly host: Id;
+  /** A second host it sits in as well, such as the wall round the corner. It goes when either of them goes. */
+  readonly also?: Id;
   /** In a path host: which end holds it and the distance from there to the near edge. */
   readonly hold?: 'nearer' | 'start' | 'end' | 'middle';
   readonly dist?: Mm;
@@ -828,7 +830,20 @@ export interface LinkDef {
 }
 
 /** Structure of one setting. Its plain-language text lives in about.ts and isn't loaded with the drawing screen. */
+/** A setting that is chosen by picture, in one window for all types and parts. */
+export interface Pictured {
+  /** What can be chosen, with its name. Left out = the choices. */
+  readonly values?: readonly (readonly [value: Json, name: string])[];
+  /** Choices under a heading. */
+  readonly groups?: readonly (readonly [name: string, values: readonly string[]])[];
+  /** A small part is shown from near: how far along the element (0 to 1), how high above it begins, and how wide the view is. */
+  readonly closeUp?: readonly [along: number, up: Mm, span: Mm];
+  /** Seen from the other side, such as the inside of a window. */
+  readonly behind?: boolean;
+}
+
 export interface SettingDef {
+  readonly pictured?: Pictured;
   readonly key: string;
   readonly type: ValueType;
   readonly initial: Json;
@@ -885,6 +900,8 @@ export interface ModuleSamples {
 }
 
 export interface Placed {
+  /** What it takes out of HoleShape.also. */
+  readonly also?: HoleCut;
   readonly box: Box;
   readonly z: ZRange;
   /** The line it was drawn by, lit while it is selected or new; a piece without length is a point. A strip has its axis for this. */

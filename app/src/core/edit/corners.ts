@@ -70,7 +70,9 @@ function join(tx: Tx, a: ElementRecord, i: 0 | 1, b: ElementRecord, j: 0 | 1, lo
   tx.following(() => {
     for (const e of elementsOf(look.store)) {
       const s = e.shape;
-      if (s.base === 'hole' && (s.host === a.id || s.host === b.id) && !s.outline) {
+      if (s.base === 'hole' && s.also) {
+        if (s.host === b.id || s.also === b.id) tx.patchShape(e.id, s.host === b.id ? { host: a.id } : { also: a.id });
+      } else if (s.base === 'hole' && (s.host === a.id || s.host === b.id) && !s.outline) {
         const onB = s.host === b.id, turned = onB && i === j, h: HoleShape = turned ? { ...s, ...flipHold(s) } : s, len = onB ? Lb : La;
         // Where its part begins on the new line.
         const start = onB === !!i ? sj : 0, dist = h.dist ?? 0, at = look.derive.of(e.id)?.placed.hole?.s;

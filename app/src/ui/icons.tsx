@@ -6,6 +6,7 @@ const PATHS: Record<string, string> = {
   wall: '<path class="l" d="M4 10l6-6M4 16.5L16.5 4M5 20l5-5M14 10l6-5.5"/><path class="h" d="M3.5 3.5h17v7h-10v10h-7z"/>',
   door: '<path class="l" d="M7.5 5A12 12 0 0 1 18 17"/><rect class="x" x="1.5" y="16.5" width="5" height="4" rx=".5"/><rect class="x" x="17.5" y="16.5" width="5" height="4" rx=".5"/><path class="h" d="M7.5 18.5V5"/>',
   window: '<rect class="x" x="1.5" y="8" width="4.5" height="8" rx=".5"/><rect class="x" x="18" y="8" width="4.5" height="8" rx=".5"/><path class="l" d="M6 8.7h12M6 15.3h12"/><path class="l" d="M6 12h12"/>',
+  cornerwindow: '<rect class="x" x="3.5" y="18" width="5" height="4.5" rx=".5"/><rect class="x" x="18" y="3.5" width="4.5" height="5" rx=".5"/><rect class="x" x="17.5" y="17.5" width="5" height="5" rx=".5"/><path class="l" d="M8.5 18.7h9M8.5 21.8h9M18.7 8.5v9M21.8 8.5v9"/>',
   opening: '<rect class="x" x="1.5" y="8" width="5" height="8" rx=".5"/><rect class="x" x="17.5" y="8" width="5" height="8" rx=".5"/><path class="l" d="M7.5 8.6l9 6.8M7.5 15.4l9-6.8"/>',
   column: '<path class="l" d="M12 2v4M12 18v4M2 12h4M18 12h4"/><rect class="x" x="7.5" y="7.5" width="9" height="9" rx=".8"/>',
   beam: '<path class="l" d="M8 9.5h2M11.3 9.5h2M14.5 9.5h1.5M8 14.5h2M11.3 14.5h2M14.5 14.5h1.5"/><rect class="x" x="2" y="9" width="5" height="6" rx=".6"/><rect class="x" x="17" y="9" width="5" height="6" rx=".6"/>',

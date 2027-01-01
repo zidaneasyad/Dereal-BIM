@@ -162,6 +162,9 @@ const emptyState = (): State => ({
 
 export const createDerive = (store: Store, host: ModuleHost): DeriveApi => make(store, host, emptyState());
 
+/** What an opening sits in: one element, or two for one that turns a corner. */
+const hostsOf = (r: ElementRecord): readonly Id[] => r.shape.base !== 'hole' ? [] : r.shape.also ? [r.shape.host, r.shape.also] : [r.shape.host];
+
 function make(store: Store, host: ModuleHost, state: State): DeriveApi {
   let owned = new WeakSet<object>();
   let rev = -1, found: readonly Issue[] | null = null;
@@ -507,7 +510,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     settled.set(id, empty);
     const out: HoleCut[] = [];
     for (const h of state.hosted.get(id) ?? []) {
-      const cut = placed(h)?.hole;
+      const p = placed(h), s = state.entries.get(h)?.el.shape, cut = s?.base === 'hole' && s.also === id ? p?.also : p?.hole;
       if (!cut) continue;
       const hit = cut.fits && cut.s && out.some(o => o.fits && o.s && o.s[0] < cut.s![1] && cut.s![0] < o.s[1] && o.z[0] < cut.z[1] && cut.z[0] < o.z[1]);
       out.push(hit ? { ...cut, fits: false } : cut);
@@ -587,7 +590,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
           markAround(v.box, abs, true, id);
         }
         markDeps(id, true);
-        if (e.rec.shape.base === 'hole') markHostAndHoles(e.rec.shape.host, true);
+        for (const h of hostsOf(e.rec)) markHostAndHoles(h, true);
       } else if (!sameBox(oldOfferBox, v.box) && abs.length) {
         markAround(oldOfferBox, abs, true, id);
         markAround(v.box, abs, true, id);
@@ -775,7 +778,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
         state.order = ownMap(state.order);
         state.order.set(id, state.nextOrder++);
         sawNew = true;
-        if (rec.shape.base === 'hole') { addHostHole(rec.shape.host, id); hostDirty.add(rec.shape.host); }
+        for (const h of hostsOf(rec)) { addHostHole(h, id); hostDirty.add(h); }
         for (const link in rec.links) { const to = rec.links[link]!.el; addNamed(to, id, link); linkDirty.add(to); }
         touchedElements.add(id);
         dirty.add(id);
@@ -796,14 +799,10 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
       const el = old.rec === rec && old.defaults === defaults ? old.el : resolve(store, host, rec);
 
       // Maintain hosted & named deltas
-      const oldHoleHost = old.rec.shape.base === 'hole' ? old.rec.shape.host : null;
-      const newHoleHost = rec.shape.base === 'hole' ? rec.shape.host : null;
-      if (oldHoleHost !== newHoleHost) {
-        if (oldHoleHost) { delHostHole(oldHoleHost, id); hostDirty.add(oldHoleHost); }
-        if (newHoleHost) { addHostHole(newHoleHost, id); hostDirty.add(newHoleHost); }
-      } else if (newHoleHost) {
-        hostDirty.add(newHoleHost);
-      }
+      const was = hostsOf(old.rec), is = hostsOf(rec);
+      for (const h of was) if (!is.includes(h)) delHostHole(h, id);
+      for (const h of is) if (!was.includes(h)) addHostHole(h, id);
+      for (const h of new Set([...was, ...is])) hostDirty.add(h);
       if (old.rec.links !== rec.links) {
         for (const link in old.rec.links) {
           const to = old.rec.links[link]!.el;
@@ -895,7 +894,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
           addGoneStrip(joinKey(e.rec), id);
           delFromSetMap('joinedIds', joinKey(e.rec), id);
         }
-        if (e.rec.shape.base === 'hole') { delHostHole(e.rec.shape.host, id); hostDirty.add(e.rec.shape.host); }
+        for (const h of hostsOf(e.rec)) { delHostHole(h, id); hostDirty.add(h); }
         for (const link in e.rec.links) { const to = e.rec.links[link]!.el; delNamed(to, id, link); linkDirty.add(to); }
         markDeps(id);
         if (e.out && !touched.has(id)) touched.set(id, e.box ?? null);

@@ -7,10 +7,10 @@ import { attachedFor } from '../core/edit/stretch';
 import { region } from '../core/geo/region';
 import { GREYS, hatch } from '../draw/hatch';
 import type { HatchId, HatchRecord } from '../contracts';
-import { compositeUi, pictureUi } from './later';
+import { compositeUi, library, pictureUi } from './later';
 import { Field, Num, Option, Pick, Row, Seg, Switch, type Choice } from './fields';
 import { Icon, methodIcon } from './icons';
-import { app, call, fold, group, has, human, inSection, labelOf, layers, live, menu, onSheet, palette, parseDeg, rev, run, selected, session, setting, show, showDeg, stories, storyId, toggleMenu, toolId } from './state';
+import { app, call, fold, group, has, human, inSection, labelOf, layers, live, menu, onSheet, openLibrary, palette, parseDeg, rev, run, selected, session, setting, show, showDeg, stories, storyId, toggleMenu, toolId } from './state';
 import { iconOfKind, itemOf, nameOfKind, pickSettings, use } from './tools';
 
 type Group = SettingDef['group'];
@@ -23,11 +23,11 @@ const WORDS: Record<string, string> = {
   outside: 'Outside face', inside: 'Inside face', core: 'Core face',
   wrap: 'Plaster wraps', flush: 'Stops flush', bare: 'Bare core', auto: 'Automatic', apart: 'Not joined',
   toTop: 'To the top of the wall', roomEdge: 'Up to', followWalls: 'Follows walls', followStory: 'Follows storey', side: 'Opens to', toward: 'Grows to', frameWidth: 'Frame width (0 = usual)', frameDepth: 'Frame depth (0 = usual)', angle: 'Leaf angle', mark: 'Type mark', across: 'Spacing across', up: 'Spacing up', ledge: 'Sill outside', nearer: 'Nearer wall',
-  showName: 'Plan: Name', showNumber: 'Plan: Number', showFloor: 'Plan: Floor level', showCeiling: 'Plan: Ceiling level', showClear: 'Plan: Clear height', showArea: 'Plan: Area', showPerimeter: 'Plan: Perimeter', showFinish: 'Plan: Finish',
+  width2: 'Width, other wall', post: 'Corner post', glazing: 'Leaf fill', bars: 'Glazing bars', bar: 'Pull bar', showName: 'Plan: Name', showNumber: 'Plan: Number', showFloor: 'Plan: Floor level', showCeiling: 'Plan: Ceiling level', showClear: 'Plan: Clear height', showArea: 'Plan: Area', showPerimeter: 'Plan: Perimeter', showFinish: 'Plan: Finish',
   ceilingFmt: 'Ceiling style', plafon: 'Ceiling +2.80', ch: 'CH 2800', floorLevel: 'Floor override', ceilingLevel: 'Ceiling override',
   secName: 'Section: Name', secFloor: 'Section: Floor level', secCeiling: 'Section: Ceiling level', secClear: 'Section: Clear height', roomLabels: 'Room labels',
 };
-const word = (t: string) => WORDS[t] ?? human(t);
+export const word = (t: string) => WORDS[t] ?? human(t);
 
 /** What the panel edits: elements of one kind, or the settings of the running tool. */
 interface Target {
@@ -59,7 +59,7 @@ const DUMMY: Record<Shape['base'], Shape> = {
   path: { base: 'path', pts: [[0, 0], [1000, 0]] }, area: { base: 'area', outline: { pts: [[0, 0], [1000, 0], [1000, 1000]] } },
   point: { base: 'point', at: [0, 0] }, hole: { base: 'hole', host: '' },
 };
-const target = computed((): Target | null => {
+export const target = computed((): Target | null => {
   rev.value;
   const tool = itemOf(toolId.value);
   if (tool?.draws) {
@@ -117,7 +117,10 @@ const shadePicture = (c: string) => <svg width="28" height="18" viewBox="0 0 28 
   <circle cx="13.5" cy="7.5" r="5.5" fill="none" stroke="currentColor" stroke-width="1.3" /></svg>;
 const EDITABLE = new Set(['mm', 'deg', 'number', 'count', 'choice', 'yes-no', 'text', 'material', 'composite', 'layer', 'story', 'side', 'end']);
 
-function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null; set(v: Json): boolean; tag?: string }) {
+function Control({ def, value, set, tag, kind }: { def: SettingDef; value: Json | null; set(v: Json): boolean; tag?: string; kind?: Kind }) {
+  // Chosen by picture, in its window.
+  if (kind && def.pictured && def.type === 'choice') return <button class={`fld g2 ${value === null ? 'various' : ''}`} aria-label={word(def.key)} onPointerEnter={() => { void library.fetch(); }} onClick={() => openLibrary(`pick:${kind}`)}>
+    <span class="nm">{value === null ? 'Various' : word(String(value))}</span><Icon name="chev" small /></button>;
   const label = word(def.key) + (tag ? `, ${tag}` : '');
   const n = typeof value === 'number' ? value : null, t = value === null ? null : String(value);
   switch (def.type) {
@@ -173,7 +176,7 @@ function Control({ def, value, set, tag }: { def: SettingDef; value: Json | null
       <span class="nm">{curName}</span><Icon name="down" small />
     </button>;
   }
-  const list = [...choices.map((c) => ({ v: c, name: word(c), ...((def.key === 'leaf' || def.key === 'panelType') && pictureUi.value && { draw: <span dangerouslySetInnerHTML={{ __html: pictureUi.value.choiceThumbSvg(def.key, c) }} /> }) })), ...ownHatches];
+  const list = [...choices.map((c) => ({ v: c, name: word(c) })), ...ownHatches];
   if (!tag && list.length < 4 && list.reduce((w, c) => w + c.name.length + 2, 0) <= 20) return <Seg label={label} value={t} list={list} set={set} />;
   const other = t !== null && !choices.includes(t) ? app.store.element(t) : undefined;
   return <Pick label={word(def.key)} tag={tag} value={t} list={other ? [...list, { v: t!, name: labelOf(other) }] : list} set={set} />;
@@ -212,7 +215,7 @@ function Setting({ t, def: given }: { t: Target; def: SettingDef }) {
       })}
     </>;
   }
-  if (!def.per) return <div class={hoveredField.value === def.key ? 'row-hot' : undefined} onPointerEnter={() => { hoveredField.value = def.key; }} onPointerLeave={() => { if (hoveredField.value === def.key) hoveredField.value = null; }}><Row label={word(def.key)}><Control def={def} value={common(values, same) ?? null} set={(v) => t.set(def.key, v)} /></Row></div>;
+  if (!def.per) return <div class={hoveredField.value === def.key ? 'row-hot' : undefined} onPointerEnter={() => { hoveredField.value = def.key; }} onPointerLeave={() => { if (hoveredField.value === def.key) hoveredField.value = null; }}><Row label={word(def.key)}><Control def={def} kind={t.kind} value={common(values, same) ?? null} set={(v) => t.set(def.key, v)} /></Row></div>;
   const tags = def.per === 'end' ? ['Start', 'End'] : ['Left', 'Right'];
   return <>{tags.map((tag, half) => <Row key={tag} label={half ? '' : word(def.key)}>
     <Control def={def} tag={tag} value={common(values.map((v) => pair(v)[half]!), same)} set={(v) => t.set(def.key, v, half)} />

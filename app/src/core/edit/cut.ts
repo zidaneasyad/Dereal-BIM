@@ -49,8 +49,8 @@ export function cutPiece(tx: Tx, id: Id, at: Pt, look: ModelView): Refusal | voi
   if (!found || el.shape.base !== 'path') return no('not-for-this-element', `Nothing crosses ${nameOf(el)}, so there is no piece to trim. Draw across it first, or delete it.`);
   const { from, to } = found, lens = piecesOf(el.shape, false).map(p => band.length(p)), L = lens.reduce((a, b) => a + b, 0);
   for (const o of elementsOf(look.store)) {
-    if (o.shape.base !== 'hole' || o.shape.host !== id) continue;
-    const span = look.derive.of(o.id)?.placed.hole?.s;
+    if (o.shape.base !== 'hole' || (o.shape.host !== id && o.shape.also !== id)) continue;
+    const span = look.derive.of(o.id)?.placed[o.shape.also === id ? 'also' : 'hole']?.s;
     if (span && span[0] < to - 0.05 && span[1] > from + 0.05) return no('in-use', `This piece carries ${nameOf(o)}. Move or delete ${nameOf(o)} first.`);
   }
   const cut = (d: Mm) => { let k = 0; while (k < lens.length - 1 && d > lens[k]! + 0.5) d -= lens[k++]!; return cutPath(tx, id, k, Math.min(d, lens[k]!), look); };
@@ -72,7 +72,16 @@ export function cutPath(tx: Tx, id: Id, k: number, s: Mm, look: ModelView): Id |
   const holes = new Map<Id, Partial<HoleShape>>();
   const second = newIdFor(tx, el, look.modules), host = hostOf(look.derive, id);
   for (const o of elementsOf(look.store).map(e => tx.element(e.id))) {
-    if (o?.shape.base !== 'hole' || o.shape.host !== id) continue;
+    if (o?.shape.base !== 'hole') continue;
+    if (o.shape.also) {
+      // What turns a corner stays with the half that has the corner.
+      const key = o.shape.also === id ? 'also' : o.shape.host === id ? 'host' : null, span = key && look.derive.of(o.id)?.placed[key === 'also' ? 'also' : 'hole']?.s;
+      if (!span) continue;
+      if (span[0] < cut - 0.05 && span[1] > cut + 0.05) return no('in-use', `The cut would go through ${nameOf(o)}. Cut beside it, or move ${nameOf(o)} first.`);
+      if (span[0] >= cut) holes.set(o.id, { [key]: second });
+      continue;
+    }
+    if (o.shape.host !== id) continue;
     const { hold, dist = 0 } = o.shape, span = look.derive.of(o.id)?.placed.hole?.s;
     // Later cuts of the same path come from its end toward its start, so the distances seen by derive still hold here.
     if (span && span[0] < cut - 0.05 && span[1] > cut + 0.05) return no('in-use', `The cut would go through ${nameOf(o)}. Cut beside it, or move ${nameOf(o)} first.`);

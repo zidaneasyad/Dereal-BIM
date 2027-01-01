@@ -97,7 +97,10 @@ const spec: ModuleSpec = {
   kind: KIND, name: 'Object', version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'ob', labelPrefix: 'OB', defaultLayer: 'l-furnitur',
   offers: ['footprint', 'volume'],
   settings: [
-    { key: 'block', type: 'choice', choices: Object.keys(BLOCKS), initial: 'single-bed', group: 'shape' },
+    { key: 'block', type: 'choice', choices: Object.keys(BLOCKS), initial: 'single-bed', group: 'shape', pictured: { groups: [
+      ['Bedroom', ['single-bed', 'double-bed', 'wardrobe']], ['Living', ['sofa-2', 'sofa-3', 'armchair', 'coffee-table']],
+      ['Dining and work', ['dining-table-4', 'dining-table-6', 'desk-chair']], ['Kitchen', ['kitchen-counter', 'sink', 'stove', 'fridge']], ['Bathroom', ['toilet', 'basin', 'shower']],
+    ] } },
     // 0 = the block's own size.
     { key: 'width', type: 'mm', zero: 'Own size', initial: 0, min: 0, max: 6000, group: 'shape' },
     { key: 'depth', type: 'mm', zero: 'Own size', initial: 0, min: 0, max: 6000, group: 'shape' },

@@ -1,5 +1,5 @@
 /** What everything that sits in a host shares: its place, its problems, its commands and its tools. A module adds only what it looks like. */
-import type { ArgValue, Ask, Built, CommandSpec, DeriveApi, ElementRecord, HoleShape, Id, Issue, Json, LayerRecord, ModelView, ModuleSpec, Piece, Placed, PlanItem, Pt, Refusal, ResolvedElement, SettingDef, Settings, Solid, ToolInput, ToolSpec, ToolStep, Tx, ZRange } from '../../contracts';
+import type { ArgValue, Ask, Built, CommandSpec, DeriveApi, ElementRecord, HoleShape, Id, Issue, Json, LayerRecord, ModelView, ModuleSpec, Piece, Placed, PlanItem, Prism, Pt, Refusal, ResolvedElement, SettingDef, Settings, Solid, ToolInput, ToolSpec, ToolStep, Tx, ZRange } from '../../contracts';
 import { ensureDefaults } from '../../library/start';
 import { checkSet, idsOf, model } from '../command/list';
 import { band } from '../geo/band';
@@ -21,12 +21,18 @@ export const sizeSettings = (width: number, height: number, sill: number): Setti
   { key: 'height', type: 'mm', initial: height, min: 100, max: 20000, group: 'shape', rises: true },
 ];
 export const frameSettings = (depthAt: string): SettingDef[] => [
-  { key: 'frame', type: 'choice', choices: ['aluminium', 'wood'], initial: 'aluminium', group: 'build-up' },
+  { key: 'frame', type: 'choice', choices: ['aluminium', 'wood'], initial: 'aluminium', group: 'build-up', pictured: {} },
   // 0 = the usual profile of that material.
   { key: 'frameWidth', type: 'mm', zero: 'Usual', initial: 0, min: 0, max: 500, group: 'build-up' },
   { key: 'frameDepth', type: 'mm', zero: 'Usual', initial: 0, min: 0, max: 1000, group: 'build-up' },
   { key: 'framePlace', type: 'choice', choices: ['opening side', 'centre', 'other side'], initial: depthAt, group: 'build-up' },
 ];
+/** New parts start as "none", so what is in older files looks as it did. */
+export const barsSetting: SettingDef = { key: 'bars', type: 'choice', choices: ['none', 'transom', 'cross', 'grid'], initial: 'none', group: 'build-up', pictured: {} };
+export const handleSetting = (choices: readonly string[], closeUp: readonly [number, number, number], behind = false): SettingDef =>
+  ({ key: 'handle', type: 'choice', choices, initial: 'none', group: 'build-up', pictured: { closeUp, behind } });
+/** How far the sill sticks out on the outside. 0 = none. */
+export const ledgeSetting: SettingDef = { key: 'ledge', type: 'mm', initial: 45, min: 0, max: 1000, group: 'build-up', pictured: { values: [[0, 'No sill'], [45, 'Sill'], [150, 'Deep sill']], closeUp: [0.5, -250, 700] } };
 /** Whether the type mark is drawn beside it. */
 export const markSetting: SettingDef = { key: 'mark', type: 'yes-no', initial: true, group: 'look' };
 const PROFILES = { aluminium: [45, 100, 'm-aluminium'], wood: [60, 120, 'm-kusen-kayu'] } as const;
@@ -90,6 +96,27 @@ export function frameIn(el: ResolvedElement, s: Spot): Frame {
 export function frameSolids(f: Frame, z: ZRange, bottom: boolean): Solid[] {
   const { w, t, mat, local: l } = f, bar = (u0: number, u1: number, z0: number, z1: number): Solid => ({ solid: 'prism', region: [l.box(u0, u1, t[0], t[1])], z: [z0, z1], mat }), low = z[0] + (bottom ? w : 0);
   return [bar(0, w, low, z[1] - w), bar(l.w - w, l.w, low, z[1] - w), bar(0, l.w, z[1] - w, z[1]), ...(bottom ? [bar(0, l.w, z[0], low)] : [])];
+}
+
+/** One piece of a pane: along the frame and in height. */
+export type Rect = readonly [u0: number, u1: number, z0: number, z1: number];
+/** Glazing bars inside a pane of glass. */
+export function barsIn(kind: string, [u0, u1, z0, z1]: Rect): Rect[] {
+  const b = 15, across = (f: number): Rect => { const z = z0 + (z1 - z0) * f; return [u0, u1, z - b, z + b]; }, up: Rect = [(u0 + u1) / 2 - b, (u0 + u1) / 2 + b, z0, z1];
+  return kind === 'transom' ? [across(0.72)] : kind === 'cross' ? [up, across(0.5)] : kind === 'grid' ? [up, across(1 / 3), across(2 / 3)] : [];
+}
+/** A handle on a face at t, standing out to the side "out" (1 or -1). It reaches from u toward "dir". z: its middle. */
+export function handleSolids(l: Local, kind: string, u: number, dir: number, t: number, out: number, z: number): Prism[] {
+  const box = (a: number, b: number, from: number, to: number, z0: number, z1: number): Prism & { readonly solid: 'prism' } =>
+    ({ solid: 'prism', region: [l.box(u + Math.min(a * dir, b * dir), u + Math.max(a * dir, b * dir), t + Math.min(from * out, to * out), t + Math.max(from * out, to * out))], z: [z + z0, z + z1], mat: 'm-aluminium' });
+  if (kind === 'lever') return [box(-14, 14, 0, 45, -14, 14), box(-14, 130, 35, 55, -10, 10)];
+  if (kind === 'knob') return [box(-12, 12, 0, 30, -12, 12), box(-28, 28, 30, 70, -28, 28)];
+  return kind === 'bar' ? [box(-14, 14, 0, 55, -260, -235), box(-14, 14, 0, 55, 235, 260), box(-16, 16, 55, 85, -350, 350)] : [];
+}
+/** From where to where each pane runs between the frame and the posts. */
+export function panes(W: number, w: number, n: number): { readonly from: number; readonly to: number }[] {
+  const each = Math.max(1, (W - (n + 1) * w) / n);
+  return Array.from({ length: n }, (_, i) => { const from = w + i * (each + w); return { from, to: from + each }; });
 }
 
 /** The gap in the host, seen from above. Clicking it takes the opening, not the floor. */

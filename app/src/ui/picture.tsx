@@ -19,24 +19,6 @@ interface Target {
 
 const REF_LABEL: Record<string, string> = { outside: 'Outside', core: 'Core', centre: 'Centre', inside: 'Inside' };
 const PANE_LABEL: Record<string, string> = { fixed: 'Fixed', casement: 'Casement', sliding: 'Sliding', 'top-hung': 'Awning' };
-const thumbCache = new Map<string, string>();
-
-/** Memoized SVG thumbnail markup for door leaf and window panelType pickers. */
-export function choiceThumbSvg(settingKey: string, choice: string): string {
-  const ck = `${settingKey}:${choice}`;
-  const hit = thumbCache.get(ck);
-  if (hit) return hit;
-  const items = settingKey === 'leaf'
-    ? openingFront(choice === 'double' ? 1600 : 900, 2100, { leaf: choice })
-    : openingFront(1200, 1200, { sill: true, panes: 2, panelType: choice });
-  const d = pathFromItems(items);
-  const b = boundsOfItems(items);
-  const pad = 120;
-  const svg = `<svg viewBox="${b[0] - pad} ${-b[3] - pad} ${b[2] - b[0] + 2 * pad} ${b[3] - b[1] + 2 * pad}" width="32" height="24" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="${d}" vector-effect="non-scaling-stroke"/></svg>`;
-  thumbCache.set(ck, svg);
-  return svg;
-}
-
 function boundsOfItems(items: readonly PlanItem[]): [number, number, number, number] {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const it of items) {

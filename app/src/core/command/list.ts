@@ -174,10 +174,10 @@ function collectWithHoles(look: ModelView, rawIds: readonly Id[]): Id[] | Refusa
   const named = new Set(rawIds);
   for (const id of named) {
     const el = look.store.element(id);
-    if (el?.shape.base === 'hole' && !named.has(el.shape.host))
-      return no('not-for-this-element', `${nameOf(el)} sits in ${el.shape.host}. Move or copy the host instead.`);
+    const missing = el?.shape.base === 'hole' ? [el.shape.host, el.shape.also].find(h => h && !named.has(h)) : undefined;
+    if (missing) return no('not-for-this-element', `${nameOf(el!)} sits in ${missing}. Move or copy ${el!.shape.base === 'hole' && el!.shape.also ? 'both its hosts' : 'the host'} instead.`);
   }
-  return [...named, ...elementsOf(look.store).filter(e => e.shape.base === 'hole' && named.has(e.shape.host) && !named.has(e.id)).map(e => e.id)];
+  return [...named, ...elementsOf(look.store).filter(e => e.shape.base === 'hole' && named.has(e.shape.host) && (!e.shape.also || named.has(e.shape.also)) && !named.has(e.id)).map(e => e.id)];
 }
 
 function storyNameFor(list: readonly StoryRecord[], type: StoryType): string {
@@ -291,8 +291,8 @@ function cloneInto(tx: Tx, look: ModelView, items: readonly ElementRecord[], sto
   const to = (id: Id) => map.get(id) ?? id, groupOf = copier(tx), hasRec = (id: Id | undefined, k: string) => !!id && look.store.get(id)?.k === k;
   for (const e of items) {
     const id = map.get(e.id), s = e.shape;
-    if (!id || (s.base === 'hole' && !map.has(s.host))) continue;
-    const sh = by ? shiftShape(s, by) : s, shape = sh.base === 'hole' ? { ...sh, host: to(sh.host) } : sh, tf = look.modules.get(e.k)!.typeFrom;
+    if (!id || (s.base === 'hole' && (!map.has(s.host) || (s.also && !map.has(s.also))))) continue;
+    const sh = by ? shiftShape(s, by) : s, shape = sh.base === 'hole' ? { ...sh, host: to(sh.host), ...(sh.also && { also: to(sh.also) }) } : sh, tf = look.modules.get(e.k)!.typeFrom;
     const type = tf ? (hasRec(e.type, tf.library) ? e.type : tf.first && look.store.get(tf.first) ? tf.first : undefined) : undefined;
     const layer = hasRec(e.layer, 'layer') ? e.layer : undefined, group = groupOf(e.group);
     const links = e.links && Object.fromEntries(Object.entries(e.links).filter(([, r]) => map.has(r.el) || look.store.element(r.el)).map(([n, r]): [string, PartRef] => [n, { ...r, el: to(r.el) }]));
