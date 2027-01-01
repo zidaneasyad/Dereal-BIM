@@ -100,7 +100,8 @@ export function gripsAt(p: Pt, radius: Mm, look: ModelView, among: readonly Id[]
     // In something thin without a body the middle stays free for moving all of it.
     if (side && side.d <= (inside && other && !solid ? Math.min(radius, (side.d + other.d) * 0.3) : radius)) take(1, side.d, { id, what: 'side', part: side.part, at: footOn(side.line, p), line: side.line });
     if (base === 'hole') take(2, 0, { id, what: 'body', part: 'middle', at: d.built.handles.find(h => h.name === 'middle')?.at ?? p });
-    else if (inside || (base === 'point' && !solid)) take(2, 0, { id, what: 'body', at: p });
+    // Held by an outline that isn't its own line, such as the rim of a vault: that means all of it.
+    else if (inside || (base === 'point' && !solid) || (base === 'path' && solid && !(side && side.d <= radius))) take(2, 0, { id, what: 'body', at: p });
   }
   const best = found.sort((a, b) => a.rank - b.rank || a.far - b.far)[0];
   if (!best) return [];

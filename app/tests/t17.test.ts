@@ -38,7 +38,7 @@ describe('T17: pad foundation', () => {
     const m = open(), col = m.run('column.place', { at: [[0, 0]], set: { width: 300, depth: 300 } }).created[0]!.id;
     const pad = m.run('footing.place', { els: [col], set: { underside: -1000 } }).created[0]!.id;
     expect(q(m, pad, 'volume')).toBeCloseTo(0.363, 6);
-    m.run('edit.settings', { els: [pad], set: { edge: 150 } });
+    m.run('edit.settings', { els: [pad], set: { rim: 150 } });
     expect(q(m, pad, 'volume')).toBeCloseTo(0.15 + 0.15 * (1 + 0.09 + 4 * 0.65 * 0.65) / 6 + 0.063, 6);
     m.run('edit.settings', { els: [col], set: { baseOffset: -200 } });
     expect(m.derive.of(pad)!.placed.z[1]).toBe(-200);

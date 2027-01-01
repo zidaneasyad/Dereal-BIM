@@ -14,6 +14,10 @@ const PATHS: Record<string, string> = {
   beam: '<path class="l" d="M8 9.5h2M11.3 9.5h2M14.5 9.5h1.5M8 14.5h2M11.3 14.5h2M14.5 14.5h1.5"/><rect class="x" x="2" y="9" width="5" height="6" rx=".6"/><rect class="x" x="17" y="9" width="5" height="6" rx=".6"/>',
   grid: '<circle cx="8" cy="5" r="3"/><circle cx="19" cy="15" r="3"/><path class="l" d="M8 8v6M8 16v.1M8 18v4M16 15h-6M8 15H8.1M6 15H2"/>',
   slab: '<path class="h" d="M12 5.5L21.5 11 12 16.5 2.5 11zM2.5 11v2.5L12 19l9.5-5.5V11"/>',
+  shell: '<path class="h" d="M3 19a9 9 0 0 1 18 0"/><path class="l" d="M6 19a6 6 0 0 1 12 0M3 19h3M18 19h3"/>',
+  dome: '<path class="h" d="M3 17a9 9 0 0 1 18 0"/><path class="l" d="M3 17c0 4 18 4 18 0M12 8c-5 3-5 9-4 12M12 8c5 3 5 9 4 12"/>',
+  ruled: '<path class="h" d="M3 18L9 5M15 20l6-9"/><path class="l" d="M3 18l12 2M5 13.700l12 3.300M7 9.300l12 4.700M9 5l12 6"/>',
+  shellhole: '<path class="h" d="M3 19a9 9 0 0 1 18 0"/><path class="x" d="M9 15h6v4H9z"/>',
   roof: '<path class="l" d="M6 13v7M18 13v7M6 20h12"/><path class="h" d="M2 13.5L12 5l10 8.5M2 13.5v-3L12 2l10 8.5v3"/>',
   stair: '<path class="l" d="M7.5 6v3.5M7.5 14.5V18M11.5 6v3.5M11.5 14.5V18M15.5 6v3.5M15.5 14.5V18"/><path class="h" d="M21 6H3.5v12H21"/><path d="M6 12h14M17.5 9.5L20 12l-2.5 2.5"/>',
   railing: '<path class="l" d="M7.5 6v10M10.5 6v10M13.5 6v10M16.5 6v10M4 16h16"/><path class="h" d="M2.5 6h19M4 6v14M20 6v14"/>',
@@ -130,7 +134,7 @@ export const hasIcon = (name: string) => name in PATHS;
 const TOOL_ICON: Record<string, string> = {
   'beam.between': 'beamcols',
   'column.place': 'col1', 'column.crossings': 'colgrid', 'column.slanted': 'lean',
-  'stripfooting.walls': 'seg1', 'stripfooting.run': 'poly', 'stripfooting.path': 'chain', 'footing.place': 'seg1', 'footing.columns': 'beamcols', 'grid.axis': 'grid1', 'grid.set': 'gridset',
+  'shell.vault': 'shell', 'shell.dome': 'dome', 'shell.ruled': 'ruled', 'shell.opening': 'shellhole', 'stripfooting.walls': 'seg1', 'stripfooting.run': 'poly', 'stripfooting.path': 'chain', 'footing.place': 'seg1', 'footing.columns': 'beamcols', 'grid.axis': 'grid1', 'grid.set': 'gridset',
   'stair.slope': 'ramp', 'dimension.chain': 'dimchain', 'dimension.points': 'dimpts',
 };
 const MODE_ICON: Record<string, string> = {

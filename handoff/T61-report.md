@@ -79,3 +79,12 @@
 - Missing: raft (draw a slab for now, without piles), marks P1/P2 per equal size (each has its own number), a tie beam from pad to pad (use the beam), pile pattern as a picture (it follows from the number). Depth is measured from 0.00, not from the ground. Where an inner wall meets an outer one the two strips overlap, and that spot is counted twice.
 - Correction: the older copy of the app that once opened after a build was not the browser's memory. The preview server shows another copy while a build is being written. Nothing to fix in the app.
 - Check: types, build (295 KB) and rules hold. One speed test still misses (40 columns and 40 beams, 24 ms, limit 16), as before these blocks.
+
+## T61 D 13: shell
+
+- **Works:** three tools behind the roof button: vault (a profile along a line), dome (a profile turned round a centre, whole or part) and ruled (between two lines). Composite, thickness, rise, width, round, pointed or parabola. Openings in the curved face. Seen in the app: live preview of all three, plan, Iso, a section through the dome, selecting by the edge in plan and by clicking in 3D, and pulling a corner of an opening.
+- **Tested, not seen in the app:** closed bodies with the right volume, and walls ending against a vault ("Trim the walls below" in the right-click menu). Only walls on the same storey are trimmed; columns and other elements aren't.
+- **Not tried:** pulling the heights of a ruled shell in 3D, and the other handles of the three forms.
+- **Limits:** the inside face is the drawn surface and the thickness grows outward. A round rise above half the width becomes half an ellipse. An opening can't cross the line where the dome starts. Domes are made of flat pieces. There is no free-drawn profile to extrude or revolve.
+- **Changed in the core:** in `core/tool/grip.ts` an element with a line and a body can also be taken by its drawn outline.
+- **Check:** types, rules and build pass, first download 300.0 KB. In the full run 6 of 339 tests failed in the crowded first pass; run again alone, one still fails: `t11-axes`, 40 columns and 40 beams, limit 16 ms. Run by itself the latest version takes about 17 to 19 ms and missed every time. The version before these blocks (`731ceb1`) missed 4 of 10 runs, at 16.6 to 19.4 ms. So these blocks probably made it a little slower, and I didn't find one cause. The full check ran on the final code.

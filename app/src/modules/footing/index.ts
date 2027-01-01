@@ -51,7 +51,7 @@ function formOf(el: ResolvedElement, ask: Ask): Form {
   const along = (k: 0 | 1) => { const v = post!.boundary.flatMap((p) => [p.a, [(p.a[0] + p.b[0]) / 2, (p.a[1] + p.b[1]) / 2] as Pt]).map((p) => turn(p[0], p[1], -angle)[k]); return Math.max(...v) - Math.min(...v); };
   const round = post?.boundary.length === 2, size = round ? Math.hypot(post!.boundary[0]!.b[0] - post!.boundary[0]!.a[0], post!.boundary[0]!.b[1] - post!.boundary[0]!.a[1]) : 0;
   const own = (k: 0 | 1) => (round ? size : post ? along(k) : 300);
-  const low = num(el, 'underside'), plate = low + num(el, 'thickness'), edge = num(el, 'edge');
+  const low = num(el, 'underside'), plate = low + num(el, 'thickness'), edge = num(el, 'rim');
   const top = Math.max(plate, post ? post.z[0] : ask.story.level);
   return {
     at, angle, w, d, box, mid: post ? heart(post.boundary) : at, round: !!round, pw: Math.min(w, num(el, 'pedestalWidth') || own(0)), pd: Math.min(d, num(el, 'pedestalDepth') || own(1)),
@@ -79,7 +79,7 @@ const spec: ModuleSpec = {
     { key: 'depth', type: 'mm', initial: 1000, min: 100, max: 20000, group: 'shape' },
     { key: 'thickness', type: 'mm', initial: 300, min: 50, max: 5000, group: 'shape' },
     // Lower at its edge than at the pedestal.
-    { key: 'edge', type: 'mm', initial: 0, min: 0, max: 5000, zero: 'Flat', group: 'shape' },
+    { key: 'rim', type: 'mm', initial: 0, min: 0, max: 5000, zero: 'Flat', group: 'shape' },
     { key: 'pedestal', type: 'yes-no', initial: true, group: 'shape' },
     { key: 'pedestalWidth', type: 'mm', initial: 0, min: 0, max: 5000, zero: 'As the column', group: 'shape' },
     { key: 'pedestalDepth', type: 'mm', initial: 0, min: 0, max: 5000, zero: 'As the column', group: 'shape' },
@@ -149,12 +149,15 @@ const spec: ModuleSpec = {
   hides: (set) => [...(set.piles ? [] : ['pileForm', 'pileSize', 'pileLength', 'pileEdge']), ...(set.pedestal ? [] : ['pedestalWidth', 'pedestalDepth']), ...(set.blinding || set.sand ? [] : ['sticksOut'])],
   /** The column moved or turned: so does what it stands on, and what was aside stays as far aside. */
   follow(tx, look, changed) {
+    const mine: ElementRecord[] = [];
+    for (const r of look.store.project.records.values()) if (r.k === KIND) mine.push(r as ElementRecord);
+    if (!mine.length) return;
     for (const [id, { before, after }] of changed) {
       const a = (before as ElementRecord | undefined)?.shape as PointShape | undefined, b = (after as ElementRecord | undefined)?.shape as PointShape | undefined;
       if (a?.base !== 'point' || b?.base !== 'point' || (gap(a.at, b.at) < 0.01 && (a.angle ?? 0) === (b.angle ?? 0))) continue;
-      for (const r of look.store.project.records.values()) {
-        const el = r as ElementRecord, own = changed.get(el.id);
-        if (el.k !== KIND || el.links?.on?.el !== id || (own && !own.followed)) continue;
+      for (const el of mine) {
+        const own = changed.get(el.id);
+        if (el.links?.on?.el !== id || (own && !own.followed)) continue;
         const s = el.shape as PointShape, by = (b.angle ?? 0) - (a.angle ?? 0), off = turn(s.at[0] - a.at[0], s.at[1] - a.at[1], by);
         tx.patchShape(el.id, { at: [b.at[0] + off[0], b.at[1] + off[1]], ...(by && { angle: ((s.angle ?? 0) + by) % 360 }) } as object);
       }

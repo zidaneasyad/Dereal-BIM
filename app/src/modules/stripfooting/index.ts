@@ -109,14 +109,14 @@ function solidOf(f: Form, b: Bar): Solid {
 }
 
 const spec: ModuleSpec = {
-  kind: KIND, name: 'Strip foundation', version: 1, api: 1, base: 'path', shapeRule: {}, idPrefix: 'fs', labelPrefix: 'PM', defaultLayer: 'l-kolom',
+  kind: KIND, name: 'Strip foundation', version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true }, idPrefix: 'fs', labelPrefix: 'PM', defaultLayer: 'l-kolom',
   links: [{ name: 'on', many: true, needs: 'hosting', whenGone: 'let-go', label: 'Carries' }],
   note: 'Check the size with an engineer.',
   offers: ['footprint', 'volume', 'axis'],
   settings: [
     { key: 'top', type: 'mm', initial: 0, min: -60000, max: 60000, group: 'position', rises: true },
     { key: 'aside', type: 'mm', initial: 0, min: -5000, max: 5000, group: 'position' },
-    { key: 'sort', type: 'choice', choices: ['stone', 'concrete'], initial: 'stone', group: 'shape' },
+    { key: 'sort', type: 'choice', choices: ['river stone', 'concrete'], initial: 'river stone', group: 'shape' },
     { key: 'width', type: 'mm', initial: 700, min: 100, max: 10000, group: 'shape' },
     { key: 'topWidth', type: 'mm', initial: 300, min: 50, max: 10000, group: 'shape' },
     { key: 'height', type: 'mm', initial: 700, min: 50, max: 10000, group: 'shape' },
@@ -159,8 +159,10 @@ const spec: ModuleSpec = {
   },
   /** Its walls moved, grew, were cut in two or taken away: the run is laid out again. Moved by hand, it lets its walls go. */
   follow(tx, look, changed) {
-    for (const r of [...look.store.project.records.values()].filter((x) => x.k === KIND)) {
-      const el = r as ElementRecord, own = changed.get(el.id), links = Object.entries(el.links ?? {}).filter(([k]) => k.startsWith('on.'));
+    const mine: ElementRecord[] = [];
+    for (const r of look.store.project.records.values()) if (r.k === KIND) mine.push(r as ElementRecord);
+    for (const el of mine) {
+      const own = changed.get(el.id), links = Object.entries(el.links ?? {}).filter(([k]) => k.startsWith('on.'));
       if (!links.length) continue;
       const shape = el.shape as PathShape, old = piecesOf(shape, false), moved = links.some(([, l]) => changed.has(l.el));
       if (!moved && (!own?.before || own.followed || sameShape((own.before as ElementRecord).shape as PathShape, shape))) continue;
