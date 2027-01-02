@@ -1649,6 +1649,8 @@ export interface EditApi {
   roundCorner(tx: Tx, corner: PartRef, radius: Mm, look: ModelView, attached?: Attached): Refusal | void;
   chamferCorner(tx: Tx, corner: PartRef, distance: Mm, look: ModelView, attached?: Attached): Refusal | void;
   curveEdge(tx: Tx, edge: PartRef, turn: Deg, attached?: Attached): Refusal | void;
+  /** Added: a round element gets another radius around the same centre, or another arc in degrees from the same start. 360 is a full circle. */
+  round?(tx: Tx, id: Id, to: { readonly radius?: Mm; readonly arc?: Deg }, attached?: Attached): Refusal | void;
   /** null removes the change. */
   heightChange(tx: Tx, edge: PartRef, change: EdgeChange | null): Refusal | void;
 }

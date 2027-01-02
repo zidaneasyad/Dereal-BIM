@@ -4,6 +4,7 @@ import '../../abilities/section';
 import { type Ledge, ledgeOf } from '../../abilities/ledges';
 import type { Free } from '../../abilities/pierces';
 import type { Ask, Box, CommandCall, ElementRecord, Id, Issue, Json, LayerRecord, ModelView, ModuleSpec, PartRef, PathShape, Piece, Prism, Pt, Region, ResolvedElement, SchemePart, SettingDef, Settings, StoryRecord, ToolInput, Tx, ZRange } from '../../contracts';
+import { circleTool } from '../../abilities/circle';
 import { checkSet, idsOf, model } from '../../core/command/list';
 import { elementsOf, gap, layerOf, nameOf, no, piecesOf, show, valueOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
@@ -323,6 +324,11 @@ function tools(): ModuleSpec['tools'] {
       return { say: l.ends ? `${shape} · arrives at ${show(l.height)}` : `${shape} · ${show(left)} left to climb`, ends: l.ends };
     },
   });
-  return [draw('steps', 'Bottom of the stair, at the first step'), draw('slope', 'Bottom of the slope')];
+  return [
+    draw('steps', 'Bottom of the stair, at the first step'),
+    // Once round, beginning at the pointer: a spiral stair.
+    circleTool('stair.draw', 'path', (k, { path, turns }) => [{ cmd: 'stair.draw', args: { path, turns, story: k.story, set: set(k, 'steps'), ...(k.settings.layer && { layer: k.settings.layer }) } }], { least: 300, atPointer: true, gives: { surface: 'steps' } }),
+    draw('slope', 'Bottom of the slope'),
+  ];
 }
 export default spec;

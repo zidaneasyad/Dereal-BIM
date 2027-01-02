@@ -1,7 +1,7 @@
 import type { Attached, Deg, EdgeChange, ElementRecord, HoleShape, Id, Json, Mm, ModelView, PartRef, PathShape, Piece, Pt, Refusal, Ring, Tx } from '../../contracts';
 import { band } from '../geo/band';
 import { elementsOf, flipHold, gap, lengthOf, nameOf, newIdFor, no, piecesOf, plus, pointsAway, renameInSet, show, swapEnds, valueOf } from './transform';
-import { across, allowedOf, centreOf, flat, linksOf, Moves, reland, ringOf, spotOf, writeRing } from './stretch';
+import { across, allowedOf, centreOf, flat, linksOf, Moves, reland, ringOf, roundOf, spotOf, writeRing } from './stretch';
 import { cutPath } from './cut';
 import { holdFor, hostOf } from './holes';
 
@@ -104,6 +104,8 @@ export function removeCorner(tx: Tx, corner: PartRef, look: ModelView, attached:
   if (spot?.at !== 'corner') return no('not-found', `Name the corner to remove, such as "${el.id}:${el.shape.base === 'path' ? 'end.end' : 'corner.0'}".`);
   const r = ringOf(el, spot.ring)!, closed = el.shape.base === 'area', turns = piecesOf(r, closed).map(p => p.turn);
   if (closed && r.pts.length < 4) return no('zero-size', `${nameOf(el)} needs at least three corners. Delete it instead.`);
+  const round = roundOf(piecesOf(r, closed));
+  if (round && Math.abs(round.sweep) > 359.9) return no('not-for-this-element', 'A circle needs this point to go round. Type a smaller arc to open it.');
   const k = spot.i;
   turns[(k + turns.length - 1) % turns.length] = 0;
   turns.splice(k, 1);

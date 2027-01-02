@@ -17,3 +17,13 @@
 - **Tested, not looked at:** straight and then round in one line, flipping, making it straight again.
 - **Not tried:** a curved stair with stringers, a railing on it, a hole in the floor above it, a section through it.
 - **Limits:** no winders at a corner next to a curve, it gets a landing. The underside is made of short flat pieces, one per step. A turn of more than 340° needs two pieces.
+
+## 3 and 4 Curves and circles
+
+- **Curve button:** works on every line and outline: wall, curtain wall, line, beam, railing, strip foundation, shell, climbing plant, stair, slab, fill, cut-out.
+- **No curve, on purpose:** grid axis, section line and dimension (they have to be straight), roof (its planes follow straight edges; round is what the dome and vault are for), zone (takes the shape of its room).
+- **Circle as a way of drawing:** centre, then a point or a typed radius. In the panel's row of ways to draw and through `G`, for wall, curtain wall, line, beam, railing, strip foundation, climbing plant, slab, fill, cut-out and stair. On a stair it gives a spiral stair that begins at the pointer.
+- **Editing:** whatever node or side of a circle is pulled, it stays a circle with another radius. The panel shows Radius for everything round, and Arc for lines: less than 360 opens it, 360 closes it again.
+- **Walls and curtain walls:** a circle is two half round ones. Pulling one side changes both.
+- **Seen in the app:** round wall with a typed radius, circle line, spiral stair, in plan and Iso. The others only by test (drawn, pulled, typed radius).
+- **Limits:** a fine seam shows in 3D where the two half walls meet. A slab's circle can't be opened. No circle yet for a hole in a slab: draw a square hole and curve its sides. The break line of a tight spiral stair looks crowded near its centre.

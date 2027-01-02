@@ -1,5 +1,6 @@
 /** Climbing and hanging plants. Drawn along a line: a climber fills the plane above it, a curtain hangs down from it. */
 import type { ElementRecord, ArgValue, CommandCall, LayerRecord, Loop, Mesh, ModelView, ModuleSpec, PathShape, Piece, PlanItem, Pt, ResolvedElement, Solid, StoryRecord, ToolInput, ToolStep } from '../../contracts';
+import { circleTool } from '../../abilities/circle';
 import { checkSet, idsOf, model } from '../../core/command/list';
 import { no, piecesOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
@@ -139,7 +140,7 @@ const spec: ModuleSpec = {
     const start: ToolStep = { key: 'start', ask: 'point', prompt: 'Start of the line it grows along' }, end: ToolStep = { key: 'end', ask: 'point', from: 'start', fields: ['length', 'angle'], prompt: 'End of the line' };
     const draw = (k: ToolInput, more: Record<string, ArgValue>): CommandCall[] => [{ cmd: 'vine.draw', args: { story: k.story, set: k.settings.set, ...(k.settings.layer && { layer: k.settings.layer }), ...more } }];
     const seg = (k: ToolInput, c: Pt | null) => { const b = k.points.end ?? c; return k.points.start && b && gap(k.points.start, b) >= 50 ? draw(k, { path: [k.points.start, b] }) : null; };
-    return [{ id: 'vine.single', command: 'vine.draw', mode: 'single', then: 'again', steps: [start, end], calls: seg }];
+    return [{ id: 'vine.single', command: 'vine.draw', mode: 'single', then: 'again', steps: [start, end], calls: seg }, circleTool('vine.draw', 'path', draw, { least: 50 })];
   })(),
 };
 export default spec;

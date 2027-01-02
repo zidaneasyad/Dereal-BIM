@@ -3,7 +3,8 @@ import type { ComponentChildren } from 'preact';
 import { compareAxisLabels } from '../abilities/datum';
 import type { CompositeRecord, CommandCall, ElementRecord, Id, Json, Kind, ModuleSpec, Pt, ResolvedElement, Ring, SettingDef, Shape, ToolInput } from '../contracts';
 import { heldAt } from '../core/edit/holes';
-import { attachedFor } from '../core/edit/stretch';
+import { attachedFor, roundOf } from '../core/edit/stretch';
+import { piecesOf } from '../core/edit/transform';
 import { region } from '../core/geo/region';
 import { GREYS, hatch } from '../draw/hatch';
 import type { HatchId, HatchRecord } from '../contracts';
@@ -294,9 +295,17 @@ function Place({ t }: { t: Target }) {
     </Row>;
   });
   let shapeRows: ComponentChildren = null;
+  /** What is round has a radius; what has two ends also an arc, and 360 closes it. */
+  const roundRows = (rounds: readonly ReturnType<typeof roundOf>[], open: boolean) => {
+    const round = (key: string, v: number) => change((id) => call('edit.round', { els: [id], [key]: v, attached: attachedFor(app.store, id, session.suspended.value) }));
+    return rounds.every((r) => r && (open || Math.abs(r.sweep) > 359.9)) && has('edit.round') && <>
+      <Row label="Radius"><Num label="Radius" value={common(rounds.map((r) => r!.radius), near)} min={1} set={(v) => round('radius', v)} /></Row>
+      {open && <Row label="Arc"><Num label="Arc" value={common(rounds.map((r) => Math.abs(r!.sweep)), near)} show={showDeg} parse={parseDeg} step={1} unit="°" set={(v) => round('arc', v)} /></Row>}
+    </>;
+  };
   if (paths.length) {
     const len = paths.map((p) => p.pts.slice(1).reduce((n, b, i) => n + chord(p.pts[i]!, b) * bow(p.turns?.[i] ?? 0), 0));
-    const single = paths.every((p) => p.pts.length === 2), angles = paths.map((p) => heading(p.pts[0]!, p.pts[1]!)), all = common(len, near);
+    const rounds = paths.map((p) => roundOf(piecesOf(p, false))), single = paths.every((p) => p.pts.length === 2), angles = paths.map((p) => heading(p.pts[0]!, p.pts[1]!)), all = common(len, near);
     shapeRows = <>
       <Row label="Length">{single && has('edit.stretch')
         ? <Num label="Length" value={all} min={1} set={(v) => change((id, i) => {
@@ -304,6 +313,7 @@ function Place({ t }: { t: Target }) {
             return call('edit.stretch', { part: `${id}:end.end`, to: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], attached: attachedFor(app.store, id, session.suspended.value) });
           })} />
         : <span class="say">{all === null ? 'Various' : show(all)}</span>}</Row>
+      {roundRows(rounds, true)}
       {single && has('edit.rotate') && <Row label="Angle"><Num label="Angle" value={common(angles, near)} show={showDeg} parse={parseDeg} step={1} unit="°"
         set={(v) => change((id, i) => call('edit.rotate', { els: [id], centre: paths[i]!.pts[0]!, angle: v - angles[i]! }))} /></Row>}
     </>;
@@ -323,9 +333,9 @@ function Place({ t }: { t: Target }) {
       <Row label="Distance"><Num label="Distance" value={common(held.map((h) => h?.dist ?? null), (a, b) => a !== null && b !== null && near(a, b))} set={(v) => put({ dist: v })} /></Row>
     </>;
   } else if (areas.length) {
-    shapeRows = <Row label="Area"><span class="say">
+    shapeRows = <>{roundRows(areas.map((a) => roundOf(piecesOf(a.outline, true))), false)}<Row label="Area"><span class="say">
       {(areas.reduce((n, a) => n + [a.outline, ...(a.holes ?? [])].reduce((m, r, i) => m + Math.abs(region.area([pieces(r)])) * (i ? -1 : 1), 0), 0) / 1e6).toFixed(2)} m²
-    </span></Row>;
+    </span></Row></>;
   }
   if (!shapeRows && !linkRows.length) return null;
   return <>{shapeRows}{linkRows}</>;

@@ -1,5 +1,6 @@
 /** Fill: a coloured or hatched area added to a drawing. */
 import type { AreaShape, ElementRecord, LayerRecord, Loop, ModuleSpec, PlanItem, Pt, Ring, ToolInput } from '../../contracts';
+import { circleTool } from '../../abilities/circle';
 import { checkSet, model } from '../../core/command/list';
 import { areaSpots } from '../../core/edit/stretch';
 import { autoAnchor, gap, masterPaperOf, no, piecesOf } from '../../core/edit/transform';
@@ -50,8 +51,8 @@ const spec: ModuleSpec = {
     return out;
   },
   commands: [
-    model('fill.draw', 'path:points layer?:layer story?:story set?:settings', (tx, a, look) => {
-      const path = a.path as Pt[], pts = path.filter((p, i) => !path.slice(0, i).some(q => same(p, q)));
+    model('fill.draw', 'path:points turns?:object layer?:layer story?:story set?:settings', (tx, a, look) => {
+      const path = a.path as Pt[], turns = a.turns as number[] | undefined, ring = (l: readonly Pt[]) => ({ pts: l, ...(turns && { turns }) }), pts = path.filter((p, i) => !path.slice(0, i).some(q => same(p, q)));
       const set = (a.set ?? {}) as Record<string, string>, bad = checkSet(spec, set);
       if (bad) return bad;
       const layer = look.store.get(a.layer ?? spec.defaultLayer) as LayerRecord | undefined;
@@ -65,14 +66,15 @@ const spec: ModuleSpec = {
         return;
       }
       const onMaster = look.store.get(a.story)?.k === 'master';
-      if (pts.length < 3 || Math.abs(loopArea(piecesOf({ pts }, true))) < (onMaster ? 1 : 1e4)) return no('zero-size', 'A fill needs three corners that are not in one line.');
+      if (turns && (!Array.isArray(turns) || turns.length !== pts.length || turns.some(t => typeof t !== 'number' || !(Math.abs(t) <= 340)))) return no('bad-argument', 'turns is one number per side, from -340 to 340.');
+      if (pts.length < 3 || Math.abs(loopArea(piecesOf(ring(pts), true))) < (onMaster ? 1 : 1e4)) return no('zero-size', 'A fill needs three corners that are not in one line.');
       ensureDefaults(tx, spec);
       const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
       const masterRec = look.store.get(story);
       const finalSet = masterRec?.k === 'master' && !set.anchor
-        ? { ...set, anchor: autoAnchor(masterPaperOf(masterRec as any), boxOf(piecesOf({ pts }, true)), true) }
+        ? { ...set, anchor: autoAnchor(masterPaperOf(masterRec as any), boxOf(piecesOf(ring(pts), true)), true) }
         : set;
-      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'area', outline: { pts } }, set: finalSet });
+      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), shape: { base: 'area', outline: ring(pts) }, set: finalSet });
     }),
   ],
   tools: [
@@ -95,6 +97,7 @@ const spec: ModuleSpec = {
         return a && b ? draw(k, [a, [b[0], a[1]], b, [a[0], b[1]]]) : null;
       },
     },
+    circleTool('fill.draw', 'area', (k, { path, turns }) => draw(k, path).map(c => ({ ...c, args: { ...c.args, turns } }))),
   ],
 };
 export default spec;

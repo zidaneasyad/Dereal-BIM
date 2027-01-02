@@ -487,6 +487,10 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       const att = parseAttached(a.attached, look);
       return typeof att === 'object' && 'refused' in att ? att : look.edit.chamferCorner(tx, a.part, a.distance, look, att);
     }, line),
+    model('edit.round', 'els:elements radius?:mm arc?:deg attached?:object', (tx, a, look) => {
+      if (a.radius === undefined && a.arc === undefined) return no('bad-argument', 'Give a radius, an arc in degrees, or both.');
+      for (const id of idsOf(a.els)) { const r = look.edit.round!(tx, id, { ...(a.radius !== undefined && { radius: a.radius }), ...(a.arc !== undefined && { arc: a.arc }) }, a.attached === undefined ? true : a.attached); if (r) return r; }
+    }),
     model('edit.curveEdge', 'part:part through?:point radius?:mm side?:side rise?:mm turn?:deg attached?:object', (tx, a, look) => {
       const att = parseAttached(a.attached, look);
       if (typeof att === 'object' && 'refused' in att) return att;

@@ -5,6 +5,7 @@ import '../../abilities/ledges';
 import '../../abilities/section';
 import '../../abilities/underside';
 import type { AreaShape, Ask, CompositeRecord, ElementRecord, Id, LayerRecord, Loop, ModelView, ModuleSpec, PartRef, Piece, PlanItem, Pt, Region, Ring, StoryRecord, ToolInput, ToolSpec, ZRange } from '../../contracts';
+import { circleTool } from '../../abilities/circle';
 import { checkSet, checkType, model } from '../../core/command/list';
 import { cutOfStory } from '../../core/stories';
 import { areaSpots } from '../../core/edit/stretch';
@@ -111,6 +112,7 @@ const tools: readonly ToolSpec[] = [
       return a && b ? draw(k, box(a, b)) : null;
     },
   },
+  circleTool('slab.draw', 'area', (k, { path, turns }) => draw(k, path).map(c => ({ ...c, args: { ...c.args, turns } }))),
   {
     id: 'slab.room', command: 'slab.room', mode: 'in a room', then: 'again',
     steps: [{ key: 'at', ask: 'point', prompt: 'Click inside a closed room' }],
@@ -227,8 +229,8 @@ const spec: ModuleSpec = {
     model('slab.detach', 'els:elements', (tx, a) => {
       for (const { el: id } of a.els as PartRef[]) if (tx.element(id)!.k === KIND) tx.patchSettings(id, { [FOLLOW.key]: 'off' });
     }),
-    model('slab.draw', 'path:points type?:text layer?:layer story?:story set?:settings', (tx, a, look) => {
-      const path = a.path as Pt[], pts = path.filter((p, i) => !path.slice(0, i).some(q => same(p, q)));
+    model('slab.draw', 'path:points turns?:object type?:text layer?:layer story?:story set?:settings', (tx, a, look) => {
+      const path = a.path as Pt[], turns = a.turns as number[] | undefined, ring = (l: readonly Pt[]) => ({ pts: l, ...(turns && { turns }) }), pts = path.filter((p, i) => !path.slice(0, i).some(q => same(p, q)));
       const { roomEdge: _, ...set } = (a.set ?? {}) as Record<string, string>, bad = checkSet(spec, set);
       if (bad) return bad;
       const layer = look.store.get(a.layer ?? spec.defaultLayer) as LayerRecord | undefined;
@@ -241,12 +243,13 @@ const spec: ModuleSpec = {
         if (!old.pts.some(q => same(q, path[1]!))) tx.patchShape(el.id, { outline: { pts: [...old.pts, path[1]!], ...(old.turns && { turns: [...old.turns, 0] }) } });
         return;
       }
-      if (pts.length < 3 || Math.abs(loopArea(piecesOf({ pts }, true))) < 1e4) return no('zero-size', 'A slab needs three corners that are not in one line.');
+      if (turns && (!Array.isArray(turns) || turns.length !== pts.length || turns.some(t => typeof t !== 'number' || !(Math.abs(t) <= 340)))) return no('bad-argument', 'turns is one number per side, from -340 to 340.');
+      if (pts.length < 3 || Math.abs(loopArea(piecesOf(ring(pts), true))) < 1e4) return no('zero-size', 'A slab needs three corners that are not in one line.');
       const type = a.type && checkType(look, spec, a.type);
       if (type && typeof type !== 'string') return type;
       ensureDefaults(tx, spec);
       const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
-      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), ...(type && { type }), shape: { base: 'area', outline: { pts } }, set: { ...set, [FOLLOW.key]: 'off' } });
+      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), ...(type && { type }), shape: { base: 'area', outline: ring(pts) }, set: { ...set, [FOLLOW.key]: 'off' } });
     }),
     model('slab.hole', 'el:element path?:points remove?:count', (tx, a, look) => {
       const el = tx.element((a.el as PartRef).el)!;

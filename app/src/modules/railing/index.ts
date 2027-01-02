@@ -1,5 +1,6 @@
 /** Railing and fence: straight or curved, level or sloped, hosting gates. */
 import type { ArgValue, Ask, CommandCall, Json, LayerRecord, Loop, ModuleSpec, PartRef, PathShape, Piece, Placed, PlanItem, Pt, ResolvedElement, SchemePart, SettingDef, Solid, StoryRecord, ToolInput, ToolStep } from '../../contracts';
+import { circleTool } from '../../abilities/circle';
 import { type Ledge, ledgeOf } from '../../abilities/ledges';
 import { checkSet, model } from '../../core/command/list';
 import { elementsOf, gap, no, piecesOf, valueOf } from '../../core/edit/transform';
@@ -258,6 +259,7 @@ const spec: ModuleSpec = {
       { id: 'railing.single', command: 'railing.draw', mode: 'single', then: 'again', steps: [start, end], calls: seg },
       { id: 'railing.curved', command: 'railing.draw', mode: 'curved', then: 'again', steps: [start, end, { key: 'through', ask: 'point', from: 'end', fields: ['radius'], prompt: 'A point on the curve, or type the radius' }],
         calls(k, c) { const a = k.points.start, b = k.points.end ?? c, on = k.points.end && (k.points.through ?? c); if (!a || !b) return null; if (!on) return draw(k, { path: [a, b] }); const sd = band.st({ a, b, turn: 0 }, on)[1] >= 0 ? 'left' : 'right'; return draw(k, { path: [a, b], turns: [k.numbers.radius ? band.turnForRadius(a, b, k.numbers.radius, sd) ?? (sd === 'left' ? -180 : 180) : band.turnThrough(a, b, on)] }); } },
+      circleTool('railing.draw', 'path', draw, { least: 100 }),
     ];
   })(),
 };

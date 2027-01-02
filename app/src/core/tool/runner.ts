@@ -269,6 +269,7 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
     if (up) return Math.hypot(up, ...minus(at, from ?? at));
     if (f === 'radius') {
       const before = spec!.steps.slice(0, step).map(x => points[x.key]).filter(x => x !== undefined), a = side?.line.a ?? before.at(-2), b = side?.line.b ?? before.at(-1), t = a && b ? band.turnThrough(a, b, at) : 0;
+      if (!a && b) return gap(b, at);
       return a && b && Math.abs(t) > 0.5 ? gap(centreOf({ a, b, turn: t }), a) : 0;
     }
     if (side) return Math.abs(band.st(side.line, at)[1] - side.t);

@@ -96,6 +96,7 @@ const PATHS: Record<string, string> = {
   seg1: '<path class="h" d="M4 17L20 7"/>',
   chain: '<path class="h" d="M3 18l5-11 7 9 6-10"/>',
   rectm: '<rect class="h" x="4" y="6" width="16" height="12" rx=".5"/>',
+  circm: '<circle class="h" cx="12" cy="12" r="8"/><path class="l" d="M12 12h8"/>',
   arcm: '<path class="h" d="M3.5 18C5 7 19 7 20.5 18"/>',
   onlines: '<path class="l" d="M2.5 17h19M17 2.5v19"/><path class="h" d="M5.5 17H17"/><circle class="x" cx="5.5" cy="17" r="2"/><circle class="x" cx="17" cy="17" r="2"/>',
   beamcols: '<path class="h" d="M6.5 12h11"/><rect class="x" x="2.5" y="9" width="5" height="6" rx=".6"/><rect class="x" x="16.5" y="9" width="5" height="6" rx=".6"/>',
@@ -138,7 +139,7 @@ const TOOL_ICON: Record<string, string> = {
   'stair.slope': 'ramp', 'dimension.chain': 'dimchain', 'dimension.points': 'dimpts',
 };
 const MODE_ICON: Record<string, string> = {
-  single: 'seg1', chain: 'chain', rectangle: 'rectm', curved: 'arcm', lines: 'onlines',
+  single: 'seg1', chain: 'chain', rectangle: 'rectm', curved: 'arcm', circle: 'circm', lines: 'onlines',
   columns: 'beamcols', polygon: 'poly', 'in a room': 'inroom', 'cut a hole': 'cuthole',
   crossings: 'colgrid', set: 'gridset', place: 'openplace', 'one click': 'open1', row: 'openrow',
   steps: 'stair1', grid: 'mulgrid', around: 'mularound',

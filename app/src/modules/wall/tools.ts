@@ -1,4 +1,5 @@
 import type { ArgValue, CommandCall, Pt, ToolInput, ToolSpec, ToolStep } from '../../contracts';
+import { circleTool } from '../../abilities/circle';
 import { band } from '../../core/geo/band';
 
 const start: ToolStep = { key: 'start', ask: 'point', prompt: 'Start of the wall' };
@@ -40,4 +41,6 @@ export const tools: readonly ToolSpec[] = [
       return draw(k, [a, b], { turns: [turn] });
     },
   },
+  // Clockwise like the rectangle, so the outside is out.
+  circleTool('wall.draw', 'path', (k, { path, turns }) => draw(k, path, { turns }), { least: 100, clockwise: k => k.settings.set.flip !== true }),
 ];

@@ -77,7 +77,9 @@ export function layout(shape: PathShape, set: Settings, story: Mm): Layout {
   };
   const along = (k: number, a: Mm, b: Mm, t: Mm): Piece[] => {
     const cuts = paths[k] ? [a, ...paths[k]!.map(x => x.s).filter(s => s > a + 0.1 && s < b - 0.1), b] : [a, b];
-    return cuts.slice(1).map((e, i) => { const c = cuts[i]!, x = paths[k] && pieceAt(k, (c + e) / 2); return { a: x ? band.at(x.p, c - x.s, within(x.r, t)) as Pt : at(k, c, t), b: x ? band.at(x.p, e - x.s, within(x.r, t)) as Pt : at(k, e, t), turn: x && x.r ? (e - c) / x.r * 180 / Math.PI : 0 }; });
+    let last: Pt | null = null;
+    // Each piece begins exactly where the one before it ends.
+    return cuts.slice(1).map((e, i) => { const c = cuts[i]!, x = paths[k] && pieceAt(k, (c + e) / 2); const a: Pt = last ?? (x ? band.at(x.p, c - x.s, within(x.r, t)) as Pt : at(k, c, t)); last = x ? band.at(x.p, e - x.s, within(x.r, t)) as Pt : at(k, e, t); return { a, b: last, turn: x && x.r ? (e - c) / x.r * 180 / Math.PI : 0 }; });
   };
   const strip = (k: number, a: Mm, b: Mm, t0: Mm, t1: Mm): Loop => {
     if (!paths[k]) return loopFrom([at(k, a, t0), at(k, b, t0), at(k, b, t1), at(k, a, t1)]);

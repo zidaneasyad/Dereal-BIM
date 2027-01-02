@@ -1,6 +1,7 @@
 /** Curtain wall: bars and panels in a grid. To everything around it, it is a wall: it joins, closes rooms and takes doors and windows. */
 import type { ArgValue, Ask, CommandCall, Joined, Json, LayerRecord, Mesh, ModuleSpec, PartRef, PathShape, Piece, PlanItem, Pt, Region, ResolvedElement, SchemeAct, SchemePart, SettingDef, Solid, ToolInput, ToolStep, ZRange } from '../../contracts';
 import '../../abilities/ledges';
+import { circleTool } from '../../abilities/circle';
 import { checkSet, model } from '../../core/command/list';
 import { gap, no, piecesOf, valueOf } from '../../core/edit/transform';
 import { type Track, at, band, loc, locate, track } from '../../core/geo/band';
@@ -260,6 +261,7 @@ const spec: ModuleSpec = {
       { id: 'curtainwall.single', command: 'curtainwall.draw', mode: 'single', then: 'again', steps: [start, end], calls: seg },
       { id: 'curtainwall.rectangle', command: 'curtainwall.draw', mode: 'rectangle', then: 'again', steps: [{ ...start, prompt: 'First corner' }, { key: 'end', ask: 'point', from: 'start', fields: ['width', 'height'], prompt: 'Opposite corner' }],
         calls(k, c) { const a = k.points.start, b = k.points.end ?? c; return a && b ? draw(k, [[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.min(a[0], b[0]), Math.max(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])], [Math.max(a[0], b[0]), Math.min(a[1], b[1])]], { close: true }) : null; } },
+      circleTool('curtainwall.draw', 'path', (k, { path, turns }) => draw(k, path, { turns }), { least: 200, clockwise: () => true }),
       { id: 'curtainwall.curved', command: 'curtainwall.draw', mode: 'curved', then: 'again', steps: [start, end, { key: 'through', ask: 'point', from: 'end', fields: ['radius'], prompt: 'A point on the curve, or type the radius' }],
         calls(k, c) {
           const a = k.points.start, b = k.points.end ?? c, on = k.points.end && (k.points.through ?? c);

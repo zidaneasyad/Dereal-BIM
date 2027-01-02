@@ -7,7 +7,7 @@ import { isElement, same, type StoreCommit } from '../store';
 import { isPt, where } from '../where';
 import { cutPiece, offset, split, trim } from '../edit/cut';
 import { addCorner, chamferCorner, curveEdge, heightChange, removeCorner, roundCorner } from '../edit/corners';
-import { stretch } from '../edit/stretch';
+import { resize, stretch } from '../edit/stretch';
 import { createTransform, elementsOf, layerOf, lengthOf, nameOf, no, show } from '../edit/transform';
 import { heightCommands } from '../edit/height';
 import { sharedCommands } from './list';
@@ -18,6 +18,7 @@ export function createLook(store: Store, derive: DeriveApi, host: ModuleHost): M
     store, derive, num, modules: host.modules, geo: { ...band, ...region },
     edit: {
       ...createTransform(store, host.modules), stretch, split, trim, cutPiece, offset, addCorner, removeCorner, roundCorner, chamferCorner, heightChange,
+      round: (tx, id, to, attached = true) => resize(tx, id, to, attached, look),
       curveEdge: (tx, edge, turn, attached) => curveEdge(tx, edge, turn, look, attached),
     } satisfies EditApi,
   };

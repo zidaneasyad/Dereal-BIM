@@ -1,5 +1,6 @@
 /** Strip foundation under walls: river stone with sloping sides or a concrete strip, its beds, and the tie beam (sloof) on top. One strip carries a whole run of walls, one wall per segment. */
 import type { ArgValue, Ask, CommandCall, ElementRecord, Id, LayerRecord, Loop, Mesh, Mm, ModelView, ModuleSpec, PartRef, PathShape, Piece, Placed, PlanItem, Pt, ResolvedElement, Solid, StoryRecord, ToolInput, Tx, ZRange } from '../../contracts';
+import { circleTool } from '../../abilities/circle';
 import { checkSet, idsOf, model } from '../../core/command/list';
 import { gap, no, piecesOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
@@ -192,7 +193,7 @@ const spec: ModuleSpec = {
     }
   },
   commands: [
-    model('stripfooting.draw', 'els?:elements run?:yes-no path?:points layer?:layer story?:story set?:settings', (tx, a, look) => {
+    model('stripfooting.draw', 'els?:elements run?:yes-no path?:points turns?:object layer?:layer story?:story set?:settings', (tx, a, look) => {
       const set = (a.set ?? {}) as Record<string, string | number>, bad = checkSet(spec, set), pts = (a.path ?? []) as Pt[];
       if (bad) return bad;
       const layer = look.store.get(a.layer as string ?? spec.defaultLayer) as LayerRecord | undefined;
@@ -212,7 +213,7 @@ const spec: ModuleSpec = {
         // Drawn free, its top is at the floor it was drawn on.
         tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story: home, ...(a.layer && { layer: a.layer as string }), ...(links && { links }), shape: { base: 'path', ...shape }, set: links || !level ? set : { top: level, ...set } });
       };
-      if (pts.length) put(a.story as string ?? stories[0]!.id, { pts });
+      if (pts.length) put(a.story as string ?? stories[0]!.id, { pts, ...(a.turns && { turns: a.turns as number[] }) });
       const defaults = (look.store.get(`d-${KIND}`) as { set?: ElementRecord['set'] } | undefined)?.set;
       for (const x of runs(free)) put(look.store.element(x.run[0]!.id!)!.story, pathOf(at(x, { set: { ...defaults, ...set } })), linksOf(x.run));
     }),
@@ -223,6 +224,7 @@ const spec: ModuleSpec = {
       { id: 'stripfooting.run', command: 'stripfooting.draw', mode: 'all connected walls', then: 'again' as const, steps: [{ key: 'on', ask: 'element' as const, only: { base: ['path'] as const, offers: 'faces' as const }, prompt: 'Click a wall: every wall that runs on from it comes along' }], calls: (k) => (k.parts.on ? draw(k, { els: [k.parts.on.el], run: true }) : null) },
       { id: 'stripfooting.walls', command: 'stripfooting.draw', mode: 'walls', then: 'again' as const, steps: [{ key: 'on', ask: 'element' as const, only: { base: ['path'] as const, offers: 'faces' as const }, optional: true as const, prompt: 'Click a wall, or select walls first' }], calls: (k) => { const els = k.parts.on ? (k.selection.includes(k.parts.on.el) ? k.selection : [k.parts.on.el]) : k.selection; return els.length ? draw(k, { els }) : null; } },
       { id: 'stripfooting.path', command: 'stripfooting.draw', mode: 'path', then: 'again' as const, steps: [{ key: 'line', ask: 'point' as const, corners: true as const, open: true as const, prompt: 'Points of the line. Enter finishes' }], calls: (k, c) => { const path = c ? [...k.chain, c] : k.chain; return path.length > 1 && gap(path.at(-1)!, path.at(-2)!) >= 50 ? draw(k, { path }) : null; } },
+      circleTool('stripfooting.draw', 'path', draw, { least: 200 }),
     ];
   })(),
 };

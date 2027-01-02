@@ -333,6 +333,52 @@ export function followersOf(look: ModelView, grip: Grip, attached: Attached): re
   return [...out];
 }
 
+/** The circle that all these pieces lie on, and how far round they go. */
+export function roundOf(pieces: readonly Piece[]): { readonly centre: Pt; readonly radius: Mm; readonly sweep: number } | null {
+  const p = pieces[0];
+  if (!p?.turn || pieces.some(q => q.turn * p.turn <= 0)) return null;
+  const centre = centreOf(p), radius = gap(centre, p.a);
+  return pieces.every(q => gap(centreOf(q), centre) < 1 && Math.abs(gap(centre, q.a) - radius) < 1) ? { centre, radius, sweep: pieces.reduce((n, q) => n + q.turn, 0) } : null;
+}
+/** Single pieces of one kind that make a full circle together, such as two half round walls: they get larger and smaller as one. */
+function circleWith(look: ModelView, el: ElementRecord): Id[] {
+  const c = el.shape.base === 'path' && el.shape.pts.length === 2 ? roundOf(piecesOf(el.shape, false)) : null;
+  if (!c) return [el.id];
+  const all = elementsOf(look.store).flatMap(o => {
+    const q = o.k === el.k && o.story === el.story && o.shape.base === 'path' && o.shape.pts.length === 2 ? roundOf(piecesOf(o.shape, false)) : null;
+    return q && gap(q.centre, c.centre) < 1 && Math.abs(q.radius - c.radius) < 1 ? [{ id: o.id, sweep: q.sweep }] : [];
+  });
+  return Math.abs(Math.abs(all.reduce((n, o) => n + o.sweep, 0)) - 360) < 0.1 && all.every(o => o.sweep * c.sweep > 0) ? all.map(o => o.id) : [el.id];
+}
+/** Round things keep their centre and get another radius, or go less or more far round from where they start. */
+export function resize(tx: Tx, id: Id, to: { readonly radius?: Mm; readonly arc?: number }, attached: Attached, look: ModelView, ring = -1): Refusal | void {
+  const el = tx.element(id), bad = flat(el, id);
+  if (bad || !el) return bad;
+  const r = ringOf(el, ring), closed = el.shape.base === 'area', old = r && piecesOf(r, closed), c = old && roundOf(old);
+  if (!r || !old || !c || (closed && Math.abs(c.sweep) < 359.9)) return no('not-for-this-element', `${nameOf(el)} isn't round.`);
+  const radius = to.radius ?? c.radius, arc = to.arc ?? Math.abs(c.sweep), way = Math.sign(c.sweep), one = look.modules.get(el.k)?.shapeRule.segments === 'one', [t0, t1] = across(look, id);
+  if (!(radius >= 1) || (!closed && !(way > 0 ? radius > t1 : radius > -t0))) return tight(el);
+  if (closed && to.arc !== undefined) return no('not-for-this-element', `${nameOf(el)} is an area, so its outline stays closed.`);
+  if (!(arc >= 1 && arc <= (one ? 340 : 360))) return no('out-of-range', one ? `One ${nameOf(el)} goes round for 340 degrees at most. A full circle has two of them.` : 'An arc goes from 1 to 360 degrees.');
+  if (one && to.arc === undefined) {
+    const ids = circleWith(look, el), by = new Map(ids.map(x => [x, way * (c.radius - radius)] as const));
+    return shiftLines(tx, by, attached, look);
+  }
+  const out = (p: Pt): Pt => [c.centre[0] + (p[0] - c.centre[0]) * radius / c.radius, c.centre[1] + (p[1] - c.centre[1]) * radius / c.radius];
+  const links = el.shape.base === 'path' ? allowedOf(attached) : false, landers = links === false ? [] : linksOf(look, el, links).landers;
+  if (to.arc === undefined) writeRing(tx, el, ring, { pts: r.pts.map(out), ...(r.turns && { turns: r.turns }) });
+  else {
+    const n = arc > 340 ? 2 : 1, a = out(r.pts[0]!), at = (k: number): Pt => { const w = way * arc * k / n * Math.PI / 180, x = a[0] - c.centre[0], y = a[1] - c.centre[1]; return [c.centre[0] + x * Math.cos(w) - y * Math.sin(w), c.centre[1] + x * Math.sin(w) + y * Math.cos(w)]; };
+    const h = el.shape.base === 'path' ? el.shape.heights : undefined;
+    if (h && h.length !== n + 1) tx.patchShape(id, { heights: Array.from({ length: n + 1 }, (_, k) => h[0]! + (h.at(-1)! - h[0]!) * k / n) });
+    writeRing(tx, tx.element(id)!, ring, { pts: Array.from({ length: n + 1 }, (_, k) => (arc === 360 && k === n ? a : at(k))), turns: Array.from({ length: n }, () => way * arc / n) });
+  }
+  if (!landers.length) return;
+  const moves = new Moves(tx);
+  reland(moves, landers, piecesOf(tx.element(id)!.shape as Ring, false), new Set([id]));
+  return moves.write(new Set([id]));
+}
+
 export function stretch(tx: Tx, handle: PartRef, to: Pt, attached: Attached, look: ModelView, keep = false): Refusal | void {
   const el = tx.element(handle.el), bad = flat(el, handle.el);
   if (bad || !el) return bad;
@@ -342,11 +388,14 @@ export function stretch(tx: Tx, handle: PartRef, to: Pt, attached: Attached, loo
   if (el.shape.base === 'point' || el.shape.base === 'hole') return no('not-for-this-element', `${nameOf(el)} has no edge to pull here. Change its size in the settings.`);
   const spot = spotOf(el, handle.part);
   if (!spot || spot.at === 'whole') return no('not-found', `Name an end, a corner or an edge of ${nameOf(el)}, such as "${el.id}:${el.shape.base === 'path' ? 'end.end' : 'corner.0'}".`);
+  // A full circle stays one: whatever is pulled, it gets another radius.
+  const whole = ringOf(el, spot.at === 'end' ? -1 : spot.ring), round = whole && roundOf(piecesOf(whole, el.shape.base === 'area'));
+  if (round && Math.abs(round.sweep) > 359.9) return resize(tx, el.id, { radius: gap(to, round.centre) }, attached, look, spot.at === 'end' ? -1 : spot.ring);
   if (spot.at === 'end') return moveEnd(tx, el, spot.i, to, attached, look);
   const r = ringOf(el, spot.ring)!, closed = el.shape.base === 'area';
   if (spot.at === 'corner') return writeRing(tx, el, spot.ring, { ...r, pts: r.pts.map((p, i) => i === spot.i ? to : p) });
   const t = band.st(piecesOf(r, closed)[spot.i]!, to)[1] - besideLine(look, el, handle.part);
-  if (!closed && r.pts.length === 2) return shiftLines(tx, new Map([[el.id, t]]), attached, look);
+  if (!closed && r.pts.length === 2) return shiftLines(tx, new Map(circleWith(look, el).map(id => [id, t] as const)), attached, look);
   const next = pushEdges(r, closed, piecesOf(r, closed).map((_, i) => i === spot.i ? t : 0));
   if (!next) return no('zero-size', `There is no room to move this edge of ${nameOf(el)} so far. Move it less.`);
   writeRing(tx, el, spot.ring, next);

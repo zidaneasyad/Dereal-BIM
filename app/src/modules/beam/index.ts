@@ -3,6 +3,7 @@ import { axisLinks, findAxesAt, syncAxisLinks } from '../../abilities/datum';
 import { findPostAt, trimEndDist } from '../../abilities/frame';
 import '../../abilities/section';
 import type { ArgValue, Ask, CommandCall, ElementRecord, EndState, Id, Joined, JoinedSlice, LayerRecord, Region, Loop, ModuleSpec, PartRef, PathShape, Piece, Placed, PlanItem, PointShape, Pt, ResolvedElement, SettingDef, Solid, ToolInput, ToolStep, ZRange } from '../../contracts';
+import { circleTool } from '../../abilities/circle';
 import { checkSet, idsOf, model } from '../../core/command/list';
 import { pushEdges } from '../../core/edit/stretch';
 import { gap, no, piecesOf, valueOf } from '../../core/edit/transform';
@@ -449,6 +450,7 @@ function tools(): ModuleSpec['tools'] {
         return draw(k, { path: [a, b], turns: [turn] });
       },
     },
+    circleTool('beam.draw', 'path', draw, { least: 100 }),
     {
       id: 'beam.between', command: 'beam.draw', mode: 'columns', then: 'finish', steps: [column('a', 'First column'), column('b', 'Second column')],
       calls(k) { const { a, b } = k.parts; return a && b ? draw(k, { between: [a.el, b.el] }) : null; },

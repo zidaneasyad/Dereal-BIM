@@ -1,6 +1,7 @@
 /** Line: for drawing notes. With "divides" on it also closes a room where there is no wall. */
 import '../../abilities/divides';
 import type { LayerRecord, ModuleSpec, Pt, ToolInput, ToolStep, CommandCall, ArgValue } from '../../contracts';
+import { circleTool } from '../../abilities/circle';
 import { checkSet, model } from '../../core/command/list';
 import { autoAnchor, gap, masterPaperOf, no, piecesOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
@@ -87,6 +88,7 @@ const spec: ModuleSpec = {
         return draw(k, [a, b], { turns: [turn] });
       },
     },
+    circleTool('line.draw', 'path', (k, { path, turns }) => draw(k, path, { turns })),
   ],
 };
 export default spec;
