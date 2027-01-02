@@ -1795,7 +1795,7 @@ export interface AiTools {
   find(q: { readonly where: Where | readonly Where[]; readonly fields?: readonly string[]; readonly limit?: number }): FindResult;
   /** Without a topic: a one-page index. With one: a command, a kind, an element or a part of the guide. */
   describe(q: { readonly topic?: string }): Promise<string>;
-  run(q: { readonly calls: readonly CommandCall[]; readonly dry?: boolean; readonly basedOn?: number; readonly title?: string }): Promise<RunResult>;
+  run(q: { readonly calls: readonly CommandCall[]; readonly dry?: boolean; readonly basedOn?: number; readonly title?: string; /** Added (T67): a few words on what is being done, for the card. */ readonly say?: string }): Promise<RunResult>;
   look(q: { readonly as: 'text' | 'picture'; readonly story?: Where; readonly around?: Where; readonly margin?: Mm; readonly ids?: boolean }): Promise<LookResult>;
   check(q: { readonly els?: readonly Where[] }): { readonly rev: number; readonly issues: readonly Issue[]; readonly checked: number };
   /** Undoes the last step only if an AI made it. */

@@ -92,6 +92,22 @@ function resolveArgs(spec: CommandSpec, given: { readonly [k: string]: ArgValue 
     args[d.name] = r.value;
   }
   if (spec.scope !== 'model') return { args };
+  // Only an AI sends these: a side or an end by meaning inside the settings, {"toward": "Bath"} or {"near": "axis 3"}.
+  const by: PartRef | undefined = args.host ?? [args.el, args.part, args.els].flat().find(Boolean);
+  for (const [k, v] of Object.entries((args.set ?? {}) as Record<string, any>)) {
+    if (!by || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+    const type = ['toward', 'away'].some(w => w in v) ? 'side' : ['near', 'far'].some(w => w in v) ? 'end' : null;
+    if (!type) continue;
+    const r = resolveArg({ name: k, type }, v, { el: by }, look);
+    if ('refused' in r) return r;
+    args.set = { ...args.set, [k]: r.value };
+  }
+  const way = args.outside && typeof args.outside === 'object' && (['toward', 'away'] as const).find(w => w in args.outside && !isPt(args.outside[w]));
+  if (way) {
+    const r = resolveArg({ name: 'outside', type: 'point' }, args.outside[way], args, look);
+    if ('refused' in r) return r;
+    args.outside = { [way]: r.value };
+  }
   // The elements that would change: right shape, open layer, module present.
   const refs: PartRef[] = [args.els, args.el, args.part].flat().filter(Boolean);
   for (const id of new Set(refs.map(r => r.el))) {

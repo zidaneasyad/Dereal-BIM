@@ -182,5 +182,16 @@ const spec: ModuleSpec = {
       },
     },
   ],
+  // For an AI: "axis 3".
+  words: [{
+    example: 'axis 3',
+    match(text, own) {
+      const q = text.trim().toLowerCase().replace(/^(axis|as|grid)\s+/, '');
+      return own.flatMap(({ el }) => {
+        const name = String(el.set.name ?? el.label ?? ''), [a, b] = (el.shape as { pts: readonly Pt[] }).pts as [Pt, Pt];
+        return name && name.toLowerCase() === q ? [{ ref: el.id, short: `Axis ${name}`, at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as Pt }] : [];
+      });
+    },
+  }],
 };
 export default spec;

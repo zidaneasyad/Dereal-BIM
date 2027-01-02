@@ -20,8 +20,8 @@ function lineOf(id: Id, look: ModelView, last: boolean): Piece | null {
   return { a: s.pts[i]!, b: s.pts[i + 1]!, turn: s.turns?.[i] ?? 0 };
 }
 
-/** Tonight: ids, "id:part", points, and lists of them. The id of a group means all its members. Pointing by meaning comes with the AI tools. */
-export const where: WhereApi = {
+/** Ids, "id:part", points, and lists of them. The id of a group means all its members. This is all a hand needs. */
+const byId: WhereApi = {
   element(w, look) {
     if (typeof w !== 'string') return lost(`${JSON.stringify(w)} doesn't name one element. ${FORMS}`);
     const r = refOf(w);
@@ -31,7 +31,7 @@ export const where: WhereApi = {
     const out: PartRef[] = [];
     for (const one of Array.isArray(w) && !isPt(w) ? w as readonly Where[] : [w as Where]) {
       if (typeof one === 'string' && look.store.get(one)?.k === 'group') { out.push(...inGroups(look.store, g => g.includes(one)).map(e => ({ el: e.id }))); continue; }
-      const r = where.element(one, look);
+      const r = byId.element(one, look);
       if (!r.ok) return r;
       out.push(r.value);
     }
@@ -39,7 +39,7 @@ export const where: WhereApi = {
   },
   point(w, look): Resolved<Pt> {
     if (isPt(w)) return { ok: true, value: w };
-    const r = where.element(w, look);
+    const r = byId.element(w, look);
     if (!r.ok) return lost(`${JSON.stringify(w)} isn't a place. ${FORMS}`);
     const { el, part } = r.value, line = lineOf(el, look, part === 'end.end');
     if (line && part === 'end.start') return { ok: true, value: line.a };
@@ -54,7 +54,7 @@ export const where: WhereApi = {
     if (w === 'left' || w === 'right') return { ok: true, value: w };
     const toward = typeof w === 'object' && 'toward' in w, line = lineOf(of.el, look, false);
     if (typeof w !== 'object' || !line) return lost('Name the side as "left", "right", or as {"toward": [x, y]}.');
-    const p = where.point(toward ? w.toward : (w as { away: Where }).away, look);
+    const p = byId.point(toward ? w.toward : (w as { away: Where }).away, look);
     if (!p.ok) return p;
     return { ok: true, value: (band.st(line, p.value)[1] >= 0) === toward ? 'left' : 'right' };
   },
@@ -62,9 +62,20 @@ export const where: WhereApi = {
     if (w === 'start' || w === 'end') return { ok: true, value: w };
     const a = lineOf(of.el, look, false), b = lineOf(of.el, look, true);
     if (typeof w !== 'object' || !a || !b) return lost('Name the end as "start", "end", or as {"near": [x, y]}.');
-    const near = 'near' in w, p = where.point(near ? w.near : w.far, look);
+    const near = 'near' in w, p = byId.point(near ? w.near : w.far, look);
     if (!p.ok) return p;
     const d = (q: Pt) => Math.hypot(q[0] - p.value[0], q[1] - p.value[1]);
     return { ok: true, value: (d(a.a) <= d(b.b)) === near ? 'start' : 'end' };
   },
+};
+
+let now: WhereApi = byId;
+/** Pointing by meaning ("the wall next to the kitchen") holds only while f works, so a tool in my hand never notices it. */
+export function pointingBy<T>(other: WhereApi, f: () => T): T { now = other; try { return f(); } finally { now = byId; } }
+export const where: WhereApi = {
+  element: (w, look) => now.element(w, look),
+  elements: (w, look) => now.elements(w, look),
+  point: (w, look) => now.point(w, look),
+  side: (w, of, look) => now.side(w, of, look),
+  end: (w, of, look) => now.end(w, of, look),
 };
