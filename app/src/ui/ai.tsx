@@ -102,20 +102,20 @@ effect(() => {
 /** Only the server on this computer knows the folder. Nothing of it is in the app itself. */
 const folder = fetch('./bim-local.json').then((r) => r.json()).then((o) => (typeof o.helper === 'string' ? o.helper as string : ''), () => '');
 export function textFor(path: string, code: string): string {
-  const helper = path ? `"${path}"` : '"<BIM Studio folder>/helper/bim-helper.mjs"';
-  return `I use BIM Studio, a drawing app for architects. It is open on this computer, and I want you to work in the project I have open there, through its local MCP server.
+  const helper = path ? `"${path}"` : '"<Dereal BIM folder>/helper/bim-helper.mjs"';
+  return `I use Dereal BIM, a drawing app for architects. It is open on this computer, and I want you to work in the project I have open there, through its local MCP server.
 
 Please connect it now:
 
-1. ${path ? `The helper is this file: ${path}` : 'The helper is the file helper/bim-helper.mjs in the BIM Studio folder. Look for it on this computer, or ask me where the folder is. Use its full path below.'}
+1. ${path ? `The helper is this file: ${path}` : 'The helper is the file helper/bim-helper.mjs in the Dereal BIM folder. Look for it on this computer, or ask me where the folder is. Use its full path below.'}
    It needs Node.js 22 or newer, and nothing else. It listens only on this computer.
 2. Pair it with my window. Run this once, within 10 minutes; the code works one time:
    node ${helper} pair ${code}
-3. Add a local MCP server (stdio) named bim-studio to your own configuration:
+3. Add a local MCP server (stdio) named dereal-bim to your own configuration:
    command: node
-   argument: ${path || '<BIM Studio folder>/helper/bim-helper.mjs'}
+   argument: ${path || '<Dereal BIM folder>/helper/bim-helper.mjs'}
 4. Restart or reload your tools if that is needed to see it, and tell me if I have to do that.
-5. I then click Allow in BIM Studio. Until then every tool answers that it isn't allowed yet.
+5. I then click Allow in Dereal BIM. Until then every tool answers that it isn't allowed yet.
 
 You then have six tools: find, describe, run, look, check, undo. Read the guide first: call describe without a topic, then look. Ask me when something can be read in two ways. Don't change anything in my project before I ask for it.`;
 }

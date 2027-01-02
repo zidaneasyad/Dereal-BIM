@@ -1,4 +1,4 @@
-// Connects an AI program to the open BIM Studio window on this computer.
+// Connects an AI program to the open Dereal BIM window on this computer.
 //   node bim-helper.mjs             the AI program starts this as a local MCP server (stdio)
 //   node bim-helper.mjs pair CODE   once: proves that the user wants it, with the code from the app
 // It listens on 127.0.0.1 only, and only to a page on localhost that proves it knows the same secret.
@@ -10,14 +10,14 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const HOST = '127.0.0.1', FIRST = Number(process.env.BIM_HELPER_PORT || 47811), PORTS = 10;
-const DIR = process.env.BIM_HELPER_DIR || join(homedir(), '.bim-studio'), FILE = join(DIR, 'ai-pairs.json');
+const DIR = process.env.BIM_HELPER_DIR || join(homedir(), '.dereal-bim'), FILE = join(DIR, 'ai-pairs.json');
 const PAGE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 const mac = (secret, text) => createHmac('sha256', secret).update(text).digest('hex');
 const same = (a, b) => typeof a === 'string' && a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
 const say = (text) => process.stderr.write(`${text}\n`);
 const pairs = () => { try { return JSON.parse(readFileSync(FILE, 'utf8')); } catch { return {}; } };
 
-const GUIDE = `BIM Studio is a drawing app for architects. These tools work in the project that is open in the user's window, and the user sees every step.
+const GUIDE = `Dereal BIM is a drawing app for architects. These tools work in the project that is open in the user's window, and the user sees every step.
 Millimetres and degrees; x right, y up; angles counter-clockwise.
 
 How to work
@@ -66,7 +66,7 @@ const body = (req) => new Promise((ok, fail) => {
 async function answer(req, res) {
   const { port } = server.address(), origin = req.headers.origin ?? '', url = new URL(req.url, `http://${HOST}`);
   const reply = (status, out) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(out)); };
-  if (![`${HOST}:${port}`, `localhost:${port}`].includes(req.headers.host) || !PAGE.test(origin)) return reply(403, { why: 'Only BIM Studio on this computer.' });
+  if (![`${HOST}:${port}`, `localhost:${port}`].includes(req.headers.host) || !PAGE.test(origin)) return reply(403, { why: 'Only Dereal BIM on this computer.' });
   res.setHeader('access-control-allow-origin', origin);
   res.setHeader('access-control-allow-headers', 'content-type');
   res.setHeader('vary', 'origin');
@@ -79,7 +79,7 @@ async function answer(req, res) {
     res.write(': hello\n\n');
     const me = page;
     me.res = res;
-    req.on('close', () => { if (page === me) drop('BIM Studio was closed.'); });
+    req.on('close', () => { if (page === me) drop('Dereal BIM was closed.'); });
     return;
   }
   if (req.method !== 'POST') return reply(404, {});
@@ -98,7 +98,7 @@ async function answer(req, res) {
     const a = asked.get(msg.sid);
     asked.delete(msg.sid);
     if (!a || !same(msg.mac, mac(a.secret, `page:${a.both}`))) {
-      if (code && ++wrong >= 5) { say('That code did not fit. Copy the text from BIM Studio again.'); process.exit(1); }
+      if (code && ++wrong >= 5) { say('That code did not fit. Copy the text from Dereal BIM again.'); process.exit(1); }
       return reply(403, { why: 'That is not the same code.' });
     }
     const proof = mac(a.secret, `helper:${a.both}`);
@@ -110,7 +110,7 @@ async function answer(req, res) {
       res.on('finish', () => paired());
       return reply(200, { mac: proof, id });
     }
-    drop('BIM Studio connected again. Try once more.');
+    drop('Dereal BIM connected again. Try once more.');
     page = { token: randomBytes(16).toString('hex'), res: null };
     return reply(200, { mac: proof, token: page.token, name: client });
   }
@@ -120,7 +120,7 @@ async function answer(req, res) {
     if (w) { clearTimeout(w.timer); waiting.delete(msg.id); w.done(msg.output); }
     return reply(200, {});
   }
-  if (url.pathname === '/bye') { reply(200, {}); return drop('The user ended the connection in BIM Studio.'); }
+  if (url.pathname === '/bye') { reply(200, {}); return drop('The user ended the connection in Dereal BIM.'); }
   return reply(404, {});
 }
 const server = createServer((req, res) => { answer(req, res).catch(() => { if (!res.headersSent) res.writeHead(400); res.end(); }); });
@@ -136,17 +136,17 @@ function listen(at = 0) {
 // ---- pairing, once
 if (process.argv[2] === 'pair') {
   code = (process.argv[3] ?? '').replace(/[^a-z0-9]/gi, '').toUpperCase();
-  if (code.length !== 12) { say('Give the code of 12 letters and digits from BIM Studio: node bim-helper.mjs pair ABCD-EFGH-JKLM'); process.exit(1); }
+  if (code.length !== 12) { say('Give the code of 12 letters and digits from Dereal BIM: node bim-helper.mjs pair ABCD-EFGH-JKLM'); process.exit(1); }
   await listen();
-  const late = setTimeout(() => { say('BIM Studio did not answer. Ask the user to keep its window open with the AI panel in view, then run this again. A code works for 10 minutes.'); process.exit(1); }, Number(process.env.BIM_PAIR_WAIT || 100) * 1000);
-  paired = () => { clearTimeout(late); console.log('Paired with BIM Studio. Now add this helper as a local MCP server (or reload your tools), then the user clicks Allow in the app.'); setTimeout(() => process.exit(0), 50); };
+  const late = setTimeout(() => { say('Dereal BIM did not answer. Ask the user to keep its window open with the AI panel in view, then run this again. A code works for 10 minutes.'); process.exit(1); }, Number(process.env.BIM_PAIR_WAIT || 100) * 1000);
+  paired = () => { clearTimeout(late); console.log('Paired with Dereal BIM. Now add this helper as a local MCP server (or reload your tools), then the user clicks Allow in the app.'); setTimeout(() => process.exit(0), 50); };
 } else {
   // ---- the side of the AI program: MCP, one JSON message per line
   const send = (o) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...o })}\n`);
   const connected = () => !!page?.res;
   const ask = (tool, input) => new Promise((done, fail) => {
-    if (!connected()) return fail(new Error(Object.keys(pairs()).length ? 'BIM Studio is not connected right now. Ask the user to open it and click in its window, then try again.' : 'Not paired yet. Ask the user to click AI in BIM Studio, then "Copy for my AI", and to paste that text here.'));
-    const id = next++, timer = setTimeout(() => { waiting.delete(id); fail(new Error('BIM Studio did not answer within a minute. Ask the user to look at its window.')); }, 60_000);
+    if (!connected()) return fail(new Error(Object.keys(pairs()).length ? 'Dereal BIM is not connected right now. Ask the user to open it and click in its window, then try again.' : 'Not paired yet. Ask the user to click AI in Dereal BIM, then "Copy for my AI", and to paste that text here.'));
+    const id = next++, timer = setTimeout(() => { waiting.delete(id); fail(new Error('Dereal BIM did not answer within a minute. Ask the user to look at its window.')); }, 60_000);
     waiting.set(id, { done, fail, timer });
     page.res.write(`data: ${JSON.stringify({ id, tool, input })}\n\n`);
   });
@@ -161,7 +161,7 @@ if (process.argv[2] === 'pair') {
       client = String(c?.title || c?.name || 'An AI').replace(/[\p{C}<>]/gu, '').slice(0, 40).trim() || 'An AI';
       started ??= listen().catch((e) => say(e.message));
       await started;
-      return send({ id: m.id, result: { protocolVersion: m.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'bim-studio', title: 'BIM Studio', version: '1.0.0' }, instructions: GUIDE } });
+      return send({ id: m.id, result: { protocolVersion: m.params?.protocolVersion ?? '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'dereal-bim', title: 'Dereal BIM', version: '1.0.0' }, instructions: GUIDE } });
     }
     if (m.method === 'ping') return send({ id: m.id, result: {} });
     if (m.method === 'tools/list') return send({ id: m.id, result: { tools: TOOLS } });

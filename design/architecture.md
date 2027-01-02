@@ -430,7 +430,7 @@ any AI program  --stdio (MCP)-->  helper/bim-helper.mjs  <--HTTP on 127.0.0.1-- 
 A page can't be a server, so **the page calls the helper**: a small Node program that the AI program starts. Built in T67.
 
 - **Connecting:** AI at the bottom right, "Copy for my AI", paste, Allow. The text says where the helper is (`/bim-local.json`, an address only `scripts/start.mjs` answers) and carries a code of 12 characters for one use within 10 minutes.
-- **Pairing:** `bim-helper.mjs pair CODE`. Both sides prove with HMAC over fresh numbers that they know the code, and make a lasting secret from it. The code is never sent or stored. The secret is in the browser and in `.bim-studio/ai-pairs.json` of the user.
+- **Pairing:** `bim-helper.mjs pair CODE`. Both sides prove with HMAC over fresh numbers that they know the code, and make a lasting secret from it. The code is never sent or stored. The secret is in the browser and in `.dereal-bim/ai-pairs.json` of the user.
 - **Allow:** every AI program gives its own name and is asked about once. Before that every call is answered with "not allowed yet".
 - **Ports:** every helper takes the first free one of 47811 to 47820, so two AI programs work at once; the app runs their calls one after another. The app looks at these ten when it starts, when its window gets the focus, and every two seconds while the AI panel waits. Never otherwise.
 - **Only this app:** `127.0.0.1` only, `Host` and `Origin` are checked. The online version has no AI button and its content policy allows nothing local.

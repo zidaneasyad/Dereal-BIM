@@ -1,4 +1,4 @@
-# Portfolio standard: from BIM Studio to dereal.cc
+# Portfolio standard: from Dereal BIM to dereal.cc
 
 Idea of 29 December, **not in the queue**. The user wants work to go from the app into their portfolio by itself, so that it sits among the other projects without a seam. This is version 1 of the standard, a proposal until the user agrees.
 
@@ -56,7 +56,7 @@ What is automatic: pictures, sizes, area, checks, place in the list, upload. **W
 
 Step 2 brings the first server code and a key with it. The key stays at Cloudflare, never in the app.
 
-`dereal.cc` can only take what stands in the folder. It never reads a `.dbim` file, and BIM Studio stays behind its login.
+`dereal.cc` can only take what stands in the folder. It never reads a `.dbim` file, and Dereal BIM stays behind its login.
 
 ## Before it's public
 - Never by itself in a picture or a text: client's name, street address, coordinates, cost, neighbours, file names, other projects. Place is a town or region.

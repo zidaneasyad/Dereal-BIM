@@ -1,5 +1,5 @@
 {
-  "name": "BIM Studio", "short_name": "BIM Studio", "id": "/", "start_url": "/", "display": "standalone",
+  "name": "Dereal BIM", "short_name": "Dereal BIM", "id": "/", "start_url": "/", "display": "standalone",
   "background_color": "#ffffff", "theme_color": "#ffffff",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

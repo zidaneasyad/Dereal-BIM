@@ -18,6 +18,20 @@ Branch `review/d1`. Commits: `4a876e2` theme cards, `156496b` the six tools, `57
 - Every module now has an `about.ts`. A new one without it fails a test.
 - First download 316.8 KB, was 315.4 KB after part A.
 
+## The name, Dereal BIM
+
+Changed in the window title, the installed app's name, the start file (`Start Dereal BIM.cmd`), README, the AI panel, the copied text, the guide, the MCP server (`dereal-bim`), all messages, and the current documents. The user folder of the helper is `.dereal-bim`.
+
+**The old name is still visible here:**
+- The folder `BIM Studio` in the chosen Drive or disk folder, on purpose: the projects are in it. All stored keys keep the old name too, which the user doesn't see.
+- The first line of `AGENTS.md`. It is the rule file that agents load, so I left that line to the user or the reviewing session.
+- `handoff/PUBLISH.md` line 16, where it is the name of the setting at Cloudflare, old reports and tasks, and the test pages in `design/motion` and `design/themes`.
+- An icon on the desktop or an app installed earlier keeps its old name until it is made again. **A shortcut to `Start BIM Studio.cmd` stops working after the merge,** because the file has a new name.
+
+## The full check
+
+Types, build and all tests pass, except speed tests: "40 columns and 40 beams" (known from before, 18 to 28 ms where 16 is asked) and, in some runs, T55 (18 to 31 ms where about 17 to 27 is asked). Both miss in the same way with the two changed core files put back to their old version, so this work didn't cause it. The check ran before the name was changed; after that types, build and the short AI tests ran again. Its list of "files outside the task" is there because T67 names no files.
+
 ## Not tried
 
 - **No real AI program has used it.** My test agent was a small script. Whether an AI follows the text by itself is the main open question.
@@ -40,7 +54,7 @@ Branch `review/d1`. Commits: `4a876e2` theme cards, `156496b` the six tools, `57
 `<folder>` stands for the real path, which only the server on this computer fills in. The code is new each time.
 
 ```text
-I use BIM Studio, a drawing app for architects. It is open on this computer, and I want you to work in the project I have open there, through its local MCP server.
+I use Dereal BIM, a drawing app for architects. It is open on this computer, and I want you to work in the project I have open there, through its local MCP server.
 
 Please connect it now:
 
@@ -48,11 +62,11 @@ Please connect it now:
    It needs Node.js 22 or newer, and nothing else. It listens only on this computer.
 2. Pair it with my window. Run this once, within 10 minutes; the code works one time:
    node "<folder>/helper/bim-helper.mjs" pair XXXX-XXXX-XXXX
-3. Add a local MCP server (stdio) named bim-studio to your own configuration:
+3. Add a local MCP server (stdio) named dereal-bim to your own configuration:
    command: node
    argument: <folder>/helper/bim-helper.mjs
 4. Restart or reload your tools if that is needed to see it, and tell me if I have to do that.
-5. I then click Allow in BIM Studio. Until then every tool answers that it isn't allowed yet.
+5. I then click Allow in Dereal BIM. Until then every tool answers that it isn't allowed yet.
 
 You then have six tools: find, describe, run, look, check, undo. Read the guide first: call describe without a topic, then look. Ask me when something can be read in two ways. Don't change anything in my project before I ask for it.
 ```

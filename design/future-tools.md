@@ -143,7 +143,7 @@ Looked at on 29 December 2026: [BimCraft](https://github.com/getcadcraft/bimcraf
 
 The user: "do simple thing that rhino or sketchup do, push n pull etc, and i want true curve, it can also do parametric, can it be executable, and it can connect directly to the DBIM but its separate, in case i just want to play around in 3d not the actual BIM-ing, its just like Morph tool but expand, but its open a dedicated window and UI".
 
-**What it is:** a second, small app in the same project, with its own page, window and look. For playing with shapes. BIM Studio doesn't get heavier: it only knows how to show a finished shape.
+**What it is:** a second, small app in the same project, with its own page, window and look. For playing with shapes. Dereal BIM doesn't get heavier: it only knows how to show a finished shape.
 
 | Part | Thought |
 |---|---|
@@ -151,9 +151,9 @@ The user: "do simple thing that rhino or sketchup do, push n pull etc, and i wan
 | **True curves** | Arcs, circles and free curves are stored as curves and surfaces, never as facets. Facets are only made for the screen. |
 | **Kernel** | See "How light can it be" below: recipe first, a real kernel only for what needs it |
 | **Parametric** | Every step stays in a list with its numbers: change one, the rest is made again. Named numbers such as `width` and simple sums. Sliders. No node canvas at first |
-| **Hands** | Same as BIM Studio: click, move, click; typing sets the exact number; `Esc` one step; right click. One new thing: push and pull on a face |
+| **Hands** | Same as Dereal BIM: click, move, click; typing sets the exact number; `Esc` one step; right click. One new thing: push and pull on a face |
 | **File** | Own file, `.dbim3d`, in the same Drive folder. Works without any BIM project |
-| **Connection** | "Send to project": it stands there as an element **Shape**, linked to its file. Change it in the sandbox: the project offers the new version. In BIM Studio it has material, layer, storey, true cut in plan and section, volume in the schedule. "Edit shape" opens it in its window. Later: a face becomes a wall, slab or roof |
+| **Connection** | "Send to project": it stands there as an element **Shape**, linked to its file. Change it in the sandbox: the project offers the new version. In Dereal BIM it has material, layer, storey, true cut in plan and section, volume in the schedule. "Edit shape" opens it in its window. Later: a face becomes a wall, slab or roof |
 | **Own program** | First: "Install" in Chrome or Edge gives an own icon and window, for both apps, without extra work. A real `.exe` later, only when the browser is in the way |
 
 **How light can it be** (looked up 29 December, not built or measured by us)
@@ -179,13 +179,13 @@ The user: "my ideal one is the element itself can interact like magic wand to re
 **Doors that must stay open until then**
 - A new kind of solid is a new file (`SolidMap` in `contracts.ts`). Sections, T38 and quantities ask a solid for its cut, faces and volume; they never assume that everything is a prism.
 - Curves stay curves up to the last step before the screen.
-- `core/`, tokens and icons don't depend on BIM Studio's screen, so the second app can use them.
+- `core/`, tokens and icons don't depend on Dereal BIM's screen, so the second app can use them.
 
 ## Interior: a project on top of a locked BIM project (idea of 29 December, not in the queue)
 
 The user: "i think i need a DBIM for interior too, that fetch the BIM project and lock it, and then we create a interior or furniture modeller on it. without touching the BIM like hotlink in Archicad, also the tools are also different".
 
-**Not a third app.** The same BIM Studio with another set of tools: `New interior project`, choose the building. Own file.
+**Not a third app.** The same Dereal BIM with another set of tools: `New interior project`, choose the building. Own file.
 
 **The building under it**
 - Linked, locked, a little lighter. It can be snapped to, measured, cut and dimensioned, never changed.

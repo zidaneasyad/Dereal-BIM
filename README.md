@@ -96,7 +96,7 @@ Not there yet: DXF and IFC, tables, and working together on one file: **one pers
 
 1. On this page choose **Code**, **Download ZIP**.
 2. **Unpack it first:** right-click the ZIP, **Extract All**. It can't start from inside the ZIP.
-3. **Windows:** double-click `Start BIM Studio.cmd`. Windows may ask whether you trust a downloaded file: read it first if you like, it's short.
+3. **Windows:** double-click `Start Dereal BIM.cmd`. Windows may ask whether you trust a downloaded file: read it first if you like, it's short.
 
    **Mac and Linux:** in a terminal, in the unpacked folder: `node app/scripts/start.mjs`
 

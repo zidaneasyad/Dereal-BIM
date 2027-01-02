@@ -1,4 +1,4 @@
-// Starts BIM Studio on this computer: installs and builds when needed, and opens the browser only when the app answers.
+// Starts Dereal BIM on this computer: installs and builds when needed, and opens the browser only when the app answers.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -12,7 +12,7 @@ const run = (line, say) => { if (spawnSync(line, { cwd: app, shell: true, stdio:
 const newest = (dir) => Math.max(...readdirSync(dir, { withFileTypes: true }).map((f) => (f.isDirectory() ? newest(join(dir, f.name)) : statSync(join(dir, f.name)).mtimeMs)));
 
 const [major, minor] = process.versions.node.split('.').map(Number);
-if (major < 22 || (major === 22 && minor < 12)) stop(`Your Node.js is version ${process.versions.node}. BIM Studio needs 22.12 or newer. Get it from https://nodejs.org, then start again.`);
+if (major < 22 || (major === 22 && minor < 12)) stop(`Your Node.js is version ${process.versions.node}. Dereal BIM needs 22.12 or newer. Get it from https://nodejs.org, then start again.`);
 
 if (!existsSync(join(app, 'node_modules/vite')) && !existsSync(join(app, '../node_modules/vite'))) {
   console.log('First start: getting the parts it needs. This takes a minute or two.');
@@ -30,14 +30,14 @@ function open(port) {
   const exe = ['Google/Chrome/Application/chrome.exe', 'Microsoft/Edge/Application/msedge.exe'].flatMap((p) => roots.map((r) => join(r, p))).find((p) => existsSync(p));
   const [cmd, args] = exe ? [exe, [`--app=${url}`]] : process.platform === 'darwin' ? ['open', ['-a', 'Google Chrome', url]] : [];
   if (cmd) spawn(cmd, args, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
-  console.log(`\nBIM Studio is running: ${url}\nIf no window opens, type that address in Chrome or Edge.\nKeep this window open while you work. Close it to stop.\n`);
+  console.log(`\nDereal BIM is running: ${url}\nIf no window opens, type that address in Chrome or Edge.\nKeep this window open while you work. Close it to stop.\n`);
 }
 
 // The browser keeps projects per address, so the port I had is the port I get. It is remembered in the user folder.
-const FIRST = Number(env.BIM_APP_PORT || 5180), home = env.BIM_HELPER_DIR || join(homedir(), '.bim-studio'), memory = join(home, 'app-port.json');
+const FIRST = Number(env.BIM_APP_PORT || 5180), home = env.BIM_HELPER_DIR || join(homedir(), '.dereal-bim'), memory = join(home, 'app-port.json');
 const keep = (port) => { mkdirSync(home, { recursive: true }); writeFileSync(memory, JSON.stringify({ port })); };
 const remembered = () => { try { const { port } = JSON.parse(readFileSync(memory, 'utf8')); return port >= FIRST && port < FIRST + 20 ? port : null; } catch { return null; } };
-const ours = (port) => fetch(`http://localhost:${port}`, { signal: AbortSignal.timeout(3000) }).then((r) => r.text()).then((t) => t.includes('<title>BIM Studio'), () => false);
+const ours = (port) => fetch(`http://localhost:${port}`, { signal: AbortSignal.timeout(3000) }).then((r) => r.text()).then((t) => /<title>(Dereal BIM|BIM Studio)/.test(t), () => false);
 const free = async (port) => {
   for (const host of ['127.0.0.1', '::1']) {
     const code = await new Promise((done) => { const s = createServer().once('error', (e) => done(e.code)).listen(port, host, () => s.close(() => done(null))); });

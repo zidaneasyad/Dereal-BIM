@@ -1,5 +1,5 @@
 @echo off
-title BIM Studio - keep this window open while you work
+title Dereal BIM - keep this window open while you work
 if not exist "%~dp0app\scripts\start.mjs" goto zip
 where node >nul 2>nul
 if errorlevel 1 goto node
@@ -17,7 +17,7 @@ exit /b
 
 :node
 echo.
-echo BIM Studio needs Node.js. Install it from https://nodejs.org
+echo Dereal BIM needs Node.js. Install it from https://nodejs.org
 echo Then close this window and start again.
 echo.
 pause

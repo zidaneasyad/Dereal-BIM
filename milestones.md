@@ -4,7 +4,7 @@ Updated 28 December 2026, 23:00, after the night build. **The app exists and wor
 
 Each milestone ends with something I can open and try. The next one starts only after I approve it.
 
-**Start the app:** double-click `Start BIM Studio.cmd` in this folder. Keep the black window open while working.
+**Start the app:** double-click `Start Dereal BIM.cmd` in this folder. Keep the black window open while working.
 
 ## Where we are
 

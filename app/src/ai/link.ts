@@ -51,8 +51,8 @@ export function createLink(tools: AiTools, seen: (call: Call, output: any) => vo
 
   async function answer(p: Peer, call: Call): Promise<unknown> {
     const no = (refused: string, say: string) => ({ ok: false, refused, say });
-    if (!allowed(p)) return no('only-by-user', 'The user has not allowed this yet. Ask them to click Allow in BIM Studio, then try again.');
-    if (stopped.peek() && (call.tool === 'undo' || (call.tool === 'run' && !call.input.dry))) return no('only-by-user', 'The user stopped this. Ask them what they want; they can allow it again in BIM Studio.');
+    if (!allowed(p)) return no('only-by-user', 'The user has not allowed this yet. Ask them to click Allow in Dereal BIM, then try again.');
+    if (stopped.peek() && (call.tool === 'undo' || (call.tool === 'run' && !call.input.dry))) return no('only-by-user', 'The user stopped this. Ask them what they want; they can allow it again in Dereal BIM.');
     const f = tools[call.tool] as ((q: unknown) => unknown) | undefined;
     if (!f) return no('unknown-command', 'There is no such tool.');
     let out: any;

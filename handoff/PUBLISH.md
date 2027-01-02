@@ -1,4 +1,4 @@
-# Publish BIM Studio on bim.dereal.cc, only for the user
+# Publish Dereal BIM on bim.dereal.cc, only for the user
 
 For Antigravity, which is signed in to the user's Cloudflare. The user asked for this on 29 December. **You publish a folder that is ready. You change no code.**
 
@@ -38,7 +38,7 @@ This makes the address and its certificate by itself. `workers.dev` and preview 
 | `https://bim.dereal.cc` in a private window | Cloudflare's sign-in, nothing of the app |
 | `https://bim.dereal.cc/assets/` + a file name from `dist\assets`, private window | Also the sign-in, not the file |
 | Another email address in the sign-in | No code arrives, or no entry |
-| The user signs in with their own address | Home page of BIM Studio |
+| The user signs in with their own address | Home page of Dereal BIM |
 | Draw a room, 3D, a layout, PDF | All work, no red lines in the browser's console |
 | The `workers.dev` address | Doesn't exist |
 | `https://dereal.cc` and `www` | Exactly as before |

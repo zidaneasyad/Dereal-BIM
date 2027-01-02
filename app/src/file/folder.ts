@@ -30,6 +30,7 @@ export interface FolderOpts {
   saveHandle?(h: DirHandle): Promise<void>;
 }
 
+// The app's old name stays here and in every stored key: with a new one, nobody would find their projects.
 const ROOT = 'BIM Studio', KEY = 'drive-handle', ID_KEY = 'drive-id';
 const newId = () => typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const isErr = (e: unknown, ...names: string[]) => e instanceof Error && names.includes(e.name);
