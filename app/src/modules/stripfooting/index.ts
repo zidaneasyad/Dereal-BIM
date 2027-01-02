@@ -57,6 +57,10 @@ function pathOf({ run, closed }: { run: Line[]; closed: boolean }): Pick<PathSha
   return { pts: [first, ...run.slice(1).map((l, i) => corner(run[i]!, l)), closed ? first : run[n - 1]!.p.b], ...(turns.some((t) => t) && { turns }) };
 }
 const linksOf = (run: readonly Line[]): { readonly [name: string]: PartRef } => Object.fromEntries(run.flatMap((l, i) => (l.id ? [[`on.${i}`, { el: l.id }]] : [])));
+/** The line of a run lies on the same side of its walls as it does on the strip: at their outer face, in the middle, or at their inner face. */
+const at = (x: { run: Line[]; closed: boolean }, el: Pick<ElementRecord, 'set'>) => { const s = leanOf(el.set?.refLine); return s ? { ...x, run: x.run.map((l) => ({ ...l, p: band.parallel(l.p, s * l.half) ?? l.p })) } : x; };
+/** 1: the strip lies to the right of its line, -1: to its left. */
+const leanOf = (ref: unknown) => (ref === 'outside' ? 1 : ref === 'inside' ? -1 : 0);
 const sameShape = (a: PathShape, b: Pick<PathShape, 'pts' | 'turns'>) => a.pts.length === b.pts.length && a.pts.every((p, i) => gap(p, b.pts[i]!) < 1) && b.pts.slice(1).every((_, i) => Math.abs((a.turns?.[i] ?? 0) - (b.turns?.[i] ?? 0)) < 0.01);
 
 /** The line as points, bends in short pieces; of a closed one the last is the first. */
@@ -76,10 +80,11 @@ function aside(pts: readonly Pt[], t: number): Pt[] {
   });
 }
 interface Bar { readonly name: string; readonly z: ZRange; readonly foot: Mm; readonly top: Mm; readonly mat: string }
-interface Form { readonly pts: readonly Pt[]; readonly closed: boolean; readonly length: Mm; readonly bars: readonly Bar[]; readonly z: ZRange }
+interface Form { readonly lean: number; readonly pts: readonly Pt[]; readonly closed: boolean; readonly length: Mm; readonly bars: readonly Bar[]; readonly z: ZRange }
 type Solved = Placed & { readonly f: Form };
 function formOf(el: ResolvedElement, ask: Ask): Form {
   const pts = aside(pointsOf(el.shape as PathShape), num(el, 'aside')), closed = pts.length > 3 && gap(pts[0]!, pts.at(-1)!) < 1;
+  const lean = leanOf(el.set.refLine), beds = (lean ? 1 : 2) * num(el, 'sticksOut');
   const feet = Object.values(el.links ?? {}).flatMap((l) => ask.of(l.el, 'hosting')?.z[0] ?? []), top = (feet.length ? Math.min(...feet) : 0) + num(el, 'top');
   const sloof = num(el, 'sloofHeight'), body = top - sloof, low = body - num(el, 'height'), concrete = el.set.sort === 'concrete', plate = Math.min(num(el, 'plate'), num(el, 'height')), foot = num(el, 'width'), head = Math.min(foot, num(el, 'topWidth'));
   const bars: Bar[] = [];
@@ -90,19 +95,22 @@ function formOf(el: ResolvedElement, ask: Ask): Form {
   } else bars.push({ name: 'body', z: [low, body], foot, top: head, mat: String(el.set.material) });
   let z = low;
   for (const [name, mat] of [['bedding', concrete ? 'm-spesi' : 'm-kerikil'], ['sand', 'm-pasir']] as const) {
-    const h = num(el, name), wide = foot + 2 * num(el, 'sticksOut');
+    const h = num(el, name), wide = foot + beds;
     if (h) { bars.push({ name, z: [z - h, z], foot: wide, top: wide, mat }); z -= h; }
   }
-  return { pts, closed, length: pts.slice(1).reduce((n, p, i) => n + gap(pts[i]!, p), 0), bars, z: [z, top] };
+  const line = aside(pts, -lean * foot / 2);
+  return { lean, pts, closed, length: line.slice(1).reduce((n, p, i) => n + gap(line[i]!, p), 0), bars, z: [z, top] };
 }
 const straight = (pts: readonly Pt[]): Piece[] => pts.slice(1).map((b, i) => ({ a: pts[i]!, b, turn: 0 }));
+/** How far its left and right side lie from the line: square up on the side where the line is. */
+const reach = (f: Form, wide: Mm) => [(1 - f.lean) * wide / 2, -(1 + f.lean) * wide / 2] as const;
 /** Outline at one width: one ring, or two when the run goes all the way round. */
 function rings(f: Form, wide: Mm): Loop[] {
-  const l = aside(f.pts, wide / 2), r = aside(f.pts, -wide / 2);
+  const [a, b] = reach(f, wide), l = aside(f.pts, a), r = aside(f.pts, b);
   return f.closed ? [straight(l), straight(r)] : [straight([...r, ...[...l].reverse(), r[0]!])];
 }
 function solidOf(f: Form, b: Bar): Solid {
-  const n = f.closed ? f.pts.length - 1 : f.pts.length, rows = [aside(f.pts, -b.foot / 2), aside(f.pts, b.foot / 2), aside(f.pts, b.top / 2), aside(f.pts, -b.top / 2)];
+  const n = f.closed ? f.pts.length - 1 : f.pts.length, foot = reach(f, b.foot), head = reach(f, b.top), rows = [foot[1], foot[0], head[0], head[1]].map((t) => aside(f.pts, t));
   const at = f.pts.slice(0, n).flatMap((_, i) => rows.flatMap((row, k) => [...row[i]!, b.z[k < 2 ? 0 : 1]]));
   const faces = Array.from({ length: f.closed ? n : n - 1 }, (_, i) => i).flatMap((i) => { const j = (i + 1) % n; return [0, 1, 2, 3].map((k) => { const m = (k + 1) % 4; return [i * 4 + k, j * 4 + k, j * 4 + m, i * 4 + m].reverse(); }); });
   return { solid: 'mesh', mat: b.mat, at, faces: f.closed ? faces : [...faces, [0, 1, 2, 3], [3, 2, 1, 0].map((k) => (n - 1) * 4 + k)], built: true } as Solid & Mesh;
@@ -115,6 +123,7 @@ const spec: ModuleSpec = {
   offers: ['footprint', 'volume', 'axis'],
   settings: [
     { key: 'top', type: 'mm', initial: 0, min: -60000, max: 60000, group: 'position', rises: true },
+    { key: 'refLine', type: 'choice', initial: 'centre', choices: ['outside', 'centre', 'inside'], group: 'position' },
     { key: 'aside', type: 'mm', initial: 0, min: -5000, max: 5000, group: 'position' },
     { key: 'sort', type: 'choice', choices: ['river stone', 'concrete'], initial: 'river stone', group: 'shape' },
     { key: 'width', type: 'mm', initial: 700, min: 100, max: 10000, group: 'shape' },
@@ -138,7 +147,7 @@ const spec: ModuleSpec = {
     const { f } = placed as Solved, line = piecesOf(el.shape as PathShape, false), n = line.length;
     return {
       offers: { ...placed.offers, volume: f.bars.map((b) => solidOf(f, b)) },
-      parts: line.map((at, k) => ({ name: n > 1 ? `edge.${k}` : 'ref', at })),
+      parts: [...line.map((at, k) => ({ name: n > 1 ? `edge.${k}` : 'ref', at })), ...rings(f, num(el, 'width')).flat().map((at, k) => ({ name: `rim.${k}`, at }))],
       handles: [...[line[0]!.a, ...line.map((p) => p.b)].map((at, k) => (!k || k === n ? { name: k ? 'end.end' : 'end.start', at, kind: 'end' as const } : { name: `corner.${k}`, at, kind: 'corner' as const })), ...(n > 1 ? line.map((p, k) => ({ name: `edge.${k}`, at: band.at(p, band.length(p) / 2, 0), kind: 'edge' as const })) : [])],
       quantities: [
         { key: 'length', unit: 'mm', value: f.length },
@@ -153,7 +162,7 @@ const spec: ModuleSpec = {
     if (cut.mode !== 'down') return line(foot, 'above');
     return [
       ...line(foot, 'edge'), ...(head < foot ? line(head, 'skin') : []),
-      ...(num(el, 'sticksOut') && (num(el, 'bedding') || num(el, 'sand')) ? line(foot + 2 * num(el, 'sticksOut'), 'above', { when: 'fine' }) : []),
+      ...(num(el, 'sticksOut') && (num(el, 'bedding') || num(el, 'sand')) ? line(foot + (f.lean ? 1 : 2) * num(el, 'sticksOut'), 'above', { when: 'fine' }) : []),
       ...(sloof ? [{ t: 'fill', fill: 'cut', mat: String(el.set.cast), region: rings(f, num(el, 'sloofWidth')), over: true } as PlanItem] : []),
     ];
   },
@@ -164,10 +173,10 @@ const spec: ModuleSpec = {
     for (const el of mine) {
       const own = changed.get(el.id), links = Object.entries(el.links ?? {}).filter(([k]) => k.startsWith('on.'));
       if (!links.length) continue;
-      const shape = el.shape as PathShape, old = piecesOf(shape, false), moved = links.some(([, l]) => changed.has(l.el));
+      const shape = el.shape as PathShape, old = piecesOf(shape, false), moved = links.some(([, l]) => changed.has(l.el)) || (!!own?.before && leanOf((own.before as ElementRecord).set?.refLine) !== leanOf(el.set?.refLine));
       if (!moved && (!own?.before || own.followed || sameShape((own.before as ElementRecord).shape as PathShape, shape))) continue;
       const lines: Line[] = old.map((p, k) => { const id = el.links?.[`on.${k}`]?.el; return (id && lineOf(id, look)) || { p, half: 1 }; });
-      if (!moved) { if (!runs(lines).some((x) => x.run.length === lines.length && (sameShape(shape, pathOf(x)) || sameShape(shape, pathOf({ run: x.run.map(flip).reverse(), closed: x.closed }))))) tx.patch(el.id, { links: Object.fromEntries(Object.entries(el.links!).filter(([k]) => !k.startsWith('on.'))) }); continue; }
+      if (!moved) { if (!runs(lines).some((x) => x.run.length === lines.length && (sameShape(shape, pathOf(at(x, el))) || sameShape(shape, pathOf(at({ run: x.run.map(flip).reverse(), closed: x.closed }, el)))))) tx.patch(el.id, { links: Object.fromEntries(Object.entries(el.links!).filter(([k]) => !k.startsWith('on.'))) }); continue; }
       // A wall cut in two: the new half lies on the old line.
       for (const [id, c] of changed) {
         if (c.before || !c.after || lines.some((l) => l.id === id)) continue;
@@ -175,10 +184,10 @@ const spec: ModuleSpec = {
         if (l && old.some((p) => [l.p.a, l.p.b].every((q) => { const [s, t] = band.st(p, q); return Math.abs(t) < 2 && s > -l.half - 2 && s < band.length(p) + l.half + 2; })) && links.some(([, k]) => { const x = changed.get(k.el); return x?.before && x.after; })) lines.push(l);
       }
       for (const [i, x] of runs(lines).entries()) {
-        const next = pathOf(x), to = linksOf(x.run);
+        const next = pathOf(at(x, el)), to = linksOf(x.run);
         if (i) { if (!Object.keys(to).length) continue; const { id: _, label: __, shape: ___, links: ____, ...rest } = el; tx.add({ ...rest, id: tx.newId(spec.idPrefix), links: to, shape: { base: 'path', ...next } } as ElementRecord); continue; }
         const back = { run: x.run.map(flip).reverse(), closed: x.closed };
-        if (!sameShape(shape, next) && !sameShape(shape, pathOf(back))) { tx.patchShape(el.id, { pts: next.pts, turns: next.turns ?? next.pts.slice(1).map(() => 0) } as object); tx.patch(el.id, { links: to }); }
+        if (!sameShape(shape, next) && !sameShape(shape, pathOf(at(back, el)))) { tx.patchShape(el.id, { pts: next.pts, turns: next.turns ?? next.pts.slice(1).map(() => 0) } as object); tx.patch(el.id, { links: to }); }
       }
     }
   },
@@ -204,7 +213,8 @@ const spec: ModuleSpec = {
         tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story: home, ...(a.layer && { layer: a.layer as string }), ...(links && { links }), shape: { base: 'path', ...shape }, set: links || !level ? set : { top: level, ...set } });
       };
       if (pts.length) put(a.story as string ?? stories[0]!.id, { pts });
-      for (const x of runs(free)) put(look.store.element(x.run[0]!.id!)!.story, pathOf(x), linksOf(x.run));
+      const defaults = (look.store.get(`d-${KIND}`) as { set?: ElementRecord['set'] } | undefined)?.set;
+      for (const x of runs(free)) put(look.store.element(x.run[0]!.id!)!.story, pathOf(at(x, { set: { ...defaults, ...set } })), linksOf(x.run));
     }),
   ],
   tools: (() => {

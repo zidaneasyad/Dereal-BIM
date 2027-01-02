@@ -35,7 +35,10 @@ function taper(low: readonly Pt[], high: readonly Pt[], z: ZRange, mat: Id): Sol
 const heart = (c: readonly Piece[]): Pt => (c.length === 2 ? [(c[0]!.a[0] + c[0]!.b[0]) / 2, (c[0]!.a[1] + c[0]!.b[1]) / 2] : c.reduce<Pt>((m, p) => [m[0] + p.a[0] / c.length, m[1] + p.a[1] / c.length], [0, 0]));
 
 interface Form {
-  readonly at: Pt; readonly angle: number; readonly w: number; readonly d: number; readonly pw: number; readonly pd: number;
+  /** Where the column stands: the anchor. */
+  readonly at: Pt; readonly angle: number;
+  /** The side of the plate the pedestal stands at: -1, 0 or 1 each way. */
+  readonly to: readonly [number, number]; readonly w: number; readonly d: number; readonly pw: number; readonly pd: number;
   /** Underside, where the slope begins, top of the plate, top of the pedestal. */
   readonly z: readonly [low: number, edge: number, plate: number, top: number];
   readonly round: boolean;
@@ -46,17 +49,21 @@ interface Form {
 }
 function formOf(el: ResolvedElement, ask: Ask): Form {
   const { at, angle = 0 } = el.shape as PointShape, on = el.links?.on?.el, post = on ? ask.of(on, 'frame') : null, w = num(el, 'width'), d = num(el, 'depth');
-  const box = (a: number, b: number, c = at): Pt[] => [[-a, -b], [a, -b], [a, b], [-a, b]].map(([x, y]) => { const p = turn(x! / 2, y! / 2, angle); return [c[0] + p[0], c[1] + p[1]]; });
+  const box = (a: number, b: number, m = c): Pt[] => [[-a, -b], [a, -b], [a, b], [-a, b]].map(([x, y]) => { const p = turn(x! / 2, y! / 2, angle); return [m[0] + p[0], m[1] + p[1]]; });
   // The column's own size, seen along the plate.
   const along = (k: 0 | 1) => { const v = post!.boundary.flatMap((p) => [p.a, [(p.a[0] + p.b[0]) / 2, (p.a[1] + p.b[1]) / 2] as Pt]).map((p) => turn(p[0], p[1], -angle)[k]); return Math.max(...v) - Math.min(...v); };
   const round = post?.boundary.length === 2, size = round ? Math.hypot(post!.boundary[0]!.b[0] - post!.boundary[0]!.a[0], post!.boundary[0]!.b[1] - post!.boundary[0]!.a[1]) : 0;
   const own = (k: 0 | 1) => (round ? size : post ? along(k) : 300);
+  const pw = Math.min(w, num(el, 'pedestalWidth') || own(0)), pd = Math.min(d, num(el, 'pedestalDepth') || own(1));
+  // At an edge the pedestal lies flush with it, as on the border of a site.
+  const name = String(el.set.anchor), to = [name.endsWith('left') ? -1 : name.endsWith('right') ? 1 : 0, name.startsWith('bottom') ? -1 : name.startsWith('top') ? 1 : 0] as const;
+  const off = turn(to[0] * (w - pw) / 2, to[1] * (d - pd) / 2, angle), c: Pt = [at[0] - off[0], at[1] - off[1]];
   const low = num(el, 'underside'), plate = low + num(el, 'thickness'), edge = num(el, 'rim');
   const top = Math.max(plate, post ? post.z[0] : ask.story.level);
   return {
-    at, angle, w, d, box, mid: post ? heart(post.boundary) : at, round: !!round, pw: Math.min(w, num(el, 'pedestalWidth') || own(0)), pd: Math.min(d, num(el, 'pedestalDepth') || own(1)),
+    at, angle, to, w, d, box, mid: post ? heart(post.boundary) : at, round: !!round, pw, pd,
     z: [low, edge > 0 && edge < plate - low ? low + edge : plate, plate, el.set.pedestal ? top : plate],
-    piles: spread(num(el, 'piles'), w, d, num(el, 'pileEdge')).map(([x, y]) => { const p = turn(x, y, angle); return [at[0] + p[0], at[1] + p[1]]; }),
+    piles: spread(num(el, 'piles'), w, d, num(el, 'pileEdge')).map(([x, y]) => { const p = turn(x, y, angle); return [c[0] + p[0], c[1] + p[1]]; }),
   };
 }
 const ring = (pts: readonly Pt[]): Loop => piecesOf({ pts: [...pts] }, true);
@@ -75,6 +82,8 @@ const spec: ModuleSpec = {
   offers: ['footprint', 'volume'],
   settings: [
     { key: 'underside', type: 'mm', initial: -1500, min: -60000, max: 60000, group: 'position', rises: true },
+    { key: 'anchor', type: 'choice', choices: ['centre', 'left', 'right', 'top', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right'], initial: 'centre', group: 'position' },
+    { key: 'piles', type: 'count', initial: 0, min: 0, max: 64, zero: 'None', group: 'shape' },
     { key: 'width', type: 'mm', initial: 1000, min: 100, max: 20000, group: 'shape' },
     { key: 'depth', type: 'mm', initial: 1000, min: 100, max: 20000, group: 'shape' },
     { key: 'thickness', type: 'mm', initial: 300, min: 50, max: 5000, group: 'shape' },
@@ -83,7 +92,6 @@ const spec: ModuleSpec = {
     { key: 'pedestal', type: 'yes-no', initial: true, group: 'shape' },
     { key: 'pedestalWidth', type: 'mm', initial: 0, min: 0, max: 5000, zero: 'As the column', group: 'shape' },
     { key: 'pedestalDepth', type: 'mm', initial: 0, min: 0, max: 5000, zero: 'As the column', group: 'shape' },
-    { key: 'piles', type: 'count', initial: 0, min: 0, max: 64, zero: 'None', group: 'shape' },
     { key: 'pileForm', type: 'choice', choices: ['square', 'round'], initial: 'square', group: 'shape' },
     { key: 'pileSize', type: 'mm', initial: 250, min: 50, max: 3000, group: 'shape' },
     { key: 'pileLength', type: 'mm', initial: 6000, min: 100, max: 90000, group: 'shape' },
@@ -134,14 +142,15 @@ const spec: ModuleSpec = {
     if (f.z[3] > f.z[2]) items.push({ t: 'fill', fill: 'cut', mat: String(el.set.material), region: [stem], over: true });
     return items;
   },
-  /** The plate grows on both sides, so it stays where it is under the column. */
+  /** The plate grows on both sides of the column, or away from it where the pedestal stands at an edge. */
   pull(tx, el, part, { at: to, z }, look) {
     const side = /^(corner|side|edge|end)/.test(part);
     if (!side) return false;
     if (z !== undefined) { tx.patchSettings(el.id, { underside: Math.round(Math.min(z, 60000)) }); return; }
     const now = look.derive.of(el.id)?.placed as Solved | undefined;
     if (!to || !now) return false;
-    const { at, angle, w, d } = now.f, p = turn(to[0] - at[0], to[1] - at[1], -angle), i = Number(part.split('.')[1] ?? 0), size = [Math.round(2 * Math.abs(p[0])), Math.round(2 * Math.abs(p[1]))] as const;
+    const { at, angle, w, d, pw, pd, to: side2 } = now.f, p = turn(to[0] - at[0], to[1] - at[1], -angle), i = Number(part.split('.')[1] ?? 0);
+    const size = [side2[0] ? Math.abs(p[0]) + pw / 2 : 2 * Math.abs(p[0]), side2[1] ? Math.abs(p[1]) + pd / 2 : 2 * Math.abs(p[1])].map(Math.round) as [number, number];
     const wide = part.startsWith('corner') || i % 2 === 1 ? size[0] : w, deep = part.startsWith('corner') || i % 2 === 0 ? size[1] : d;
     if (wide < 100 || deep < 100) return no('zero-size', 'A foundation needs at least 100 on each side.');
     tx.patchSettings(el.id, { width: wide, depth: deep });

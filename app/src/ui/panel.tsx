@@ -24,7 +24,7 @@ const WORDS: Record<string, string> = {
   colRule: 'Divided', rowRule: 'Divided', colSize: 'Width', rowSize: 'Height', colCount: 'Panels', rowCount: 'Panels', colSmall: 'Smallest', rowSmall: 'Smallest', colSizes: 'Widths in turn', rowSizes: 'Heights in turn', colFrom: 'Counted from', rowFrom: 'Counted from',
   equal: 'Equal, at most this wide', number: 'A number of panels', fixed: 'Fixed size', sizes: 'Sizes in turn', wave: 'Wide and narrow in waves', through: 'Runs through', stagger: 'Shifted rows', diagonal: 'Diagonals', edgeWidth: 'Width at the edge', panelFill: 'Panels', panelMaterial: 'Solid panels',
   rise: 'Rise', sweep: 'Goes round', pointed: 'Pointed', parabola: 'Parabola',
-  underside: 'Underside, from 0', topWidth: 'Width on top', cast: 'Concrete', bedding: 'Base layer', plate: 'Plate thickness', sloofHeight: 'Sloof height', sloofWidth: 'Sloof width', aside: 'Aside', pedestalWidth: 'Pedestal width', pedestalDepth: 'Pedestal depth', rim: 'Thickness at the edge', pileForm: 'Pile form', pileSize: 'Pile size', pileLength: 'Pile length', pileEdge: 'Pile to the edge', blinding: 'Lean concrete', sand: 'Sand bed', sticksOut: 'Beds stick out',
+  underside: 'Underside', topWidth: 'Width on top', cast: 'Concrete', bedding: 'Base layer', plate: 'Plate thickness', sloofHeight: 'Sloof height', sloofWidth: 'Sloof width', aside: 'Aside', pedestalWidth: 'Pedestal width', pedestalDepth: 'Pedestal depth', rim: 'Edge thickness', pileForm: 'Pile form', pileSize: 'Pile size', pileLength: 'Pile length', pileEdge: 'Pile to the edge', blinding: 'Lean concrete', sand: 'Sand bed', sticksOut: 'Beds stick out',
   steps: 'Steps', slope: 'Slope (%)', surface: 'Going up by', riserMin: 'Riser, smallest', riserMax: 'Riser, largest', tread: 'Going', treadMin: 'Going, smallest', treadMax: 'Going, largest', share: 'Flights', shared: 'Equal, as far as they fit', lockRisers: 'Number of risers', firstFlight: 'Steps in the first', winders: 'Steps in a turn', 'as drawn': 'As drawn, landings stay', run: 'Length', follows: 'What follows', slopeMax: 'Largest slope (%)', fit: 'Steps fit', 'keep tread': 'Keep going', 'fit to length': 'To the line', 'between limits': 'To the line, in limits',
   concrete: 'Monolithic', spine: 'Centre spine', cantilever: 'Cantilever', structure: 'Carried by', waist: 'Slab thickness', beamMaterial: 'Material', beamWidth: 'Width of carrier', beamDepth: 'Depth of carrier', holds: 'Held on', into: 'Into the wall', treadThickness: 'Step thickness', treadMaterial: 'Step material',
   railJoin: 'Rail', handrail: 'Handrail', handHeight: 'Handrail height', handSide: 'Handrail side', handSize: 'Diameter', handGap: 'Gap to posts', postShape: 'Post shape', postSize: 'Post size', postSpacing: 'Post spacing',
@@ -216,8 +216,20 @@ function NinePoints({ t }: { t: Target }) {
     {ROWS.flatMap((y) => COLS.map((x) => <button key={y + x} class="g2" aria-label={`${y} ${x}`} aria-pressed={on[0] === y && on[1] === x} onClick={() => pick(y, x)} />))}</div></Row>;
 }
 
+/** Seen from above: how many piles stand under a plate, and how. */
+const PILES: Record<number, string> = { 0: '', 1: '14,9', 2: '8,9 20,9', 3: '8,13 20,13 14,5', 4: '8,5 20,5 8,13 20,13', 5: '8,5 20,5 8,13 20,13 14,9', 6: '7,5 14,5 21,5 7,13 14,13 21,13', 9: '7,4 14,4 21,4 7,9 14,9 21,9 7,14 14,14 21,14' };
+function Piles({ t }: { t: Target }) {
+  const n = common(t.all.map((r) => r.set.piles), same) as number | null, def = t.spec.settings.find((d) => d.key === 'piles')!;
+  return <>
+    <Row label="Piles"><div class="piles" role="group" aria-label="Piles">{Object.entries(PILES).map(([k, at]) => <button key={k} class={`pswatch g2 ${n === Number(k) ? 'on' : ''}`} aria-label={Number(k) ? `${k} piles` : 'No piles'} aria-pressed={n === Number(k)} data-tip={Number(k) ? `${k} piles` : 'No piles'} onClick={() => t.set('piles', Number(k))}>
+      <svg viewBox="0 0 28 18" aria-hidden="true"><path d="M3 1h22v16H3z" fill="none" stroke="currentColor" opacity=".6" />{at && at.split(' ').map((p) => <circle key={p} cx={p.split(',')[0]} cy={p.split(',')[1]} r="1.9" fill="currentColor" />)}</svg></button>)}</div></Row>
+    {n !== 0 && <Row label="Number"><Control def={def} value={n} set={(v) => t.set('piles', v)} /></Row>}
+  </>;
+}
+
 export function Setting({ t, def: given }: { t: Target; def: SettingDef }) {
-  if (given.key === 'anchor' && t.kind === 'column' || given.key === 'ref' && t.kind === 'beam') return <NinePoints t={t} />;
+  if (given.key === 'piles') return <Piles t={t} />;
+  if (given.key === 'anchor' || given.key === 'ref' && t.kind === 'beam') return <NinePoints t={t} />;
   if (given.key === 'at' && t.kind === 'beam') return null;
   // Only a build-up of several layers has a core to measure from.
   const layered = t.all.some((r) => { const c = r.type ? app.store.get(r.type) as CompositeRecord | undefined : null; return !!c && c.skins.length > 1; });

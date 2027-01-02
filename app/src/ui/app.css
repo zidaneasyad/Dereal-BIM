@@ -186,6 +186,7 @@ input.bad{color:var(--warn);background:var(--warn-soft)}
 .methods{padding:0 16px 12px}.methods .seg button{height:28px}
 .pgrid-wrap{display:flex;flex-direction:column;gap:4px;padding:2px;max-height:320px;overflow-y:auto}
 .pgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+.piles{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;width:100%}
 .pswatch{height:28px;padding:2px;border-radius:var(--r-field);background:var(--field);color:var(--d-cut);display:grid;place-items:center}
 .pswatch:hover{background:var(--field-hover)}
 .pswatch.on{box-shadow:0 0 0 2px var(--accent);background:var(--accent-soft)}

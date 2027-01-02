@@ -112,3 +112,25 @@ describe('T17: strip foundation', () => {
     expect(m.derive.of(free)!.placed.z).toEqual([-1100, 0]);
   });
 });
+
+describe('T62: where a foundation stands', () => {
+  const box = (m: ReturnType<typeof open>, id: Id) => m.derive.of(id)!.placed.box.map((v) => Math.round(v));
+  test('with the anchor at a corner the pedestal stays under the column, flush with two edges of the plate', () => {
+    const m = open(), col = m.run('column.place', { at: [[0, 0]], set: { width: 300, depth: 300 } }).created[0]!.id, pad = m.run('footing.place', { els: [col], set: { anchor: 'bottom-left', sticksOut: 0 } }).created[0]!.id;
+    expect(box(m, pad)).toEqual([-150, -150, 850, 850]);
+    m.run('edit.stretch', { part: `${pad}:corner.2`, to: [1050, 1250] });
+    expect(box(m, pad)).toEqual([-150, -150, 1050, 1250]);
+  });
+  test('a strip at the outside face is square there and flush with the wall, and the line says where it is', () => {
+    const m = open(), wall = m.run('wall.draw', { path: [[0, 0], [6000, 0]], set: { refLine: 'centre' } }).created.find((c) => m.store.element(c.id)?.k === 'wall')!.id, face = box(m, wall)[3]!;
+    const fs = m.run('stripfooting.draw', { els: [wall] }).created.find((c) => m.store.element(c.id)?.k === 'stripfooting')!.id, before = m.derive.of(fs)!.built.quantities.find((x) => x.key === 'volume')!.value;
+    expect([box(m, fs)[1], box(m, fs)[3]]).toEqual([-400, 400]);
+    m.run('edit.settings', { els: [fs], set: { refLine: 'outside' } });
+    expect((m.store.element(fs)!.shape as PathShape).pts[0]![1]).toBeCloseTo(face, 6);
+    expect([box(m, fs)[1], box(m, fs)[3]]).toEqual([face - 750, face]);
+    expect(Object.keys(m.store.element(fs)!.links ?? {})).toEqual(['on.0']);
+    expect(m.derive.of(fs)!.built.quantities.find((x) => x.key === 'volume')!.value).toBeCloseTo(before, 6);
+    m.run('edit.move', { els: [wall], by: [0, 1000] });
+    expect(box(m, fs)[3]).toBe(face + 1000);
+  });
+});
