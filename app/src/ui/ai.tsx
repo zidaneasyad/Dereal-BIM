@@ -94,7 +94,7 @@ addEventListener('focus', () => { void link.look(); });
 void link.look();
 /** Only while the panel waits, and ten minutes at most. */
 effect(() => {
-  if (!aiOpen.value || link.state.value.at !== 'waiting') return;
+  if (!aiOpen.value || !['waiting', 'lost'].includes(link.state.value.at)) return;
   const end = Date.now() + 10 * 60_000, t = setInterval(() => { if (Date.now() > end) clearInterval(t); else void link.look(); }, 2000);
   return () => clearInterval(t);
 });
@@ -130,7 +130,7 @@ function Connect() {
     <div class="pair"><button class="act main g2" onClick={() => { link.allow(true); aiOpen.value = false; }}>Allow</button><button class="act g2" onClick={() => { link.allow(false); aiOpen.value = false; }}>Not now</button></div>
   </>;
   if (at === 'on') return <>
-    <p><b>{name}</b> is connected.</p>
+    <p><b>{name}</b> {name.includes(' and ') ? 'are' : 'is'} connected.</p>
     <p class="soft">Ask it there for what you want drawn. It works here, in the open project.</p>
     <div class="pair"><button class="act g2" onClick={() => link.disconnect()}>Disconnect</button><button class="act g2" onClick={() => link.forget()}>Forget this AI</button></div>
   </>;

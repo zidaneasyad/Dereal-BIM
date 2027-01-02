@@ -62,7 +62,7 @@ const Gear = () => { const on = gear.value && !inLibrary.value; return <button i
 /** Only on this computer: an online page can't reach an AI here. */
 const nearby = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 function AiButton() {
-  const { at, name } = aiNow.value, on = aiOpen.value, tip = at === 'on' ? `${name} is connected` : at === 'ask' ? `${name} wants to come in` : at === 'waiting' ? 'Waiting for your AI' : at === 'lost' ? `${name} is gone` : 'Connect an AI';
+  const { at, name } = aiNow.value, on = aiOpen.value, tip = at === 'on' ? `${name} ${name.includes(' and ') ? 'are' : 'is'} connected` : at === 'ask' ? `${name} wants to come in` : at === 'waiting' ? 'Waiting for your AI' : at === 'lost' ? `${name} is gone` : 'Connect an AI';
   return <button id="ai" class={on ? 'q g2 on' : 'q g2'} aria-label={`AI. ${tip}`} aria-pressed={on} data-tip={tip} onClick={() => { void aiUi.fetch(); aiOpen.value = !on; }}>AI<i class={at} /></button>;
 }
 const opened = signal(false);

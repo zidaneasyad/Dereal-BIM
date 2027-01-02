@@ -424,20 +424,19 @@ The guide is generated from `about.ts` by `ai/guide.ts` on request. It isn't in 
 #### The live way: how the page and the helper connect
 
 ```text
-Claude Code / Antigravity  --stdio (MCP)-->  helper on this PC  <--WebSocket--  the open app
+any AI program  --stdio (MCP)-->  helper/bim-helper.mjs  <--HTTP on 127.0.0.1--  the open app
 ```
 
-A page can't be a server, so **the page calls the helper**. The helper is a small Node program that the AI client starts.
+A page can't be a server, so **the page calls the helper**: a small Node program that the AI program starts. Built in T67.
 
-- It listens only on `127.0.0.1:47811`. The page connects to that address when you click "Connect AI", and only then.
-- **Chrome's rules, checked 28 December 2026:** a public https page needs the `loopback-network` permission to reach this computer. Chrome asks once you try. `ws://` to `127.0.0.1` or `localhost` is exempt from the mixed-content block ([Chrome guide](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access)). WebSockets were planned to fall under this permission from Chrome 147 ([Chromium notice](https://groups.google.com/a/chromium.org/g/blink-dev/c/O6GMKt44Ups), February and March 2026).
-- **Only this app:** the helper refuses any connection whose `Origin` isn't the app's address or whose `Host` isn't its own.
-- **Pairing, once per computer:** the AI shows a 12-character code, and you paste it into the app. Both sides then prove they know it with HMAC over fresh random numbers. The code itself is never sent. It is stored in the browser and in your user folder.
-- **Two AI programs:** the first helper owns the port, and a second one passes its calls through it. Calls run one after another.
-- The app's content policy allows that one address and nothing else local.
-- While connected, a small sign shows it. Closing the app or clicking it ends the connection.
-
-**Not verified:** whether the permission is remembered in an installed app, and how Edge behaves. **If it fails:** the headless way still works, since it needs no connection.
+- **Connecting:** AI at the bottom right, "Copy for my AI", paste, Allow. The text says where the helper is (`/bim-local.json`, an address only `scripts/start.mjs` answers) and carries a code of 12 characters for one use within 10 minutes.
+- **Pairing:** `bim-helper.mjs pair CODE`. Both sides prove with HMAC over fresh numbers that they know the code, and make a lasting secret from it. The code is never sent or stored. The secret is in the browser and in `.bim-studio/ai-pairs.json` of the user.
+- **Allow:** every AI program gives its own name and is asked about once. Before that every call is answered with "not allowed yet".
+- **Ports:** every helper takes the first free one of 47811 to 47820, so two AI programs work at once; the app runs their calls one after another. The app looks at these ten when it starts, when its window gets the focus, and every two seconds while the AI panel waits. Never otherwise.
+- **Only this app:** `127.0.0.1` only, `Host` and `Origin` are checked. The online version has no AI button and its content policy allows nothing local.
+- **Nothing here names an element.** `src/ai/` and the helper get kinds, commands and words from the modules, and a test holds them to it. So every module needs its `about.ts`.
+- **What the user sees** comes from the calls that were made (`src/ui/ai.tsx`). Stop refuses every change until allowed again; reading goes on.
+- An AI can't change settings of the app, undo the user's steps, or reach projects, folders and backups.
 
 **Limits**
 - No command deletes a project file or a backup. It doesn't exist, so it can't be misused.

@@ -27,8 +27,8 @@ export function makeGlow(canvas: HTMLCanvasElement, dark: () => boolean): { aim(
   const p = gl.getAttribLocation(program, 'p'), at = (n: string) => gl.getUniformLocation(program, n);
   gl.enableVertexAttribArray(p);
   gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 0, 0);
-  const css = getComputedStyle(document.documentElement);
-  ['A', 'B', 'C'].forEach((n, i) => gl.uniform3fv(at(n), css.getPropertyValue(`--w${i + 1}`).trim().split(/\s+/).map((v) => Number(v) / 255)));
+  // Each style has its own light.
+  const colours = () => { const css = getComputedStyle(document.documentElement); ['A', 'B', 'C'].forEach((n, i) => gl.uniform3fv(at(n), css.getPropertyValue(`--w${i + 1}`).trim().split(/\s+/).map((v) => Number(v) / 255))); };
   let to = 0, level = 0, time = 0, last = 0, id = 0;
   function paint(now: number) {
     const dt = Math.min(0.05, (now - last) / 1000), w = innerWidth, h = 210;
@@ -48,7 +48,7 @@ export function makeGlow(canvas: HTMLCanvasElement, dark: () => boolean): { aim(
     id = requestAnimationFrame(paint);
   }
   return {
-    aim(next) { to = next; if (!id && (to || level)) { last = performance.now(); id = requestAnimationFrame(paint); } },
+    aim(next) { if (next) colours(); to = next; if (!id && (to || level)) { last = performance.now(); id = requestAnimationFrame(paint); } },
     end() { cancelAnimationFrame(id); gl.getExtension('WEBGL_lose_context')?.loseContext(); },
   };
 }

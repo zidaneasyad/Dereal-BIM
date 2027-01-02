@@ -4,6 +4,7 @@
   --font:Mulish,sans-serif;--title:700 30px Philosopher,serif;--weight:500;--corner-k:1;--r-surface:3px;--r-control:3px;--r-field:3px;--r-tiny:2px;
   --canvas:#faf4e6;--ground:#1d120b;--surface:#1d120b;--surface-line:#9a5a24;--divider:#4a2c1a;--ink:#f3e6cb;--ink-2:#cdb994;--ink-off:#7d6a50;
   --hover:#3a2412;--pressed:#56351f;--field:#3a2412;--field-hover:#4a2e18;--switch-off:#7d5a3a;
+  --w1:190 96 20;--w2:255 180 58;--w3:255 226 160;
   --accent:#ffb43a;--accent-press:#e89c1e;--on-accent:#2b190e;--accent-soft:#56351f;--warn:#ff9a80;--warn-soft:#4d1d12;
   --shadow-surface:0 8px 20px rgb(29 18 11/.22);
   --d-select:#27408f;--d-select-soft:#dbe0f0;--d-select-hatch:#8192c6;--d-ref:#c2410c;

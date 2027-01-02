@@ -312,6 +312,13 @@ One soft shadow for everything that floats, plus a thin edge line. No shadow ins
 - Motion only listens and draws. It never touches a tool, a command, a snap, a preview or the model, and a fault in it never reaches them.
 - The pixel light says only what is true. Its small pictures (41 by 7 dots) are all in `src/ui/light-pictures.ts`, by the element a tool makes; no picture, no reaction.
 
+### An AI at work
+
+- **AI** stands beside Settings. Waiting is an open dot, asking a square, connected a full dot, lost two short lines; the tooltip says it in words.
+- The card shows what really happened, at most five lines: Read, Tried, Placed, Changed, Checked, Not done. No command names, nothing about what the AI thinks.
+- What it read lights up for a moment in the plan. What it only tries is an outline in the accent colour, problems in the warning colour.
+- The light at the bottom and along the boxes takes `--w1` to `--w3` of the style. It fades two seconds after the last call, and then nothing runs. With Motion off there is only the card and the dot.
+
 ### Themes
 
 A theme is one folder in `app/src/themes/`, with one line in `list.ts`. Nothing else names it.

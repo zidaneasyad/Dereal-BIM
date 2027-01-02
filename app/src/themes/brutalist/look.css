@@ -3,6 +3,7 @@
   --font:Archivo,sans-serif;--title:900 30px Archivo,sans-serif;--title-gap:-.03em;--weight:500;--weight-strong:700;--corner-k:0;--r-surface:0;--r-control:0;--r-field:0;--r-tiny:0;--r-knob:0;--r-switch:0;
   --canvas:#d9d7d2;--ground:#c9c6c0;--surface:#a5a29b;--surface-line:#141413;--divider:#7d7a73;--ink:#141413;--ink-2:#2b2a27;--ink-off:#736f68;
   --hover:#bab7b0;--pressed:#8f8c85;--field:#c9c6c0;--field-hover:#d9d7d2;--switch-off:#75726b;
+  --w1:232 74 16;--w2:255 90 31;--w3:240 183 159;
   --accent:#ff5a1f;--accent-press:#e84a10;--on-accent:#141413;--accent-soft:#f0b79f;--accent-ink:#5a1600;--warn:#6b0f06;--warn-soft:#f0c4ba;
   --shadow-surface:0 0 0 2px #141413,7px 7px 0 #3a3936;--focus-ring:0 0 0 2px #141413;
   --d-select:#c73a04;--d-select-soft:#f6d9cb;--d-select-hatch:#dd7a52;--d-ref:#006a75;

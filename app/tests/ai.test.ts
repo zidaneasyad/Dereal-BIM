@@ -142,7 +142,7 @@ describe('section 14 acceptance tasks 1 to 10', () => {
         args: { host: { between: ['Dapur', 'KM'], kind: 'wall' }, hold: 'middle', set: { width: 800, side: { toward: 'KM' }, hinge: { near: 'axis 3' } } },
       }],
     });
-    expect('say' in t9 && t9.say).toBe(false);
+    expect(t9.ok).toBe(true);
     if (!t9.ok) return;
     const door = m.store.element(t9.created[0]!.id)!;
     expect((door.shape as { host: string }).host).toBe(sharedWall);
