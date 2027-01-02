@@ -607,6 +607,7 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       const { pictureData, ...values } = (a.values ?? {}) as Args, merged: Record<string, unknown> = { ...m, ...values, k: 'material', id: m.id };
       for (const k of ['surface', 'surfaceSize', 'surfaceDir', 'picture', 'credit']) if (merged[k] === null || merged[k] === undefined) delete merged[k];
       const v = merged as unknown as MaterialRecord;
+      if (Number.isFinite(v.priority) && (v.priority < 1 || v.priority > 999)) return no('out-of-range', `The priority is from 1 to 999: where two materials meet, the higher one keeps the place. ${v.priority} is outside that.`);
       if (!v.name || !Number.isFinite(v.priority) || !/^#[0-9a-f]{6}$/i.test(v.colour)) return no('bad-argument', 'A material needs a name, a priority as a number and a colour like #c98a6b.');
       put(tx, v);
       // The picture itself goes along once, however many materials show it.

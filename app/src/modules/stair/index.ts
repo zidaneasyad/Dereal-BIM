@@ -159,7 +159,7 @@ function headOver(l: Layout, base: number, high: number, over: ReadonlyMap<Regio
 
 const spec: ModuleSpec = {
   kind: KIND, name: 'Stair', version: 2, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true }, idPrefix: 'st', labelPrefix: 'S', defaultLayer: 'l-tangga',
-  offers: ['axis', 'volume', 'pierces', 'ledges'], settings,
+  cuts: true, offers: ['axis', 'volume', 'pierces', 'ledges'], settings,
   links: [{ name: 'from', needs: 'ledges', whenGone: 'let-go', label: 'Starts on' }, { name: 'to', needs: 'ledges', whenGone: 'let-go', label: 'Arrives at' }],
   migrations: [{ from: 1, run: set => ({ fit: 'keep tread', share: 'shared', ...set, ...((set.structure === 'steel' || set.structure === 'wood') && { structure: 'side stringers', beamMaterial: set.structure === 'steel' ? 'm-baja' : 'm-kayu' }) }) }],
   place(el, ask) {

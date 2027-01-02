@@ -36,6 +36,8 @@ T6 doesn't exist.
 
 **1 January 2027: T61 is built, up to and with the shell ([report](T61-report.md)), not reviewed yet. Objects with their back to the wall: done. Being built now: [T62](T62.md) (fixes after the user tried it), then [T63](T63.md) (import engine).**
 
+**2 January: T62 ([report](T62-report.md)), T63 ([report](T63-report.md)) and T58 ([report](T58-report.md)) are built, not reviewed yet. Next: T64.**
+
 **After T63: [T64](T64.md), eight themes** with their own icons. The look is decided in [design/themes/moodboard.html](../design/themes/moodboard.html).
 
 **Later, not now: [T65](T65.md):** exploded isometric, sun, land with cut and fill, walking, people and their space. Its first rule counts for every task from now on: AI first, then the screen.

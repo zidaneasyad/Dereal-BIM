@@ -54,7 +54,7 @@ function hold(tx: Tx, el: ElementRecord, end: 'foot' | 'head', on: string | null
 const spec: ModuleSpec = {
   kind: KIND, name: 'Column', version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'k', labelPrefix: 'C', defaultLayer: 'l-kolom',
   links: [{ name: 'axis', many: true, needs: 'datum', whenGone: 'let-go', label: 'Axes' }, { name: 'foot', whenGone: 'let-go', label: 'Foot' }, { name: 'head', whenGone: 'let-go', label: 'Head' }],
-  offers: ['axis', 'section', 'footprint', 'faces', 'volume', 'frame'],
+  cuts: true, offers: ['axis', 'section', 'footprint', 'faces', 'volume', 'frame'],
   settings: [
     { key: 'anchor', type: 'choice', choices: ANCHORS, initial: 'centre', group: 'position' },
     { key: 'baseOffset', type: 'mm', initial: 0, min: -20000, max: 20000, group: 'position', rises: true },

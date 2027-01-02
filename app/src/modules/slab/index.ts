@@ -132,7 +132,7 @@ const tools: readonly ToolSpec[] = [
 ];
 const spec: ModuleSpec = {
   kind: KIND, name: 'Slab', version: 1, api: 1, base: 'area', shapeRule: { curved: true }, idPrefix: 'sl', labelPrefix: 'SL', defaultLayer: 'l-pelat',
-  typeFrom: { library: 'composite', first: 'c-lantai-120' }, offers: ['volume', 'faces', 'section', 'floorTop', 'underside', 'ledges'],
+  typeFrom: { library: 'composite', first: 'c-lantai-120' }, cuts: true, offers: ['volume', 'faces', 'section', 'floorTop', 'underside', 'ledges'],
   settings: [
     { key: 'level', type: 'mm', initial: 0, min: -30000, max: 30000, group: 'position', rises: true },
     // `level` is the height of this plane: another choice moves the slab, never the plane.

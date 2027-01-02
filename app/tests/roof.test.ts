@@ -28,7 +28,7 @@ function open() {
   const text = () => format.write(store.project).split('\n').slice(1).join('\n');
   return { store, derive, commands, run, roof, built, issues, under, lines, amount, text };
 }
-const solids = (a: ReturnType<typeof open>, id: Id) => a.built(id).offers.volume as readonly Prism[];
+const solids = (a: ReturnType<typeof open>, id: Id) => (a.derive.of(id)!.whole ?? a.built(id).offers.volume) as readonly Prism[];
 /** One layer of a roof: one solid per face. */
 const tiles = (a: ReturnType<typeof open>, id: Id) => solids(a, id).filter(s => s.mat === 'm-genteng');
 
@@ -61,8 +61,10 @@ test('L, T, U and Z close with valleys; what can not close says so', () => {
   const T: Pt[] = [[0, 0], [12000, 0], [12000, 5000], [7000, 5000], [7000, 10000], [4000, 10000], [4000, 5000], [0, 5000]];
   const U: Pt[] = [[0, 0], [14000, 0], [14000, 9000], [10000, 9000], [10000, 4000], [5000, 4000], [5000, 8000], [0, 8000]];
   const Z: Pt[] = [[0, 0], [8000, 0], [8000, 4000], [14000, 4000], [14000, 9000], [5000, 9000], [5000, 5000], [0, 5000]];
+  let n = 0;
   const got = [L, T, U, Z, [...L].reverse()].flatMap(p => ['hip', 'gable'].map(form => {
-    const r = a.roof(p, { form }), all = tiles(a, r), plan = all.reduce((n, s) => n + region.area(s.region), 0);
+    n++;
+    const r = a.roof(p.map(([x, y]): Pt => [x + 20000 * n, y]), { form }), all = tiles(a, r), plan = all.reduce((n, s) => n + region.area(s.region), 0);
     return [a.issues(r).length, a.lines(r, 'valley').length, all.length, Math.abs(plan / 1e6 - a.amount(r, 'area.plan')) < 1e-6];
   }));
   expect(got).toEqual([[0, 1, 6, true], [0, 1, 4, true], [0, 2, 7, true], [0, 2, 4, true], [0, 2, 8, true], [0, 2, 6, true], [0, 2, 8, true], [0, 2, 6, true], [0, 1, 6, true], [0, 1, 4, true]]);

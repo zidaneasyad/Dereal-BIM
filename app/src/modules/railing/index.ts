@@ -111,7 +111,7 @@ function pathOn(l: Ledge, level: number) {
 
 const spec: ModuleSpec = {
   kind: K, name: 'Railing', version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true, heights: true },
-  idPrefix: 'rl', labelPrefix: 'RL', defaultLayer: 'l-railing', offers: ['axis', 'hosting', 'volume', 'rail'], settings,
+  idPrefix: 'rl', labelPrefix: 'RL', defaultLayer: 'l-railing', cuts: true, offers: ['axis', 'hosting', 'volume', 'rail'], settings,
   links: [{ name: 'on', needs: 'ledges', whenGone: 'let-go', label: 'Stands on' }],
   place(el, ask) {
     const g = lineOf(el, ask.story.level), c = cfgOf(el), hand = c.hand ? Math.abs(c.hand.t) + c.hand.r : 0, hw = Math.max(c.pz / 2, c.rw / 2, hand), [x0, y0, x1, y1] = boxOf(g.pieces), z: R = [Math.min(...g.z), Math.max(...g.z) + c.h];

@@ -3,13 +3,14 @@
  * Only elements whose inputs, library records, joints, hosts, links, or nearby offerers changed are checked again.
  * Results and shared index buckets are never mutated in place (copy-on-write on drafts), so a draft shares cleanly with its parent.
  */
-import type { AbilityName, AnyRecord, Box, Built, CompositeRecord, Cut, DataRecord, Derived, DeriveApi, ElementRecord, HoleCut, Id, Issue, Joined, MaterialRecord, ModuleHost, Part, PartRef, Piece, Placed, PlanItem, Pt, Region, ResolvedElement, Side, Store, StoryRecord, Strip, ViewRecord } from '../contracts';
+import type { AbilityName, AnyRecord, Box, Built, CompositeRecord, Cut, DataRecord, Derived, DeriveApi, ElementRecord, HoleCut, Id, Issue, Joined, MaterialRecord, ModuleHost, Part, PartRef, Piece, Placed, PlanItem, Pt, Region, ResolvedElement, Solid, Side, Store, StoryRecord, Strip, ViewRecord } from '../contracts';
 import { datumOnStory } from '../abilities/datum';
 import { areas } from './geo/areas';
 import { band, loc, locate, track } from './geo/band';
 import { boxOf, boxesTouch, inLoop } from './geo/region';
 import { dist } from './geo/vec';
 import { type JointState, noJoints, updateJoints } from './joint/solve';
+import { type Body, bodyOf, leftOf, meets, planOf, quantitiesOf } from './overlap';
 import { defaultsOf, layerOf, resolve } from './resolve';
 import { isElement, same } from './store';
 import { cutOfStory, storyAbove } from './stories';
@@ -42,6 +43,9 @@ interface Entry {
   readonly build?: Cell<Built> & { readonly el: ResolvedElement; readonly placed: Placed; readonly joined: Joined | null };
   readonly plan?: Cell<Derived['plans']> & { readonly build: Built; readonly el: ResolvedElement; readonly cut: Cut };
   readonly out?: Derived;
+  /** What others see: out, without the room that stronger bodies take. */
+  readonly shown?: Derived;
+  readonly shownOf?: Derived;
   readonly box?: Box;
   /** Currently indexed offer box & abilities in State.offerGrid. */
   readonly offerBox?: Box;
@@ -53,8 +57,12 @@ interface SpatialGrid {
   readonly cells: Map<number, Set<Id>>;
   readonly big: Set<Id>;
 }
+/** What is left of a body, and what that was worked out from. */
+interface Left { readonly own: Body; readonly by: readonly Body[]; readonly solids: readonly Solid[]; readonly lost: ReadonlyMap<Id, number> }
 interface State {
   entries: Map<Id, Entry>;
+  bodies: Map<Id, Body>;
+  left: Map<Id, Left>;
   /** One set of joints per story: strips on other stories don't join. */
   joints: Map<Id, JointState>;
   /** Everything that isn't an element, as it was last seen. */
@@ -144,6 +152,8 @@ const sameBox = (a: Box | undefined, b: Box | undefined) => a === b || (!!a && !
 
 const emptyState = (): State => ({
   entries: new Map(),
+  bodies: new Map(),
+  left: new Map(),
   joints: new Map(),
   library: new Map(),
   extraPlans: new Map(),
@@ -695,7 +705,7 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
   const drop = (id: Id, e: Entry) => {
     if (!e.out) return;
     if (!touched.has(id)) touched.set(id, e.box ?? null);
-    const { out, box, ...rest } = e;
+    const { out, shown, box, ...rest } = e;
     setEntry(id, rest);
     syncIssues(id);
   };
@@ -1049,10 +1059,57 @@ function make(store: Store, host: ModuleHost, state: State): DeriveApi {
     }
     inStep3 = false;
     pendingOffers.clear();
+    settleBodies(queue, [...changedLib].some(k => state.library.get(k)?.k === 'material'));
+  }
+
+  // ───────────── one place, one material
+  const strength = (mat: Id) => (state.library.get(mat) as MaterialRecord | undefined)?.priority ?? 0;
+  /** ids: everything that was looked at. Only what changed, and what lies or lay in its way, is cut again. */
+  function settleBodies(ids: readonly Id[], all: boolean): void {
+    const again = new Set<Id>(), moved: Body[] = [];
+    const put = (id: Id, now: Body | undefined) => {
+      const was = state.bodies.get(id);
+      again.add(id);
+      if (was === now) return;
+      state.bodies = ownMap(state.bodies);
+      if (now) state.bodies.set(id, now); else state.bodies.delete(id);
+      if (was) moved.push(was);
+      if (now) moved.push(now);
+    };
+    for (const id of new Set(ids)) {
+      const e = state.entries.get(id), spec = e && host.modules.get(e.rec.k), solids = e?.out?.built.offers.volume, was = state.bodies.get(id);
+      if (!e || !spec?.cuts || !solids?.length) { if (was) put(id, undefined); continue; }
+      const net = spec.joins ? joinKey(e.rec) : null, now = bodyOf(id, solids, net);
+      put(id, was && was.solids === solids && was.net === net ? was : now);
+    }
+    for (const id of state.bodies.keys()) if (!state.entries.has(id)) put(id, undefined);
+    if (all) for (const id of state.bodies.keys()) again.add(id);
+    else if (moved.length) for (const [id, b] of state.bodies) if (!again.has(id) && moved.some(m => meets(m, b))) again.add(id);
+    for (const id of again) {
+      const own = state.bodies.get(id), e = state.entries.get(id);
+      if (!own || !e?.out) { if (state.left.has(id)) { state.left = ownMap(state.left); state.left.delete(id); } if (e?.shown) { const { shown, ...rest } = e; setEntry(id, rest); } continue; }
+      const by: Body[] = [], old = state.left.get(id);
+      for (const o of state.bodies.values()) if (meets(own, o)) by.push(o);
+      let left = old;
+      if (all || !old || old.own !== own || old.by.length !== by.length || old.by.some((o, i) => o !== by[i])) {
+        const now = by.length ? leftOf(own, by, strength) : { solids: own.solids, lost: new Map<Id, number>() };
+        left = { own, by, lost: now.lost, solids: old && same(old.solids, now.solids) ? old.solids : now.solids };
+        state.left = ownMap(state.left);
+        state.left.set(id, left);
+      }
+      if (left === old && e.shown && e.shown.placed === e.out.placed && e.shownOf === e.out && !all) continue;
+      const plans = by.length ? e.out.plans.map(p => { const items = (p.cut.mode ?? 'cut') !== 'cut' ? p.items : planOf(p.items, own, by, p.cut.z, strength); return items === p.items ? p : { ...p, items }; }) : e.out.plans;
+      const cut = left!.solids !== own.solids, redrawn = plans.some((p, i) => p !== e.out!.plans[i]);
+      if (!cut && !redrawn) { if (e.shown) { if (!touched.has(id)) touched.set(id, e.box ?? null); const { shown, ...rest } = e; setEntry(id, rest); } continue; }
+      const { built } = e.out, shown: Derived = { ...e.out, ...(redrawn && { plans }), ...(cut && { whole: own.solids, built: { ...built, offers: { ...built.offers, volume: left!.solids }, quantities: quantitiesOf(built.quantities, left!.lost) } }) };
+      if (e.shown && e.shownOf === e.out && same(e.shown, shown)) continue;
+      if (!touched.has(id)) touched.set(id, e.box ?? null);
+      setEntry(id, { ...e, shown, shownOf: e.out });
+    }
   }
 
   return {
-    of(id) { sync(); return state.entries.get(id)?.out ?? null; },
+    of(id) { sync(); const e = state.entries.get(id); return e?.shown ?? e?.out ?? null; },
     takeChanged() {
       sync();
       const list = [...touched].map(([id, before]) => ({ id, before, after: state.entries.get(id)?.box ?? null })).filter(c => c.before || c.after);

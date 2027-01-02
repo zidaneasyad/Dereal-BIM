@@ -133,7 +133,7 @@ const across = (p: Pt, u: Pt): Piece => { const n = left(u); return { a: plus(p,
 
 const spec: ModuleSpec = {
   kind: KIND, name: 'Roof', version: 1, api: 1, base: 'area', shapeRule: { curved: false }, idPrefix: 'r', labelPrefix: 'R', defaultLayer: 'l-atap',
-  typeFrom: { library: 'composite', first: TILES }, offers: ['volume', 'underside', 'eaves'],
+  typeFrom: { library: 'composite', first: TILES }, cuts: true, offers: ['volume', 'underside', 'eaves'],
   settings: [
     { key: 'eaves', type: 'mm', initial: 3500, min: -30000, max: 60000, group: 'position', rises: true },
     FORM, SIDES,

@@ -35,7 +35,7 @@ const heightAt = (s: Extract<Solid, { solid: 'prism' }>, p: Pt): readonly [Mm, M
 export function blueOf(el: ElementRecord, d: Derived): Blue {
   const old = known.get(d);
   if (old) return old;
-  const solids = d.built.offers.volume ?? [], out = solids.length ? work(el, d, solids) : NONE;
+  const solids = d.whole ?? d.built.offers.volume ?? [], out = solids.length ? work(el, d, solids) : NONE;
   known.set(d, out);
   return out;
 }

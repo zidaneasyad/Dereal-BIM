@@ -79,7 +79,7 @@ const spec: ModuleSpec = {
   kind: KIND, name: 'Pad foundation', version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'fo', labelPrefix: 'P', defaultLayer: 'l-kolom',
   links: [{ name: 'on', needs: 'frame', whenGone: 'let-go', label: 'Carries' }],
   note: 'Check the size with an engineer.',
-  offers: ['footprint', 'volume'],
+  cuts: true, offers: ['footprint', 'volume'],
   settings: [
     { key: 'underside', type: 'mm', initial: -1500, min: -60000, max: 60000, group: 'position', rises: true },
     { key: 'anchor', type: 'choice', choices: ['centre', 'left', 'right', 'top', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right'], initial: 'centre', group: 'position' },

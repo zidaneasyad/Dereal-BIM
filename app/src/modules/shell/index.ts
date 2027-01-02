@@ -140,7 +140,7 @@ const closing = (i: string): CommandCall => ({ cmd: 'shell.close', args: { openi
 
 const spec: ModuleSpec = {
   kind: KIND, name: 'Shell', version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true, heights: true }, idPrefix: 'sh', labelPrefix: 'SH', defaultLayer: 'l-atap',
-  typeFrom: { library: 'composite', first: FIRST }, offers: ['volume', 'underside'],
+  typeFrom: { library: 'composite', first: FIRST }, cuts: true, offers: ['volume', 'underside'],
   settings: [
     { key: 'baseOffset', type: 'mm', initial: 3000, min: -30000, max: 60000, group: 'position', rises: true },
     { key: 'form', type: 'choice', choices: ['vault', 'dome', 'ruled'], initial: 'vault', group: 'shape', quiet: true },

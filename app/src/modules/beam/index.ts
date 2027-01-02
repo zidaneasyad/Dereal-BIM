@@ -189,7 +189,7 @@ const spec: ModuleSpec = {
     { name: 'hostStart', needs: 'frame', whenGone: 'let-go' },
     { name: 'hostEnd', needs: 'frame', whenGone: 'let-go' },
   ],
-  offers: ['axis', 'section', 'volume', 'frame'], joins: 'own',
+  cuts: true, offers: ['axis', 'section', 'volume', 'frame'], joins: 'own',
   settings: [
     { key: 'ref', type: 'choice', choices: ['left', 'centre', 'right'], initial: 'centre', group: 'position' },
     { key: 'at', type: 'choice', choices: ['top', 'middle', 'bottom'], initial: 'top', group: 'position' },

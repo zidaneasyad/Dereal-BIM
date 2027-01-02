@@ -785,6 +785,8 @@ export interface ModuleSpec {
   readonly offers: readonly AbilityName[];
   /** True when the element takes part in layered joints. place() must then return a strip. */
   readonly joins?: true | 'own';
+  /** Added (T58). Its bodies take part where elements overlap: the material with the higher priority keeps the place. Left out: it never cuts and is never cut. */
+  readonly cuts?: true;
 
   /** Own position and size, before neighbours are looked at. */
   place(el: ResolvedElement, ask: Ask): Placed;
@@ -1191,6 +1193,8 @@ export interface Derived {
   readonly built: Built;
   /** One entry per cut that touches the element. */
   readonly plans: readonly { readonly cut: Cut; readonly items: readonly PlanItem[] }[];
+  /** Added (T58). Its bodies before others took their place, when they did. built.offers.volume is what is left. */
+  readonly whole?: readonly Solid[];
 }
 
 /** core/derive.ts */

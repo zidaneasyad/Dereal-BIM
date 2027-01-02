@@ -30,7 +30,7 @@ First, once: `git fetch github`, `git merge github/review/d1`. From now on merge
 |---|---|---|
 | 1 | [D4-review.md](D4-review.md), [D5-review.md](D5-review.md) | Snapping in every edit, under "Do now", 3D included |
 | 2 | [T11.md](T11.md) | Only part 3: railing on stairs |
-| 3 | [T58.md](T58.md) | Priority where elements overlap. The user asked for it |
+| 3 | [T58.md](T58.md) | Priority where elements overlap. **Built on 2 January**, [report](T58-report.md) |
 | 4 | [T52.md](T52.md) | Section perspective, cut open, lifted apart. Only with a fresh limit |
 | | **Stop** | Tell the user in one line that Claude can review |
 

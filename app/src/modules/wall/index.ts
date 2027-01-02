@@ -142,7 +142,7 @@ const wall: ModuleSpec = {
   kind: 'wall', name: 'Wall', version: 1, api: 1, base: 'path', shapeRule: { segments: 'one', curved: true },
   idPrefix: 'w', labelPrefix: 'WL', defaultLayer: 'l-dinding', joins: true,
   typeFrom: { library: 'composite', first: 'c-ringan-100' },
-  offers: ['axis', 'hosting', 'footprint', 'faces', 'volume', 'ledges'], faced: true,
+  cuts: true, offers: ['axis', 'hosting', 'footprint', 'faces', 'volume', 'ledges'], faced: true,
   picture: {
     views: ['section'],
     dims: [

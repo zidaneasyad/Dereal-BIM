@@ -121,7 +121,7 @@ const spec: ModuleSpec = {
   kind: KIND, name: 'Strip foundation', version: 1, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true }, idPrefix: 'fs', labelPrefix: 'PM', defaultLayer: 'l-kolom',
   links: [{ name: 'on', many: true, needs: 'hosting', whenGone: 'let-go', label: 'Carries' }],
   note: 'Check the size with an engineer.',
-  offers: ['footprint', 'volume', 'axis'],
+  cuts: true, offers: ['footprint', 'volume', 'axis'],
   settings: [
     { key: 'top', type: 'mm', initial: 0, min: -60000, max: 60000, group: 'position', rises: true },
     { key: 'refLine', type: 'choice', initial: 'centre', choices: ['outside', 'centre', 'inside'], group: 'position' },
