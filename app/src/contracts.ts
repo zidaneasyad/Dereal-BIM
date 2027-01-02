@@ -1839,8 +1839,8 @@ export type LinkMessage =
 export type SettingScope = 'personal' | 'project';
 
 export interface SettingKeys {
-  /** Added (T64): or the name of a folder in themes/. */
-  'theme': 'light' | 'dark' | 'system' | (string & {});
+  /** Added (T64): or the name of a folder in themes/. Added (T66): surprise, another one of them at every start. 'system' is from before T66 and now means light. */
+  'theme': 'light' | 'dark' | 'system' | 'surprise' | (string & {});
   'workspace.docks': { readonly [dock: string]: 'open' | 'closed' };
   'workspace.panelSide': Side;
   'workspace.size': 'compact' | 'normal';

@@ -1,6 +1,6 @@
 /* Design tokens for Personal Web BIM.
    The app links this file as it is. ui.md explains the reasons.
-   Theme: <html data-theme="light|dark">. Without the attribute, the system setting decides. */
+   Theme: <html data-theme="light|dark">. Without the attribute it is light. */
 
 :root {
   color-scheme: light;
@@ -167,53 +167,6 @@
 
   --switch-off: #5c5c62;
 
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    color-scheme: dark;
-    --canvas: #1f1f21;
-    --surface: #2b2b2e;
-    --surface-line: #3e3e42;
-    --divider: #39393d;
-    --ink: #f2f2f0;
-    --ink-2: #b0b0b5;
-    --ink-off: #6b6b70;
-    --hover: #363639;
-    --pressed: #424246;
-    --field: #37373b;
-    --field-hover: #404045;
-
-    --accent: #86a6ff;
-    --accent-press: #a5bdff;
-    --on-accent: #101a36;
-    --accent-soft: #303c5e;
-
-    --warn: #ff9482;
-    --warn-soft: #4b2b26;
-
-    --shadow-surface: 0 0 0 .5px rgb(0 0 0 / .5), 0 1px 2px rgb(0 0 0 / .3), 0 12px 32px rgb(0 0 0 / .38);
-
-    --d-cut: #f4f4f2;
-    --d-edge: #b9b9bd;
-    --d-fine: #7d7d83;
-    --d-hatch: #a2a2a7;
-    --d-core: #38383b;
-    --d-plaster: #262628;
-    --d-solid: #dededb;
-    --d-floor: #252527;
-    --d-axis: #808086;
-    --d-text: #f2f2f0;
-    --d-text-2: #b0b0b5;
-    --d-dot: #3a3a3e;
-    --d-select-soft: #2f3b5e;
-    --d-select-hatch: #6b86d2;
-    --d-handle: #1f1f21;
-    --d-ref: #ffb35c;
-
-    --switch-off: #5c5c62;
-
-  }
 }
 
 /* ---------- Interface size: compact (Settings, Workspace) ---------- */

@@ -51,5 +51,5 @@ test('the same drawing gives the same PDF in every theme, and only the screen ch
     expect(onScreen('light').canvas).not.toBe(palettes.light.canvas);
     expect(await print(), id).toBe(plain);
   }
-  worn.value = { id: 'system', skin: null };
+  worn.value = { id: 'light', skin: null };
 });

@@ -2,7 +2,7 @@ import { look, lookBelow, newProject, openFile, openLayers, saveFile } from './d
 import { context, measureUi, navigator as nav } from './later';
 import { masterHooks } from '../draw/hooks';
 import { cutChosen, app, atHome, fold, gear, goBack, has, leave, live, menu, selected, session, setting, step, toolId, transferMode } from './state';
-import { wear, worn } from '../themes/now';
+import { actual, wear, worn } from '../themes/now';
 import { nextAction } from './palette';
 import { cut3d, dropBox, fit, mouse, nextUnder, pan } from './stage';
 import { allItems, drawWithPicked, flip, nextMethod, regroup, remove, turn, use } from './tools';
@@ -73,7 +73,7 @@ function back() {
   if (context.value?.isOpenContext()) context.value.closeContext();
   else if (menu.value) menu.value = null;
   else if (dropBox()) return;
-  else if (worn.value.id !== setting('theme')) void wear(setting('theme'));
+  else if (worn.value.id !== actual(setting('theme'))) void wear(setting('theme'));
   else if (gear.value) gear.value = false;
   else if (transferMode.value === 'apply') transferMode.value = 'pick';
   else if (transferMode.value === 'pick') transferMode.value = null;

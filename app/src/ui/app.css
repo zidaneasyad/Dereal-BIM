@@ -184,7 +184,6 @@ input.bad{color:var(--warn);background:var(--warn-soft)}
 .seg button:hover{color:var(--ink)}
 .seg .on{background:var(--surface);color:var(--ink);box-shadow:0 0 0 .5px var(--surface-line),0 1px 2px rgb(0 0 0/.12)}
 [data-theme=dark] .seg .on{background:var(--pressed)}
-@media (prefers-color-scheme:dark){:root:not([data-theme]) .seg .on{background:var(--pressed)}}
 .thms{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
 .thm{display:grid;gap:4px;border-radius:var(--r-control);padding:4px;color:var(--ink-2)}
 .thm:hover{background:var(--hover);color:var(--ink)}.thm.on{box-shadow:0 0 0 2px var(--accent);color:var(--ink)}

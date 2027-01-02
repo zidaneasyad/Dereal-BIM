@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { SettingKey, SettingKeys } from '../contracts';
 import { THEMES } from '../themes/list';
-import { type Skin, skinOf, wear } from '../themes/now';
+import { type Skin, skinOf, surprise, wear } from '../themes/now';
 import { Num, Row, Seg, Switch, type Choice } from './fields';
 import { Icon } from './icons';
 import { Section } from './panel';
@@ -35,7 +35,8 @@ function Themes() {
     return back;
   }, []);
   return <>
-    <div class="row"><Choose k="theme" label="Theme" list={words(['light', 'Light'], ['dark', 'Dark'], ['system', 'Computer'])} /></div>
+    <div class="row"><Seg label="Theme" value={at} again="surprise" list={words(['light', 'Light'], ['dark', 'Dark'], ['surprise', 'Surprise me'])}
+      set={(v) => { if (v === 'surprise') surprise(); put('theme', v); back(); }} /></div>
     <div class="thms" role="group" aria-label="Styles" onPointerLeave={back}>{Object.entries(THEMES).map(([id, { name }]) => {
       const skin = skins[id];
       return <button key={id} class={`thm g2 ${at === id ? 'on' : ''}`} aria-label={name} aria-pressed={at === id} onPointerEnter={() => look(id)} onFocus={() => look(id)} onBlur={back} onClick={() => put('theme', id)}>

@@ -12,7 +12,7 @@ const def = (key: SettingKey, type: SettingInfo['type'], initial: Json, more?: P
 const choice = (key: SettingKey, initial: Json, choices: readonly Json[]) => def(key, 'choice', initial, { choices });
 
 const defs: readonly SettingInfo[] = [
-  choice('theme', 'system', ['light', 'dark', 'system', ...Object.keys(THEMES)]),
+  choice('theme', 'light', ['light', 'dark', 'surprise', ...Object.keys(THEMES)]),
   def('workspace.docks', 'settings', {}),
   def('workspace.panelSide', 'side', 'left', { choices: ['left', 'right'] }),
   choice('workspace.size', 'normal', ['compact', 'normal']),

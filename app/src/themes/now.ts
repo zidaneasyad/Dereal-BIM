@@ -14,11 +14,33 @@ export interface Skin {
   /** Colour of what is selected in 3D: face, cut face and edge. */
   readonly selected?: readonly [face: string, cut: string, edge: string];
 }
-const system = typeof matchMedia === 'undefined' ? { matches: false } : matchMedia('(prefers-color-scheme: dark)');
 const known = new Map<string, Skin>();
-export const worn = signal<{ readonly id: string; readonly skin: Skin | null }>({ id: 'system', skin: null });
-/** For the first paint of the next start, see index.html. */
+export const worn = signal<{ readonly id: string; readonly skin: Skin | null }>({ id: 'light', skin: null });
+/** For the first paint of the next start, see index.html: the setting, light or dark, the canvas, and the style. */
 const FIRST = 'bim-studio.first';
+
+/** By chance, and never the one it already is. */
+export const another = (not: string | null, ids = Object.keys(THEMES), chance = Math.random()): string => {
+  const rest = ids.filter((id) => id !== not);
+  return rest[Math.floor(chance * rest.length)] ?? ids[0]!;
+};
+/** Surprise me: what it wears today, and what was already drawn for the next start. */
+let today: string | null = null, next: string | null = null;
+export const surprise = (): void => { today = another(actual('surprise')); };
+/** The look behind a setting. */
+export function actual(id: string): string {
+  if (id !== 'surprise') return id;
+  if (!today) {
+    try { const first = JSON.parse(localStorage.getItem(FIRST) ?? 'null') as string[] | null; if (first?.[0] === id && THEMES[first[3]!]) today = first[3]!; } catch { /* Then a new one. */ }
+    today ??= another(null);
+  }
+  return today;
+}
+async function remember(set: string): Promise<void> {
+  if (set === 'surprise' && (!next || next === today)) next = another(today);
+  const id = set === 'surprise' ? next! : set, skin = await skinOf(id);
+  try { if (skin) localStorage.setItem(FIRST, JSON.stringify([set, skin.mode, THEMES[id]!.colours[4], id])); else localStorage.removeItem(FIRST); } catch { /* No storage: the next start begins plain. */ }
+}
 
 export async function skinOf(id: string): Promise<Skin | null> {
   const card = THEMES[id];
@@ -27,20 +49,19 @@ export async function skinOf(id: string): Promise<Skin | null> {
 }
 let last = '';
 /** keep: also the next start. Without it, it is only looked at. */
-export async function wear(id: string, keep = true): Promise<void> {
-  last = id;
+export async function wear(set: string, keep = true): Promise<void> {
+  const id = last = actual(set);
   const skin = known.get(id) ?? await skinOf(id), root = document.documentElement;
   // No flash of another lettering either. Without the font the theme still works.
   if (skin?.fonts && last === id && !skin.fonts.every((f) => document.fonts.check(f))) await Promise.allSettled(skin.fonts.map((f) => document.fonts.load(f)));
   if (last !== id) return;
-  const mode = skin?.mode ?? (id === 'light' || id === 'dark' ? id : null);
-  if (mode) root.dataset.theme = mode; else delete root.dataset.theme;
+  root.dataset.theme = skin?.mode ?? (id === 'dark' ? id : 'light');
   if (skin) root.dataset.skin = id; else delete root.dataset.skin;
   root.style.background = '';
-  if (keep) try { if (skin) localStorage.setItem(FIRST, JSON.stringify([id, mode, THEMES[id]!.colours[4]])); else localStorage.removeItem(FIRST); } catch { /* No storage: the next start begins plain. */ }
+  if (keep) void remember(set);
   if (worn.value.id !== id) worn.value = { id, skin };
 }
-export const mode = (): Theme => worn.value.skin?.mode ?? (worn.value.id === 'light' || worn.value.id === 'dark' ? worn.value.id : system.matches ? 'dark' : 'light');
+export const mode = (): Theme => worn.value.skin?.mode ?? (worn.value.id === 'dark' ? 'dark' : 'light');
 /** Colours for the screen. Paper asks palettes itself and never sees a theme. */
 export function onScreen(t: Theme): Colours {
   const { skin } = worn.value;

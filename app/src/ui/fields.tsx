@@ -87,10 +87,11 @@ export function Switch({ label, on, set }: { label: string; on: boolean | null; 
 }
 
 export interface Choice<T> { readonly v: T; readonly name: string; readonly draw?: ComponentChildren }
-export function Seg<T>({ label, value, list, set }: { label: string; value: T | null; list: readonly Choice<T>[]; set(v: T): void }) {
+/** again: the choice that does something new at every click. */
+export function Seg<T>({ label, value, list, set, again }: { label: string; value: T | null; list: readonly Choice<T>[]; set(v: T): void; again?: T }) {
   return <div class="seg g2" role="group" aria-label={label}>
     {list.map((c) => <button key={String(c.v)} class={`g2 ${c.v === value ? 'on' : ''}`} aria-pressed={c.v === value} aria-label={c.name} data-tip={c.draw ? c.name : undefined}
-      onClick={() => { if (c.v !== value) set(c.v); }}>{c.draw ?? c.name}</button>)}
+      onClick={() => { if (c.v !== value || c.v === again) set(c.v); }}>{c.draw ?? c.name}</button>)}
   </div>;
 }
 

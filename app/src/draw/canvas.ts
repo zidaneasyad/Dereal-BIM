@@ -112,7 +112,6 @@ function entry(id: Id, plans: Derived['plans'], look: Look): Entry {
 
 export function createCanvas(app: App): Canvas {
   const session = app.session;
-  const dark = matchMedia('(prefers-color-scheme: dark)');
   const theme = mode;
   const backdrop = createBackdrop(session.settings, theme);
 
@@ -800,7 +799,6 @@ export function createCanvas(app: App): Canvas {
     app.tools.state.subscribe(repaintLive);
     worn.subscribe(all);
     for (const key of ['backdrop.look', 'backdrop.spacing', 'backdrop.strength'] as const) session.settings.watch(key).subscribe(all);
-    dark.addEventListener('change', all);
     // A change of screen density does not always change the size in CSS px.
     addEventListener('resize', resize);
   }

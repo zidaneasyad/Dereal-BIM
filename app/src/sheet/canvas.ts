@@ -372,7 +372,6 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
   addEventListener('pointerdown', () => { if (ctrlDown) ctrlDown.used = true; }, true);
   addEventListener('wheel', () => { if (ctrlDown) ctrlDown.used = true; }, true);
   session.snapOn.subscribe(on => { if (!on) { clearMarks(); lines = {}; ask(false); } });
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => ask());
   // After the drawing's own observer has resized the canvases.
   new ResizeObserver(() => { baseDue = true; render(); }).observe(base);
 
