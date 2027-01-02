@@ -93,6 +93,8 @@ const PATHS: Record<string, string> = {
   cross: '<path d="M6 6l12 12M18 6L6 18"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   flip: '<path d="M7 10h14l-4-4M17 14H3l4 4"/>',
+  linked: '<path d="M10 14a4 4 0 0 0 5.700 0l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.700 0l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>',
+  unlinked: '<path d="M15.500 11.300l3.200-3.200a4 4 0 0 0-5.700-5.700l-2 2M8.500 12.700l-3.200 3.200a4 4 0 0 0 5.700 5.700l2-2M4 6l2.500 1.500M20 18l-2.500-1.500"/>',
   seg1: '<path class="h" d="M4 17L20 7"/>',
   chain: '<path class="h" d="M3 18l5-11 7 9 6-10"/>',
   rectm: '<rect class="h" x="4" y="6" width="16" height="12" rx=".5"/>',

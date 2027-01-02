@@ -122,7 +122,7 @@ function acts(el: ResolvedElement, name: string, seen: Parameters<typeof seenGri
 }
 
 const spec: ModuleSpec = {
-  kind: K, name: 'Curtain wall', version: 1, api: 1, base: 'path', shapeRule: { segments: 'one', curved: true }, joins: true, level: true,
+  kind: K, name: 'Curtain wall', version: 1, api: 1, base: 'path', shapeRule: { segments: 'one', curved: true }, joins: true, level: true, faced: true,
   idPrefix: 'cw', labelPrefix: 'CU', defaultLayer: 'l-curtain', offers: ['axis', 'hosting', 'footprint', 'faces', 'volume', 'ledges'], settings,
   place(el, ask) {
     const axis = axisOf(el), T = track(axis), t = across(el), z = heights(el, ask), outline = stretch(T, axis.turn, [0, T.L], t), joint = el.set.joint as readonly string[], mat = el.set.material as string;

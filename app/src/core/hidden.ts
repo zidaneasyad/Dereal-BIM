@@ -6,6 +6,7 @@ import type { Box, Id, Loop, Mesh, Mm, Orbit, Piece, Prism, Pt, SlopePlane, Soli
 import { flatsOfMesh } from './geo/mesh';
 import { at as bandAt, track } from './geo/band';
 import { loopArea } from './geo/region';
+import { surfaceAt } from './paint';
 import { axes } from '../view3d/orbit';
 
 export type P3 = readonly [number, number, number];
@@ -1098,6 +1099,8 @@ export function computeHidden(
       for (const cut of cuts) if (!whole) faces = clipSolidByPlane(faces, cut, item.id, item.layer, idx);
         else if (cut.kind !== 'z' && dot3(sub3([whole[0], whole[1], cut.at[2]], cut.at), cut.normal) < 0) faces = [];
       if (!faces.length) continue;
+      // After the cut: what is cut shows its own material.
+      if (s.paint) faces = faces.map((f) => (f.cut ? f : { ...f, mat: surfaceAt(s, f.n[0], f.n[1], f.n[2], f.rings[0]!) }));
 
       const edgeMap = new Map<string, EdgeRec>();
       for (const f of faces) {

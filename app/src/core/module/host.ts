@@ -1,6 +1,7 @@
 /** Every call into a module goes through here. A module that fails gives a placeholder and can't stop the drawing. */
 import type { Built, ElementRecord, Id, IssueCode, Kind, ModuleHost, ModuleSpec, Piece, Placed, PlanItem, Pt, Ring, Shape } from '../../contracts';
 import { boxOf } from '../geo/region';
+import { painted, withPaint } from '../paint';
 
 export function piecesOf(r: Ring, closed: boolean): Piece[] {
   const n = closed ? r.pts.length : r.pts.length - 1;
@@ -25,7 +26,7 @@ function finite(v: unknown): boolean {
 }
 
 export function createHost(specs: readonly ModuleSpec[]): ModuleHost {
-  const modules = new Map(specs.map(s => [s.kind, s])), off = new Map<Kind, string>(), failures = new Map<Kind, number>();
+  const modules = new Map(specs.map(s => [s.kind, withPaint(s)])), off = new Map<Kind, string>(), failures = new Map<Kind, number>();
 
   function guard<T>(kind: Kind, step: string, run: (m: ModuleSpec) => T): { readonly ok: T } | { readonly why: string } {
     const m = modules.get(kind), stopped = off.get(kind);
@@ -65,7 +66,9 @@ export function createHost(specs: readonly ModuleSpec[]): ModuleHost {
     },
     build(el, placed, joined, ask) {
       const why = lost.get(placed), r = why ? { why } : guard(el.kind, 'its shape', m => m.build(el, placed, joined, ask));
-      return 'ok' in r ? r.ok : standIn(el.kind, el.id, el.shape, r.why);
+      if (!('ok' in r)) return standIn(el.kind, el.id, el.shape, r.why);
+      const { volume } = r.ok.offers, own = volume && painted(volume, el, placed);
+      return own === volume ? r.ok : { ...r.ok, offers: { ...r.ok.offers, volume: own } };
     },
     plan(el, placed, joined, cut, ask) {
       const why = lost.get(placed), r = why ? { why } : guard(el.kind, 'its drawing', m => m.plan(el, placed, joined, cut, ask));

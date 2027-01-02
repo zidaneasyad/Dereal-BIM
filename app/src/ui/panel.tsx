@@ -1,11 +1,12 @@
 import { computed, signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { compareAxisLabels } from '../abilities/datum';
-import type { CompositeRecord, CommandCall, ElementRecord, Id, Json, Kind, ModuleSpec, Pt, ResolvedElement, Ring, SettingDef, Shape, ToolInput } from '../contracts';
+import type { CompositeRecord, CommandCall, ElementRecord, Id, Json, Kind, ModuleSpec, Pt, ResolvedElement, Ring, SettingDef, Settings, Shape, ToolInput } from '../contracts';
 import { heldAt } from '../core/edit/holes';
 import { attachedFor, roundOf } from '../core/edit/stretch';
 import { piecesOf } from '../core/edit/transform';
 import { region } from '../core/geo/region';
+import { paintsOf } from '../core/paint';
 import { GREYS, hatch } from '../draw/hatch';
 import type { HatchId, HatchRecord } from '../contracts';
 import { compositeUi, library, pictureUi } from './later';
@@ -47,6 +48,8 @@ interface Target {
   readonly layer: Id | null;
   /** half: 0 or 1 for a value per end or per side. */
   set(key: string, value: Json, half?: number): boolean;
+  /** Several at once, as one step. null: back to the usual. */
+  setMany(set: Settings): boolean;
   setType(id: Id): void;
   setLayer(id: Id): void;
 }
@@ -77,6 +80,7 @@ export const target = computed((): Target | null => {
     return {
       kind: spec.kind, spec, els: [], all: [r], layer: now.layer ?? spec.defaultLayer,
       set(key, v, half) { put({ set: { ...now.set, [key]: half === undefined ? v : withHalf(r.set[key], half, v) } }); return true; },
+      setMany(set) { put({ set: { ...now.set, ...Object.fromEntries(Object.entries(set).map(([k, v]) => [k, v ?? spec.settings.find((d) => d.key === k)!.initial])) as Settings } }); return true; },
       setType(type) { put({ type }); },
       setLayer(layer) { put({ layer }); },
     };
@@ -91,6 +95,7 @@ export const target = computed((): Target | null => {
     set: (key, v, half) => !!run(...(half === undefined && key === 'name' && has(`${kind}.rename`) ? ids.map((el) => call(`${kind}.rename`, { el, name: v })) : half === undefined
       ? [call('edit.settings', { els: ids, set: { [key]: v } })]
       : all.map((r) => call('edit.settings', { els: [r.id], set: { [key]: withHalf(r.set[key], half, v) } }))))?.ok,
+    setMany: (set) => !!run(call('edit.settings', { els: ids, set: set as never }))?.ok,
     setType(type) { run(call('edit.settings', { els: ids, type })); },
     setLayer(layer) { run(call('edit.settings', { els: ids, layer })); },
   };
@@ -255,6 +260,21 @@ export function Setting({ t, def: given }: { t: Target; def: SettingDef }) {
   </Row>)}</>;
 }
 
+/** Another surface for the look alone: one for everything, or one for each side when the chain is open. */
+const apart = signal(false), PAINT: Record<string, string> = { paintOut: 'Outside', paintIn: 'Inside', paintTop: 'Top', paintEdge: 'Edges', paintBottom: 'Bottom' };
+function Surfaces({ t }: { t: Target }) {
+  const keys = paintsOf(t.spec).map((d) => d.key);
+  if (!keys.length) return null;
+  const now = keys.map((k) => common(t.all.map((r) => String(r.set[k] ?? ''))));
+  const all = common(now), open = apart.value || (all === null && now.some((v) => v !== null)), list = [{ v: '', name: 'Own' }, ...[...app.store.project.records.values()].flatMap((r) => (r.k === 'material' ? [{ v: r.id, name: (r as { name: string }).name }] : []))];
+  const put = (ks: readonly string[], v: string) => t.setMany(Object.fromEntries(ks.map((k) => [k, v || null])));
+  return <>
+    <Row label="Surface"><span class="g2 chained">{open ? <span class="say">By side</span> : <Pick label="Surface" value={all} list={list} set={(v) => put(keys, v)} />}
+      <button class={`act g2 ${open ? '' : 'on'}`} aria-pressed={!open} aria-label="Same surface on all sides" data-tip="Same surface on all sides" onClick={() => { if (open && all === null) put(keys, now.find((v) => v) ?? ''); apart.value = !open; }}><Icon name={open ? 'unlinked' : 'linked'} small /></button></span></Row>
+    {open && keys.map((k, i) => <Row key={k} label={PAINT[k]!}><Pick label={PAINT[k]!} value={now[i]!} list={list} set={(v) => put([k], v)} /></Row>)}
+  </>;
+}
+
 /** A setting in a few letters, for a closed group. */
 function brief(t: Target, def: SettingDef): string {
   const v = common(t.all.flatMap((r) => (def.per ? pair(r.set[def.key]) : [r.set[def.key] ?? null])), same);
@@ -402,11 +422,13 @@ function Body({ t }: { t: Target }) {
     {GROUPS.map(([g, title]) => {
       const defs = t.spec.settings.filter((d) => d.group === g && !d.quiet && !hiddenKeys?.includes(d.key) && (!d.tool || d.tool === toolId.value) && (!d.placed || t.els.length > 0) && EDITABLE.has(d.type) && (d.key !== 'followStory' || !!inSection.value || t.els.some((e) => !!app.store.element(e.story))));
       const place = g === 'position' && t.els.length > 0, comp = g === 'build-up' && drawn;
-      if (!defs.length && !place && !comp && g !== 'info') return null;
+      const paint = g === 'look' && paintsOf(t.spec).length > 0;
+      if (!defs.length && !place && !comp && !paint && g !== 'info') return null;
       const short = g === 'info' ? layers.value.find((l) => l.id === t.layer)?.name ?? 'Various' : defs.map((d) => brief(t, d)).filter(Boolean).slice(0, 2).join(', ');
       return <Section key={g} id={`${t.kind}.${g}`} title={title} short={short} open={g !== 'look' && g !== 'info'}>
         {comp && compositeUi.value && <compositeUi.value.CompositeField kind={t.kind} value={types.length === 1 ? types[0]! : null} several={types} set={t.setType} />}
         {place && <Place t={t} />}
+        {paint && <Surfaces t={t} />}
         {defs.map((d) => <Setting key={d.key} t={t} def={d} />)}
         {g === 'info' && <Info t={t} />}
       </Section>;
