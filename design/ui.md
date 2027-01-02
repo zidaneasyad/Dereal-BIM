@@ -308,6 +308,16 @@ One soft shadow for everything that floats, plus a thin edge line. No shadow ins
 - The drawing never animates. Previews follow the cursor in the same frame.
 - Nothing keeps running. "Reduce motion" in Windows turns all of it off.
 
+### Themes
+
+A theme is one folder in `app/src/themes/`, with one line in `list.ts`. Nothing else names it.
+
+- `look.css`: the tokens under `[data-skin=name]`, then a few shape rules under `:root[data-skin=name]`. The first also dress the card in Settings, the second only the app. Ornament stays at the edges and takes no space: `box-shadow`, `border-image` with an outset, or `::before` and `::after` beside a dock.
+- `icons.ts`: by the names in `ui/icons.tsx`. `x` is solid, `k` and `g` let the ground show through, `a` has the accent. What is missing falls back.
+- `index.ts`: light or dark drawing, its colours on the canvas and in 3D, and the lettering to wait for.
+- Lettering with `size-adjust`, so words are as wide as in the normal look, and its licence next to it.
+- `tests/t64.test.ts` checks the contrast and prints which icons fall back.
+
 ## 5. The drawing on screen
 
 Default style: DED hitam-putih.

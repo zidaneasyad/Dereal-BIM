@@ -2,6 +2,7 @@ import { signal, type Signal } from '@preact/signals';
 import type { Json, PersonalSettingsFile, ProjectStore, Refusal, SceneRecord, SettingInfo, SettingKey, SettingKeys, SettingsApi, Store } from '../contracts';
 import { mm } from '../core/num';
 import { same } from '../core/store';
+import { THEMES } from '../themes/list';
 
 /** localStorage key of the personal settings, a PersonalSettingsFile. */
 export const SETTINGS_KEY = 'bim-studio.settings';
@@ -11,7 +12,7 @@ const def = (key: SettingKey, type: SettingInfo['type'], initial: Json, more?: P
 const choice = (key: SettingKey, initial: Json, choices: readonly Json[]) => def(key, 'choice', initial, { choices });
 
 const defs: readonly SettingInfo[] = [
-  choice('theme', 'system', ['light', 'dark', 'system']),
+  choice('theme', 'system', ['light', 'dark', 'system', ...Object.keys(THEMES)]),
   def('workspace.docks', 'settings', {}),
   def('workspace.panelSide', 'side', 'left', { choices: ['left', 'right'] }),
   choice('workspace.size', 'normal', ['compact', 'normal']),

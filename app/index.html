@@ -10,7 +10,9 @@
 // The theme and size before the first paint, so the wrong one never flashes.
 try {
   const v = JSON.parse(localStorage.getItem('bim-studio.settings')).values, t = v.theme?.v, s = v['workspace.size']?.v;
-  if (t && t !== 'system') document.documentElement.dataset.theme = t;
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  const f = JSON.parse(localStorage.getItem('bim-studio.first'));
+  if (f && f[0] === t) { document.documentElement.dataset.theme = f[1]; document.documentElement.style.background = f[2]; }
   if (s) document.documentElement.dataset.size = s;
 } catch {}
 </script>

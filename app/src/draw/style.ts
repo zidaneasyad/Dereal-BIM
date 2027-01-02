@@ -16,6 +16,7 @@ export const palettes = {
     accent: '#86a6ff', soft: '#2f3b5e', selectHatch: '#6b86d2', handle: '#1f1f21', refLine: '#ffb35c', axisX: '#ff7a70', axisY: '#74c77f',
   },
 } as const;
+export type Colours = { readonly [K in keyof (typeof palettes)['light']]: string };
 
 /** Drawn light on dark: the lightness is turned over and the hue kept. */
 export function onDark(colour: string): string {

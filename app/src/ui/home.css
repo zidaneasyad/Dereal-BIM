@@ -1,7 +1,7 @@
-#home{position:fixed;inset:0;z-index:20;overflow:auto;background:var(--canvas);padding:40px 28px 56px}
+#home{position:fixed;inset:0;z-index:20;overflow:auto;background:var(--ground);padding:40px 28px 56px}
 .home-in{max-width:1040px;margin:0 auto}
 .home-hd{display:flex;align-items:center;gap:12px;margin-bottom:28px}
-.home-hd h1{font-size:var(--text-l);line-height:var(--line-l);font-weight:var(--weight-strong);margin:0}
+.home-hd h1{font:var(--title);line-height:var(--line-l);letter-spacing:var(--title-gap);margin:0}
 .home-acts{margin-left:auto;display:flex;gap:8px}
 .home-hint{color:var(--ink-2);margin:0 0 20px}
 .home-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}

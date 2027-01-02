@@ -29,6 +29,9 @@ Real downloaded libraries, dropping with the mouse (files were handed to the but
 - The library stays in this browser and isn't in the Drive folder yet.
 - A saved item can't be changed in the import window any more; drop the file again.
 
+## By command
+Everything that is saved goes through a command that answers in a sentence: `library.model`, `library.material` (also with a picture) and `library.hatch`. Placing is `object.place`. **Gap:** reading a file is not a command yet, because commands answer at once and a file takes time. An AI can hand over a body, a hatch or a material, not a file name.
+
 ## For the reviewer
 - `app/src/borrowed/cad/dxf-model.js` is taken unchanged from BimCraft (Apache 2.0, LICENSE and NOTICE beside it). T14 should use the same reader.
 - `contracts.ts`, only added: `Credit`, `ModelData`, `credit` on materials and hatches, `allowOwnData` on a setting, `pictureOf` on `SceneLook`. New command `library.model`; `library.material` also takes `pictureData`.

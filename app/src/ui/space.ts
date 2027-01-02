@@ -14,7 +14,7 @@ import { distTo } from '../core/tool/hit';
 import { snap } from '../core/tool/snap';
 import { marker, node, plusBadge, setSectionHeightGuide } from '../draw/canvas';
 import { merged } from '../draw/paths';
-import { palettes } from '../draw/style';
+import { onScreen, worn } from '../themes/now';
 import { isKept, isOccluded3d, onPlane, onUpright, paintCut, pickAt, preview, scene, setDatums, snapSolid, toScreen, type Hit3, type P3, type Snap3 } from '../view3d/index';
 import { angles, axes } from '../view3d/orbit';
 export { groundAt, nextCorner, orbit, pan, reach, turnTo, zoomAt } from '../view3d/orbit';
@@ -447,7 +447,7 @@ function openCut(always: boolean) {
 
 // ───────────── the picture
 
-const LOOK = ['scene.sky', 'scene.skyColour', 'scene.ground', 'scene.groundColour', 'scene.groundLevel', 'scene.shadows', 'theme'] as const;
+const LOOK = ['scene.sky', 'scene.skyColour', 'scene.ground', 'scene.groundColour', 'scene.groundLevel', 'scene.shadows'] as const;
 let seen = new Map<Id, Derived | null>(), dirty = true, shown = false, asked = 0, plate: HTMLCanvasElement | null = null, held: Grip | null = null, hovered: Id | null = null;
 /** What the picture shows now. */
 let from: { view: unknown; ids: unknown; draft: DeriveApi | null } = { view: null, ids: null, draft: null };
@@ -512,7 +512,7 @@ function paint() {
 
 /** Handles, the highlighted place, snaps and heights, in a fixed size over the picture. */
 function paintOver() {
-  const c = plate!, ctx = c.getContext('2d')!, dpr = c.width / (c.clientWidth || 1), p = palettes.light, state = app.tools.state.value;
+  const c = plate!, ctx = c.getContext('2d')!, dpr = c.width / (c.clientWidth || 1), p = onScreen('light'), state = app.tools.state.value;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, c.width, c.height);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -690,7 +690,7 @@ export async function open(el: HTMLCanvasElement, top: HTMLCanvasElement) {
   plate = top;
   await scene.prepare(el);
   app.store.onCommit((c) => { if ([...c.changes.values()].some((x) => (x.after ?? x.before)?.k === 'material')) seen = new Map(); });
-  effect(() => { rev.value; LOOK.forEach(setting); dirty = true; });
+  effect(() => { rev.value; worn.value; LOOK.forEach(setting); dirty = true; });
   effect(() => { if (!toolId.value) { free = rising = snap3d = null; caught = null; caughtFrom = null; nearStories = []; fixed = false; setSectionHeightGuide(null); } });
   effect(() => { if (live(session.selection).value.length) cutChosen.value = null; });
   effect(() => { cutChosen.value; if (shown) ask(true); });
@@ -699,7 +699,7 @@ export async function open(el: HTMLCanvasElement, top: HTMLCanvasElement) {
   effect(() => {
     const v = live(session.view).value;
     if (v.stories3d !== last3dMode || (v.stories3d === 'up-to' && v.story !== last3dStory)) { dirty = true; last3dMode = v.stories3d ?? 'all'; last3dStory = v.story; }
-    live(session.selection).value; rev.value; size.value; live(app.tools.state).value; live(app.style).value; LOOK.forEach(setting);
+    live(session.selection).value; rev.value; size.value; live(app.tools.state).value; live(app.style).value; worn.value; LOOK.forEach(setting);
     if (!inPlan.value && !onSheet.value) untracked(() => ask());
     else if (cutting.peek()) endCut(false);
     if ((inPlan.value || onSheet.value) && shown) { scene.hide(); shown = false; from.draft = null; }

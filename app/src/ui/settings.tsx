@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'preact/hooks';
 import type { SettingKey, SettingKeys } from '../contracts';
+import { THEMES } from '../themes/list';
+import { type Skin, skinOf, wear } from '../themes/now';
 import { Num, Row, Seg, Switch, type Choice } from './fields';
 import { Icon } from './icons';
 import { Section } from './panel';
@@ -23,6 +26,26 @@ function Colours({ k, list, label }: { k: 'scene.skyColour' | 'scene.groundColou
     <button key={c} class={`g2 ${setting(k) === c ? 'on' : ''}`} style={{ background: c }} aria-label={name} aria-pressed={setting(k) === c} data-tip={name} onClick={() => put(k, c)} />)}</div></Row>;
 }
 
+/** Pointing at a theme shows it in the whole app, a click keeps it, Esc or leaving goes back. */
+function Themes() {
+  const at = setting('theme'), [skins, show] = useState<{ readonly [id: string]: Skin | null }>({});
+  const look = (id: string) => void wear(id, false), back = () => void wear(session.settings.get('theme'));
+  useEffect(() => {
+    void Promise.all(Object.keys(THEMES).map(async (id) => [id, await skinOf(id)] as const)).then((l) => show(Object.fromEntries(l)));
+    return back;
+  }, []);
+  return <>
+    <div class="row"><Choose k="theme" label="Theme" list={words(['light', 'Light'], ['dark', 'Dark'], ['system', 'Computer'])} /></div>
+    <div class="thms" role="group" aria-label="Styles" onPointerLeave={back}>{Object.entries(THEMES).map(([id, { name }]) => {
+      const skin = skins[id];
+      return <button key={id} class={`thm g2 ${at === id ? 'on' : ''}`} aria-label={name} aria-pressed={at === id} onPointerEnter={() => look(id)} onFocus={() => look(id)} onBlur={back} onClick={() => put('theme', id)}>
+        <span class="piece" data-skin={id}>{skin && ['wall', 'door', 'stair'].map((n) => <span key={n} class={`slot ${n === 'door' ? 'run' : ''}`}><Icon name={n} of={skin} /></span>)}</span>
+        <span>{name}</span>
+      </button>;
+    })}</div>
+  </>;
+}
+
 /** Every change shows at once, so there is no Save button. */
 export function SettingsPanel() {
   const unit = setting('units.length'), look = setting('backdrop.look'), sky = setting('scene.sky'), flat = viewName.value === 'plan' || viewName.value === 'section', strength = setting('backdrop.strength');
@@ -38,7 +61,7 @@ export function SettingsPanel() {
       <OnOff k="workspace.autoGroup" label="Auto-group" />
     </Section>
     <Section id="s.theme" title="Theme" open>
-      <div class="row"><Choose k="theme" label="Theme" list={words(['light', 'Light'], ['dark', 'Dark'], ['system', 'Computer'])} /></div>
+      <Themes />
     </Section>
     <Section id="s.units" title="Units" short={`${unit}, ${setting('units.decimals')} decimals`} open>
       {/* Another unit brings its own decimals, so no millimetre is hidden unless I ask. */}

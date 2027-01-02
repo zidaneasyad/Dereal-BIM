@@ -76,6 +76,20 @@
   --accent-press: #1b43b0;
   --on-accent: #ffffff;
   --accent-soft: #e6ecfc;
+  --accent-ink: var(--accent);    /* text and icons in the accent colour, on a surface */
+  --r-tiny: 4px;                  /* labels and small pictures */
+  --paper: #ffffff;               /* a sheet of paper, in every theme */
+  --knob: #ffffff;
+  --stage: #f2f2f4;               /* behind a model in the import window */
+  --icon-accent: currentColor;    /* the part of a theme's icon with a colour of its own */
+  --icon-accent-run: currentColor;
+  --tool: var(--ink);             /* the icons of the docks */
+  --icon-w: 1.7;                  /* width, ends and corners of an icon's line */
+  --icon-cap: round;
+  --icon-join: round;
+  --ground: var(--canvas);        /* under words that stand on the drawing or on the home page */
+  --title: var(--weight-strong) var(--text-l) var(--font);   /* the home page */
+  --title-gap: normal;
 
   --warn: #bf2f1c;                /* something no longer fits */
   --warn-soft: #fceae6;

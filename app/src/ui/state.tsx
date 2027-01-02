@@ -7,6 +7,7 @@ import { allLooks } from '../core/looks';
 import { sum } from '../core/num';
 import { units } from '../core/units';
 import { masterHooks } from '../draw/hooks';
+import { wear } from '../themes/now';
 import type { Session } from '../session';
 
 /** Set once by start(), before the first render. */
@@ -331,9 +332,10 @@ export function start(a: App) {
     rev.value++;
   }));
   effect(() => {
-    const theme = setting('theme'), root = document.documentElement;
-    if (theme === 'system') delete root.dataset.theme; else root.dataset.theme = theme;
-    root.dataset.size = setting('workspace.size');
+    void wear(setting('theme'));
+  });
+  effect(() => {
+    document.documentElement.dataset.size = setting('workspace.size');
     document.body.classList.toggle('v3', !inPlan.value && !onSheet.value);
   });
   // The palette lives as long as an action that was started from its spot.

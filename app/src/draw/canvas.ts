@@ -13,6 +13,7 @@ import { createBackdrop } from './backdrop';
 import type { Picture } from '../core/section';
 import { inkAt, onWhite, widthAt } from './fade';
 import { commands, prepare, toPath2D, type Cmd, type Look, type Sheet } from './paths';
+import { mode, onScreen, worn } from '../themes/now';
 import { fillColour, fillOrder, fillPass, palettes, penColour, penOrder, penPx, type Theme } from './style';
 
 export interface SectionHeightGuide { readonly at: Pt; readonly height: number; readonly caught: string | null; readonly stories: readonly { readonly z: number; readonly name: string }[] }
@@ -112,10 +113,7 @@ function entry(id: Id, plans: Derived['plans'], look: Look): Entry {
 export function createCanvas(app: App): Canvas {
   const session = app.session;
   const dark = matchMedia('(prefers-color-scheme: dark)');
-  const theme = (): Theme => {
-    const t = session.settings.get('theme');
-    return t === 'system' ? (dark.matches ? 'dark' : 'light') : t;
-  };
+  const theme = mode;
   const backdrop = createBackdrop(session.settings, theme);
 
   let base: HTMLCanvasElement, live: HTMLCanvasElement, bc: CanvasRenderingContext2D, lc: CanvasRenderingContext2D;
@@ -313,7 +311,7 @@ export function createCanvas(app: App): Canvas {
 
   /** Every pass over all elements before the next, so joints and crossings stack the same way everywhere. */
   function draw(ctx: CanvasRenderingContext2D, list: readonly Entry[], v: ViewState, selected: boolean, forcedTheme?: Theme): void {
-    const style: DrawStyle = app.style.value, t = forcedTheme ?? theme(), p = palettes[t], mpp = v.mmPerPixel, sc = activeMaster() ? 1 : v.scale;
+    const style: DrawStyle = app.style.value, t = forcedTheme ?? theme(), p = forcedTheme ? palettes[t] : onScreen(t), mpp = v.mmPerPixel, sc = activeMaster() ? 1 : v.scale;
     const width = (mm: number) => penPx(mm, sc, mpp, dpr) * mpp;
     const alpha = ctx.globalAlpha;
     for (const kind of fillOrder) {
@@ -409,7 +407,7 @@ export function createCanvas(app: App): Canvas {
       box = grown.reduce((u, a): Box => [Math.min(u[0], a[0]), Math.min(u[1], a[1]), Math.max(u[2], a[2]), Math.max(u[3], a[3])]);
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = theme() === 'light' && app.style.value.colour?.paper ? app.style.value.colour.paper : palettes[theme()].canvas;
+    ctx.fillStyle = theme() === 'light' && app.style.value.colour?.paper ? app.style.value.colour.paper : onScreen(theme()).canvas;
     ctx.fillRect(0, 0, base.width, base.height);
     const m = activeMaster();
     if (m) {
@@ -453,7 +451,7 @@ export function createCanvas(app: App): Canvas {
     }
     const from = still.view, k = from.mmPerPixel / v.mmPerPixel;
     bc.setTransform(1, 0, 0, 1, 0, 0);
-    bc.fillStyle = palettes[theme()].canvas;
+    bc.fillStyle = onScreen(theme()).canvas;
     bc.fillRect(0, 0, base.width, base.height);
     backdrop.paint(bc, v);
     const x = base.width / 2 + (from.centre[0] - v.centre[0]) * dpr / v.mmPerPixel - still.canvas.width / 2 * k;
@@ -462,7 +460,7 @@ export function createCanvas(app: App): Canvas {
   }
 
   function paintLive(v: ViewState): void {
-    const ctx = lc, t = theme(), p = palettes[t], mpp = v.mmPerPixel, state = app.tools.state.value;
+    const ctx = lc, t = theme(), p = onScreen(t), mpp = v.mmPerPixel, state = app.tools.state.value;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, live.width, live.height);
     planView(ctx, v);
@@ -800,7 +798,8 @@ export function createCanvas(app: App): Canvas {
     session.selection.subscribe(repaintLive);
     session.suspended.subscribe(repaintLive);
     app.tools.state.subscribe(repaintLive);
-    for (const key of ['theme', 'backdrop.look', 'backdrop.spacing', 'backdrop.strength'] as const) session.settings.watch(key).subscribe(all);
+    worn.subscribe(all);
+    for (const key of ['backdrop.look', 'backdrop.spacing', 'backdrop.strength'] as const) session.settings.watch(key).subscribe(all);
     dark.addEventListener('change', all);
     // A change of screen density does not always change the size in CSS px.
     addEventListener('resize', resize);

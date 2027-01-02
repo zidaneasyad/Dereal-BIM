@@ -3,14 +3,13 @@ import { signal } from '@preact/signals';
 import type { CutPlane, Mm, Pt, View3dCut } from '../contracts';
 import { behind, cutsOf, inSpace, isOpen, patchesOf, planeOf, planesOf, turned, type P3, type Plane } from '../core/slice';
 import { marker, node, plusBadge } from '../draw/canvas';
-import { palettes } from '../draw/style';
+import type { Colours } from '../draw/style';
 import { onFace, onPlane, pickAt, toScreen } from '../view3d/index';
 import { angles, axes } from '../view3d/orbit';
 import { mouse } from './stage';
 import { app, cutChosen, cutting, rev, say, session, show, size } from './state';
 import { elements, visible, visibleBoxes } from './space';
 
-type Colours = (typeof palettes)['light'];
 
 /** edge, face: what a click takes or picks up. turn: the round handles at its sides. */
 export interface CutGrip { readonly i: number; readonly part: 'edge' | 'face' | 'turn' }

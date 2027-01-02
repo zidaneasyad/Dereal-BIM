@@ -8,7 +8,8 @@ import type { DataRecord, HatchRecord, Id, MaterialRecord, Mm, PlacedView, Pt, S
 import type { Look } from '../draw/paths';
 import { band } from '../core/geo/band';
 import { region } from '../core/geo/region';
-import { palettes, styleById, type Theme } from '../draw/style';
+import { styleById } from '../draw/style';
+import { mode, onScreen, worn } from '../themes/now';
 import { getStudySync, loadStudy } from '../studies/index';
 import { context } from '../ui/later';
 import { call, gear, menu, modelView, openSaved, openSection, pendingFrame, run, setting } from '../ui/state';
@@ -30,8 +31,7 @@ interface Drag { readonly key: string; readonly from: Pt; readonly start: Rect; 
 
 export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLCanvasElement) {
   const session = app.session;
-  const dark = matchMedia('(prefers-color-scheme: dark)');
-  const theme = (): Theme => { const t = session.settings.get('theme'); return t === 'system' ? (dark.matches ? 'dark' : 'light') : t; };
+  const theme = mode;
   const sheet = (): SheetRecord | null => {
     const s = session.stage.value;
     return s.at === 'sheet' ? (app.store.get(s.sheet) as SheetRecord | undefined) ?? null : null;
@@ -78,7 +78,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
     frame = 0;
     const s = sheet();
     if (!s || !base.width) return;
-    const v = session.view.value, mmpp = v.mmPerPixel, dpr = devicePixelRatio || 1, t = theme(), p = palettes[t];
+    const v = session.view.value, mmpp = v.mmPerPixel, dpr = devicePixelRatio || 1, t = theme(), p = onScreen(t);
     const k = dpr / mmpp;
     const onPaper = (ctx: CanvasRenderingContext2D) => ctx.setTransform(k, 0, 0, -k, ctx.canvas.width / 2 - v.centre[0] * k, ctx.canvas.height / 2 + v.centre[1] * k);
     if (baseDue) {
@@ -323,7 +323,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
 
   let open: Id | null = null;
   effect(() => {
-    setting('theme');
+    worn.value;
     const stage = session.stage.value, now = stage.at === 'sheet' ? stage.sheet : null;
     if (now !== open) {
       open = now;
@@ -372,7 +372,7 @@ export function createSheetCanvas(app: App, base: HTMLCanvasElement, live: HTMLC
   addEventListener('pointerdown', () => { if (ctrlDown) ctrlDown.used = true; }, true);
   addEventListener('wheel', () => { if (ctrlDown) ctrlDown.used = true; }, true);
   session.snapOn.subscribe(on => { if (!on) { clearMarks(); lines = {}; ask(false); } });
-  dark.addEventListener('change', () => ask());
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => ask());
   // After the drawing's own observer has resized the canvases.
   new ResizeObserver(() => { baseDue = true; render(); }).observe(base);
 

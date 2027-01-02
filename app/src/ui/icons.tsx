@@ -1,7 +1,9 @@
+import { type Skin, worn } from '../themes/now';
+
 /** Drawn in ui-mock.html. Classes: h = cut, l = seen, x = solid. */
 /** Dashed frame of the group icons. */
 const FRAME = '<path class="l" d="M6 3H3v3M10.5 3h3M18 3h3v3M21 10.5v3M21 18v3h-3M13.5 21h-3M6 21H3v-3M3 13.5v-3"/>';
-const PATHS: Record<string, string> = {
+export const PATHS: Record<string, string> = {
   select: '<path d="M7.9 17.6a1.2 1.2 0 0 0 2.2.3l2.1-3.1 4.9 4.9a1.07 1.07 0 0 0 1.5 0l1.1-1a1.07 1.07 0 0 0 0-1.6l-4.9-4.9 3.1-2a1.2 1.2 0 0 0-.3-2.3L4 4z"/>',
   wall: '<path class="l" d="M4 10l6-6M4 16.5L16.5 4M5 20l5-5M14 10l6-5.5"/><path class="h" d="M3.5 3.5h17v7h-10v10h-7z"/>',
   door: '<path class="l" d="M7.5 5A12 12 0 0 1 18 17"/><rect class="x" x="1.5" y="16.5" width="5" height="4" rx=".5"/><rect class="x" x="17.5" y="16.5" width="5" height="4" rx=".5"/><path class="h" d="M7.5 18.5V5"/>',
@@ -153,8 +155,10 @@ const MODE_ICON: Record<string, string> = {
 export const methodIcon = (spec: { readonly id: string; readonly mode?: string }): string | undefined =>
   spec.id === 'edit.multiply.row' ? 'mulrow' : TOOL_ICON[spec.id] ?? MODE_ICON[spec.mode ?? ''];
 /** A name without a drawing shows its first two letters, so a new element is never without an icon. */
-export function Icon({ name, small }: { name: string; small?: boolean }) {
-  return PATHS[name]
-    ? <svg class={small ? 'i s' : 'i'} viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: PATHS[name] }} />
+/** of: shown in another theme than the one that is worn. */
+export function Icon({ name, small, of }: { name: string; small?: boolean; of?: Skin }) {
+  const path = (of ?? worn.value.skin)?.icons[name] ?? PATHS[name];
+  return path
+    ? <svg class={small ? 'i s' : 'i'} viewBox="0 0 24 24" aria-hidden="true" dangerouslySetInnerHTML={{ __html: path }} />
     : <svg class={small ? 'i s' : 'i'} viewBox="0 0 24 24" aria-hidden="true"><text class="x" x="12" y="17" text-anchor="middle" font-size="14" font-weight="600">{name.slice(0, 2)}</text></svg>;
 }

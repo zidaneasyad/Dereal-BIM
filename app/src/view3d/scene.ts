@@ -11,6 +11,7 @@ import { capsIn } from './caps';
 import type { Size } from './orbit';
 import { meetPlane, meetUpright, nearest, occluded, project, rayAt, snapSolidEdge, type Hit3, type Lens, type P3, type Snap3 } from './pointer';
 import { groundMode, sky, surroundings, THEME, type Theme } from './surroundings';
+import { worn } from '../themes/now';
 import { NONE, tilesOn } from './tiles';
 
 /** An upright face for the edge lines: the open air is right of a to b. za and zb are [bottom, top] at each end. */
@@ -360,7 +361,7 @@ function update(source: ((id: Id) => SolidInput | null) | null) {
   lines = false;
 }
 function setLook(next: SceneLook) {
-  const t = THEME, changed = !look || JSON.stringify([look, colours]) !== JSON.stringify([next, t]);
+  const own = worn.peek().skin?.selected, t = own ? { ...THEME, sel: own[0], 'sel-top': own[1], 'sel-edge': own[2] } : THEME, changed = !look || JSON.stringify([look, colours]) !== JSON.stringify([next, t]);
   look = next;
   colours = t;
   // A changed material arrives through stale(), so only new settings or a new theme repaint everything.

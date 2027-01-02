@@ -1,0 +1,18 @@
+@font-face{font-family:Mulish;src:url(./mulish.woff2) format("woff2");font-weight:400 700;size-adjust:94%}
+@font-face{font-family:Philosopher;src:url(./philosopher.woff2) format("woff2");font-weight:700}
+[data-skin=nusantara]{color-scheme:dark;
+  --font:Mulish,sans-serif;--title:700 30px Philosopher,serif;--weight:500;--corner-k:1;--r-surface:3px;--r-control:3px;--r-field:3px;--r-tiny:2px;
+  --canvas:#faf4e6;--ground:#1d120b;--surface:#1d120b;--surface-line:#9a5a24;--divider:#4a2c1a;--ink:#f3e6cb;--ink-2:#cdb994;--ink-off:#7d6a50;
+  --hover:#3a2412;--pressed:#56351f;--field:#3a2412;--field-hover:#4a2e18;--switch-off:#7d5a3a;
+  --accent:#ffb43a;--accent-press:#e89c1e;--on-accent:#2b190e;--accent-soft:#56351f;--warn:#ff9a80;--warn-soft:#4d1d12;
+  --shadow-surface:0 8px 20px rgb(29 18 11/.22);
+  --d-select:#27408f;--d-select-soft:#dbe0f0;--d-select-hatch:#8192c6;--d-ref:#c2410c;
+  --tool:#ffbe4d;--icon-w:1.5;--icon-accent:#ff8a3c;--icon-accent-run:#a5281b}
+/* The tools are cut out of leather and lit from behind: wings at the ends, scallops below. */
+:root[data-skin=nusantara] #top:not(.shut){border-color:#1d120b;border-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath fill='none' stroke='%231d120b' stroke-width='12' stroke-linecap='round' d='M6 6h0M18 6h0M6 18h0M18 18h0M12 6h0M6 12h0M18 12h0M12 18h0'/%3E%3Cpath fill='none' stroke='%23ffb43a' stroke-width='5' stroke-linecap='round' d='M12 6h0M6 12h0M18 12h0M12 18h0'/%3E%3C/svg%3E") 6/6px/6px round}
+:root[data-skin=nusantara] #top:not(.shut)::before,:root[data-skin=nusantara] #top:not(.shut)::after{content:"";position:absolute;top:-14px;width:61.2px;height:57.6px;background:url(./wing.svg) center/100% 100%;pointer-events:none}
+:root[data-skin=nusantara] #top::before{right:100%;transform:scaleX(-1)}:root[data-skin=nusantara] #top::after{left:100%}
+:root[data-skin=nusantara] :is(#panel,#nav){border-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='11'%3E%3Cpath fill='%231d120b' d='M0 11V4a4 4 0 0 1 8 0v7z'/%3E%3Ccircle cx='4' cy='4' r='1.400' fill='%23ffb43a'/%3E%3C/svg%3E") 11 0 0 0/11px 0 0 0/10px 0 0 0 round}
+:root[data-skin=nusantara] #tl{z-index:1}
+:root[data-skin=nusantara] #home{--ground:#1c2b52;--ink-2:#d8cba9;background:linear-gradient(var(--ground) 0 0) center/1100px 100% no-repeat,url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44' fill='none' stroke='%23dba63a' stroke-opacity='.45'%3E%3Cpath d='M22 22C10 20 4 12 2 2c10 2 18 8 20 20zM22 22c2-12 10-18 20-20-2 10-8 18-20 20zM22 22c12 2 18 10 20 20-10-2-18-8-20-20zM22 22C20 34 12 40 2 42c2-10 8-18 20-20z'/%3E%3C/svg%3E") var(--ground)}
+:root[data-skin=nusantara] .home-hd h1{color:#ffbe4d}

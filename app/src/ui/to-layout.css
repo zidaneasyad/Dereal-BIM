@@ -2,7 +2,7 @@
 .tolay .paper-btn{flex:1;height:28px;border-radius:var(--r-field);background:var(--field);text-align:center;font-weight:600;color:var(--ink)}
 .tolay .paper-btn:hover{background:var(--accent);color:var(--on-accent)}
 .tolay .lay-row{height:auto;padding:5px 8px;gap:10px}
-.tolay .paper-pic{width:44px;height:31px;flex:none;display:block;border-radius:2px}
+.tolay .paper-pic{width:44px;height:31px;flex:none;display:block;border-radius:var(--r-tiny)}
 .tolay .pp-bg{fill:var(--canvas);stroke:var(--divider);stroke-width:4}
 .tolay .pp-fr{fill:none;stroke:var(--ink-2);stroke-width:2.5}
 .tolay .pp-tb{fill:var(--field);stroke:var(--ink-2);stroke-width:2}

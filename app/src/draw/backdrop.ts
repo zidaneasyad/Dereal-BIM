@@ -1,6 +1,7 @@
 /** Dots or lines behind the drawing. A screen aid only. */
 import type { BackdropApi, Pt, SettingsApi } from '../contracts';
-import { palettes, type Theme } from './style';
+import { onScreen } from '../themes/now';
+import { type Theme } from './style';
 
 /** The step grows until it is at least 9 px, so zooming out never turns grey. */
 export function stepFor(spacing: number, mmPerPixel: number): number {
@@ -19,7 +20,7 @@ export function createBackdrop(settings: Pick<SettingsApi, 'get'>, theme: () => 
       const g = stepFor(settings.get('backdrop.spacing'), view.mmPerPixel) * k;
       // Device pixel of the project origin, then the first grid place inside the canvas.
       const x0 = (((w / 2 - view.centre[0] * k) % g) + g) % g, y0 = (((h / 2 + view.centre[1] * k) % g) + g) % g;
-      const strong = strength > 0.75, p = palettes[theme()];
+      const strong = strength > 0.75, p = onScreen(theme());
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = strong ? p.fine : p.dot;
