@@ -36,4 +36,6 @@ T6 doesn't exist.
 
 **1 January 2027: T61 is built, up to and with the shell ([report](T61-report.md)), not reviewed yet. Objects with their back to the wall: done. Being built now: [T62](T62.md) (fixes after the user tried it), then [T63](T63.md) (import engine).**
 
+**After T63: [T64](T64.md), eight themes** with their own icons. The look is decided in [design/themes/moodboard.html](../design/themes/moodboard.html).
+
 **Before building something new, look whether BimCraft has solved it:** see "Parts from others" in [design/future-tools.md](../design/future-tools.md). Take only what is listed there.
