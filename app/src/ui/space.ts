@@ -17,7 +17,7 @@ import { merged } from '../draw/paths';
 import { palettes } from '../draw/style';
 import { isKept, isOccluded3d, onPlane, onUpright, paintCut, pickAt, preview, scene, setDatums, snapSolid, toScreen, type Hit3, type P3, type Snap3 } from '../view3d/index';
 import { angles, axes } from '../view3d/orbit';
-export { groundAt, nextCorner, orbit, pan, turnTo, zoomAt } from '../view3d/orbit';
+export { groundAt, nextCorner, orbit, pan, reach, turnTo, zoomAt } from '../view3d/orbit';
 import { endCut, inHand, lightCut, paintFrames, resting, type CutGrip } from './cuts';
 export * from './cuts';
 import { extras, type Action } from './palette';
@@ -35,6 +35,13 @@ export const visibleBoxes = (ids?: readonly Id[]): (readonly [Box, number, numbe
   }
   return boxes;
 };
+/** Middle and largest side of everything that shows. */
+export function extent(): { readonly mid: P3; readonly side: number; readonly box: Box } | null {
+  const boxes = visibleBoxes(), mid = middle3(boxes);
+  if (!mid) return null;
+  const w = 2 * Math.max(...boxes.map(([b]) => b[2] - mid[0])), d = 2 * Math.max(...boxes.map(([b]) => b[3] - mid[1]));
+  return { mid, side: Math.max(w, d), box: [mid[0] - w / 2, mid[1] - d / 2, mid[0] + w / 2, mid[1] + d / 2] };
+}
 const middle3 = (boxes: readonly (readonly [Box, number, number])[]): P3 | null => {
   if (!boxes.length) return null;
   let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
@@ -49,8 +56,8 @@ export function pivot3d(hit?: P3 | null): P3 {
   const chosen = session.selection.value, v = session.view.value;
   return (chosen.length ? middle3(visibleBoxes(chosen)) : null) ?? hit ?? middle3(visibleBoxes()) ?? [v.centre[0], v.centre[1], v.centreZ ?? 1200];
 }
-export function fitView(room: readonly [number, number, number, number], min: number): { readonly mmPerPixel: number; readonly centre: Pt; readonly centreZ: Mm } {
-  const v = session.view.value, [w, h] = size.value, chosen = session.selection.value;
+export function fitView(room: readonly [number, number, number, number], min: number, chosen: readonly Id[]): { readonly mmPerPixel: number; readonly centre: Pt; readonly centreZ: Mm } {
+  const v = session.view.value, [w, h] = size.value;
   const boxes = visibleBoxes(chosen.length ? chosen : undefined);
   if (!boxes.length) boxes.push([[0, 0, 12000, 9000], 0, 0]);
   const { r, up, back } = axes(angles(v));

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { Box3, Vector3 } from 'three';
 import type { Piece, Prism, Pt, ViewState } from '../src/contracts';
 import { cameraFor } from '../src/view3d/cameras';
-import { groundAt, nextCorner, zoomAt } from '../src/view3d/orbit';
+import { groundAt, nextCorner, reach, zoomAt } from '../src/view3d/orbit';
 import { meetPlane, meetUpright, nearest, project, rayAt, type Lens, type P3 } from '../src/view3d/pointer';
 import { edgesOf } from '../src/view3d/scene';
 import { build } from '../src/view3d/solids/prism';
@@ -75,6 +75,15 @@ test('plan, 3D and isometric show the same centre and size; zoom stays on the po
     expect(after[0]).toBeCloseTo(900, 4); expect(after[1]).toBeCloseTo(500, 4);
   }
   expect(nextCorner({ ...v, name: 'iso' }).turnIso.around).toBe(315);
+});
+
+test('reach: the picture stays, and the way back to a far model takes a few steps', () => {
+  const size = [1200, 800] as const, mid: P3 = [0, 0, 1500], view: ViewState = { name: '3d', centre: [90000, 150000], centreZ: 60000, mmPerPixel: 0.67, story: 's', scale: 100, turn3d: { around: 59, up: 20 }, turnIso: { around: 225, up: 35.264 } };
+  const shot = (v: ViewState) => project({ camera: cameraFor(v, [1200, 800]), at: { left: 0, top: 0, width: 1200, height: 800 } }, [5000, 3000, 0])!;
+  const near = reach(view, mid, size), a = shot(view), b = shot(near);
+  expect(b[0]).toBeCloseTo(a[0], 3); expect(b[1]).toBeCloseTo(a[1], 3);
+  expect(near.mmPerPixel).toBeGreaterThan(50);
+  expect(reach(near, mid, size)).toBe(near);
 });
 
 const base: ViewState = { name: '3d', centre: [2000, 1000], mmPerPixel: 10, story: 's', scale: 100, turn3d: { around: 238, up: 32 }, turnIso: { around: 225, up: 35.264 } };

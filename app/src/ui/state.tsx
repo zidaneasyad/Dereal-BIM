@@ -67,6 +67,7 @@ export const pendingFrame = signal<string | null>(null);
 /** One-click next likely action shown quietly in the status bar after certain edits. */
 export const nextAct = signal<{ readonly label: string; readonly run: () => void } | null>(null);
 let fitStage: (() => void) | null = null;
+export const zoomFit = () => fitStage?.();
 export const registerFit = (fn: () => void) => { fitStage = fn; };
 /** The publisher set currently open in the navigator ('ready' = unsaved default). */
 export const activePublisher = signal<Id | 'ready' | null>(null);

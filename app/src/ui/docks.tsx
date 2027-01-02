@@ -8,7 +8,7 @@ import { Icon } from './icons';
 import { measureUi, navSettings, projectMenuUi, sheet as sheetPart, suggestUi, toLayout } from './later';
 import { LayerList, ScaleList, StyleList, styleName } from './lists';
 import { turnView, cut3d } from './stage';
-import { activePublisher, app, call, combo, fold, fromSheet, goHome, has, isOpen, inPlan, lastTransferMode, leave, live, menu, modelView, onMaster, onSheet, openSaved, openView, redoable, rev, run, say, scale, selected, session, setting, sheets, size, step, stories, storyId, toggleMenu, toolId, transferMode, transferParts, undoable, viewName } from './state';
+import { activePublisher, app, call, combo, fold, fromSheet, goHome, has, isOpen, inPlan, lastTransferMode, leave, live, menu, modelView, onMaster, onSheet, openSaved, openView, redoable, rev, run, say, scale, selected, session, setting, sheets, size, step, stories, storyId, toggleMenu, zoomFit, toolId, transferMode, transferParts, undoable, viewName } from './state';
 import { allItems, dockSlots, itemOf, lastShown, remove, startTransfer, stop, toggle, toggleTransferPart, regroup, explains, usable, use, type Item } from './tools';
 
 // ───────────── sizes, so that nothing has to be measured
@@ -187,6 +187,7 @@ export function ViewDock() {
       const on = !onSheet.value && viewName.value === v;
       return <button key={v} class={on ? 'on g2' : 'g2'} aria-pressed={on} aria-label={tip} data-tip={on && v === 'iso' ? 'Isometric, next corner' : tip} data-key={k} onClick={() => look(v)}>{words}</button>;
     })}</div>
+    <button class="opt ic g2" id="opt-zoom" aria-label="Zoom to the selection, or to all" data-tip={session.selection.value.length ? 'Zoom to selection, again for all' : 'Zoom to all'} data-key="J" onClick={() => { leave(); zoomFit(); }}><Icon name="zoomfit" small /></button>
     {flat ? opt('scale', `1:${scale.value}`, 'Scale', {}, (e) => toggleMenu({ id: 'scale', by: e.currentTarget, place: 'up', width: 120, body: () => <ScaleList /> }))
       : !onSheet.value && (() => {
           const cut = isCutOpen(live(session.view).value.cut3d), upTo = live(session.view).value.stories3d === 'up-to', name = stories.value.find((s) => s.id === storyId.value)?.name ?? 'Storey';

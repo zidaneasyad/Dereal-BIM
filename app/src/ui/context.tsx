@@ -314,7 +314,8 @@ function emptyDrawingMenu(worldPt: Pt | null): CtxItem[] {
   ]);
 
   const viewGroup: CtxItem[] = [
-    { label: 'Fit', key: 'Home', run: () => { leave(); fit(); } },
+    ...(session.selection.value.length ? [{ label: 'Zoom to selection', key: 'J', run: () => { leave(); fit(); } }] : []),
+    { label: 'Zoom to all', key: 'Shift+Home', run: () => { leave(); fit(true); } },
     { label: 'Send to layout', sub: layoutSubmenu([{ kind: 'current' }]) },
     ...(inPlan.value && !inSection.value ? [{ label: 'Trace', key: 'Alt+F2', on: !!session.view.value.traceOn, run: toggleTrace }] : []),
     ...(layerSub.length ? [{ label: 'Layers', sub: layerSub }] : []),
@@ -331,7 +332,7 @@ function sheetMenu(sheet: SheetRecord, placed: PlacedView | null): CtxItem[] {
         sections.value.map((sc) => ({ label: sc.name, run: () => addViewToOpenSheet({ kind: 'section', id: sc.id }, sheet) })),
         views.value.map((v) => ({ label: v.name, run: () => addViewToOpenSheet({ kind: 'view', id: v.id }, sheet) })),
       ]) }],
-      [{ label: 'Fit', key: 'Home', run: fit }],
+      [{ label: 'Zoom to all', key: 'J', run: () => fit() }],
     ]);
   }
   chosen.value = placed.key;
@@ -415,7 +416,7 @@ function elementMenu(el: ElementRecord, clickedId: Id, worldPt: Pt | null, grip:
   // 2. Module-declared context lines + generic capability lines (zero kind names).
   const modItems: CtxItem[] = [];
   if (spec?.offers.includes('looks')) {
-    modItems.push({ label: 'Open', run: () => { openSection(el.id, fit); } });
+    modItems.push({ label: 'Open', run: () => { openSection(el.id, () => fit()); } });
   }
   const declared = spec?.contextMenu ?? [];
   for (const c of declared) {
@@ -561,7 +562,7 @@ function elementMenu(el: ElementRecord, clickedId: Id, worldPt: Pt | null, grip:
   const endItems: CtxItem[] = [];
   if (!inSection.value) {
     if (inPlan.value) {
-      endItems.push({ label: 'Show in 3D', key: 'F3', run: () => { look('3d'); requestAnimationFrame(fit); } });
+      endItems.push({ label: 'Show in 3D', key: 'F3', run: () => { look('3d'); requestAnimationFrame(() => fit()); } });
     } else {
       endItems.push({
         label: 'Show in plan',
@@ -569,7 +570,7 @@ function elementMenu(el: ElementRecord, clickedId: Id, worldPt: Pt | null, grip:
         run: () => {
           if (el.story && el.story !== session.view.value.story) goToStory(el.story);
           else look('plan');
-          requestAnimationFrame(fit);
+          requestAnimationFrame(() => fit());
         },
       });
     }

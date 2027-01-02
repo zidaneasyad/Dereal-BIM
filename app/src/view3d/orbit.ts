@@ -59,6 +59,17 @@ export function pan(v: ViewState, dx: number, dy: number): ViewState {
   };
 }
 
+/**
+ * Moves the turning point to the depth of `mid` without moving the camera: the picture stays exactly the same.
+ * For when the camera turns around an empty place in front of the model; a step of the zoom is as large as the way to the turning point.
+ */
+export function reach(v: ViewState, mid: P3, [, h]: Size): ViewState {
+  const { back } = axes(v.turn3d), c = targetOf(v), far = h * v.mmPerPixel / (2 * TAN_HALF);
+  const go = (c[0] - mid[0]) * back[0] + (c[1] - mid[1]) * back[1] + (c[2] - mid[2]) * back[2];
+  if (v.name !== '3d' || go <= far * 0.5) return v;
+  return { ...v, mmPerPixel: (far + go) * 2 * TAN_HALF / h, centre: [c[0] - back[0] * go, c[1] - back[1] * go], centreZ: c[2] - back[2] * go };
+}
+
 /** factor above 1 goes away. The point under the pointer stays there (falling back to turning-point distance on sky/horizon). */
 export function zoomAt(v: ViewState, px: number, py: number, factor: number, size: Size, min = 0.67, max = 1500): ViewState {
   const mmPerPixel = clamp(v.mmPerPixel * factor, min, max);

@@ -42,8 +42,21 @@ export const pixel = (p: Pt): readonly [number, number] => {
 };
 /** Millimetres per pixel, closest and farthest. Paper is small: a layout and a master go to a hair line, and never out of sight. */
 const zoomRange = (): readonly [min: number, max: number] => onSheet.value || onMaster.value ? [0.02, 6] : isFlatView(session.view.value) ? [0.1, 3000] : [0.67, 6000];
+/** How far away it may go: the model never gets smaller than a fifteenth of the window. */
+function farthest(max: number): number {
+  const v = session.view.value, [w, h] = size.value;
+  if (onSheet.value || onMaster.value) return max;
+  const b = inPlan.value || !inSection.value ? null : app.sections.now()?.box, side = inSection.value ? (b ? Math.max(b[2] - b[0], b[3] - b[1]) : 0) : inPlan.value ? planSide() : space?.extent()?.side ?? 0;
+  return Math.max(v.mmPerPixel, Math.min(max, Math.max(200, side * 15 / Math.min(w, h))));
+}
 function zoomAt(px: number, py: number, k: number) {
-  const v = session.view.value, [min, max] = zoomRange();
+  const [min, most] = zoomRange(), max = k > 1 ? farthest(most) : most;
+  let v = session.view.value;
+  // On the way back in, an empty place far before the model would make the steps tiny.
+  if (k < 1 && v.name === '3d' && !onSheet.value && space) {
+    const all = space.extent(), [x, y] = v.centre;
+    if (all && (x < all.box[0] - all.side || x > all.box[2] + all.side || y < all.box[1] - all.side || y > all.box[3] + all.side)) v = space.reach(v, all.mid, size.value);
+  }
   if (isFlatView(v)) {
     const m = clamp(v.mmPerPixel * k, min, max), [w, h] = size.value;
     if (m === v.mmPerPixel) return;
@@ -67,16 +80,38 @@ export function turnView(base: ViewState, to: Orbit, stepIso?: boolean): Partial
   return next ? { [key]: next[key], centre: next.centre, centreZ: next.centreZ } : { [key]: to };
 }
 
-/** Fits everything, or the selection, between the two docks and beside the panel's place, so nothing that appears can cover it. */
-export function fit() {
-  const v = session.view.value, sheet = sheets.value.find((s) => s.id === onSheet.value), chosen = session.selection.value;
+const planBoxes = (chosen: readonly Id[]): Box[] => {
+  const boxes: Box[] = [], off = new Set(layers.value.filter((l) => l.hidden).map((l) => l.id)), story = inSection.value ?? session.view.value.story;
+  for (const r of app.store.project.records.values()) {
+    if (!('shape' in r) || r.story !== story || (chosen.length ? !chosen.includes(r.id) : off.has(r.layer ?? app.host.modules.get(r.k)?.defaultLayer ?? ''))) continue;
+    const b = app.derive.of(r.id)?.placed.box;
+    if (b?.every(Number.isFinite)) boxes.push(b);
+  }
+  return boxes;
+};
+const around = (boxes: readonly Box[]): Box => {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const b of boxes) { if (b[0] < x0) x0 = b[0]; if (b[1] < y0) y0 = b[1]; if (b[2] > x1) x1 = b[2]; if (b[3] > y1) y1 = b[3]; }
+  return [x0, y0, x1, y1];
+};
+const planSide = () => { const b = planBoxes([]), a = around(b); return b.length ? Math.max(a[2] - a[0], a[3] - a[1]) : 0; };
+
+/** Shows `to`. When it is showing already and is only the selection, everything. */
+function goTo(to: Partial<ViewState>, chosen: readonly Id[]) {
+  const v = session.view.value, c = to.centre!, m = to.mmPerPixel!;
+  if (chosen.length && Math.abs(m / v.mmPerPixel - 1) < 1e-3 && Math.hypot(c[0] - v.centre[0], c[1] - v.centre[1]) < m * 2) fit(true);
+  else session.setView(to);
+}
+/** Fits everything, or the selection (again: everything), between the two docks and beside the panel's place, so nothing that appears can cover it. */
+export function fit(all = false) {
+  const v = session.view.value, sheet = sheets.value.find((s) => s.id === onSheet.value), chosen = all ? [] : session.selection.value;
   const [w, h] = size.value, openW = sizes.value.panel + 32, shutW = 40;
   const propW = isOpen('props') ? openW : shutW, navW = isOpen('nav') ? openW : shutW, right = setting('workspace.panelSide') === 'right';
   const room = [right ? navW : propW, bands.value.top + 8, w - (right ? propW : navW), h - bands.value.bottom - 8] as const;
   const min = sheet || onMaster.value ? 0.02 : chosen.length ? 2 : 0.67;
   if (!inPlan.value && !sheet) {
-    const next = space?.fitView(room, min);
-    if (next) session.setView(next);
+    const next = space?.fitView(room, min, chosen);
+    if (next) goTo(next, chosen);
     return;
   }
   const boxes: Box[] = [];
@@ -90,19 +125,12 @@ export function fit() {
     const b = app.sections.now()?.box;
     if (b) boxes.push([b[0] - 1500 - 26 * v.scale, b[1] - 5 * v.scale, b[2] + 1500, b[3] + 5 * v.scale]);
   } else {
-    const off = new Set(layers.value.filter((l) => l.hidden).map((l) => l.id));
-    for (const r of app.store.project.records.values()) {
-      if (!('shape' in r) || (chosen.length ? !chosen.includes(r.id) : off.has(r.layer ?? app.host.modules.get(r.k)?.defaultLayer ?? ''))) continue;
-      if (r.story !== (inSection.value ?? v.story)) continue;
-      const b = app.derive.of(r.id)?.placed.box;
-      if (b?.every(Number.isFinite)) boxes.push(b);
-    }
+    boxes.push(...planBoxes(chosen));
   }
   if (!boxes.length) boxes.push([0, 0, 12000, 9000]);
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const b of boxes) { if (b[0] < x0) x0 = b[0]; if (b[1] < y0) y0 = b[1]; if (b[2] > x1) x1 = b[2]; if (b[3] > y1) y1 = b[3]; }
+  const [x0, y0, x1, y1] = around(boxes);
   const m = clamp(Math.max((x1 - x0) / (room[2] - room[0]), (y1 - y0) / (room[3] - room[1])) * 1.06, min, 1500);
-  session.setView({ mmPerPixel: m, centre: [(x0 + x1) / 2 - ((room[0] + room[2]) / 2 - w / 2) * m, (y0 + y1) / 2 - (h / 2 - (room[1] + room[3]) / 2) * m] });
+  goTo({ mmPerPixel: m, centre: [(x0 + x1) / 2 - ((room[0] + room[2]) / 2 - w / 2) * m, (y0 + y1) / 2 - (h / 2 - (room[1] + room[3]) / 2) * m] }, chosen);
 }
 
 // ───────────── the drawing and 3D
@@ -414,7 +442,7 @@ export function Stage() {
   const base = useRef<HTMLCanvasElement>(null), top = useRef<HTMLCanvasElement>(null), solid = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     stage = box.current!;
-    registerFit(fit);
+    registerFit(() => fit());
     canvas = createCanvas(app);
     canvas.attach(base.current!, top.current!);
     fit();

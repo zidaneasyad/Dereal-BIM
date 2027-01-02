@@ -99,8 +99,8 @@ export function walkNav(by: number) {
   type Entry = { readonly key: string; open(): void };
   const list: Entry[] = [
     ...sortedStories(app.store).reverse().map((s): Entry => ({ key: `st:${s.id}`, open: () => goToStory(s.id) })),
-    ...sections.value.filter((s) => s.kind === 'section').map((s): Entry => ({ key: `sc:${s.id}`, open: () => { openSection(s.id, fit); } })),
-    ...sections.value.filter((s) => s.kind === 'elevation').map((s): Entry => ({ key: `sc:${s.id}`, open: () => { openSection(s.id, fit); } })),
+    ...sections.value.filter((s) => s.kind === 'section').map((s): Entry => ({ key: `sc:${s.id}`, open: () => { openSection(s.id, () => fit()); } })),
+    ...sections.value.filter((s) => s.kind === 'elevation').map((s): Entry => ({ key: `sc:${s.id}`, open: () => { openSection(s.id, () => fit()); } })),
     ...groupedViews().map((v): Entry => ({ key: `vw:${v.id}`, open: () => openSaved(v) })),
     ...sheets.value.map((s): Entry => ({ key: `sh:${s.id}`, open: () => openSaved(s) })),
     ...publisherList().map((p): Entry => ({ key: `pb:${p.id ?? 'ready'}`, open: () => { activePublisher.value = p.id ?? 'ready'; } })),
@@ -181,7 +181,7 @@ function LookRows({ items }: { items: readonly { readonly id: Id; readonly name:
       naming.value = null;
       if (name && name !== s.rawName) run(call('edit.settings', { els: [s.id], set: { name } }));
     }} />;
-    const row = bindRow({ kind: 'section', id: s.id }, () => { openSection(s.id, fit); }, {
+    const row = bindRow({ kind: 'section', id: s.id }, () => { openSection(s.id, () => fit()); }, {
       row: 'look', id: s.id,
       ...(has('edit.delete') && { onDelete: () => { run(call('edit.delete', { els: [s.id] })); } }),
     });
