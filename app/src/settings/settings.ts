@@ -17,6 +17,8 @@ const defs: readonly SettingInfo[] = [
   def('workspace.panelSide', 'side', 'left', { choices: ['left', 'right'] }),
   choice('workspace.size', 'normal', ['compact', 'normal']),
   def('workspace.autoGroup', 'yes-no', true),
+  def('motion.on', 'yes-no', true),
+  choice('motion.light', 'alive', ['alive', 'quiet', 'off']),
   choice('units.length', 'mm', ['mm', 'cm', 'm']),
   choice('units.decimals', 0, [0, 1, 2, 3]),
   choice('backdrop.look', 'dots', ['off', 'dots', 'lines']),

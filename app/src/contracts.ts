@@ -1846,6 +1846,9 @@ export interface SettingKeys {
   'workspace.size': 'compact' | 'normal';
   /** What a tool draws in one go becomes a group. */
   'workspace.autoGroup': boolean;
+  /** Added (T66). Motion of the interface, and the pixel light beside the project name: alive = always there, quiet = only when it has something to say. */
+  'motion.on': boolean;
+  'motion.light': 'alive' | 'quiet' | 'off';
   'units.length': 'mm' | 'cm' | 'm';
   'units.decimals': 0 | 1 | 2 | 3;
   'backdrop.look': 'off' | 'dots' | 'lines';

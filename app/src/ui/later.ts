@@ -43,5 +43,6 @@ export const projectMenuUi = later(() => import('./project-menu'));
 export const homeUi = later(() => import('./home'));
 export const measureUi = later(() => import('./measure'));
 export const scheduleUi = later(() => import('./schedule'));
+export const lightUi = later(() => import('./light'));
 export const suggestUi = later(() => import('./suggest'));
 export const pictureUi = later(() => import('./picture'));

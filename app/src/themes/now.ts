@@ -11,6 +11,8 @@ export interface Skin {
   readonly canvas?: Partial<Colours>;
   /** For document.fonts.load: what the interface is written with. */
   readonly fonts?: readonly string[];
+  /** Room its top dock needs at each side, for pieces that stand out. */
+  readonly beside?: number;
   /** Colour of what is selected in 3D: face, cut face and edge. */
   readonly selected?: readonly [face: string, cut: string, edge: string];
 }

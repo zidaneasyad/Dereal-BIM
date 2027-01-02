@@ -8,6 +8,7 @@ import { sum } from '../core/num';
 import { units } from '../core/units';
 import { masterHooks } from '../draw/hooks';
 import { wear } from '../themes/now';
+import { moves } from './motion';
 import type { Session } from '../session';
 
 /** Set once by start(), before the first render. */
@@ -193,12 +194,14 @@ export const pictures = computed(() => { rev.value; return new Map(dataFor('pict
 export const dataFor = (what: string) => [...app.store.project.records.values()].filter((r): r is DataRecord => r.k === 'data' && (r as DataRecord).for === what);
 export const call = (cmd: string, args: { readonly [arg: string]: ArgValue } = {}): CommandCall => ({ cmd, args });
 
+/** For the pixel light. part: how much of the sheets is made, null = not known, false = not publishing. */
+export const news = signal<{ readonly k: 'save' | 'trouble' } | null>(null), publishing = signal<number | null | false>(false);
 /** Model commands finish before this returns, so the screen answers in the same frame. */
 export function run(...calls: CommandCall[]): RunResult | null {
   say.value = '';
   nextAct.value = null;
   if (!calls.length) return null;
-  const tell = (r: RunResult) => { if (!r.ok) say.value = r.say; else if (r.note && r.removed.length) say.value = r.note; return r; };
+  const tell = (r: RunResult) => { if (!r.ok) { say.value = r.say; news.value = { k: 'trouble' }; } else if (r.note && r.removed.length) say.value = r.note; return r; };
   if (app.commands.specs.get(calls[0]!.cmd)?.scope === 'model') return tell(app.commands.run(calls, { by: 'user' }));
   app.commands.send(calls, { by: 'user' }).then(tell, (e) => { say.value = String(e?.message ?? e); });
   return null;
@@ -336,6 +339,7 @@ export function start(a: App) {
   });
   effect(() => {
     document.documentElement.dataset.size = setting('workspace.size');
+    document.documentElement.classList.toggle('mv', moves());
     document.body.classList.toggle('v3', !inPlan.value && !onSheet.value);
   });
   // The palette lives as long as an action that was started from its spot.

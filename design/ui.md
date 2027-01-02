@@ -91,6 +91,7 @@ The gear, or `Ctrl+,`. Settings use the same panel place as everything else, so 
 |---|---|---|
 | **Workspace** | Top dock, bottom dock, properties, navigator, panel side, size (compact, normal), auto-group | All open, left, normal, on |
 | **Theme** | Light, dark, surprise me (another style at every start and every click); below it the styles | Light |
+| **Motion** | Motion on or off; pixel light alive, quiet or off | On, alive |
 | **Units** | Length in mm, cm or m; decimals; angles are in degrees | mm, 0 |
 | **Background grid** | Off, dots or lines; spacing; strength; snap to it | Dots, 1000, mid, off |
 | **3D** | Sky: plain, soft or a colour. Ground: solid, see-through or off, colour, level. Shadows | Soft, solid, neutral, -300, on |
@@ -304,9 +305,12 @@ The PDF needs a font file to embed. Choose it with the drawing styles in Step 3,
 One soft shadow for everything that floats, plus a thin edge line. No shadow inside the panel. In dark, the edge line does most of the work.
 
 ### Motion
-- Hover 90 ms. Panels and lists open in 160 ms, moving 6 px. Docks fade for 160 ms when they change. That is all.
+- Buttons sink in 70 ms, marks and switches slide in about 200 ms, panels and sections open and close in 200 ms, digits roll in 220 ms, a new theme crosses the window in 480 ms. That is all.
 - The drawing never animates. Previews follow the cursor in the same frame.
-- Nothing keeps running. "Reduce motion" in Windows turns all of it off.
+- What I do happens at once, only the look follows. Every time is a token in `app.css` and is zero unless the page has the class `mv` (Motion on, and no "reduce motion" in Windows). New motion uses those tokens or `src/ui/motion.ts`.
+- Nothing keeps running. The pixel light blinks while I work, sleeps after 12 seconds without me, and then no timer and no frame is left.
+- Motion only listens and draws. It never touches a tool, a command, a snap, a preview or the model, and a fault in it never reaches them.
+- The pixel light says only what is true. Its small pictures (41 by 7 dots) are all in `src/ui/light-pictures.ts`, by the element a tool makes; no picture, no reaction.
 
 ### Themes
 

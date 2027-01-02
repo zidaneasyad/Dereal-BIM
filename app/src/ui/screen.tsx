@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
+import type { AsideHTMLAttributes } from 'preact';
 import type { App } from '../app-types';
 import { ProjectCorner, TopDock, ViewDock, bands } from './docks';
 import { Icon } from './icons';
@@ -8,8 +9,10 @@ import { context, homeUi, library, masterUi, navigator as nav, reportNewVersion,
 import { ElementPanel, panelShown } from './panel';
 import { Palette } from './palette';
 import { SelectBox, Stage, Tracker, swallowNext } from './stage';
+import { useLeave } from './motion';
 import { app, atHome, closeLibrary, fold, gear, inLibrary, isOpen, live, menu, nextAct, onMaster, onSchedule, onSheet, say, setting, size, start, type Menu } from './state';
 
+const Side = (p: AsideHTMLAttributes<HTMLElement>) => <aside {...p} ref={useLeave<HTMLElement>()} id="panel" class="surface g2 pop" />;
 /** The one panel: settings of the app, the library, or of what I draw or selected. */
 function Panel() {
   const side = setting('workspace.panelSide'), [, h] = size.value, top = bands.value.top;
@@ -21,9 +24,9 @@ function Panel() {
   // A part that is still being fetched leaves what was there, never an empty panel.
   const Body = lib ? lib.LibraryPanel : own ? own.SettingsPanel : onMaster.value ? masterUi.value?.MasterPanel : onSheet.value ? sheet.value?.SheetPanel : panelShown.value ? ElementPanel : null;
   if (!Body) return null;
-  return <aside id="panel" class="surface g2 pop" aria-label={lib ? 'Library' : own ? 'Settings' : 'Element settings'} style={{ [side]: '16px', top: `${top}px`, maxHeight: `${h - top - bands.value.bottom}px` }}>
+  return <Side aria-label={lib ? 'Library' : own ? 'Settings' : 'Element settings'} style={{ [side]: '16px', top: `${top}px`, maxHeight: `${h - top - bands.value.bottom}px` }}>
     <Body />
-  </aside>;
+  </Side>;
 }
 
 function OpenMenu({ m }: { m: Menu }) {

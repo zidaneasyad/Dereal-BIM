@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { Icon } from './icons';
+import { quietly, roll, useMark } from './motion';
 import { menu, parse, setting, show, toggleMenu, toolId } from './state';
 
 export const Row = ({ label, children }: { label: string; children: ComponentChildren }) =>
@@ -24,7 +25,7 @@ export function Field({ label, text, take, nudge, unit, placeholder }: FieldProp
     const i = ref.current!;
     was.current = text ?? '';
     if (typed.current) return;
-    if (i.value !== was.current) i.value = was.current;
+    if (i.value !== was.current) { const old = i.value; quietly(() => roll(i, old, was.current)); i.value = was.current; }
     if (document.activeElement === i) i.select();
   }, [text]);
   const commit = () => {
@@ -89,7 +90,7 @@ export function Switch({ label, on, set }: { label: string; on: boolean | null; 
 export interface Choice<T> { readonly v: T; readonly name: string; readonly draw?: ComponentChildren }
 /** again: the choice that does something new at every click. */
 export function Seg<T>({ label, value, list, set, again }: { label: string; value: T | null; list: readonly Choice<T>[]; set(v: T): void; again?: T }) {
-  return <div class="seg g2" role="group" aria-label={label}>
+  return <div ref={useMark<HTMLDivElement>('button.on')} class="seg g2" role="group" aria-label={label}>
     {list.map((c) => <button key={String(c.v)} class={`g2 ${c.v === value ? 'on' : ''}`} aria-pressed={c.v === value} aria-label={c.name} data-tip={c.draw ? c.name : undefined}
       onClick={() => { if (c.v !== value || c.v === again) set(c.v); }}>{c.draw ?? c.name}</button>)}
   </div>;

@@ -5,10 +5,12 @@ import { isOpen as isCutOpen } from '../core/slice';
 import { outer, units } from '../core/group';
 import { Option } from './fields';
 import { Icon } from './icons';
-import { measureUi, navSettings, projectMenuUi, sheet as sheetPart, suggestUi, toLayout } from './later';
+import { lightUi, measureUi, navSettings, projectMenuUi, sheet as sheetPart, suggestUi, toLayout } from './later';
 import { LayerList, ScaleList, StyleList, styleName } from './lists';
 import { turnView, cut3d } from './stage';
-import { activePublisher, app, call, combo, fold, fromSheet, goHome, has, isOpen, inPlan, lastTransferMode, leave, live, menu, modelView, onMaster, onSheet, openSaved, openView, redoable, rev, run, say, scale, selected, session, setting, sheets, size, step, stories, storyId, toggleMenu, zoomFit, toolId, transferMode, transferParts, undoable, viewName } from './state';
+import { worn } from '../themes/now';
+import { moves, useMark } from './motion';
+import { activePublisher, app, call, combo, fold, fromSheet, goHome, has, isOpen, inPlan, lastTransferMode, leave, live, menu, modelView, news, onMaster, onSheet, openSaved, openView, redoable, rev, run, say, scale, selected, session, setting, sheets, size, step, stories, storyId, toggleMenu, zoomFit, toolId, transferMode, transferParts, undoable, viewName } from './state';
 import { allItems, dockSlots, itemOf, lastShown, remove, startTransfer, stop, toggle, toggleTransferPart, regroup, explains, usable, use, type Item } from './tools';
 
 // ───────────── sizes, so that nothing has to be measured
@@ -49,8 +51,12 @@ const faces = computed(() => {
 });
 /** Something is selected and no drawing tool runs: the dock shows what can be done with it. */
 const modifying = computed(() => selected.value.length > 0 && !itemOf(toolId.value)?.draws);
+const LIGHT = 41 * 3.4 + 14;
+/** The pixel light has its place as long as the whole dock fits beside it. */
+const lit = computed(() => moves() && setting('motion.light') !== 'off' && corner.value + LIGHT + (worn.value.skin?.beside ?? 0) + 18 + Math.max(width(faces.value.draw), width(faces.value.modify)) <= size.value[0]);
+const edge = computed(() => corner.value + (lit.value ? LIGHT + (worn.value.skin?.beside ?? 0) : 0));
 /** Both faces share one width, so the arrow and the handle stay in place. */
-export const topWidth = computed(() => Math.min(Math.max(width(faces.value.draw), width(faces.value.modify)), size.value[0] - corner.value - 18));
+export const topWidth = computed(() => Math.min(Math.max(width(faces.value.draw), width(faces.value.modify)), size.value[0] - edge.value - 18));
 
 const Grab = ({ dock, name, k }: { dock: string; name: string; k: string }) => {
   const on = isOpen(dock), up = (dock === 'top') === on;
@@ -76,14 +82,15 @@ export function TopDock() {
   const masterList = onM ? (modifying.value ? faces.value.modify.filter(masterOk) : masterDrawList) : faces.value[modifying.value ? 'modify' : 'draw'];
   const list = activeSheet ? sheetList : masterList;
   const running = activeSheet ? undefined : itemOf(toolId.value);
-  const barWidth = activeSheet ? Math.min(width(sheetList), size.value[0] - corner.value - 18) : onM ? Math.min(width(masterList), size.value[0] - corner.value - 18) : topWidth.value;
-  const slot = (k: Knob) => {
+  const barWidth = activeSheet ? Math.min(width(sheetList), size.value[0] - edge.value - 18) : onM ? Math.min(width(masterList), size.value[0] - edge.value - 18) : topWidth.value;
+  const mark = useMark<HTMLElement>('button.run,button.idle');
+  const slot = (k: Knob, n: number) => {
     const on = activeSheet
       ? (k.id === 'addview' && (menu.value?.id === 'addview' || !!sm?.placing.value))
       : (k.id === 'measure' ? toolId.value === 'measure' : k.id === 'pipette' || k.id === 'syringe' ? !!transferMode.value && (lastTransferMode.value === 'apply') === (k.id === 'syringe') : !!running && k.items.includes(running));
     const off = k.tool ? !usable(k.tool) && !k.items.some(usable) : !!k.off;
     const isTransfer = k.id === 'pipette' || k.id === 'syringe';
-    return <button key={k.id} class={`slot g2 ${k.items.length > 1 ? 'more' : ''} ${on ? 'run' : k.id === 'select' && !running && !transferMode.value && !sm?.placing.value ? 'idle' : ''}`} disabled={off} aria-label={k.face.name} aria-pressed={k.tool || k.id === 'addview' || isTransfer ? on : undefined}
+    return <button key={k.id} style={{ '--n': n }} class={`slot g2 ${k.items.length > 1 ? 'more' : ''} ${on ? 'run' : k.id === 'select' && !running && !transferMode.value && !sm?.placing.value ? 'idle' : ''}`} disabled={off} aria-label={k.face.name} aria-pressed={k.tool || k.id === 'addview' || isTransfer ? on : undefined}
       data-tip={k.face.name} data-key={k.face.key} onClick={(e) => {
         const by = e.currentTarget, open = menu.value?.id === k.id;
         if (k.id === 'addview' && activeSheet) {
@@ -97,7 +104,7 @@ export function TopDock() {
         if (k.items.length > 1) toggleMenu({ id: k.id, by, place: 'down', width: 236, keys: false, body: () => k.items.map(toolRow) });
       }}><Icon name={k.face.icon} /></button>;
   };
-  const left = `max(${corner.value + 10}px, calc(50% - ${barWidth / 2}px))`;
+  const left = `max(${edge.value + 10}px, calc(50% - ${barWidth / 2}px))`;
   if (!isOpen('top')) {
     const k = list.find((x) => x && running && x.items.includes(running)) ?? list[0]!;
     return <nav class="dock surface g2 shut" id="top" aria-label="Tools" style={{ left: '50%', transform: 'translateX(-50%)' }}>
@@ -110,8 +117,8 @@ export function TopDock() {
   const rest = list.slice(fit).filter((k) => k !== null);
   const tParts = transferParts.value;
   return <>
-  <nav class="dock surface g2" id="top" aria-label="Tools" style={{ left, width: `${barWidth}px` }}>
-    {list.slice(0, fit).map((k, i) => (k ? slot(k) : <span key={`gap${i}`} class="gap" />))}
+  <nav ref={mark} class="dock surface g2" id="top" aria-label="Tools" style={{ left, width: `${barWidth}px` }}>
+    {list.slice(0, fit).map((k, i) => (k ? slot(k, i) : <span key={`gap${i}`} class="gap" />))}
     {rest.length > 0 && <button class="slot g2" aria-label="More" data-tip="More" onClick={(e) => toggleMenu({
       id: 'topmore', by: e.currentTarget, place: 'down', width: 236,
       body: () => rest.flatMap((k) => (k.act ? [<Option key={k.id} off={k.off} k={k.face.key} name={<><Icon name={k.face.icon} />{k.face.name}</>} run={() => { menu.value = null; k.act!(); }} />] : k.items.map(toolRow))),
@@ -183,7 +190,7 @@ export function ViewDock() {
     <Grab dock="bottom" name="view bar" k="Ctrl+↓" />
   </nav>;
   return <nav class={`dock surface g2 ${open ? '' : 'shut'}`} id="bot" aria-label="View">
-    <div class="views g2" role="group" aria-label="View">{VIEWS.map(([v, words, tip, k]) => {
+    <div ref={useMark<HTMLDivElement>('button.on')} class="views g2" role="group" aria-label="View">{VIEWS.map(([v, words, tip, k]) => {
       const on = !onSheet.value && viewName.value === v;
       return <button key={v} class={on ? 'on g2' : 'g2'} aria-pressed={on} aria-label={tip} data-tip={on && v === 'iso' ? 'Isometric, next corner' : tip} data-key={k} onClick={() => look(v)}>{words}</button>;
     })}</div>
@@ -239,7 +246,7 @@ let lastStateAt: SaveState['at'] | null = null;
 let lastFailed = false;
 export const newProject = () => { menu.value = null; run(call('file.new', { name: 'Untitled' })); };
 export const openFile = () => { menu.value = null; run(call('file.open')); };
-export const saveFile = () => { menu.value = null; run(call('file.save')); };
+export const saveFile = () => { menu.value = null; run(call('file.save')); news.value = { k: 'save' }; };
 export const downloadCopy = () => { menu.value = null; run(call('file.save', { download: true })); };
 export const connectDrive = (pickNew: boolean) => {
   menu.value = null;
@@ -279,8 +286,9 @@ export function ProjectCorner() {
     <button class={`q g2 st ${failed ? 'warn' : two || needPerm ? 'note' : ''}`} data-tip={s.at === 'browser-only' ? s.why : undefined} aria-live="polite" onClick={() => {
       if (two) twoOpen.value = !twoOpen.value;
       else if (needPerm) connectDrive(false);
-      else app.files.saveNow();
+      else { void app.files.saveNow(); news.value = { k: 'save' }; }
     }}>{saveLabel(s)}</button>
+    {lit.value && lightUi.value && <lightUi.value.Light alive={setting('motion.light') === 'alive'} />}
     {back && <button class="q g2 back-sheet" aria-label={`Back to ${back.number}`} data-tip={`Return to ${back.number} ${back.name}`} onClick={() => openSaved(back)}>Back to {back.number}</button>}
   </div>;
 }

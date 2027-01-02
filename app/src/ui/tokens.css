@@ -196,8 +196,3 @@
   :root { --corner-k: 1.4; }
   .g2 { corner-shape: superellipse(1.6); }
 }
-
-/* ---------- Less motion when the system asks for it ---------- */
-@media (prefers-reduced-motion: reduce) {
-  :root { --t-fast: 0ms; --t-move: 0ms; --travel: 0px; }
-}

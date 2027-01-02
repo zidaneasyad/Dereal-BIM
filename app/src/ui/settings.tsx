@@ -4,6 +4,7 @@ import { THEMES } from '../themes/list';
 import { type Skin, skinOf, surprise, wear } from '../themes/now';
 import { Num, Row, Seg, Switch, type Choice } from './fields';
 import { Icon } from './icons';
+import { wipe } from './motion';
 import { Section } from './panel';
 import { fold, gear, isOpen, say, session, setting, viewName } from './state';
 
@@ -16,7 +17,7 @@ const words = <const T,>(...list: readonly (readonly [T, string])[]): Choice<T>[
 function Choose<K extends SettingKey>({ k, label, list }: { k: K; label: string; list: readonly Choice<SettingKeys[K]>[] }) {
   return <Seg label={label} value={setting(k)} list={list} set={(v) => put(k, v)} />;
 }
-const OnOff = ({ k, label }: { k: 'workspace.autoGroup' | 'backdrop.snap' | 'scene.shadows'; label: string }) =>
+const OnOff = ({ k, label }: { k: 'workspace.autoGroup' | 'motion.on' | 'backdrop.snap' | 'scene.shadows'; label: string }) =>
   <Row label={label}><Switch label={label} on={setting(k)} set={(v) => put(k, v)} /></Row>;
 
 const SKY = [['#d3e0ec', 'Pale blue'], ['#eee3d2', 'Warm'], ['#dcdcd8', 'Grey'], ['#c9d6cb', 'Green'], ['#34445a', 'Dusk'], ['#121316', 'Night']] as const;
@@ -36,7 +37,7 @@ function Themes() {
   }, []);
   return <>
     <div class="row"><Seg label="Theme" value={at} again="surprise" list={words(['light', 'Light'], ['dark', 'Dark'], ['surprise', 'Surprise me'])}
-      set={(v) => { if (v === 'surprise') surprise(); put('theme', v); back(); }} /></div>
+      set={(v) => wipe(async () => { if (v === 'surprise') surprise(); put('theme', v); await wear(v); })} /></div>
     <div class="thms" role="group" aria-label="Styles" onPointerLeave={back}>{Object.entries(THEMES).map(([id, { name }]) => {
       const skin = skins[id];
       return <button key={id} class={`thm g2 ${at === id ? 'on' : ''}`} aria-label={name} aria-pressed={at === id} onPointerEnter={() => look(id)} onFocus={() => look(id)} onBlur={back} onClick={() => put('theme', id)}>
@@ -63,6 +64,10 @@ export function SettingsPanel() {
     </Section>
     <Section id="s.theme" title="Theme" open>
       <Themes />
+    </Section>
+    <Section id="s.motion" title="Motion" open>
+      <OnOff k="motion.on" label="Motion" />
+      {setting('motion.on') && <Row label="Pixel light"><Choose k="motion.light" label="Pixel light" list={words(['alive', 'Alive'], ['quiet', 'Quiet'], ['off', 'Off'])} /></Row>}
     </Section>
     <Section id="s.units" title="Units" short={`${unit}, ${setting('units.decimals')} decimals`} open>
       {/* Another unit brings its own decimals, so no millimetre is hidden unless I ask. */}

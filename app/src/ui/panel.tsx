@@ -12,6 +12,7 @@ import type { HatchId, HatchRecord } from '../contracts';
 import { compositeUi, library, pictureUi } from './later';
 import { Field, Num, Option, Pick, Row, Seg, Switch, type Choice } from './fields';
 import { Icon, methodIcon } from './icons';
+import { useFold } from './motion';
 import { app, call, fold, group, has, human, inSection, labelOf, layers, live, menu, onSheet, openLibrary, palette, parseDeg, rev, run, selected, session, setting, show, showDeg, stories, storyId, toggleMenu, toolId } from './state';
 import { iconOfKind, itemOf, nameOfKind, pickSettings, use } from './tools';
 
@@ -366,9 +367,10 @@ function Place({ t }: { t: Target }) {
 const GROUPS_KEY = 'bim-studio.groups';
 const opened = signal<{ readonly [group: string]: boolean }>((() => { try { return JSON.parse(localStorage.getItem(GROUPS_KEY) ?? '{}'); } catch { return {}; } })());
 export function Section({ id, title, short, open, children }: { id: string; title: string; short?: string; open: boolean; children: ComponentChildren }) {
-  const on = opened.value[id] ?? open;
-  return <section class={on ? 'sec open' : 'sec'}>
+  const on = opened.value[id] ?? open, [box, change] = useFold<HTMLElement>(on);
+  return <section ref={box} class={on ? 'sec open' : 'sec'}>
     <button aria-expanded={on} onClick={() => {
+      change();
       opened.value = { ...opened.value, [id]: !on };
       try { localStorage.setItem(GROUPS_KEY, JSON.stringify(opened.value)); } catch { /* kept for this window */ }
     }}><span class="nm">{title}</span><em>{on ? '' : short}</em><Icon name="chev" small /></button>

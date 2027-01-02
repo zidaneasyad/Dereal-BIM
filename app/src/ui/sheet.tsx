@@ -10,7 +10,7 @@ import { Field, Num, Option, Pick, Row, Seg, Switch } from './fields';
 import { Icon } from './icons';
 import { masterUi, toLayout } from './later';
 import { LookPicker } from './look';
-import { app, BUILTIN_MASTER_ID, call, fold, labelOf, masters, menu, onSheet, openMaster, parseDeg, rev, run, say, sections, setting, sheets, stories, toggleMenu, views } from './state';
+import { app, BUILTIN_MASTER_ID, call, fold, labelOf, masters, menu, news, onSheet, openMaster, parseDeg, publishing, rev, run, say, sections, setting, sheets, stories, toggleMenu, views } from './state';
 import './sheet.css';
 
 export { chosen, createSheetCanvas, panning, placing } from '../sheet/canvas';
@@ -32,11 +32,14 @@ const SCALES = [20, 50, 100, 200];
 const busy = signal(false);
 async function making(job: () => Promise<void>) {
   busy.value = true;
+  publishing.value = null;
   try { await job(); } catch (e) {
     console.error(e);
     say.value = `The PDF could not be made: ${e instanceof Error ? e.message : e}`;
+    news.value = { k: 'trouble' };
   }
   busy.value = false;
+  publishing.value = false;
 }
 const publishPdf = (sheet: SheetRecord) => making(async () => {
   const p = await import('../sheet/publish');
@@ -240,6 +243,6 @@ export function PublisherSettings({ set, onSaved, onDeleted }: { set: PublisherD
     {!chosenSheets.length && <p>Switch on at least one layout.</p>}
     {n > 0 && <p role="status">{n === 1 ? '1 element on these layouts has a problem' : `${n} elements on these layouts have a problem`}: {wrong.slice(0, 3).map(labelOf).join(', ')}{n > 3 && ' and more'}. You can still publish.</p>}
     <button class="act main g2 go" disabled={busy.value || !chosenSheets.length}
-      onClick={() => making(async () => (await import('../sheet/publish')).publishSet(app, set))}>{busy.value ? 'Publishing' : 'Publish'}</button>
+      onClick={() => making(async () => (await import('../sheet/publish')).publishSet(app, set, (part) => { publishing.value = part; }))}>{busy.value ? 'Publishing' : 'Publish'}</button>
   </div>;
 }

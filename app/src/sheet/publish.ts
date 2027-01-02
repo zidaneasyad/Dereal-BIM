@@ -54,7 +54,7 @@ async function resolveLogoJpegs(ops: readonly Op[], app: App, sheet: SheetRecord
   });
 }
 
-export async function publish(app: App, sheetIds: readonly Id[], colour: PublisherRecord['colour'] = 'style'): Promise<Blob> {
+export async function publish(app: App, sheetIds: readonly Id[], colour: PublisherRecord['colour'] = 'style', done?: () => void): Promise<Blob> {
   const pages: Page[] = [];
   for (const id of sheetIds) {
     const sheet = app.store.get(id) as SheetRecord | undefined;
@@ -83,6 +83,8 @@ export async function publish(app: App, sheetIds: readonly Id[], colour: Publish
     }
     const ops = await resolveLogoJpegs(sheetOps(app, sheet, p => vectors.get(p.key) ?? null, undefined, undefined, (p: PlacedView) => tables.get(p.key) ?? null), app, sheet);
     pages.push({ size: paperSize(sheet), ops: colour === 'grey' ? greyOps(ops) : ops });
+    // The window may show how far it is before the next sheet.
+    if (done) { done(); await new Promise((go) => setTimeout(go)); }
   }
   return pdf(pages);
 }
@@ -111,15 +113,17 @@ export function download(blob: Blob, name: string): void {
 export const sheetsOf = (set: Pick<PublisherRecord, 'sheets'>, all: readonly SheetRecord[]): SheetRecord[] =>
   [...all].sort((a, b) => a.order - b.order).filter(s => set.sheets === 'all' || set.sheets.includes(s.id));
 
-export async function publishSet(app: App, set: Omit<PublisherRecord, 'k' | 'id'>): Promise<void> {
+export async function publishSet(app: App, set: Omit<PublisherRecord, 'k' | 'id'>, progress?: (part: number) => void): Promise<void> {
   const sheets = sheetsOf(set, [...app.store.project.records.values()].filter((r): r is SheetRecord => r.k === 'sheet'));
   if (!sheets.length) return;
   const files = set.files === 'each' ? sheets.map(s => [s]) : [sheets], used = new Set<string>();
+  let made = 0;
+  const done = progress && sheets.length > 1 ? () => progress(++made / sheets.length) : undefined;
   for (const list of files) {
     let name = fileName(set.fileName, app.store.project, list.length === 1 ? list[0]! : null);
     for (let n = 2, plain = name; used.has(name); n++) name = plain.replace(/\.pdf$/, ` ${n}.pdf`);
     used.add(name);
-    download(await publish(app, list.map(s => s.id), set.colour), name);
+    download(await publish(app, list.map(s => s.id), set.colour, done), name);
     // A short breath, or the browser drops some of several downloads.
     if (files.length > 1) await new Promise(done => setTimeout(done, 400));
   }
