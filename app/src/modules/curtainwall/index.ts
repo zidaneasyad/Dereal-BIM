@@ -1,5 +1,5 @@
 /** Curtain wall: bars and panels in a grid. To everything around it, it is a wall: it joins, closes rooms and takes doors and windows. */
-import type { ArgValue, Ask, CommandCall, Joined, Json, LayerRecord, Mesh, ModuleSpec, PartRef, PathShape, Piece, PlanItem, Pt, Region, ResolvedElement, SchemeAct, SchemePart, SettingDef, Solid, ToolInput, ToolStep, ZRange } from '../../contracts';
+import type { ArgValue, Ask, CommandCall, Joined, Json, LayerRecord, Mesh, ModuleSpec, PartRef, PathShape, Piece, PlanItem, Pt, Region, ResolvedElement, SchemeAct, SchemePart, SchemeSize, SettingDef, Solid, ToolInput, ToolStep, ZRange } from '../../contracts';
 import '../../abilities/ledges';
 import { circleTool } from '../../abilities/circle';
 import { checkSet, model } from '../../core/command/list';
@@ -8,13 +8,13 @@ import { type Track, at, band, loc, locate, track } from '../../core/geo/band';
 import { boxOf as boxAround, clipRegion } from '../../core/geo/region';
 import { storyAbove } from '../../core/stories';
 import { ensureDefaults } from '../../library/start';
-import { type Bar, type Fill, type Grid, type Own, type Poly, areaOf, boxOf, gridOf, inside, isRect, middle } from './grid';
+import { type Bar, type Fill, type Grid, type Own, type Poly, areaOf, boxOf, gridOf, inside, isRect, middle, rule } from './grid';
 
 const K = 'curtainwall', FAR = 1e6, GLASS = 24, FILLS = ['glass', 'solid', 'louvre', 'open'] as const;
 const RULES = ['equal', 'number', 'fixed', 'sizes', 'wave'];
 const grid = (key: string, size: number, more: Partial<SettingDef>): SettingDef[] => ([
   ['Rule', 'choice', 'equal', RULES], ['Size', 'mm', size, 100, 20000], ['Count', 'count', 4, 1, 200], ['Small', 'mm', 600, 100, 20000], ['Sizes', 'text', '1200 600'], ['From', 'choice', 'start', ['start', 'centre', 'end']],
-] as const).map(([k, type, initial, a, b]): SettingDef => ({ key: key + k, type, initial, group: 'build-up', quiet: true, ...(Array.isArray(a) ? { choices: a } : typeof a === 'number' ? { min: a, max: b as number } : {}), ...(k === 'Rule' && more), ...(k === 'Sizes' && key === 'row' && { initial: '2100 700' }) }));
+] as const).map(([k, type, initial, a, b]): SettingDef => ({ key: key + k, type, initial, group: 'shape', ...(Array.isArray(a) ? { choices: a } : typeof a === 'number' ? { min: a, max: b as number } : {}), ...(k === 'Rule' && more), ...(k === 'Sizes' && key === 'row' && { initial: '2100 700' }) }));
 const settings: readonly SettingDef[] = [
   { key: 'refLine', type: 'choice', initial: 'centre', choices: ['outside', 'centre', 'inside'], group: 'position' },
   { key: 'refOffset', type: 'mm', initial: 0, min: -5000, max: 5000, group: 'position' },
@@ -23,7 +23,7 @@ const settings: readonly SettingDef[] = [
   { key: 'topOffset', type: 'mm', initial: 0, min: -20000, max: 20000, group: 'position', rises: true },
   { key: 'height', type: 'mm', initial: 3500, min: 300, max: 60000, group: 'shape', rises: true },
   ...grid('col', 1200, {}), ...grid('row', 1200, { initial: 'sizes' }),
-  { key: 'through', type: 'choice', initial: 'columns', choices: ['columns', 'rows'], group: 'build-up', quiet: true },
+  { key: 'through', type: 'choice', initial: 'columns', choices: ['columns', 'rows'], group: 'build-up' },
   { key: 'stagger', type: 'yes-no', initial: false, group: 'build-up', quiet: true },
   { key: 'diagonal', type: 'yes-no', initial: false, group: 'build-up', quiet: true },
   { key: 'frameWidth', type: 'mm', initial: 50, min: 10, max: 1000, group: 'build-up' },
@@ -122,7 +122,7 @@ function acts(el: ResolvedElement, name: string, seen: Parameters<typeof seenGri
 }
 
 const spec: ModuleSpec = {
-  kind: K, name: 'Curtain wall', version: 1, api: 1, base: 'path', shapeRule: { segments: 'one', curved: true }, joins: true,
+  kind: K, name: 'Curtain wall', version: 1, api: 1, base: 'path', shapeRule: { segments: 'one', curved: true }, joins: true, level: true,
   idPrefix: 'cw', labelPrefix: 'CU', defaultLayer: 'l-curtain', offers: ['axis', 'hosting', 'footprint', 'faces', 'volume', 'ledges'], settings,
   place(el, ask) {
     const axis = axisOf(el), T = track(axis), t = across(el), z = heights(el, ask), outline = stretch(T, axis.turn, [0, T.L], t), joint = el.set.joint as readonly string[], mat = el.set.material as string;
@@ -201,8 +201,27 @@ const spec: ModuleSpec = {
   scheme: {
     keys: [
       ['Columns', ['colRule', 'colSize', 'colCount', 'colSmall', 'colSizes', 'colFrom']], ['Rows', ['rowRule', 'rowSize', 'rowCount', 'rowSmall', 'rowSizes', 'rowFrom']],
-      ['Pattern', ['through', 'stagger', 'diagonal']], ['Bars', ['frameWidth', 'edgeWidth', 'frameDepth', 'material']], ['Panels', ['panelFill', 'panelMaterial']],
+      ['Bars', ['frameWidth', 'edgeWidth', 'frameDepth', 'material']], ['Panels', ['panelFill', 'panelMaterial']], ['Pattern', ['through', 'stagger', 'diagonal']],
     ],
+    sizes(el, seen) {
+      const L = band.length(axisOf(el)), o = ownOf(el);
+      return (['col', 'row'] as const).flatMap(key => {
+        const up = key === 'row', whole = up ? seen.z[1] - seen.z[0] : L, k = up ? 1 : 0;
+        // A line I moved by hand counts where it is now.
+        const mine = (x: number) => (o.bars ?? []).findLast(b => b.to !== undefined && Math.abs(b.at[k] - x) < 3);
+        const at = [0, ...rule(el.set, key, whole).map(x => mine(x)?.to ?? x).sort((a, b) => a - b), whole], sizes = at.slice(1).map((x, i) => x - at[i]!);
+        const free = () => kept({ ...o, bars: (o.bars ?? []).filter(b => b.to === undefined || !rule(el.set, key, whole).some(x => Math.abs(b.at[k] - x) < 3)) });
+        return sizes.map((size, i): SchemeSize => ({
+          name: up ? 'Height' : 'Width', way: up ? 'up' : 'along', from: at[i]!, to: at[i + 1]!,
+          one(mm) {
+            // The last one takes what is left, so there its neighbour gives way.
+            const last = i > 0 && i === sizes.length - 1, next = sizes.map((x, j) => (j === i ? mm : last && j === i - 1 ? Math.max(50, x + size - mm) : x));
+            return { [`${key}Rule`]: 'sizes', [`${key}From`]: 'start', [`${key}Sizes`]: next.map(x => Math.round(x * 10) / 10).join(' '), own: free() };
+          },
+          all: mm => ({ [`${key}Rule`]: 'fixed', [`${key}Size`]: mm, [`${key}From`]: el.set[`${key}From`]!, own: free() }),
+        }));
+      });
+    },
     view(el, seen) {
       const { grid: g } = seenGrid(el, seen);
       return [

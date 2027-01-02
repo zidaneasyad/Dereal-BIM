@@ -50,5 +50,6 @@
 .scheme .front g>path:first-child{pointer-events:all;cursor:pointer}.scheme .front.line g>path:first-child{cursor:crosshair}
 .scheme .front .frame>path:first-child,.scheme .front .in{fill:var(--surface)}.scheme .front .solid>path:first-child{fill:var(--pressed)}.scheme .front .glass>path:first-child{fill:var(--accent-soft);stroke:none}.scheme .front .none>path:first-child{stroke:none}
 .scheme .front g:hover>path:first-child{fill:var(--hover)}.scheme .front g.on>path:first-child{stroke:var(--accent);stroke-width:2;fill:var(--accent-soft)}.scheme .front .new{stroke:var(--accent);stroke-width:1.6}
+.scheme .front .size>path:first-child{stroke:none}.scheme .front .size .tick{stroke:var(--divider)}.scheme .front .size text{fill:var(--ink-2);pointer-events:none}.scheme .front .size.on text{fill:var(--accent)}.scheme .front .size.on>path:first-child{stroke:none}
 .scheme .part{display:flex;align-items:center;justify-content:space-between;height:32px;color:var(--ink-2)}.scheme .acts{padding-bottom:8px;border-bottom:1px solid var(--divider)}
 .scheme .acts>.seg{margin-bottom:8px}.scheme .btns{display:flex;flex-wrap:wrap;gap:8px;padding:4px 0}.scheme .cap{padding-left:0}.scheme .act.on{background:var(--accent-soft)}

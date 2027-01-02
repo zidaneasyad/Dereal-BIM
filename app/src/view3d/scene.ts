@@ -602,14 +602,16 @@ export function onFace(clientX: number, clientY: number, at: P3, normal: P3): P3
 const cornersOf = new WeakMap<Shape, Set<string>>(), spot = (x: number, y: number, z: number) => `${Math.round(x)},${Math.round(y)},${Math.round(z)}`;
 /** An edge of an edited body that is still where it was, such as the eaves while a ridge moves. */
 function stays(id: Id, at: readonly number[]): boolean {
-  const d = drafts.get(id);
-  if (!d) return false;
-  let set = cornersOf.get(d);
-  if (!set) {
-    cornersOf.set(d, set = new Set());
-    for (const { pos } of d.bodies) for (let i = 0; i < pos.length; i += 3) set.add(spot(pos[i]!, pos[i + 1]!, pos[i + 2]!));
-  }
-  return set.has(spot(at[0]!, at[1]!, at[2]!)) && set.has(spot(at[3]!, at[4]!, at[5]!));
+  // In both: an edge that only the preview has is no place to hold on to.
+  return [drafts.get(id), items.get(id)].every((d) => {
+    if (!d) return false;
+    let set = cornersOf.get(d);
+    if (!set) {
+      cornersOf.set(d, set = new Set());
+      for (const { pos } of d.bodies) for (let i = 0; i < pos.length; i += 3) set.add(spot(pos[i]!, pos[i + 1]!, pos[i + 2]!));
+    }
+    return set.has(spot(at[0]!, at[1]!, at[2]!)) && set.has(spot(at[3]!, at[4]!, at[5]!));
+  });
 }
 /** The nearest visible corner, middle, centre, crossing or edge of a body that stands still. skip: not these. level: no upright edges, for a height. */
 export function snapSolid(clientX: number, clientY: number, { hit, skip, level, centres }: { readonly hit?: Hit3 | null; readonly skip?: Id | ReadonlySet<Id>; readonly level?: boolean; readonly centres?: readonly { readonly p: P3; readonly id: Id }[] } = {}): Snap3 | null {

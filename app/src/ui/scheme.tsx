@@ -1,6 +1,7 @@
 /** The scheme window: what is made of parts, seen from the front. A click picks a part, the buttons below change it. A page of the library window. */
 import { signal } from '@preact/signals';
-import type { HoleCut, Json, Kind, Pt, ResolvedElement, SchemeAct, SchemePart, ZRange } from '../contracts';
+import type { HoleCut, Json, Kind, Pt, ResolvedElement, SchemeAct, SchemePart, Settings, ZRange } from '../contracts';
+import { show } from '../core/edit/transform';
 import { Num, Row, Seg } from './fields';
 import { Icon } from './icons';
 import { PICTURES, Setting, smallPicture, target, word } from './panel';
@@ -24,7 +25,10 @@ export function SchemeList({ kind }: { kind: Kind }) {
   const t = target.value, spec = app.host.modules.get(kind)!, scheme = spec.scheme!;
   if (!t || t.kind !== kind || !t.all.length) return <div class="lib"><p class="cap">Select a {nameOfKind(kind).toLowerCase()}, or take its tool.</p></div>;
   const { el, seen } = seenOf(t.all[0]!, t.els.length > 0), parts = scheme.view(el, seen), now = parts.find((p) => p.name === picked.value), acts = now ? scheme.acts(el, now.name, seen) : [];
+  const sizes = scheme.sizes?.(el, seen) ?? [], big = sizes.findIndex((_, i) => `size.${i}` === picked.value), size = sizes[big];
   const all = parts.flatMap((p) => p.area), x0 = Math.min(...all.map((p) => p[0])), x1 = Math.max(...all.map((p) => p[0])), y0 = Math.min(...all.map((p) => p[1])), y1 = Math.max(...all.map((p) => p[1])), pad = (y1 - y0) * 0.04;
+  // Room for the sizes below and to the left, in letters of the same size at any height.
+  const text = (y1 - y0) / 17, room = sizes.length ? text * 1.9 : 0;
   const d = (p: readonly Pt[]) => (p.length ? `M${p.map((q) => `${q[0].toFixed(1)} ${(-q[1]).toFixed(1)}`).join('L')}z` : '');
   const at = (e: MouseEvent): Pt => {
     const svg = e.currentTarget as SVGSVGElement, m = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM()!.inverse()), p: Pt = [m.x, -m.y], near = (x1 - x0) / 40;
@@ -45,20 +49,34 @@ export function SchemeList({ kind }: { kind: Kind }) {
     line.value = { from: null, to: null };
     one(made.key, made.value);
   };
+  const sized = (set: Settings) => !!run(call('edit.settings', { els: [el.id], set }))?.ok;
+  const give = (set: Settings) => (t.els.length ? sized(set) : Object.entries(set).reduce((ok, [k, v]) => t.set(k, v) && ok, true));
   const set = (a: SchemeAct, v: Json) => { const ok = one(a.key, v); if (ok && !(a.on !== undefined)) picked.value = null; return ok; };
   const choices = acts.filter((a) => a.name in PICTURES), hidden = scheme.hides?.(el.set) ?? [];
   return <div class="lib scheme">
     {t.els.length > 1 && <div class="cap">{labelOf(t.els[0]!)}</div>}
-    <div class="frontbox"><svg style={{ minWidth: `${Math.round(((x1 - x0 + 2 * pad) / (y1 - y0 + 2 * pad)) * 130)}px` }} class={line.value ? 'front line' : 'front'} viewBox={`${x0 - pad} ${-y1 - pad} ${x1 - x0 + 2 * pad} ${y1 - y0 + 2 * pad}`} onClick={click}
+    <div class="frontbox"><svg style={{ minWidth: `${Math.round(((x1 - x0 + 2 * pad + room) / (y1 - y0 + 2 * pad + room)) * 130)}px` }} class={line.value ? 'front line' : 'front'} viewBox={`${x0 - pad - room} ${-y1 - pad} ${x1 - x0 + 2 * pad + room} ${y1 - y0 + 2 * pad + room}`} onClick={click}
       onPointerMove={(e) => { if (line.value?.from) line.value = { from: line.value.from, to: at(e) }; }}>
       {parts.map((p) => <g key={p.name} class={`${p.look}${p.name === picked.value ? ' on' : ''}`} onClick={() => pick(p)}>
         <path d={d(p.area)} />{!!p.lines?.length && <path class="in" d={p.lines.map(d).join('')} />}</g>)}
+      {sizes.map((z, i) => {
+        const up = z.way === 'up', m = (z.from + z.to) / 2, d = z.to - z.from, x = up ? x0 - room * 0.62 : x0 + m, y = up ? -(y0 + m) : -y0 + room * 0.62, name = `size.${i}`, say = show(d), fits = say.length * text * 0.56 < d;
+        return <g key={name} class={`size${name === picked.value ? ' on' : ''}`} role="button" aria-label={`${z.name} ${say}`} onClick={() => { if (!line.value) picked.value = name === picked.value ? null : name; }}>
+          <path d={up ? `M${x0 - room} ${-(y0 + z.from)}H${x0}V${-(y0 + z.to)}H${x0 - room}z` : `M${x0 + z.from} ${-y0}H${x0 + z.to}V${-y0 + room}H${x0 + z.from}z`} />
+          <path class="tick" d={up ? `M${x0 - room * 0.2} ${-(y0 + z.from)}V${-(y0 + z.to)}` : `M${x0 + z.from} ${-y0 + room * 0.2}H${x0 + z.to}`} />
+          {fits && <text x={x} y={y} font-size={text} text-anchor="middle" dominant-baseline="central" transform={up ? `rotate(-90 ${x} ${y})` : undefined}>{say}</text>}
+        </g>;
+      })}
       {line.value?.from && <path class="new" d={`M${line.value.from[0]} ${-line.value.from[1]}L${line.value.to![0]} ${-line.value.to![1]}`} />}
     </svg></div>
     <div class="part">
-      <span class="nm">{line.value ? (line.value.from ? 'End of the line' : 'Start of the line') : now ? now.what : 'Click a part to change it'}</span>
+      <span class="nm">{line.value ? (line.value.from ? 'End of the line' : 'Start of the line') : now ? now.what : size ? `${size.name} ${show(size.to - size.from)}` : sizes.length ? 'Click a part or a size to change it' : 'Click a part to change it'}</span>
       {scheme.draw && <button class={`btn g2 ${line.value ? 'on' : ''}`} aria-label="Draw a line" aria-pressed={!!line.value} data-tip="Draw a line" onClick={() => { picked.value = null; line.value = line.value ? null : { from: null, to: null }; }}><Icon name="line" small /></button>}
     </div>
+    {size && !line.value && <div class="acts" key={picked.value}>
+      <Row label="Only this one"><Num label="Only this one" value={size.to - size.from} min={50} set={(v) => give(size.one(v))} /></Row>
+      <Row label="All the same"><Num label="All the same" value={size.to - size.from} min={100} set={(v) => give(size.all(v))} /></Row>
+    </div>}
     {now && !line.value && <div class="acts">
       {choices.length > 0 && <Seg label={now.what} value={choices.find((a) => a.on)?.name ?? null} list={choices.map((a) => ({ v: a.name, name: word(a.name), draw: smallPicture(a.name) }))} set={(n) => { const a = choices.find((x) => x.name === n)!; set(a, a.value!); }} />}
       {acts.filter((a) => a.with).map((a) => <Row key={a.name} label={a.name}><Num label={a.name} value={a.mm!} min={0} set={(v) => set(a, a.with!(v))} /></Row>)}

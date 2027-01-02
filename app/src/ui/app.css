@@ -177,7 +177,7 @@ input.bad{color:var(--warn);background:var(--warn-soft)}
 .fld .nm+.i{margin-left:auto;color:var(--ink-2)}
 .various{color:var(--ink-2)}
 .fld .tag{width:34px;flex:none;color:var(--ink-2);font-size:var(--text-s)}
-.seg{flex:1;display:flex;background:var(--field);border-radius:var(--r-field);padding:2px;gap:2px}
+.seg{flex:1;min-width:0;display:flex;background:var(--field);border-radius:var(--r-field);padding:2px;gap:2px}
 .seg button{flex:1;min-width:0;overflow:hidden;white-space:nowrap;height:calc(var(--field-h) - 4px);display:grid;place-items:center;border-radius:calc(var(--r-field) - 2px);color:var(--ink-2)}
 .seg button:hover{color:var(--ink)}
 .seg .on{background:var(--surface);color:var(--ink);box-shadow:0 0 0 .5px var(--surface-line),0 1px 2px rgb(0 0 0/.12)}

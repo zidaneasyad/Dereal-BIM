@@ -795,6 +795,8 @@ export interface ModuleSpec {
   readonly picture?: PictureSpec;
   /** It is made of parts, and has a window to put them together. */
   readonly scheme?: SchemeSpec;
+  /** Added: its top and bottom are always level, so one corner alone can't be pulled up. */
+  readonly level?: true;
   /** Offered on the right-click menu of any element that can host this kind (e.g. "Add door here"). */
   readonly onHostMenu?: HostMenuSpec;
 }
@@ -810,11 +812,15 @@ export interface SchemeSpec {
   hides?(set: Settings): readonly string[];
   /** The setting that keeps the changes by hand. */
   readonly own?: string;
+  /** Added: the distances between its lines, shown beside the picture and changed by a click on one. */
+  sizes?(el: ResolvedElement, seen: { readonly z: ZRange; readonly holes: readonly HoleCut[] }): readonly SchemeSize[];
   /** A line drawn by two points. */
   draw?(el: ResolvedElement, a: Pt, b: Pt): { readonly key: string; readonly value: Json };
 }
 /** area: where it is picked, and its outline. lines: what it is made of inside, when that is more. */
 export interface SchemePart { readonly name: PartName; readonly what: string; readonly area: readonly Pt[]; readonly look: 'frame' | 'glass' | 'solid' | 'none'; readonly lines?: readonly (readonly Pt[])[] }
+/** One distance: from and to along s (way 'along') or z ('up'). one changes only this one, all makes every one the same. Both give the settings for it. */
+export interface SchemeSize { readonly name: string; readonly way: 'along' | 'up'; readonly from: Mm; readonly to: Mm; one(mm: Mm): Settings; all(mm: Mm): Settings }
 /** Gives a setting a value, or a value made from a typed size. */
 export interface SchemeAct { readonly name: string; readonly key: string; readonly on?: boolean; readonly value?: Json; readonly mm?: Mm; with?(mm: Mm): Json }
 

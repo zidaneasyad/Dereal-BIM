@@ -8,7 +8,7 @@ import { band } from '../core/geo/band';
 import { whole as wholeGroup } from '../core/group';
 import { GROUND, planesOf } from '../core/slice';
 import { allBlue, blueOf, boxSpots, type Edge3 } from '../core/tool/box';
-import { boxOfAll, cornersOf, refLines } from '../core/tool/grip';
+import { boxOfAll, cornersOf, refLines, sidesInSection } from '../core/tool/grip';
 import { marksAround, pullMany, snapHeight, type HeightMark, type Pull } from '../core/tool/heights';
 import { distTo } from '../core/tool/hit';
 import { snap } from '../core/tool/snap';
@@ -23,7 +23,7 @@ export * from './cuts';
 import { extras, type Action } from './palette';
 import { measureUi } from './later';
 import { hoverAgain, model, mouse } from './stage';
-import { app, call, cutChosen, cutting, inPlan, labelOf, live, onSheet, palette, rev, say, session, setting, show, size, toolId } from './state';
+import { app, call, cutChosen, cutting, inPlan, inSection, labelOf, live, onSheet, palette, rev, say, session, setting, show, size, toolId } from './state';
 import { itemOf, syringePreview } from './tools';
 
 export const visibleBoxes = (ids?: readonly Id[]): (readonly [Box, number, number])[] => {
@@ -158,6 +158,8 @@ export function over(x: number, y: number, shift: boolean): { readonly grip?: Gr
         if (far <= NEAR) grip(0, far, at3(n.at, z), el.shape.base === 'point' && n.part === 'centre' ? { id, what: z > n.z[0]! ? 'top' : 'body', part: n.part } : { id, what: n.line ? 'side' : 'node', part: n.part, ...(n.line && { line: n.line }) });
       }
       for (const r of refEdges(id)) { const near = nearLine(r, x, y); if (near) grip(1, near.far, near.p, { id, what: 'side', part: r.part, line: r.line }); }
+      // What stands like a wall is made higher by its top edge.
+      if (d.placed.strip) { const near = nearLine({ line: d.placed.strip.axis, z: [d.placed.z[1], d.placed.z[1]] }, x, y); if (near && !isOccluded3d(near.p, x, y)) grip(1, near.far, near.p, { id, what: 'top' }); }
       // An opening slides with its middle, wherever it was taken.
       const slides = el.shape.base === 'hole' ? d.built.handles.find((q) => q.name === 'middle') : null, more = slides ? { part: 'middle', at: slides.at } : {}, blue = allBlue(blueOf(el, d));
       for (const q of slides ? d.built.handles.filter((k) => k.kind === 'edge') : []) { const z = (d.placed.z[0] + d.placed.z[1]) / 2, s = toScreen(at3(q.at, z)), far = s ? Math.hypot(s[0] - x, s[1] - y) : Infinity, line = d.built.parts.find((k) => k.name === q.name)?.at; if (far <= NEAR) grip(0, far, at3(q.at, z), { id, what: 'side', part: q.name, ...(line && 'turn' in line && { line }) }); }
@@ -346,7 +348,7 @@ function pullNode(el: ElementRecord, g: Grip): Pull | null {
   const own = heightsOf(model(), el), spot = spotOf(el, g.part);
   const lift = app.host.modules.get(el.k)?.pull && app.derive.of(el.id)?.built.handles.find((h) => h.name === g.part)?.z;
   if (lift !== undefined) return { field: 'level', v0: lift - storyLevel(el.story), z0: lift, way: 1, calls: (z) => [call('edit.pointHeight', { part: `${el.id}:${g.part}`, z })] };
-  if (spot?.at !== 'end' && spot?.at !== 'corner') return null;
+  if ((spot?.at !== 'end' && spot?.at !== 'corner') || app.host.modules.get(el.k)?.level) return null;
   if (own) return { field: 'level', v0: own[spot.at === 'end' && spot.i ? own.length - 1 : spot.i]!, z0: g.z!, way: 1, calls: (z) => [call('edit.pointHeight', { part: `${el.id}:${g.part}`, z })] };
   if (el.shape.base !== 'path' || el.shape.pts.length > 2 || spot.at !== 'end') return null;
   const z = nodesOf(el.id).map((n) => n.z), up = Math.abs(g.z! - z[spot.i]![1]!) < Math.abs(g.z! - z[spot.i]![0]!) ? 1 : 0, side = up ? 'top' : 'bottom', now = el.edges?.[side];
@@ -374,7 +376,7 @@ function raise(g: Grip, which?: 'top' | 'base') {
   if (!pull) return null;
   const ids = multi?.ids ?? [g.id];
   // On a slope the place itself counts, not the highest one.
-  const base = which === g.what ? g.z! : pull.z0, v = pull.v0, through = g.at, z0 = base, now = mouse.over ? onUpright(mouse.x, mouse.y, through) : null;
+  const base = which === g.what ? g.z! : pull.z0, v = pull.v0, through = g.at, z0 = base, now = mouse.over && !inSection.value ? onUpright(mouse.x, mouse.y, through) : null;
   rising = { id: g.id, ids, skip: new Set(ids), through, z0, v0: v, way: pull.way, off: now === null ? 0 : z0 - now, marks: marksAround(model(), ids, labelOf, app.tools.state.value.hoverMarks) };
   caught = null; caughtFrom = null; nearStories = [];
   value = v;
@@ -391,11 +393,28 @@ function raise(g: Grip, which?: 'top' | 'base') {
   return { spec, grip: { ...g, at: through, by: through, value: v } };
 }
 /** The palette in 3D: what the plan offers, and heights. */
+/** In a section: one end further out or in, along its own line. */
+function lengthen(g: Grip) {
+  const side = sidesInSection(model(), app.store.element(g.id)!).find((s) => s.part === g.part);
+  if (!side) return null;
+  const spec: ToolSpec = {
+    id: 'edit.stretch.side', command: 'edit.stretch', then: 'finish', steps: [{ key: 'to', ask: 'point', prompt: 'Where does it end?' }],
+    calls(k, c) {
+      const to = k.points.to ?? c, d = to && (to[0] - side.u) / side.way;
+      return d === null || d === undefined ? null : [call('edit.stretch', { part: `${g.id}:${side.part}`, to: [side.at[0] + side.along[0] * d, side.at[1] + side.along[1] * d], attached: attachedFor(app.store, g.id, session.suspended.value) })];
+    },
+  };
+  return { spec, grip: g };
+}
 extras.of = (g, list) => {
+  if (inSection.value && g.what === 'side' && g.part?.startsWith('end.') && g.line) { const pull = lengthen(g); if (pull) return [{ name: 'Length', icon: 'push', tool: 'edit.stretch', from: () => pull }, ...list.filter((a) => a.tool === 'edit.move' && !a.keep)]; }
   const up = (name: string, which?: 'top' | 'base'): Action => ({ name, icon: 'updown', tool: HEIGHT, from: (x) => raise(x, which) });
   const acts = g.what === 'node' ? app.derive.of(g.id)?.built.handles.find((h) => h.name === g.part)?.acts?.filter((a) => !a.beside) : undefined, lifts = acts?.length ? acts.some((a) => a.rises) : !!freeOf(g).pull;
   if (g.what === 'node' || (g.what === 'side' && lifts)) {
     const mapped = list.map((a) => (a.tool === 'edit.stretch' ? { ...a, from: (x: Grip) => flat(a.from?.(x)?.grip ?? x) } : a));
+    // The top of something that is always level goes up as a whole; its length is pulled below.
+    const d = app.host.modules.get(app.store.element(g.id)!.k)?.level && app.derive.of(g.id);
+    if (d && g.what === 'node' && Math.abs(g.z! - d.placed.z[1]) < 1) return [up('Height', 'top'), ...mapped];
     const after = acts?.length ? 1 : mapped[1]?.tool === 'edit.stretch' ? 2 : 1;
     return [...mapped.slice(0, after), ...(lifts && freeOf(g).pull ? [up('Up and down')] : []), ...mapped.slice(after)];
   }

@@ -1,7 +1,7 @@
 /** What a click on a selected element means: which node, which side, or all of it, and where every action from there begins. */
 import type { Box, Derived, ElementRecord, Grip, Id, Mm, ModelView, ModuleHost, PartName, PartRef, Piece, Pt, ToolInput, ToolSpec, Vec } from '../../contracts';
 import { besideLine, ringOf, spotOf } from '../edit/stretch';
-import { piecesOf } from '../edit/transform';
+import { gap, piecesOf } from '../edit/transform';
 import { band } from '../geo/band';
 import { looksOf } from '../looks';
 import { blueOf, flatBlue } from './box';
@@ -44,6 +44,13 @@ export const cornersOf = (b: Box): Pt[] => [[b[0], b[1]], [b[2], b[1]], [b[2], b
 /** The line a section looks from, while one is on screen. */
 export const lookLine = (look: ModelView): Piece | null => (look.within ? looksOf(look.store, { modules: look.modules } as ModuleHost, look.within.id)?.line ?? null : null);
 
+/** In a section: where the two ends of a straight one are, when it is seen from the front. way: how far the drawing goes for one mm along it. */
+export function sidesInSection(look: ModelView, el: ElementRecord): readonly { readonly part: string; readonly u: Mm; readonly at: Pt; readonly along: Vec; readonly way: number }[] {
+  const from = lookLine(look), s = el.shape;
+  if (!from || s.base !== 'path' || s.pts.length !== 2 || s.turns?.[0]) return [];
+  const [a, b] = s.pts as readonly [Pt, Pt], L = gap(a, b) || 1, along: Vec = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], d = band.directionAt(from, 0), way = along[0] * d[0] + along[1] * d[1];
+  return Math.abs(way) < 0.5 ? [] : [a, b].map((at, i) => ({ part: i ? 'end.end' : 'end.start', u: band.st(from, at)[0], at, along, way }));
+}
 /** In a section: the plane or line it is measured from, seen from the side. */
 export function refInSection(look: ModelView, id: Id): Piece | null {
   const b = look.within?.boxOf?.(id), d = look.derive.of(id), el = look.store.element(id);
@@ -76,6 +83,13 @@ export function gripsAt(p: Pt, radius: Mm, look: ModelView, among: readonly Id[]
       const ref = refInSection(look, id);
       if (ref) { const far = distTo(ref, p); if (far <= radius) take(1, far, { id, what: 'base', at: footOn(ref, p), z: ref.a[1], line: ref }); }
     } else if (look.within) continue;
+    const b = d.placed.strip && look.within?.boxOf?.(id);
+    if (b) {
+      // What stands like a wall gets higher by its top and, seen from the front, longer by its two sides.
+      const top: Piece = { a: [b[0], b[3]], b: [b[2], b[3]], turn: 0 }, far = distTo(top, p), ends = sidesInSection(look, el);
+      if (far <= radius) take(1, far, { id, what: 'top', at: footOn(top, p), z: b[3], line: top });
+      for (const { part, u } of ends) { const line: Piece = { a: [u, b[1]], b: [u, b[3]], turn: 0 }, off = distTo(line, p); if (off <= radius) take(1, off, { id, what: 'side', part, at: footOn(line, p), z: p[1], line }); }
+    }
     const seen = flatBlue(blueOf(el, d), flat(id) ? null : from);
     blue(id, el, seen.nodes, [...seen.lines, ...seen.box], !flat(id));
   }

@@ -27,3 +27,14 @@
 - **Walls and curtain walls:** a circle is two half round ones. Pulling one side changes both.
 - **Seen in the app:** round wall with a typed radius, circle line, spiral stair, in plan and Iso. The others only by test (drawn, pulled, typed radius).
 - **Limits:** a fine seam shows in 3D where the two half walls meet. A slab's circle can't be opened. No circle yet for a hole in a slab: draw a square hole and curve its sides. The break line of a tight spiral stair looks crowded near its centre.
+
+## 5 Curtain wall
+
+- **Grid in the panel:** columns and rows (equal, number, fixed, sizes in turn, wave) with their size stand in Shape, under the height; the frame sizes follow right below. Before, they were only in the parts window.
+- **Sizes in the picture:** the parts window shows every column width and row height. Click one and type: "Only this one" or "All the same". The rest stays; the last one takes the difference from its neighbour.
+- **Handles:** pulling the top edge changes the height, in 3D, section and elevation. A top corner in 3D gives the height first, a lower corner the length. Seen from the front, the two sides change the length. The top edge and the sides work for walls too.
+- **Two old faults found on the way:** pulling a height in 3D could catch the preview's own frame, 50 mm beside the pointer. In a section or elevation the height didn't follow the pointer. Both fixed for every element.
+- **Seen in the app:** one width changed, height by edge and corner in Iso, height and length in an elevation, preview the same as the result.
+- **Not tried:** a wall's new handles, a curtain wall with several corners, sizes together with bars moved by hand.
+- **Limits:** changing "Only this one" turns the rule into "sizes in turn", so a longer wall repeats that row of sizes. While pulling a side the field shows what is added, not the whole length. Length from the front only for a straight piece.
+- **Check:** all tests pass except the speed of 40 columns and 40 beams on one axis (19 to 30 ms, limit 16). The version from before this work was as slow on the same PC at the same time (23 to 24 ms).
