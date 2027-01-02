@@ -1,4 +1,4 @@
-# BIM Studio
+# Dereal BIM
 
 A BIM drawing app that runs in your browser, on your own computer. Draw with real walls, doors, slabs, roofs and stairs, see them in 3D and in section, put them on layouts and make a PDF.
 
