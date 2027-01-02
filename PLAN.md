@@ -3,6 +3,8 @@
 ## The vision
 Architects always have to find workarounds. Here every tool is semantic and takes the intention directly: "this, here, connected to that and that." A connection is a fact in the model and everything follows it. A needed workaround counts as a fault.
 
+**AI first, then the screen (the user, 2 January 2027).** For every tool: first the sentence someone would say, then a command that means exactly that, then a fresh AI that does it with only the guide and without a workaround. Only then buttons and handles, which run the same command. Never the other way round. The five steps: [T65](handoff/T65.md).
+
 **Next (31 December):** [T60](handoff/T60.md), how every element is held and moved, then the 19 points in [T61-elements](handoff/T61-elements.md).
 
 30 December 2026, evening. This is the one overview. The order of work is the queue in [handoff/CLOUD.md](handoff/CLOUD.md); what Antigravity does now is in [handoff/START.md](handoff/START.md).
