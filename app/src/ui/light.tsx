@@ -6,7 +6,7 @@ import { mode, worn } from '../themes/now';
 import { PICTURES } from './light-pictures';
 import { quietly } from './motion';
 import { type Dots, H, type Ink, type Light as Engine, makeLight, rows, sweep, text, W } from './pixels';
-import { app, live, news, publishing, rev, selected, session, toolId } from './state';
+import { app, live, news, publishing, rev, selected, session, toolId, viewName } from './state';
 import { itemOf } from './tools';
 
 const SUN = rows(17, '#..#..#', '.#...#.', '..###..', '#.###.#', '..###..', '.#...#.', '#..#..#'), MOON = rows(17, '..###..', '.##....', '##.....', '##.....', '##.....', '.##....', '..###..');
@@ -28,19 +28,22 @@ const TROUBLE: Dots = (x, y, t, chance) => (Math.floor(t * 6) % 2 ? 0 : text('!'
 
 const PITCH = 3.4, NAMES: { readonly [i in Ink]: string } = { ink: '--ink', accent: '--accent', amber: '--d-ref', red: '--warn' };
 function painter(c: HTMLCanvasElement) {
-  const css = getComputedStyle(document.documentElement), dot = (g: CanvasRenderingContext2D, i: number) => { const x = (i % W + 0.5) * PITCH, y = (Math.floor(i / W) + 0.5) * PITCH; g.moveTo(x + 1.22, y); g.arc(x, y, 1.22, 0, 7); };
+  const css = getComputedStyle(document.documentElement), own = getComputedStyle(c), dot = (g: CanvasRenderingContext2D, i: number, r: number) => { const x = (i % W + 0.5) * PITCH, y = (Math.floor(i / W) + 0.5) * PITCH; g.moveTo(x + r, y); g.arc(x, y, r, 0, 7); };
   return (v: Float32Array, ink: Ink) => {
     const g = c.getContext('2d')!, d = devicePixelRatio || 1;
     c.width = W * PITCH * d;
     c.height = H * PITCH * d;
+    // The plate is painted too: as a CSS background the browser kept the one of the theme before.
+    g.fillStyle = own.getPropertyValue('--plate');
+    g.fillRect(0, 0, c.width, c.height);
     g.scale(d, d);
     g.fillStyle = css.getPropertyValue(NAMES.ink);
-    g.globalAlpha = 0.1;
+    g.globalAlpha = 0.09;
     g.beginPath();
-    v.forEach((_, i) => dot(g, i));
+    v.forEach((_, i) => dot(g, i, 1.1));
     g.fill();
     g.fillStyle = css.getPropertyValue(NAMES[ink]);
-    v.forEach((a, i) => { if (a > 0.01) { g.globalAlpha = Math.min(1, a); g.beginPath(); dot(g, i); g.fill(); } });
+    v.forEach((a, i) => { if (a > 0.01) { g.globalAlpha = Math.min(1, a); g.beginPath(); dot(g, i, 1.55); g.fill(); } });
   };
 }
 
@@ -56,6 +59,7 @@ function follow(light: Engine): (() => void)[] {
       light.react((x, y) => ((y === 3 && x > 3 && x < at) || (y > 1 && y < 5 && x === at) ? 1 : 0), 450);
     }
   });
+  all.push(effect(() => { worn.value; viewName.value; light.fresh(); }));
   on(() => (worn.value, mode()), (m) => light.react(m === 'light' ? SUN : MOON, 1100));
   /** One element tells its length when I pick it; one or several tell their height when it changes to the same. */
   let was = '', high = 0;

@@ -316,7 +316,7 @@ export function createCanvas(app: App): Canvas {
     for (const kind of fillOrder) {
       // A selected floor is only tinted, or it would hide what stands on it.
       ctx.globalAlpha = selected && (kind === 'surface' || kind === 'floor') ? alpha * 0.4 : alpha;
-      for (const e of list) for (const f of e.fills) if (fillPass(f) === kind && !f.over) { ctx.fillStyle = fillColour(f, t, selected); ctx.fill(f.path); }
+      for (const e of list) for (const f of e.fills) if (fillPass(f) === kind && !f.over) { ctx.fillStyle = fillColour(f, t, selected, p); ctx.fill(f.path); }
     }
     ctx.globalAlpha = alpha;
 
@@ -356,7 +356,7 @@ export function createCanvas(app: App): Canvas {
 
     // What covers everything else, such as columns over wall lines.
     for (const kind of ['white', 'cut'] as const)
-      for (const e of list) for (const f of e.fills) if (f.over && f.fill === kind) { ctx.fillStyle = fillColour(f, t, selected); ctx.fill(f.path); }
+      for (const e of list) for (const f of e.fills) if (f.over && f.fill === kind) { ctx.fillStyle = fillColour(f, t, selected, p); ctx.fill(f.path); }
     for (const role of penOrder) {
       ctx.strokeStyle = selected ? p.accent : penColour(style, role, t);
       ctx.lineWidth = width(style.pens[role].width);

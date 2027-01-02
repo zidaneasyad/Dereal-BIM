@@ -7,7 +7,7 @@ import { allLooks } from '../core/looks';
 import { sum } from '../core/num';
 import { units } from '../core/units';
 import { masterHooks } from '../draw/hooks';
-import { wear } from '../themes/now';
+import { tint, wear } from '../themes/now';
 import { moves } from './motion';
 import type { Session } from '../session';
 
@@ -334,6 +334,9 @@ export function start(a: App) {
     toPlanWhenGone();
     rev.value++;
   }));
+  effect(() => {
+    tint(setting('accent'));
+  });
   effect(() => {
     void wear(setting('theme'));
   });

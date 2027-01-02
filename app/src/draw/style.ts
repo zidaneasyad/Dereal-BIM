@@ -43,8 +43,7 @@ const FULL = 3.4;
 export const penPx = (width: Mm, scale: number, mmPerPixel: number, dpr: number): number =>
   Math.max(0.6 / dpr, width * Math.min(FULL, scale / mmPerPixel));
 
-export function fillColour(f: { fill: 'cut' | 'surface' | 'white'; solid: boolean; empty: boolean; colour?: string }, theme: Theme, selected = false): string {
-  const p = palettes[theme];
+export function fillColour(f: { fill: 'cut' | 'surface' | 'white'; solid: boolean; empty: boolean; colour?: string }, theme: Theme, selected = false, p: Colours = palettes[theme]): string {
   if (f.fill === 'cut' && f.solid) return selected ? p.accent : p.solid;
   if (selected) return p.soft;
   if (f.colour) return theme !== 'dark' ? f.colour : Object.values(GREYS).includes(f.colour) ? onDark(f.colour) : tintOnDark(f.colour);

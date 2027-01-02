@@ -1,6 +1,7 @@
 /** What the app wears now: light, dark, or a theme from themes/. The drawing stays light or dark; a theme only adds its own colours for the screen. */
 import { signal } from '@preact/signals';
 import { type Colours, palettes, type Theme } from '../draw/style';
+import { BLUE, dye } from './accent';
 import { THEMES } from './list';
 
 export interface Skin {
@@ -49,6 +50,18 @@ export async function skinOf(id: string): Promise<Skin | null> {
   if (card && !known.has(id)) try { known.set(id, (await card.load()).default); } catch { return null; }
   return known.get(id) ?? null;
 }
+let accent = BLUE;
+/** The accent of Light and Dark. A style keeps its own colours. */
+function colour(): void {
+  const { style } = document.documentElement, own = worn.peek().skin ? null : dye(accent, mode());
+  for (const k of ['--accent', '--accent-press', '--on-accent', '--accent-soft', '--d-select-soft', '--d-select-hatch', '--d-ref']) if (own) style.setProperty(k, own.css[k]!); else style.removeProperty(k);
+}
+export function tint(hex: string): void {
+  if (hex === accent) return;
+  accent = hex;
+  worn.value = { ...worn.peek() };
+  colour();
+}
 let last = '';
 /** keep: also the next start. Without it, it is only looked at. */
 export async function wear(set: string, keep = true): Promise<void> {
@@ -61,11 +74,14 @@ export async function wear(set: string, keep = true): Promise<void> {
   if (skin) root.dataset.skin = id; else delete root.dataset.skin;
   root.style.background = '';
   if (keep) void remember(set);
-  if (worn.value.id !== id) worn.value = { id, skin };
+  if (worn.peek().id !== id) worn.value = { id, skin };
+  colour();
 }
 export const mode = (): Theme => worn.value.skin?.mode ?? (worn.value.id === 'dark' ? 'dark' : 'light');
 /** Colours for the screen. Paper asks palettes itself and never sees a theme. */
 export function onScreen(t: Theme): Colours {
   const { skin } = worn.value;
-  return skin?.canvas && skin.mode === t ? { ...palettes[t], ...skin.canvas } : palettes[t];
+  return skin ? (skin.canvas && skin.mode === t ? { ...palettes[t], ...skin.canvas } : palettes[t]) : { ...palettes[t], ...dye(accent, t)?.canvas };
 }
+/** What is selected in 3D: face, cut face and edge. null: the blue it starts with. */
+export const in3D = (): Skin['selected'] | null => { const { skin } = worn.peek(), own = skin ? null : dye(accent, 'light'); return skin?.selected ?? (own && [own.in3D, own.canvas.accent, own.canvas.accent]); };

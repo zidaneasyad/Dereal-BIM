@@ -1846,6 +1846,8 @@ export interface SettingKeys {
   'workspace.size': 'compact' | 'normal';
   /** What a tool draws in one go becomes a group. */
   'workspace.autoGroup': boolean;
+  /** Added (2 January 2027): the accent colour of Light and Dark, as #aabbcc. Only its hue is taken over; a style brings its own. */
+  'accent': string;
   /** Added (T66). Motion of the interface, and the pixel light beside the project name: alive = always there, quiet = only when it has something to say. */
   'motion.on': boolean;
   'motion.light': 'alive' | 'quiet' | 'off';

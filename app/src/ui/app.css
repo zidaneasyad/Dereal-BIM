@@ -91,7 +91,7 @@ kbd{font:inherit}
 
 /* quiet controls on the canvas */
 .quiet{position:fixed;left:8px;display:flex;align-items:center;gap:2px}
-#light{background:var(--ground);border-radius:var(--r-field);width:139.4px;height:23.8px;margin-left:10px;opacity:0;position:absolute;left:100%;top:2px;clip-path:inset(0 100% 0 0);transition:clip-path var(--t-open) var(--out),opacity var(--t-open)}#light.open{opacity:1;clip-path:inset(0)}
+#light{--plate:var(--ground);border-radius:var(--r-field);width:139.4px;height:23.8px;margin-left:10px;opacity:0;position:absolute;left:100%;top:2px;clip-path:inset(0 100% 0 0);transition:clip-path var(--t-open) var(--out),opacity var(--t-open)}#light.open{opacity:1;clip-path:inset(0)}
 #tl{top:16px;background:var(--ground);border-radius:var(--r-field)}
 .q{height:28px;padding:0 8px;border-radius:var(--r-field);display:flex;align-items:center;gap:6px;background:var(--ground);color:var(--ink-2);white-space:nowrap}
 .q:hover,.q.open{background:var(--hover);color:var(--ink)}
@@ -109,7 +109,7 @@ kbd{font:inherit}
 .v3 .q{background:none}.v3 .q:hover,.v3 .q.open{background:var(--hover)}
 /* over the 3D picture and any sky colour, these two get a surface of their own */
 .v3 #tl,.v3 #gear{background:var(--surface);border-radius:var(--r-surface);box-shadow:var(--shadow-surface)}
-.v3 #light{background:var(--surface);top:6px}.v3 #tl{top:12px;padding:4px}.v3 #gear{width:36px;height:36px;right:8px;bottom:8px}.v3 #gear.on{background:var(--pressed)}
+.v3 #light{--plate:var(--surface);top:6px}.v3 #tl{top:12px;padding:4px}.v3 #gear{width:36px;height:36px;right:8px;bottom:8px}.v3 #gear.on{background:var(--pressed)}
 /* menus */
 .menu{position:fixed;width:var(--popover-w);padding:5px;overflow:auto;scrollbar-width:thin;z-index:7}
 .mi{display:flex;align-items:center;gap:10px;width:100%;height:30px;padding:0 8px;border-radius:var(--r-control)}
@@ -257,6 +257,8 @@ input.bad{color:var(--warn);background:var(--warn-soft)}
 .sw.mix{background:var(--ink-2)}.sw.mix::after{transform:translateX(7px)}
 .sw.on{background:var(--accent)}.sw.on::after{transform:translateX(14px)}
 .swt{display:flex;gap:5px;flex:1}.swt button{flex:1;height:22px;border-radius:var(--r-field);box-shadow:inset 0 0 0 1px rgb(128 128 128/.35)}
+.swt .own{flex:1;position:relative;height:22px;border-radius:var(--r-field);overflow:hidden;background:conic-gradient(from 90deg,#e5484d,#e9a23b,#5bb04f,#2f9fb0,#4a6bea,#b453d6,#e5484d)}.swt .own input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.swt .own.on{overflow:visible}
+.swt .own:focus-within{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--accent)}
 .swt .on{box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--accent)}
 .swt button:focus-visible{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--accent)}
 #two{position:fixed;left:var(--edge);top:calc(var(--dock-edge)*2 + var(--dock-top-h));width:372px;padding:16px;z-index:6}

@@ -2,6 +2,7 @@ import { signal, type Signal } from '@preact/signals';
 import type { Json, PersonalSettingsFile, ProjectStore, Refusal, SceneRecord, SettingInfo, SettingKey, SettingKeys, SettingsApi, Store } from '../contracts';
 import { mm } from '../core/num';
 import { same } from '../core/store';
+import { BLUE } from '../themes/accent';
 import { THEMES } from '../themes/list';
 
 /** localStorage key of the personal settings, a PersonalSettingsFile. */
@@ -13,6 +14,7 @@ const choice = (key: SettingKey, initial: Json, choices: readonly Json[]) => def
 
 const defs: readonly SettingInfo[] = [
   choice('theme', 'light', ['light', 'dark', 'surprise', ...Object.keys(THEMES)]),
+  def('accent', 'text', BLUE),
   def('workspace.docks', 'settings', {}),
   def('workspace.panelSide', 'side', 'left', { choices: ['left', 'right'] }),
   choice('workspace.size', 'normal', ['compact', 'normal']),

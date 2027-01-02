@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { SettingKey, SettingKeys } from '../contracts';
+import { BLUE } from '../themes/accent';
 import { THEMES } from '../themes/list';
 import { type Skin, skinOf, surprise, wear } from '../themes/now';
 import { Num, Row, Seg, Switch, type Choice } from './fields';
@@ -27,6 +28,17 @@ function Colours({ k, list, label }: { k: 'scene.skyColour' | 'scene.groundColou
     <button key={c} class={`g2 ${setting(k) === c ? 'on' : ''}`} style={{ background: c }} aria-label={name} aria-pressed={setting(k) === c} data-tip={name} onClick={() => put(k, c)} />)}</div></Row>;
 }
 
+const ACCENTS = [[BLUE, 'Blue'], ['#7a3fd1', 'Violet'], ['#c22f86', 'Pink'], ['#c2540a', 'Orange'], ['#2c7a3f', 'Green'], ['#0b7480', 'Teal']] as const;
+function Accent() {
+  const at = setting('accent'), mine = !ACCENTS.some(([c]) => c === at);
+  // A style is drawn with its own colours.
+  if (setting('theme') !== 'light' && setting('theme') !== 'dark') return <Row label="Accent"><span class="say">Comes with the style</span></Row>;
+  return <Row label="Accent"><div class="swt" role="group" aria-label="Accent">{ACCENTS.map(([c, name]) =>
+    <button key={c} class={`g2 ${at === c ? 'on' : ''}`} style={{ background: c }} aria-label={name} aria-pressed={at === c} data-tip={name} onClick={() => put('accent', c)} />)}
+    <label class={`own g2 ${mine ? 'on' : ''}`} data-tip="Any colour"><input type="color" aria-label="Any colour" value={at} onInput={(e) => put('accent', e.currentTarget.value)} /></label>
+  </div></Row>;
+}
+
 /** Pointing at a theme shows it in the whole app, a click keeps it, Esc or leaving goes back. */
 function Themes() {
   const at = setting('theme'), [skins, show] = useState<{ readonly [id: string]: Skin | null }>({});
@@ -45,6 +57,7 @@ function Themes() {
         <span>{name}</span>
       </button>;
     })}</div>
+    <Accent />
   </>;
 }
 

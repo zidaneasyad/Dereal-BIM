@@ -34,6 +34,8 @@ export interface Light {
   look(x: number, y: number): void;
   /** I am here, so it stays awake. */
   here(): void;
+  /** The colours changed: once more, in the new ones. */
+  fresh(): void;
   tap(): void;
   stop(): void;
 }
@@ -106,7 +108,7 @@ export function makeLight(o: { paint(v: Float32Array, ink: Ink): void; open(on: 
   o.open(o.alive);
   if (o.alive) { ask(); here(); }
   return {
-    show, react, here,
+    show, react, here, fresh: ask,
     look(x, y) { const a = Math.round(x * 10) / 10, b = Math.round(y * 3) / 3; if (a !== ex || b !== ey) { ex = a; ey = b; if (!now) ask(); } here(); },
     tap() {
       const t = performance.now();
