@@ -35,6 +35,7 @@ test('a tool made later is found, explained and used without a change to the lin
   expect(await m.ai.describe({ topic: 'totem' })).toContain('Something nobody made yet.');
   expect((await m.ai.run({ calls: [{ cmd: 'totem.raise', args: { at: [500, 0] } }] })).ok).toBe(true);
   expect(m.ai.find({ kind: 'totem' } as never)).toMatchObject({ ok: true, total: 1 });
+  expect(m.ai.find({ kind: 'totem', fields: ['kind', 'nonsense'] } as never)).toMatchObject({ note: expect.stringContaining('nonsense') });
   expect((await m.ai.describe({})).split('\n').length).toBeLessThan(61);
 });
 

@@ -2,7 +2,7 @@ import type { ModuleAbout } from '../../contracts';
 
 const about: ModuleAbout = {
   title: 'Wall',
-  summary: 'Straight or curved wall built from composite skins. Joined automatically where walls meet. Default refLine is "outside" on the left of the drawn path (clockwise rectangle puts outside faces out). For a room with clear inside width W × D and wall thickness T (c-ringan-100 = 130 mm), trace clockwise with outer points spanning (W + 2T) × (D + 2T).',
+  summary: 'Straight or curved wall built from composite skins. Walls join by themselves where their reference lines meet. So end a partition ON the reference line of the other wall, not on its inner face: bodies that only touch stay apart, with a line between them. The clear size stays the same. Default refLine is "outside" on the left of the drawn path (clockwise rectangle puts outside faces out). For a room with clear inside width W × D and wall thickness T (c-ringan-100 = 130 mm), trace clockwise with outer points spanning (W + 2T) × (D + 2T).',
   settings: {
     linkTop: { means: 'True: the top follows the next story, so height is not used.', example: false },
     topOffset: { means: 'With linkTop: top above (+) or below (-) the next story, in mm.', example: 0 },

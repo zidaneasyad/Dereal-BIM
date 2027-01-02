@@ -1,4 +1,4 @@
-# BIM Studio: rules for every agent
+# Dereal BIM: rules for every agent
 
 A BIM drawing app made for one architect, open to everyone who wants to use it. Claude Code and Antigravity both build it. **Claude reviews and merges. Nothing reaches `main` without that review.**
 

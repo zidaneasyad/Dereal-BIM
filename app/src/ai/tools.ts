@@ -84,10 +84,12 @@ export function createAiTools({ store, derive, host, commands, session, style, e
       const r = byMeaning.elements(target, look);
       if (!r.ok) return { ok: false, rev: store.rev, refused: r.why, say: r.say, candidates: r.candidates };
       const all = [...new Set(r.value.map((x) => x.el))].flatMap((id) => store.element(id) ?? []);
+      const shown = all.slice(0, limit), none = (fields ?? []).filter((f) => shown.length && shown.every((el) => field(el, f) === null && !(f.replace(/^set\./, '') in resolve(store, host, el).set)));
       return {
         ok: true, rev: store.rev, total: all.length,
-        items: all.slice(0, limit).map((el) => ({ ...briefOf(el), ...(fields?.length && { fields: Object.fromEntries(fields.map((f) => [f, field(el, f)])) as Settings }) })),
+        items: shown.map((el) => ({ ...briefOf(el), ...(fields?.length && { fields: Object.fromEntries(fields.map((f) => [f, field(el, f)])) as Settings }) })),
         ...(!all.length && { note: 'Nothing in the drawing matches that.' }),
+        ...(none.length && { note: `No such field here: ${none.join(', ')}. describe("${shown[0]!.k}") lists the settings; look shows where things are.` }),
       };
     },
 
