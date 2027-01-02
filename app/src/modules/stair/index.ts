@@ -44,18 +44,20 @@ const settings: readonly SettingDef[] = [
   { key: 'firstFlight', type: 'count', initial: 0, min: 0, max: 200, group: 'shape', zero: 'Automatic', quiet: true },
   { key: 'nosing', type: 'mm', initial: 0, min: 0, max: 100, group: 'shape', quiet: true },
   { key: 'structure', type: 'choice', choices: ['concrete', 'side stringers', 'spine', 'cantilever'], initial: 'concrete', group: 'build-up' },
+  { key: 'material', type: 'material', initial: 'm-beton', group: 'build-up' },
   { key: 'waist', type: 'mm', initial: 150, min: 50, max: 1000, group: 'build-up', quiet: true },
-  { key: 'finish', type: 'mm', initial: 0, min: 0, max: 100, group: 'build-up', quiet: true },
-  { key: 'finishMaterial', type: 'material', initial: 'm-keramik', group: 'build-up', quiet: true },
+  { key: 'finish', type: 'mm', initial: 0, min: 0, max: 100, group: 'build-up', zero: 'None' },
+  { key: 'finishMaterial', type: 'material', initial: 'm-keramik', group: 'build-up' },
   { key: 'treadThickness', type: 'mm', initial: 40, min: 3, max: 150, group: 'build-up', quiet: true },
-  { key: 'treadMaterial', type: 'material', initial: 'm-kayu', group: 'build-up', quiet: true },
-  { key: 'beamMaterial', type: 'material', initial: 'm-baja', group: 'build-up', quiet: true },
+  { key: 'treadMaterial', type: 'material', initial: 'm-kayu', group: 'build-up' },
+  { key: 'beamMaterial', type: 'material', initial: 'm-baja', group: 'build-up' },
   { key: 'beamWidth', type: 'mm', initial: 0, min: 0, max: 1000, group: 'build-up', zero: 'Usual', quiet: true },
   { key: 'beamDepth', type: 'mm', initial: 0, min: 0, max: 1000, group: 'build-up', zero: 'Usual', quiet: true },
   { key: 'holds', type: 'choice', choices: ['left', 'right'], initial: 'left', group: 'build-up', quiet: true },
   { key: 'into', type: 'mm', initial: 0, min: 0, max: 1000, group: 'build-up', zero: 'Up to the wall', quiet: true },
   { key: 'opensFloor', type: 'yes-no', initial: true, group: 'build-up' },
   { key: 'headroom', type: 'mm', initial: 2000, min: 1000, max: 5000, group: 'build-up' },
+  { key: 'pattern', type: 'choice', choices: ['none', 'as material'], initial: 'none', group: 'look' },
   { key: 'text', type: 'choice', choices: ['steps, size, 2R+T', 'steps, size', 'steps', 'none'], initial: 'steps, size, 2R+T', group: 'look' },
   { key: 'numbers', type: 'yes-no', initial: false, group: 'look' },
 ];
@@ -63,7 +65,7 @@ const settings: readonly SettingDef[] = [
 const storyHeight = (ask: Ask) => (ask.storyAbove ? ask.storyAbove.level - ask.story.level : ask.story.height);
 /** Where the steps are. */
 const layoutOf = (el: ResolvedElement, ask: Ask) => layout(el.shape as PathShape, el.set, storyHeight(ask));
-const outline = (l: Layout) => [...l.flights.flatMap(f => [-l.half, l.half].map(t => ({ a: l.at(f.leg, f.s0, t), b: l.at(f.leg, f.s1, t), turn: 0 }))), ...l.turns.flatMap(landing)];
+const outline = (l: Layout) => [...l.flights.flatMap(f => [-l.half, l.half].flatMap(t => l.along(f.leg, f.s0, f.s1, t))), ...l.turns.flatMap(landing)];
 
 /** Above every step and landing: the room a head needs. Between two flights side by side the floor opens too. */
 function freeRoom(l: Layout, base: number, high: number, stepwise = false): Free[] {
@@ -75,7 +77,7 @@ function freeRoom(l: Layout, base: number, high: number, stepwise = false): Free
       const many = l.slope ? Math.max(1, Math.ceil((f.s1 - f.s0) / 1000)) : f.n, each = l.slope ? (f.s1 - f.s0) / many : l.tread;
       return Array.from({ length: many }, (_, j) => {
         const a = f.s0 + j * each, b = j + 1 < many ? a + each : f.s1;
-        return { ...above(loopFrom([l.at(f.leg, a, t0), l.at(f.leg, b, t0), l.at(f.leg, b, t1), l.at(f.leg, a, t1)]), f.from + (l.slope ? (j + 1) * f.n / many : j + 1)), ...(j && { goesOn: true as const }) };
+        return { ...above(l.strip(f.leg, a, b, t0, t1), f.from + (l.slope ? (j + 1) * f.n / many : j + 1)), ...(j && { goesOn: true as const }) };
       });
     }),
     // Winders open the floor together: a hole that follows each of them would be no use.
@@ -108,6 +110,8 @@ function ledgesOf(l: Layout, base: number): Ledge[] {
     l.flights.forEach((f, i) => {
       const before = l.turns[i - 1], end = up(f.from + f.n + nose);
       if (!before) add(l.at(f.leg, f.s0, way * l.half), up(f.from + nose));
+      // On a curve a point for every step.
+      if (l.curved(f.leg)) { const m = Math.ceil((f.s1 - f.s0) / 150); for (let j = 1; j < m; j++) add(l.at(f.leg, f.s0 + (f.s1 - f.s0) * j / m, way * l.half), up(f.from + nose + f.n * j / m)); }
       add(l.at(f.leg, f.s1, way * l.half), end);
       const t = l.turns[i];
       if (!t) return;
@@ -153,7 +157,7 @@ function headOver(l: Layout, base: number, high: number, over: ReadonlyMap<Regio
 }
 
 const spec: ModuleSpec = {
-  kind: KIND, name: 'Stair', version: 2, api: 1, base: 'path', shapeRule: { segments: 'many', curved: false }, idPrefix: 'st', labelPrefix: 'S', defaultLayer: 'l-tangga',
+  kind: KIND, name: 'Stair', version: 2, api: 1, base: 'path', shapeRule: { segments: 'many', curved: true }, idPrefix: 'st', labelPrefix: 'S', defaultLayer: 'l-tangga',
   offers: ['axis', 'volume', 'pierces', 'ledges'], settings,
   links: [{ name: 'from', needs: 'ledges', whenGone: 'let-go', label: 'Starts on' }, { name: 'to', needs: 'ledges', whenGone: 'let-go', label: 'Arrives at' }],
   migrations: [{ from: 1, run: set => ({ fit: 'keep tread', share: 'shared', ...set, ...((set.structure === 'steel' || set.structure === 'wood') && { structure: 'side stringers', beamMaterial: set.structure === 'steel' ? 'm-baja' : 'm-kayu' }) }) }],
@@ -165,7 +169,7 @@ const spec: ModuleSpec = {
     };
   },
   build(el, placed, _joined, ask) {
-    const l = layoutOf(el, ask), set = el.set, base = ask.story.level + (set.base as number), over = near(base, placed.box, ask), volume = solidsOf(l, set, base, arrivesUnder(l, base + l.height, over)), pts = (el.shape as PathShape).pts, line = piecesOf({ pts }, false), n = line.length;
+    const l = layoutOf(el, ask), set = el.set, base = ask.story.level + (set.base as number), over = near(base, placed.box, ask), volume = solidsOf(l, set, base, arrivesUnder(l, base + l.height, over)), shape = el.shape as PathShape, pts = shape.pts, line = piecesOf(shape, false), n = line.length;
     const warn = (name: string, say: string): Issue => ({ code: `stair:${name}`, level: 'warning', els: [el.id], at: l.walk[0]!, say }), head = headOver(l, base, set.headroom as number, over);
     const mats = new Map<string, number>();
     for (const s of volume) mats.set(s.mat, (mats.get(s.mat) ?? 0) + volumeOf(s as Prism));
@@ -173,7 +177,7 @@ const spec: ModuleSpec = {
       offers: { ...placed.offers, volume },
       parts: line.map((at, k) => ({ name: n > 1 ? `edge.${k}` : 'ref', at })),
       handles: [
-        ...pts.map((at, k) => ({ name: !k ? 'end.start' : k === n ? 'end.end' : `corner.${k}`, at, kind: !k || k === n ? 'end' as const : 'corner' as const, ...(k && k < n && !l.slope && turnsAt(pts, k) && { acts: [turnOf(set, k) === 'winders' ? { name: 'Landing', icon: 'landing', beside: true as const, call: { cmd: 'stair.turn', args: { els: [el.id], to: 'landing', corner: k } } } : { name: 'Winders', icon: 'winders', beside: true as const, call: { cmd: 'stair.turn', args: { els: [el.id], to: 'winders', corner: k } } }] }) })),
+        ...pts.map((at, k) => ({ name: !k ? 'end.start' : k === n ? 'end.end' : `corner.${k}`, at, kind: !k || k === n ? 'end' as const : 'corner' as const, ...(k && k < n && !l.slope && !line[k - 1]!.turn && !line[k]!.turn && turnsAt(pts, k) && { acts: [turnOf(set, k) === 'winders' ? { name: 'Landing', icon: 'landing', beside: true as const, call: { cmd: 'stair.turn', args: { els: [el.id], to: 'landing', corner: k } } } : { name: 'Winders', icon: 'winders', beside: true as const, call: { cmd: 'stair.turn', args: { els: [el.id], to: 'winders', corner: k } } }] }) })),
         ...line.map((p, k) => ({ name: `edge.${k}`, at: band.at(p, band.length(p) / 2, 0), kind: 'edge' as const })),
       ],
       quantities: [
@@ -184,6 +188,7 @@ const spec: ModuleSpec = {
         ...(l.slope > (set.slopeMax as number) / 100 + 1e-4 ? [warn('slope', `The slope is ${Math.round(l.slope * 1000) / 10} %; it needs ${show(Math.ceil(l.height / (set.slopeMax as number) * 100))} of length to stay under ${set.slopeMax} %.`)] : []),
         ...(!l.slope && l.riser > (set.riserMax as number) + 0.05 ? [warn('riser', `The risers are ${show(l.riser)} high; use ${Math.ceil(l.height / (set.riserMax as number) - 1e-6)} risers or more to stay under ${show(set.riserMax as number)}.`)] : []),
         ...(!l.slope && l.tread < (set.treadMin as number) - 0.05 ? [warn('tread', `The treads are ${show(l.tread)} deep; make the stair longer or set the tread to ${show(set.treadMin as number)} or more.`)] : []),
+        ...(l.narrow ? [warn('narrow', `The curve is tighter than the stair is wide; its radius must be ${show(l.half)} or more, so draw it wider or make the stair narrower.`)] : []),
         ...(l.tight ? [warn('turn', `The flights are too close together to turn; keep the middle of one at least ${show(l.half * 2)} from the next.`)] : []),
         ...(head < Infinity ? [warn('headroom', `There is only ${show(head)} of headroom; ${show(set.headroom as number)} is needed, so open or raise what is above the steps.`)] : []),
       ],
@@ -213,16 +218,16 @@ const spec: ModuleSpec = {
     const all = [...changed.values()].some(c => { const r = c.after ?? c.before; return r?.k === 'story' || r?.k === 'defaults'; });
     for (const el of elementsOf(look.store)) {
       if (el.k !== KIND || !(all || changed.has(el.id)) || layerOf(el, look.store, look.modules)?.locked) continue;
-      const set = Object.fromEntries(settings.map(d => [d.key, valueOf(tx, el, d)])), old = (el.shape as PathShape).pts;
+      const set = Object.fromEntries(settings.map(d => [d.key, valueOf(tx, el, d)])), old = (el.shape as PathShape).pts, curved = (el.shape as PathShape).turns;
       if (set.surface === 'slope' ? set.follows !== 'length' && !set.run : set.fit === 'fit to length') continue;
       const s = look.store.get(el.story) as StoryRecord | undefined, up = storyAbove(look.store, el.story);
-      const { pts } = layout(el.shape as PathShape, set, up && s ? up.level - s.level : s?.height ?? 3500);
-      if (pts.some((p, i) => gap(p, old[i]!) > 0.2)) tx.patchShape(el.id, { pts });
+      const { pts, bent } = layout(el.shape as PathShape, set, up && s ? up.level - s.level : s?.height ?? 3500);
+      if (pts.some((p, i) => gap(p, old[i]!) > 0.2)) tx.patchShape(el.id, { pts, ...(curved && bent && { turns: bent }) });
     }
   },
   scheme: {
     keys: [
-      ['Carried by', ['structure', 'waist', 'beamWidth', 'beamDepth', 'beamMaterial', 'holds', 'into']],
+      ['Carried by', ['structure', 'material', 'waist', 'beamWidth', 'beamDepth', 'beamMaterial', 'holds', 'into']],
       ['Steps', ['treadThickness', 'treadMaterial', 'finish', 'finishMaterial', 'nosing']],
       ['Limits', ['riser', 'riserMin', 'riserMax', 'tread', 'treadMin', 'treadMax', 'slopeMax']],
       ['Flights', ['share', 'lockRisers', 'firstFlight', 'winders']],
@@ -232,7 +237,7 @@ const spec: ModuleSpec = {
       return [
         ...(slope ? ['riser', 'riserMin', 'riserMax', 'lockRisers', 'tread', 'treadMin', 'treadMax', 'fit', 'nosing', 'turn', 'winders', 'share', 'firstFlight', 'numbers'] : ['slope', 'slopeMax', 'run', 'follows']),
         ...(slope && set.follows === 'slope' ? ['slope'] : slope && set.follows === 'length' ? ['run'] : slope ? ['height'] : []),
-        ...(k === 'concrete' ? ['treadThickness', 'treadMaterial', 'beamWidth', 'beamDepth', 'beamMaterial'] : ['waist', 'finish', 'finishMaterial', ...(k === 'cantilever' ? ['beamWidth', 'beamDepth', 'beamMaterial'] : [])]), ...(k === 'cantilever' ? [] : ['holds', 'into']),
+        ...(k === 'concrete' ? ['treadThickness', 'treadMaterial', 'beamWidth', 'beamDepth', 'beamMaterial', ...(set.finish ? [] : ['finishMaterial'])] : ['material', 'waist', 'finish', 'finishMaterial', ...(k === 'cantilever' ? ['beamWidth', 'beamDepth', 'beamMaterial'] : [])]), ...(k === 'cantilever' ? [] : ['holds', 'into']),
       ];
     },
     view: el => sideView(el),
@@ -242,7 +247,7 @@ const spec: ModuleSpec = {
     },
   },
   commands: [
-    model('stair.draw', 'path:points layer?:layer story?:story set?:settings', (tx, a, look) => {
+    model('stair.draw', 'path:points turns?:object layer?:layer story?:story set?:settings', (tx, a, look) => {
       const set = (a.set ?? {}) as Record<string, Json>, bad = checkSet(spec, set), pts = a.path as Pt[];
       if (bad) return bad;
       const layer = look.store.get(a.layer ?? spec.defaultLayer) as LayerRecord | undefined;
@@ -251,7 +256,7 @@ const spec: ModuleSpec = {
       ensureDefaults(tx, spec);
       const story = a.story ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
       const at = levelsOf(look, look.store.get(story) as StoryRecord, pts, set);
-      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), ...(Object.keys(at.links).length && { links: at.links }), shape: { base: 'path', pts }, set: { ends: ['bottom', 'top'], ...set, ...at.set } });
+      tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer }), ...(Object.keys(at.links).length && { links: at.links }), shape: { base: 'path', pts, ...(a.turns && { turns: a.turns }) }, set: { ends: ['bottom', 'top'], ...set, ...at.set } });
     }),
     model('stair.flip', 'els:elements', each((tx, el) => tx.patchSettings(el.id, { ends: (el.set?.ends as readonly string[] | undefined)?.[0] === 'top' ? ['bottom', 'top'] : ['top', 'bottom'] }))),
     /** corner: only that one, counted along the drawn line; left out, the whole stair. */

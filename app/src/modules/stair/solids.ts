@@ -12,13 +12,15 @@ export const landing = (t: Turn): Loop => loopFrom([...t.sides[0], ...[...t.side
 
 /** floor: the underside of the floor at the top of the stair, when there is one. */
 export function solidsOf(l: Layout, set: Settings, base: Mm, floor?: Mm): Solid[] {
-  const out: Solid[] = [], h = l.half, R = l.riser, g = R / l.tread, steep = Math.hypot(1, g), z = (level: number) => base + level * R;
+  const out: Solid[] = [], h = l.half, R = l.riser, g = R / l.tread, steep = Math.hypot(1, g), z = (level: number) => base + level * R, piece = l.slope ? 300 : l.tread;
   const put = (loop: Loop, low: Mm, high: Mm, mat: Id) => { if (high - low > 0.01 && loop.length > 2 && loopArea(loop) > 1) out.push({ solid: 'prism', region: [loop], z: [low, high], mat }); };
-  const strip = (leg: number, a: Mm, b: Mm, t0: Mm, t1: Mm) => loopFrom([l.at(leg, a, t0), l.at(leg, b, t0), l.at(leg, b, t1), l.at(leg, a, t1)]);
+  const strip = l.strip;
   /** From a sloped underside, never lower than floor, up to a level or sloped top. */
-  const over = (leg: number, a: Mm, b: Mm, t0: Mm, t1: Mm, top: Mm | Slope, under: Slope, floor: Mm, mat: Id) => {
+  const over = (leg: number, a: Mm, b: Mm, t0: Mm, t1: Mm, top: Mm | Slope, under: Slope, floor: Mm, mat: Id): void => {
     if (b - a < 0.05) return;
-    const way = l.way(leg), plane = (s: Mm, z: Mm, g: number): SlopePlane => ({ at: l.at(leg, s, 0), z, rise: [way[0] * g, way[1] * g] });
+    // Along a curve in short pieces, each with its own flat slope.
+    if (l.curved(leg) && b - a > 1.5 * piece) { const n = Math.ceil((b - a) / piece); for (let i = 0; i < n; i++) over(leg, a + (b - a) * i / n, a + (b - a) * (i + 1) / n, t0, t1, top, under, floor, mat); return; }
+    const plane = (s: Mm, z: Mm, g: number, m: Mm): SlopePlane => { const o = l.curved(leg) ? m : s, t = (t0 + t1) / 2, way = l.way(leg, o), k = g * l.tighter(leg, o, t); return { at: l.at(leg, o, l.curved(leg) ? t : 0), z: z + (o - s) * g, rise: [way[0] * k, way[1] * k] }; };
     const high = (s: Mm) => typeof top === 'number' ? top : top.z + (s - top.s) * top.g;
     // An edge that comes this close to the floor stands on it, so no sliver is left between them.
     const low = (s: Mm) => { const v = under.z + (s - under.s) * under.g; return Math.abs(v - floor) < 15 ? floor : v; };
@@ -26,7 +28,7 @@ export function solidsOf(l: Layout, set: Settings, base: Mm, floor?: Mm): Solid[
     ends.slice(1).forEach((q, i) => {
       const p = ends[i]!, from = Math.max(floor, low(p)), to = Math.max(floor, low(q)), flat = to - from < 0.01;
       if (typeof top === 'number' && flat) return put(strip(leg, p, q, t0, t1), from, top, mat);
-      if (high(q) - from > 0.01) out.push({ solid: 'prism', region: [strip(leg, p, q, t0, t1)], z: [from, high(q)], mat, ...(typeof top !== 'number' && { top: plane(top.s, top.z, top.g) }), ...(!flat && { bottom: plane(p, from, (to - from) / (q - p)) }) });
+      if (high(q) - from > 0.01) out.push({ solid: 'prism', region: [strip(leg, p, q, t0, t1)], z: [from, high(q)], mat, ...(typeof top !== 'number' && { top: plane(top.s, top.z, top.g, (p + q) / 2) }), ...(!flat && { bottom: plane(p, from, (to - from) / (q - p), (p + q) / 2) }) });
     });
   };
 
@@ -55,7 +57,7 @@ export function solidsOf(l: Layout, set: Settings, base: Mm, floor?: Mm): Solid[
       }
       if (k === 'spine') for (let leg = t.a - 1; leg <= t.b; leg++) {
         // It goes on under the landing from corner to corner.
-        const half = thick / 2, past = (k: number) => { const u = l.way(k - 1), v = l.way(k); return Math.abs(u[0] * v[1] - u[1] * v[0]) > 0.1 ? half : 0; };
+        const half = thick / 2, past = (k: number) => { const u = l.way(k - 1, l.long(k - 1)), v = l.way(k); return Math.abs(u[0] * v[1] - u[1] * v[0]) > 0.1 ? half : 0; };
         put(strip(leg, leg === t.a - 1 ? t.in : past(leg), leg === t.b ? t.out : l.long(leg) + past(leg + 1), -half, half), Math.max(base, top - plate - deep), top - plate, mat);
       }
       for (const w of t.winders) {
@@ -70,7 +72,7 @@ export function solidsOf(l: Layout, set: Settings, base: Mm, floor?: Mm): Solid[
     return out;
   }
 
-  const mat = 'm-beton', down = waist * steep;
+  const mat = set.material as Id, down = waist * steep;
   if (l.slope) {
     for (const f of l.flights) {
       const top = { s: f.s0, z: z(f.from), g }, rough = { ...top, z: top.z - f0 * steep };
@@ -100,7 +102,7 @@ export function solidsOf(l: Layout, set: Settings, base: Mm, floor?: Mm): Solid[
     const top = z(after.from + 1), low = Math.max(base, top - waist), end = Math.min(f.s1 + h, f.s0 + (low - under.z) / g), all = landing(after);
     over(f.leg, f.s1 + f0, end, -h, h, low, under, base, mat);
     if (!f0) return put(all, low, top, mat);
-    const foot = Math.max(base, top - f0 - R), shift = (p: Pt): Pt => { const [x, y] = l.way(f.leg); return [p[0] + x * f0, p[1] + y * f0]; }, [right, left] = after.sides;
+    const foot = Math.max(base, top - f0 - R), shift = (p: Pt): Pt => { const [x, y] = l.way(f.leg, f.s1); return [p[0] + x * f0, p[1] + y * f0]; }, [right, left] = after.sides;
     over(f.leg, f.s1, f.s1 + f0, -h, h, foot, under, base, mat);
     put(strip(f.leg, f.s1, f.s1 + f0, -h, h), foot, top - f0, face);
     // Along the well of a U the edge goes straight to the other flight, so it keeps its own corner.
