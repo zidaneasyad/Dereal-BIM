@@ -18,8 +18,8 @@ const layers: readonly (readonly [string, string])[] = [
 
 const materials: readonly (readonly [id: string, name: string, priority: number, hatch: HatchId, colour: string, surface?: HatchId, surfaceSize?: readonly [Mm] | readonly [Mm, Mm]])[] = [
   ['m-beton', 'Reinforced concrete', 900, 'concrete', '#b9bbbc', 'f-panel'],
-  ['m-baja', 'Steel', 850, 'solid', '#7d8894'],
-  ['m-hollow', 'Steel hollow section', 840, 'solid', '#3d4147'],
+  ['m-baja', 'Steel', 950, 'solid', '#7d8894'],
+  ['m-hollow', 'Steel hollow section', 940, 'solid', '#3d4147'],
   ['m-kayu', 'Structural timber', 700, 'wood', '#b98d5f', 'f-plank'],
   ['m-batukali', 'River stone', 600, 'stone', '#8d8a84'],
   ['m-merah', 'Brick', 500, 'brick', '#c98a6b', 'f-brick'],
