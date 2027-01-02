@@ -38,3 +38,13 @@
 - **Not tried:** a wall's new handles, a curtain wall with several corners, sizes together with bars moved by hand.
 - **Limits:** changing "Only this one" turns the rule into "sizes in turn", so a longer wall repeats that row of sizes. While pulling a side the field shows what is added, not the whole length. Length from the front only for a straight piece.
 - **Check:** all tests pass except the speed of 40 columns and 40 beams on one axis (19 to 30 ms, limit 16). The version from before this work was as slow on the same PC at the same time (23 to 24 ms).
+
+## 6 Surface override
+
+- **Where:** panel, group Look, "Surface", for everything with a body. "Own" by default. With the chain closed one surface covers everything; open it for outside, inside and edges (wall, curtain wall) or top, edges and bottom (the rest). Glass stays glass.
+- **What changes:** the colour in 3D, and colour and surface pattern in elevations and 3D documents. Cut hatch, material and quantities stay.
+- **Several at once, pipette and syringe:** they are ordinary settings in the group Look, so these carry them, and a tool can have them before drawing.
+- **Seen in the app:** a round wall with brick outside and timber inside in Iso, brickwork on it in an elevation, the panel with the chain open.
+- **Tested, not looked at:** slab, door, curtain wall, flipped wall, syringe, 3D document with a level cut.
+- **Limits:** you choose from the materials; there is no separate list of surfaces. 3D shows colour, not pictures. A wall's own top stays dark as before until "Edges" gets a surface. From a wall to a slab only the edges carry over, because the sides have other names.
+- **Check:** all tests pass except three speed tests (200 doors, 300 walls, 40 columns with 40 beams). Run side by side, the version before this step was as slow for the first two.

@@ -13,6 +13,7 @@ import { formatCeiling, formatElev, sectionLevelSign } from '../draw/level-sign'
 import type { SurfaceLook } from '../draw/paths';
 import { boxOf, region } from './geo/region';
 import { looksOf } from './looks';
+import { surfaceAt } from './paint';
 import { faceShadows, sunDir, type ShadowReceiver } from './shadow';
 import { joined, kinds, loopOf, sliceItems, straight, TOL, type Patch } from './slice';
 
@@ -319,14 +320,14 @@ export function draw(parts: readonly Part[], { line, depth, cropped }: Pick<Look
         const box = boxAround(seen[0]!);
         if (box[2] - box[0] < 0.2 || box[3] - box[1] < 0.2) continue;
         const o = seen[0]![0]!, A = -r / v, B = -nz / v, C = o.d - A * o.x - B * o.y, ds = seen.flat().map(w => w.d);
-        const surf = surfaceOf?.(s.mat);
+        const mat = surfaceAt(s, nx, ny, nz, rings[0]!), surf = surfaceOf?.(mat);
         const nUnit: readonly [number, number, number] = [nx / len, ny / len, nz / len];
         const need3 = !!(surf || shadowOn);
         const rings3 = need3 && rings[0]?.[0] ? rings.map(rg => rg.map(c => c.p)) : undefined;
         const w3 = rings3 ? nUnit[0] * rings3[0]![0]![0] + nUnit[1] * rings3[0]![0]![1] + nUnit[2] * rings3[0]![0]![2] : undefined;
-        faces.push({ id, mat: s.mat, ...(s.solid === 'mesh' && s.fine && { fine: true as const }), rings: seen, box, A, B, C, near: Math.min(...ds), far: Math.max(...ds), convex: seen.length === 1 && isConvex(seen[0]!), slack: TOL * (Math.abs(A) + Math.abs(B)),
+        faces.push({ id, mat, ...(s.solid === 'mesh' && s.fine && { fine: true as const }), rings: seen, box, A, B, C, near: Math.min(...ds), far: Math.max(...ds), convex: seen.length === 1 && isConvex(seen[0]!), slack: TOL * (Math.abs(A) + Math.abs(B)),
           tone: faceTone(nUnit[0], nUnit[1], nUnit[2], sun),
-          plane: `${s.mat}/${Math.round(r / len * 2000 + 0.23)}/${Math.round(nz / len * 2000 + 0.23)}/${Math.round((r * o.x + nz * o.y + v * o.d) / len * 2 + 0.23)}`,
+          plane: `${mat}/${Math.round(r / len * 2000 + 0.23)}/${Math.round(nz / len * 2000 + 0.23)}/${Math.round((r * o.x + nz * o.y + v * o.d) / len * 2 + 0.23)}`,
           ...(rings3 && { n: nUnit, w3, rings3 }) });
       }
     }

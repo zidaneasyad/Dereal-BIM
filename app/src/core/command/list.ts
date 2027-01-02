@@ -1,4 +1,5 @@
 import type { AnyRecord, ArgDef, Attached, Box, CommandApi, CommandSpec, CompositeRecord, DataRecord, Deg, EdgeChange, ElementRecord, FavoriteRecord, HatchRecord, Id, Json, LayerComboRecord, LayerRecord, MasterRecord, MaterialRecord, ModelView, ModuleSpec, MultiplySpec, PartRef, PlacedView, Pt, PublisherRecord, Refusal, ResolvedArgs, SessionApi, SettingDef, SettingKey, Settings, SheetRecord, StoryRecord, StoryType, TransferPart, Tx, ValueType, ViewName, ViewRecord } from '../../contracts';
+import { paintsOf } from '../paint';
 import { STORY_DEFAULTS, STORY_TYPES } from '../../library/start';
 import { band } from '../geo/band';
 import { copier, make, release } from '../group';
@@ -53,7 +54,7 @@ const put = (tx: Tx, r: AnyRecord): void => tx.put(r as Exclude<AnyRecord, Eleme
 /** Checks values against the module's own list. null brings a setting back to the default. */
 export function checkSet(spec: ModuleSpec, set: Settings): Refusal | void {
   for (const [key, v] of Object.entries(set)) {
-    const d = spec.settings.find(x => x.key === key);
+    const d = spec.settings.find(x => x.key === key) ?? paintsOf(spec).find(x => x.key === key);
     if (!d) return no('bad-argument', `A ${spec.kind} has no setting "${key}". It has: ${spec.settings.map(x => x.key).join(', ')}.`);
     if (v === null) continue;
     if (d.per && !(Array.isArray(v) && v.length === 2)) return no('bad-argument', `${key} needs two values, one for ${d.per === 'end' ? 'the start and one for the end' : 'the left and one for the right'}.`);

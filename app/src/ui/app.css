@@ -309,3 +309,4 @@ input.bad{color:var(--warn);background:var(--warn-soft)}
 .nine button:hover::after { border-color: var(--accent); }
 .nine button[aria-pressed=true]::after { width: 9px; height: 9px; background: var(--accent); border-color: var(--accent); }
 .fld.parts{width:calc(100% - 32px);margin:0 16px 10px}
+.chained{flex:1;min-width:0;display:flex;gap:6px;align-items:center}.chained>:first-child{flex:1;min-width:0}

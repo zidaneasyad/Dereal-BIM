@@ -659,7 +659,9 @@ export interface SolidMap {
   prism: Prism;
   mesh: Mesh;
 }
-export type Solid = { readonly [K in keyof SolidMap]: { readonly solid: K } & SolidMap[K] }[keyof SolidMap];
+export type Solid = { readonly [K in keyof SolidMap]: { readonly solid: K; /** Added. */ readonly paint?: Paint } & SolidMap[K] }[keyof SolidMap];
+/** Added: other materials for the look of its faces only. lines: what has an outside and an inside; left and right are seen along them, edge is the rest. Core works it out. */
+export interface Paint { readonly top?: Id; readonly edge?: Id; readonly bottom?: Id; readonly lines?: readonly Piece[]; readonly left?: Id; readonly right?: Id }
 
 /** An outline pulled up between two heights. A slope replaces the flat top or bottom: roofs, trimmed walls and stairs are sets of these. */
 export interface Prism {
@@ -795,6 +797,8 @@ export interface ModuleSpec {
   readonly picture?: PictureSpec;
   /** It is made of parts, and has a window to put them together. */
   readonly scheme?: SchemeSpec;
+  /** Added: it has an outside and an inside, like a wall. For its own surfaces. */
+  readonly faced?: true;
   /** Added: its top and bottom are always level, so one corner alone can't be pulled up. */
   readonly level?: true;
   /** Offered on the right-click menu of any element that can host this kind (e.g. "Add door here"). */

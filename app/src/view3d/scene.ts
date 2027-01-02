@@ -4,6 +4,7 @@ import {
   MeshLambertMaterial, PCFShadowMap, Plane as Side, Scene, Sphere, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import type { Fade, Id, Mm, Pt, SceneApi, SceneCut, SceneLook, Solid, SolidInput, ViewState } from '../contracts';
+import { surfaceAt } from '../core/paint';
 import { behind } from '../core/slice';
 import { cameraFor } from './cameras';
 import { capsIn } from './caps';
@@ -18,7 +19,7 @@ export interface Upright {
   readonly smoothA?: boolean; readonly smoothB?: boolean;
 }
 /** What a file in solids/ makes: triangles for the faces, and upright faces from which the edge lines are worked out. */
-export interface Body { mat: Id; pos: number[]; nor: number[]; uprights: Upright[]; /** Lines along its edges, from and to, for what has no upright sides. */ edges?: number[] }
+export interface Body { mat: Id; pos: number[]; nor: number[]; uprights: Upright[]; /** Lines along its edges, from and to, for what has no upright sides. */ edges?: number[]; /** The solid it was made from, when its faces have surfaces of their own. */ of?: Solid }
 export interface SolidKind<T> { readonly solid: string; build(s: T): Body }
 
 const kinds = new Map(Object.values(import.meta.glob<SolidKind<Solid>>('./solids/*.ts', { eager: true, import: 'default' })).map((k) => [k.solid, k]));
@@ -190,7 +191,7 @@ let cuts: readonly SceneCut[] = [], fade: Fade = 'off', capped = true;
 const mist = new Fog('#ffffff');
 
 function make(id: Id, solids: readonly Solid[]): Shape {
-  const bodies = solids.flatMap((s) => kinds.get(s.solid)?.build(s) ?? []), box = new Box3(), v = new Vector3();
+  const bodies = solids.flatMap((s) => { const b = kinds.get(s.solid)?.build(s); return b ? [s.paint ? { ...b, of: s } : b] : []; }), box = new Box3(), v = new Vector3();
   for (const b of bodies) for (let i = 0; i < b.pos.length; i += 3) box.expandByPoint(v.fromArray(b.pos, i));
   return { solids, bodies, planes: bodies.flatMap((b) => addFaces(planes, id, b)), box };
 }
@@ -250,7 +251,7 @@ function room(o: Mesh | LineSegments, n: number, names: readonly string[]) {
 }
 /** Joins the elements of one group into its two buffers. */
 function fill(g: Group, from: ReadonlyMap<Id, Shape>) {
-  const face = new Color(), top = new Color(), box = new Box3();
+  const face = new Color(), top = new Color(), own = new Color(), box = new Box3();
   for (const id of g.ids) box.union(from.get(id)!.box);
   for (const glassy of [0, 1] as const) {
     const list = [...g.ids].map((id) => ({ id, bodies: from.get(id)!.bodies.filter((b) => (b.mat === GLASS ? 1 : 0) === glassy) })), mesh = g.meshes[glassy];
@@ -267,6 +268,12 @@ function fill(g: Group, from: ReadonlyMap<Id, Shape>) {
         pos.set(b.pos, at);
         nor.set(b.nor, at);
         for (let i = 0; i < b.pos.length; i += 3) (dark && b.nor[i + 2]! > 0.999 ? top : face).toArray(col, at + i);
+        // Three corners are one flat piece, and take the surface of its side.
+        if (b.of && !on) for (let i = 0; i < b.pos.length; i += 9) {
+          const [x, y, z, x1, y1, z1, x2, y2, z2] = b.pos.slice(i, i + 9) as [number, number, number, number, number, number, number, number, number], ax = x1 - x, ay = y1 - y, az = z1 - z, bx = x2 - x, by = y2 - y, bz = z2 - z;
+          const mat = surfaceAt(b.of, ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx, [{ p: [x, y, z] }, { p: [x1, y1, z1] }, { p: [x2, y2, z2] }]);
+          if (mat !== b.mat) for (const k of [0, 3, 6]) own.set(look!.colourOf(mat)).toArray(col, at + i + k);
+        }
         at += b.pos.length;
       }
       return { key: id, from: start, to: at / 3 };
