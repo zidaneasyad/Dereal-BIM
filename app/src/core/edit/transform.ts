@@ -1,4 +1,4 @@
-import type { AreaShape, Deg, EdgeChange, EditApi, ElementRecord, HoleShape, Id, Json, LayerRecord, Mm, ModuleSet, PartRef, PathShape, Piece, Pt, Refusal, Ring, SettingDef, Settings, Shape, Store, Tx, Vec } from '../../contracts';
+import type { AreaShape, Deg, EdgeChange, EditApi, ElementRecord, HoleShape, Id, Json, LayerRecord, Mm, ModuleSet, PartRef, PathShape, PointShape, Piece, Pt, Refusal, Ring, SettingDef, Settings, Shape, Store, Tx, Vec } from '../../contracts';
 import { band } from '../geo/band';
 import { copier } from '../group';
 import { isElement } from '../store';
@@ -178,7 +178,13 @@ export function createTransform(store: Store, modules: ModuleSet): Pick<EditApi,
   }
 
   return {
-    move: (tx, ids, by, keep, up) => apply(tx, ids, [moving(by, up)], keep),
+    move(tx, ids, by, keep, up, look) {
+      const el = look && ids.length === 1 && gap(by, [0, 0]) > 0.1 ? tx.element(ids[0]!) : undefined, s = el?.shape;
+      const rest = s?.base === 'point' && modules.get(el!.k)?.settle?.(el!, plus(s.at, by), look!);
+      if (!rest) return apply(tx, ids, [moving(by, up)], keep);
+      const m = turning((s as PointShape).at, rest.angle - ((s as PointShape).angle ?? 0)), d = minus(rest.at, (s as PointShape).at);
+      return apply(tx, ids, [{ ...m, to: p => plus(m.to(p), d), ...(up && { up }) }], keep);
+    },
     rotate: (tx, ids, centre, by, keep) => apply(tx, ids, [turning(centre, by)], keep),
     mirror(tx, ids, a, b, keep) {
       if (gap(a, b) < 0.1) return no('zero-size', 'The two points of the mirror line are the same. Click the second one further away.');

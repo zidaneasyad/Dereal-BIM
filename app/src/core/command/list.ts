@@ -430,9 +430,9 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
       if (!Object.keys(to).length) return no('bad-argument', 'Say what to change: set, type, layer, story, label or note.');
       for (const id of idsOf(els)) { const r = change(tx, look, id, to); if (r) return r; }
     }),
-    model('edit.move', 'els:elements by?:point from?:point to?:point up?:mm keep?:yes-no', (tx, a, look) => {
+    model('edit.move', 'els:elements by?:point from?:point to?:point up?:mm keep?:yes-no settle?:yes-no', (tx, a, look) => {
       const by = a.by ?? (a.from && a.to ? minus(a.to, a.from) : a.up ? [0, 0] as const : null);
-      return by ? look.edit.move(tx, idsOf(a.els), by, !!a.keep, a.up) : no('bad-argument', 'Say how far: by [x, y], or from and to, and up for the height.');
+      return by ? look.edit.move(tx, idsOf(a.els), by, !!a.keep, a.up, a.settle ? look : undefined) : no('bad-argument', 'Say how far: by [x, y], or from and to, and up for the height.');
     }),
     model('edit.rotate', 'els:elements centre:point angle:deg keep?:yes-no', (tx, a, look) => look.edit.rotate(tx, idsOf(a.els), a.centre, a.angle, !!a.keep)),
     model('edit.mirror', 'els:elements a:point b:point keep?:yes-no', (tx, a, look) => look.edit.mirror(tx, idsOf(a.els), a.a, a.b, !!a.keep)),

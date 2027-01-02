@@ -17,8 +17,6 @@ interface More {
 }
 export interface Block {
   readonly size: readonly [width: number, depth: number];
-  /** What goes to a wall, a floor edge or a corner: the back, unless this says the middle. */
-  readonly snap?: 'centre';
   readonly group: string;
   parts(w: number, d: number): Shape[];
 }
@@ -87,13 +85,13 @@ export const BLOCKS: Record<string, Block> = {
     ...times(fit(w - 1085, 750), (i): Shape[] => { const s = (w - 1085) / fit(w - 1085, 750), u = 900 + i * s; return [[u + 5, 225, u + s - 5, 830, 40, 430, 300, soft]]; }),
   ] },
   armchair: { group: 'Living', size: [900, 850], parts: sofa(1) },
-  'coffee-table': { group: 'Living', size: [1000, 550], snap: 'centre', parts: (w, d) => top(w, d, 400, 40, 60, 60, 50) },
+  'coffee-table': { group: 'Living', size: [1000, 550], parts: (w, d) => top(w, d, 400, 40, 60, 60, 50) },
   'tv-unit': { group: 'Living', size: [1800, 400], parts: (w, d) => [[0, 0, w, d - 20, 0, 450, 80], ...fronts(w, d, 85, 445, 600), line(0, d - 20, w, d - 20), [w / 2 - Math.min(620, w / 2), 60, w / 2 + Math.min(620, w / 2), 100, 10, 1250, 520, { mat: DARK }]] },
   bookshelf: { group: 'Living', size: [900, 300], parts: (w, d) => [[0, 0, w, 20, 0, 2000, 0], [0, 20, 20, d, 0, 2000], [w - 20, 20, w, d, 0, 2000], ...times(6, (i): Shape[] => [[20, 20, w - 20, d, 0, 80 + i * 380, 60 + i * 380, i < 5 ? { hidden: true } : {}]]), line(20, 20, w - 20, d, fine)] },
-  'dining-table-4': { group: 'Dining and work', size: [1200, 1600], snap: 'centre', parts: dining(600) },
-  'dining-table-6': { group: 'Dining and work', size: [1800, 1700], snap: 'centre', parts: dining(600) },
-  'round-table': { group: 'Dining and work', size: [1900, 1900], snap: 'centre', parts: (w, d) => [...chair(w / 2, 0, 1), ...chair(w / 2, d, -1), ...[...chair(d / 2, 0, 1), ...chair(d / 2, w, -1)].map(([a, b, c, e, ...more]): Shape => [b, a, e, c, ...more]), [350, 350, w - 350, d - 350, w, 750, 715], post(w / 2, d / 2, 50, 715, 30, { hidden: true }), post(w / 2, d / 2, 280, 30, 0, { hidden: true })] },
-  'meeting-table': { group: 'Dining and work', size: [2800, 2200], snap: 'centre', parts: (w, d) => [...times(fit(w, 750), (i) => { const u = (i + 0.5) * w / fit(w, 750); return [...chair(u, 0, 1), ...chair(u, d, -1)]; }), [0, 400, w, d - 400, 100, 750, 710], [300, d / 2 - 250, 360, d / 2 + 250, 0, 710, 0, { hidden: true, mat: DARK }], [w - 360, d / 2 - 250, w - 300, d / 2 + 250, 0, 710, 0, { hidden: true, mat: DARK }]] },
+  'dining-table-4': { group: 'Dining and work', size: [1200, 1600], parts: dining(600) },
+  'dining-table-6': { group: 'Dining and work', size: [1800, 1700], parts: dining(600) },
+  'round-table': { group: 'Dining and work', size: [1900, 1900], parts: (w, d) => [...chair(w / 2, 0, 1), ...chair(w / 2, d, -1), ...[...chair(d / 2, 0, 1), ...chair(d / 2, w, -1)].map(([a, b, c, e, ...more]): Shape => [b, a, e, c, ...more]), [350, 350, w - 350, d - 350, w, 750, 715], post(w / 2, d / 2, 50, 715, 30, { hidden: true }), post(w / 2, d / 2, 280, 30, 0, { hidden: true })] },
+  'meeting-table': { group: 'Dining and work', size: [2800, 2200], parts: (w, d) => [...times(fit(w, 750), (i) => { const u = (i + 0.5) * w / fit(w, 750); return [...chair(u, 0, 1), ...chair(u, d, -1)]; }), [0, 400, w, d - 400, 100, 750, 710], [300, d / 2 - 250, 360, d / 2 + 250, 0, 710, 0, { hidden: true, mat: DARK }], [w - 360, d / 2 - 250, w - 300, d / 2 + 250, 0, 710, 0, { hidden: true, mat: DARK }]] },
   'desk-chair': { group: 'Dining and work', size: [1400, 1150], parts: (w, d) => [...office(w / 2, d - 290), [0, 0, w, 600, 0, 750, 720], [0, 0, 40, 600, 0, 720, 0, { hidden: true }], [w - 40, 0, w, 600, 0, 720, 0, { hidden: true }], [w / 2 - 280, 100, w / 2 + 280, 125, 0, 1150, 820, { mat: DARK, fine: true }]] },
   'kitchen-counter': { group: 'Kitchen', size: [1800, 600], parts: (w, d) => [...counter(w, d), line(0, d - 30, w, d - 30, fine)] },
   'wall-cabinet': { group: 'Kitchen', size: [1800, 350], parts: (w, d) => [[0, 0, w, d - 20, 0, 2150, 1450], ...fronts(w, d, 1450, 2150, 600), line(0, 0, w, d, fine)] },
@@ -106,12 +104,12 @@ export const BLOCKS: Record<string, Block> = {
   basin: { group: 'Bathroom', size: [550, 450], parts: (w, d) => [[0, 0, w, d, 80, 850, 700, { mat: WHITE, bowl: [55, 120, w - 55, d - 45, 130, 730] }], [w / 2 - 80, 0, w / 2 + 80, 200, 40, 700, 300, { mat: WHITE, hidden: true }], ...tap(w / 2, 65, 850, 100), ring(w / 2, d / 2 + 35, 20, fine)] },
   bathtub: { group: 'Bathroom', size: [1700, 750], parts: (w, d) => [[0, 0, w, d, 40, 560, 0, { mat: WHITE, bowl: [70, 70, w - 70, d - 70, 220, 130] }], ring(w - 260, d / 2, 25, fine), ...tap(w - 120, 35, 560, 120)] },
   shower: { group: 'Bathroom', size: [900, 900], parts: (w, d) => [[0, 0, w, d, 0, 60, 0, { mat: WHITE, bowl: [50, 50, w - 50, d - 50, 30, 30] }], ring(w / 2, d / 2, 45), line(50, 50, w / 2 - 32, d / 2 - 32, fine), line(w - 50, 50, w / 2 + 32, d / 2 - 32, fine), line(50, d - 50, w / 2 - 32, d / 2 + 32, fine), line(w - 50, d - 50, w / 2 + 32, d / 2 + 32, fine), [0, d - 20, w, d - 10, 0, 2000, 60, { mat: GLASS }], post(w / 2, 40, 12, 2100, 1000, steel), post(w / 2, 180, 110, 2110, 2095, { ...steel, hidden: true }), [w / 2 - 10, 30, w / 2 + 10, 180, 0, 2125, 2110, { ...steel, hidden: true }]] },
-  car: { group: 'Outside', size: [1980, 4500], snap: 'centre', parts: (w, d) => [
+  car: { group: 'Outside', size: [1980, 4500], parts: (w, d) => [
     ...[[185, 0.19], [185, 0.8], [w - 185, 0.19], [w - 185, 0.8]].map(([u, v]) => wheel(u!, d * v!, 190, 320)), [90, 0, w - 90, d, 260, 900, 220, steel],
     [200, d * 0.12, w - 200, d * 0.68, 180, 1400, 900, { mat: GLASS }], [240, d * 0.2, w - 240, d * 0.54, 120, 1450, 1400, steel],
     line(250, d * 0.72, 250, d * 0.95, fine), line(w - 250, d * 0.72, w - 250, d * 0.95, fine), [0, d * 0.62, 90, d * 0.65, 30, 1000, 900, { mat: DARK }], [w - 90, d * 0.62, w, d * 0.65, 30, 1000, 900, { mat: DARK }],
   ] },
-  motorbike: { group: 'Outside', size: [700, 1900], snap: 'centre', parts: (w, d) => {
+  motorbike: { group: 'Outside', size: [700, 1900], parts: (w, d) => {
     const m = w / 2, dark: More = { mat: DARK }, paint: More = { mat: METAL };
     return [
       wheel(m, 280, 100, 280), wheel(m, d - 280, 80, 280), [m - 50, 0, m + 50, 140, 30], [m - 40, d - 260, m + 40, d, 30],

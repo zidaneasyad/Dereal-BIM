@@ -70,27 +70,34 @@ interface Side { readonly line: Piece; readonly s: number; readonly out: number;
 
 /**
  * Where the block goes when p is near something: its back on the nearest face, and its side on a second one where two make a corner.
- * half is how far it reaches along the face and away from it; nothing for a block that is held by its middle.
+ * size is its half width and half depth. turn is how it was turned from standing with its back to the face, or in itself (kept): then the edge nearest to the face lies on it.
  */
-function against(look: ModelView, p: Pt, [w, d]: readonly [number, number], story: string | undefined): { at: Pt; angle: number } | null {
+function against(look: ModelView, p: Pt, size: readonly [number, number], story: string | undefined, turn: { readonly by?: number; readonly kept?: number } = {}): { at: Pt; angle: number; turned: number } | null {
+  /** How far it reaches along a face with this way out, and away from it. */
+  const reach = (n: Pt): readonly [number, number] => {
+    const r = (turn.kept === undefined ? turn.by ?? 0 : turn.kept - Math.atan2(n[1], n[0]) * 180 / Math.PI) * Math.PI / 180, c = Math.abs(Math.cos(r)), s = Math.abs(Math.sin(r));
+    return [size[0] * c + size[1] * s, size[1] * c + size[0] * s];
+  };
   const rec = story ? look.store.get(story) : undefined, lvl = rec?.k === 'story' ? (rec as StoryRecord).level : 0;
   const near: Side[] = [];
   for (const r of look.store.project.records.values()) {
     if (!('shape' in r) || r.k === KIND || r.story !== story) continue;
+    // Put on the centre of something, such as a column, it stays there.
+    if (r.shape.base === 'point' && Math.hypot(r.shape.at[0] - p[0], r.shape.at[1] - p[1]) < 1) return null;
     for (const f of look.derive.of(r.id)?.built.offers.faces ?? []) {
       // The edge of what one stands on takes a block from both sides; an upright face only from its open side.
       const floor = Math.abs(f.z[1] - lvl) <= 50;
       if (!floor && (f.z[1] <= lvl || f.z[0] >= lvl + 500)) continue;
       const [s, t] = band.st(f.line, p), side = floor ? (t < 0 ? -1 : 1) : f.open === 'left' ? 1 : -1, out = t * side;
-      if (s < 0 || s > band.length(f.line) || out < -INSIDE || out > Math.max(w, d) + REACH) continue;
+      if (s < 0 || s > band.length(f.line) || out < -INSIDE || out > Math.hypot(...size) + REACH) continue;
       const u = band.directionAt(f.line, s);
       near.push({ line: f.line, s, out, u, n: [-u[1] * side, u[0] * side], rank: Math.abs(out) + (floor ? 1 : 0) });
     }
   }
   near.sort((a, b) => a.rank - b.rank);
-  const back = near.find(a => a.out <= d + REACH);
+  const back = near.find(a => a.out <= reach(a.n)[1] + REACH);
   if (!back) return null;
-  const { n } = back, foot = band.at(back.line, back.s, 0);
+  const { n } = back, [w, d] = reach(n), foot = band.at(back.line, back.s, 0);
   let at: Pt = [foot[0] + n[0] * d, foot[1] + n[1] * d];
   // The first other face it would stand in or nearly at turns the place into a corner.
   for (const side of near) {
@@ -105,7 +112,8 @@ function against(look: ModelView, p: Pt, [w, d]: readonly [number, number], stor
     at = to;
     break;
   }
-  return { at, angle: look.num.deg(Math.atan2(n[1], n[0]) * 180 / Math.PI) };
+  const face = look.num.deg(Math.atan2(n[1], n[0]) * 180 / Math.PI), angle = turn.kept ?? (face + (turn.by ?? 0)) % 360;
+  return { at, angle, turned: (((angle - face) % 360) + 360) % 360 };
 }
 
 const spec: ModuleSpec = {
@@ -153,6 +161,13 @@ const spec: ModuleSpec = {
     });
     return [...white, ...lines];
   },
+  settle(el, at, look) {
+    const s = el.shape as { at: Pt; angle?: number }, angle = s.angle ?? 0, o = look.derive.of(el.id)!.placed.bounds!, size = [band.length(o[1]!) / 2, band.length(o[0]!) / 2] as const;
+    // Turned by hand it keeps its turn. It was not when its back was on a wall, or when it still stands as it was first put down.
+    const was = against(look, s.at, size, el.story, { kept: angle });
+    const free = was ? was.turned < 0.1 || was.turned > 359.9 : Math.abs(((angle + 90) % 360 + 540) % 360 - 180) < 0.1;
+    return against(look, at, size, el.story, free ? {} : { kept: angle });
+  },
   commands: [
     model('object.place', 'at:points angle?:deg turn?:deg layer?:layer story?:story set?:settings', (tx, a, look) => {
       const set = (a.set ?? {}) as Record<string, string | number>, bad = checkSet(spec, set);
@@ -164,13 +179,11 @@ const spec: ModuleSpec = {
       const story = a.story as string ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
       ensureDefaults(tx, spec);
       const own = (look.store.get(`d-${KIND}`) as { set?: Record<string, string | number> } | undefined)?.set;
-      const block = BLOCKS[String(set.block ?? own?.block ?? 'single-bed')]!, middle = block.snap === 'centre';
-      const half: [number, number] = middle ? [0, 0] : [(Number(set.width ?? own?.width) || block.size[0]) / 2, (Number(set.depth ?? own?.depth) || block.size[1]) / 2];
+      const block = BLOCKS[String(set.block ?? own?.block ?? 'single-bed')]!;
+      const half: [number, number] = [(Number(set.width ?? own?.width) || block.size[0]) / 2, (Number(set.depth ?? own?.depth) || block.size[1]) / 2];
       for (const p of points) {
-        const wall = against(look, p, half, story), angle = a.angle as number | undefined;
-        // A given angle wins; only when it is the wall's own does the block still touch the wall.
-        const fit = wall && (angle === undefined || Math.abs(((angle - wall.angle) % 360 + 540) % 360 - 180) < 0.1) ? wall : null;
-        const turn = ((fit?.angle ?? angle ?? -90) + (a.turn as number ?? 0)) % 360;
+        const by = a.turn as number ?? 0, given = a.angle as number | undefined, fit = against(look, p, half, story, given === undefined ? { by } : { kept: (given + by) % 360 });
+        const turn = fit?.angle ?? ((given ?? -90) + by) % 360;
         tx.add({ k: KIND, id: tx.newId(spec.idPrefix), story, ...(a.layer && { layer: a.layer as string }), shape: { base: 'point', at: fit?.at ?? p, ...(turn && { angle: turn }) }, set });
       }
     }),

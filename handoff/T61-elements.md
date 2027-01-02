@@ -13,7 +13,7 @@ This is a list to cut tasks from, not one task. Claude or the user picks; each b
 1. **`Ctrl+R`** turns the selection, or what is being placed, 90 degrees around its reference point. `Ctrl+Shift+R` the other way. Stop the browser from reloading.
 2. **`G` while placing** switches the geometry method (straight, curved, chain, rectangle...) and keeps every point already clicked. Never from zero. Check that `G` is free, otherwise say so.
 3. **Ghost preview:** what is placed is shown as the real element, see-through, with its hatch and lines, in plan, section and 3D, joined to its neighbours as it will be. Same result as the click.
-4. **Snap of placed objects:** today only one side of a wall takes them, and no corner. Both sides, corners (turned to fit both walls), slab edges, columns. Each object says which of its references goes to the wall: back of a wardrobe, centre of a table.
+4. **Snap of placed objects:** today only one side of a wall takes them, and no corner. Both sides, corners (turned to fit both walls), slab edges, columns. The back goes to the wall, of a table too (the user, 1 January).
 5. **Hatch follows the element:** along the wall, turning with it, continuous around a chamfered or mitred corner, and bending along a curved wall. Never broken at the corner. Plan, section and layout alike.
 
 ## B. Beams and slanted columns

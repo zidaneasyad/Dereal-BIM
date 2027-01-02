@@ -37,7 +37,9 @@ const finish = (command: string, steps: readonly ToolStep[], calls: ToolSpec['ca
 export const modifyTools: readonly ToolSpec[] = [
   finish('edit.move', [point('from', 'Move from where?'), point('to', 'To where? Click, or type the distance', 'from', 'length', 'angle')], (k, c) => {
     const by = vec(k.points.from, k.points.to ?? c);
-    return by && call('edit.move', { els: k.selection, by, ...(k.up && { up: k.up }), ...keep(k) });
+    // Typed distances and directions are meant exactly.
+    const free = k.selection.length === 1 && !Object.values(k.numbers).some(n => n !== undefined);
+    return by && call('edit.move', { els: k.selection, by, ...(free && { settle: true }), ...(k.up && { up: k.up }), ...keep(k) });
   }),
   finish('edit.rotate', [point('centre', 'Turn around which point?'), point('start', 'Click the direction to turn from', 'centre'), point('end', 'Click the new direction, or type the angle', 'centre', 'angle')], (k, c) => {
     const angle = turn(k, c);

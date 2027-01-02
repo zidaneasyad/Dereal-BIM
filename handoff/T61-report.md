@@ -16,7 +16,7 @@
 - Limits of the hatch: with soft insulation two walls only meet when both were drawn in the same direction, as in a chain. Lines in one direction can't close around every shape: at a slanted corner they meet on the reference line and bend there. The level cut in 3D still uses the old hatch.
 - Clashes: `G` was and is the grid tool when nothing is being drawn. While drawing it belongs to the way of drawing. `Space` tapped still flips, only held it is the wand.
 - `Ctrl` held cuts off a piece between two crossings, in plan only, for walls, beams and lines; not for slab outlines, and not where a door or window sits. Tested, but not looked at in the app. Nor were `Ctrl+R` and the corner snap.
-- A table is caught by its centre, as the list says, so half of it lies over the wall. Please say if that is meant.
+- A table was caught by its centre, as the list said. The user decided: back to the wall. Done, see the end.
 
 ## T61 B: beams and the slanted column
 
@@ -89,12 +89,9 @@
 - **Changed in the core:** in `core/tool/grip.ts` an element with a line and a body can also be taken by its drawn outline.
 - **Check:** types, rules and build pass, first download 300.0 KB. In the full run 6 of 339 tests failed in the crowded first pass; run again alone, one still fails: `t11-axes`, 40 columns and 40 beams, limit 16 ms. Run by itself the latest version takes about 17 to 19 ms and missed every time. The version before these blocks (`731ceb1`) missed 4 of 10 runs, at 16.6 to 19.4 ms. So these blocks probably made it a little slower, and I didn't find one cause. The full check ran on the final code.
 
-## Stopped here on 1 January 2027, at the user's wish
+## Back to the wall (2 January)
 
-- **State:** all T61 blocks including the shell are pushed. No unfinished code anywhere. Order for the next time: back to the wall, [T62](T62.md), [T63](T63.md).
-- **Next step, back to the wall** (only read so far, nothing changed). The user decided about the table that catches by its centre: "Back to the wall".
-  - Near a wall side the back edge lies flush on it, on whichever side the pointer is, and the object faces away from the wall. In a corner, back and side both lie flush. Claude's reading: the same for slab edges; on a column centre the centre stays.
-  - Anything turned by hand (`Ctrl+R`) keeps its turn: then the edge nearest to the wall lies flush.
-  - Preview equals result, one undo step, in plan, and in 3D if the same snap is used there.
-  - Where: `against()` in `modules/object/index.ts` already lays backs and corners flush. Tables, car and motorbike skip it through `snap: 'centre'` in `blocks.ts`. Still to find out: what moving an existing object does, and how `turn` from `Ctrl+R` goes with the wall.
-  - Then: one short test, one look in the app, the line about the table under A and G above, and point 4 in `T61-elements.md`, which says "centre of a table".
+- **Works:** every object, tables, car and motorbike too, lies with its back flush on a wall side or slab edge, on either side, and with back and side in a corner. New: the same while moving an object that is already there. On the centre of a column it stays on that centre.
+- **Turned by hand** it keeps its turn, and the nearest edge lies flush. When an object that is moved counts as turned: its back wasn't on a wall, and it no longer faces the way it was first put down.
+- **Exact stays exact:** a typed distance or direction, several elements at once and a move in a section don't settle at a wall.
+- **Seen in the app:** a car moved from outside into the corner of a slanted room; preview and result the same. Turning with `Ctrl+R` and slab edges only tested. Not tried in 3D; `Ctrl+R` works while placing, not while moving.

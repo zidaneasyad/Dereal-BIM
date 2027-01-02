@@ -409,9 +409,9 @@ export function createRunner({ store, derive, host, commands, session, specs, ba
       const ids = (c.args.els as readonly unknown[]).map(x => typeof x === 'string' ? x : (x as { el?: Id })?.el).filter((x): x is Id => !!x);
       // What belongs to the section itself moves in it.
       if (!ids.length || ids.every(id => store.element(id)?.story === w.id)) return c;
-      const [dx, dz] = c.args.by as unknown as Pt;
-      if (!ids.every(id => !!derive.of(id)?.placed.offers.datum)) return { ...c, args: { ...c.args, by: [dx * ux, dx * uy], ...(Math.abs(dz) > 0.01 && { up: dz }) } };
-      return { ...c, args: { ...c.args, by: [dx * ux, dx * uy] } };
+      const [dx, dz] = c.args.by as unknown as Pt, { settle: _, ...args } = c.args;
+      if (!ids.every(id => !!derive.of(id)?.placed.offers.datum)) return { ...c, args: { ...args, by: [dx * ux, dx * uy], ...(Math.abs(dz) > 0.01 && { up: dz }) } };
+      return { ...c, args: { ...args, by: [dx * ux, dx * uy] } };
     });
   }
   function commitPlaced(extra?: readonly CommandCall[]): boolean {

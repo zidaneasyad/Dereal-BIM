@@ -34,6 +34,6 @@ The first download is 163.3 KB now and may be 180. The table adds up to 180, so 
 
 T6 doesn't exist.
 
-**1 January 2027: T61 is built, up to and with the shell ([report](T61-report.md)), not reviewed yet. Paused by the user. Next: objects with their back to the wall (end of that report), then [T62](T62.md) (fixes after the user tried it), then [T63](T63.md) (import engine).**
+**1 January 2027: T61 is built, up to and with the shell ([report](T61-report.md)), not reviewed yet. Objects with their back to the wall: done. Being built now: [T62](T62.md) (fixes after the user tried it), then [T63](T63.md) (import engine).**
 
 **Before building something new, look whether BimCraft has solved it:** see "Parts from others" in [design/future-tools.md](../design/future-tools.md). Take only what is listed there.

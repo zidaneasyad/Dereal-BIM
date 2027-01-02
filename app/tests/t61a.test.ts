@@ -69,19 +69,30 @@ test('the wand draws walls around a floor and a floor in a room, and gives the p
 });
 
 test('a block takes both sides of a wall, and a corner turns it to fit both walls', () => {
-  const { add, of } = open(), place = (x: number, y: number, block = 'wardrobe') => { add('object.place', { at: [[x, y]], story: 's1', set: { block } }); return shape(of('object').at(-1)!); };
+  const { add, of, commands } = open(), place = (x: number, y: number, block = 'wardrobe') => { add('object.place', { at: [[x, y]], story: 's1', set: { block } }); return shape(of('object').at(-1)!); };
   add('wall.draw', { path: [[0, 0], [0, 5000]], story: 's1', set: { refLine: 'centre' } });
   add('wall.draw', { path: [[0, 5000], [5000, 5000]], story: 's1', set: { refLine: 'centre' } });
   expect(place(-300, 2000)).toMatchObject({ at: [-365, 2000], angle: 180 });
   expect(place(300, 2000).at).toEqual([365, 2000]);
   // 1200 wide, 600 deep: back on the upright wall, side on the other.
   expect(place(300, 4600).at).toEqual([365, 4335]);
-  expect(place(200, 4900, 'coffee-table').at).toEqual([65, 4935]);
+  // A table as well: 1000 wide, 550 deep.
+  expect(place(200, 4900, 'coffee-table').at).toEqual([565, 4660]);
   // A floor edge takes it from both sides, a column from the side it is on.
   add('slab.draw', { path: [[10000, 0], [14000, 0], [14000, 3000], [10000, 3000]], story: 's1' });
   expect([place(12000, 200).at, place(12000, -200).at]).toEqual([[12000, 300], [12000, -300]]);
   add('column.place', { at: [[20000, 0]], story: 's1' });
   expect(place(20000, 400).at).toEqual([20000, 450]);
+  expect(place(20000, 0).at).toEqual([20000, 0]);
+  // Moved by hand it comes to rest at the wall too, and what was turned keeps its turn: the nearest edge lies on it.
+  const moved = (turn: number) => {
+    add('object.place', { at: [[8000, 9000]], story: 's1', ...(turn && { turn }), set: { block: 'wardrobe' } });
+    const el = of('object').at(-1)!;
+    commands.run([{ cmd: 'edit.move', args: { els: [el.id], by: [-7700, -7000], settle: true } }], { by: 'user' });
+    return shape(of('object').find(x => x.id === el.id)!);
+  };
+  expect(moved(0)).toMatchObject({ at: [365, 2000], angle: 0 });
+  expect(moved(180)).toMatchObject({ at: [665, 2000], angle: 90 });
 });
 
 test('trim takes the piece between two crossings, and says why when it can\'t', () => {

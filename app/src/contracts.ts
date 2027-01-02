@@ -777,6 +777,8 @@ export interface ModuleSpec {
   readonly note?: string;
   /** After every change to elements, in the same undo step: brings its elements in line with what stands around them. */
   follow?(tx: Tx, look: ModelView, changed: ReadonlyMap<Id, { readonly before?: AnyRecord; readonly after?: AnyRecord; readonly followed?: boolean }>): void;
+  /** Where one element that was moved by hand to `at` comes to rest, such as with its back to a wall. Null: right there. */
+  settle?(el: ElementRecord, at: Pt, look: ModelView): { readonly at: Pt; readonly angle: Deg } | null;
   /** Pulls a place that follows from the settings, such as a ridge, to another place in plan (`at`) or height (`z`, absolute). False: this part is pulled like any other. */
   pull?(tx: Tx, el: ElementRecord, part: PartName, to: { readonly at?: Pt; readonly z?: Mm }, look: ModelView): Refusal | void | false;
   readonly commands: readonly CommandSpec[];
@@ -1632,8 +1634,8 @@ export interface SessionApi {
 export interface EditApi {
   /** Takes out the piece of a path around a place, between its two nearest crossings. */
   cutPiece(tx: Tx, id: Id, at: Pt, look: ModelView): Refusal | void;
-  /** up: also that much higher. */
-  move(tx: Tx, ids: readonly Id[], by: Vec, keep: boolean, up?: Mm): Refusal | void;
+  /** up: also that much higher. look: a single one comes to rest where its module says (`settle`). */
+  move(tx: Tx, ids: readonly Id[], by: Vec, keep: boolean, up?: Mm, look?: ModelView): Refusal | void;
   rotate(tx: Tx, ids: readonly Id[], centre: Pt, by: Deg, keep: boolean): Refusal | void;
   /** A mirrored path also swaps its start and end, so its left side stays its left side. */
   mirror(tx: Tx, ids: readonly Id[], a: Pt, b: Pt, keep: boolean): Refusal | void;
