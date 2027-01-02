@@ -3,6 +3,8 @@
    Theme: <html data-theme="light|dark">. Without the attribute it is light. */
 
 :root {
+  /* the light while an AI works, as approved on design/motion/motion.html */
+  --w1: 35 84 216; --w2: 70 140 255; --w3: 170 220 255;
   color-scheme: light;
 
   /* ---------- Type: nothing to download ---------- */

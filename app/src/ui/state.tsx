@@ -194,8 +194,10 @@ export const pictures = computed(() => { rev.value; return new Map(dataFor('pict
 export const dataFor = (what: string) => [...app.store.project.records.values()].filter((r): r is DataRecord => r.k === 'data' && (r as DataRecord).for === what);
 export const call = (cmd: string, args: { readonly [arg: string]: ArgValue } = {}): CommandCall => ({ cmd, args });
 
+/** What the AI button shows. The link itself is fetched after a click on it. */
+export const aiOpen = signal(false), aiNow = signal({ at: 'off' as 'off' | 'waiting' | 'ask' | 'on' | 'lost', name: '', paired: false, working: false });
 /** For the pixel light. part: how much of the sheets is made, null = not known, false = not publishing. */
-export const news = signal<{ readonly k: 'save' | 'trouble' } | null>(null), publishing = signal<number | null | false>(false);
+export const news = signal<{ readonly k: 'save' | 'trouble' | 'ai' } | null>(null), publishing = signal<number | null | false>(false);
 /** Model commands finish before this returns, so the screen answers in the same frame. */
 export function run(...calls: CommandCall[]): RunResult | null {
   say.value = '';

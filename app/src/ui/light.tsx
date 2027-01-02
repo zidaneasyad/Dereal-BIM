@@ -86,6 +86,7 @@ function follow(light: Engine): (() => void)[] {
   const trouble = () => light.show({ f: TROUBLE, ms: 1300, ink: 'red' });
   on(() => news.value, (n) => {
     if (n?.k === 'trouble') trouble();
+    if (n?.k === 'ai') light.show({ f: text('AI'), ms: 1600, ink: 'accent' });
     // The light moves while it is being saved, and only then says how it went.
     if (n?.k === 'save') { let bad = false; const busy = () => { const s = files.value; bad = s.at === 'two-versions' || (s.at === 'browser-only' && !!s.failed); return s.at === 'saving' || s.at === 'waiting'; };
       light.show({ f: sweep, ms: 520 }, { f: sweep, ms: 520, until: () => !busy() }, { f: (x, y, t, c) => (bad ? TROUBLE : text('✓'))(x, y, t, c), ms: 700, ink: 'accent' }); }
