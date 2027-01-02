@@ -115,7 +115,10 @@ kbd{font:inherit}
 #ai-glow,#ai-marks{position:fixed;left:0;bottom:0;pointer-events:none}#ai-glow{width:100%;height:210px}#ai-marks{width:100%;height:100%}
 .mv #ai-card li{animation:in var(--t-open) var(--out)}
 @property --round{syntax:"<angle>";inherits:false;initial-value:0deg}@keyframes round{to{--round:360deg}}
-.mv.aion :is(#bot,#ai-card,#tl)::after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;pointer-events:none;background:conic-gradient(from var(--round),transparent 0 38%,rgb(var(--w1)),rgb(var(--w2)),rgb(var(--w3)),transparent 88%);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);animation:round 3.4s linear infinite}
+html[data-waves=dusk]{--w1:104 52 214!important;--w2:235 80 140!important;--w3:255 176 96!important}html[data-waves=grey]{--w1:96 96 106!important;--w2:150 150 160!important;--w3:225 225 232!important}
+.waves{display:block;height:6px;border-radius:3px;margin:2px 0 6px;background:linear-gradient(90deg,rgb(var(--w1)),rgb(var(--w2)),rgb(var(--w3)))}
+.aicalm .ring{opacity:.75}
+.ring{position:fixed;left:0;top:0;z-index:6;contain:strict;transition:opacity .6s;padding:1.5px;pointer-events:none;background:conic-gradient(from var(--round),transparent 0 38%,rgb(var(--w1)),rgb(var(--w2)),rgb(var(--w3)),transparent 88%);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);animation:round 3.4s linear infinite}
 #gear.on{background:var(--pressed);color:var(--ink)}
 .v3 .q{background:none}.v3 .q:hover,.v3 .q.open{background:var(--hover)}
 /* over the 3D picture and any sky colour, these two get a surface of their own */

@@ -50,17 +50,20 @@ function refusal(out: { readonly refused?: string; readonly say: string }): stri
   return out.say.split(/(?<=\.)\s/)[0]!.replace(/\{.*\}/, 'that').slice(0, 140);
 }
 
+function rest() { clearTimeout(still); clearTimeout(away); away = undefined; aiNow.value = { ...aiNow.peek(), working: false, calm: false }; card.value = link.stopped.value; }
+
 /** Called after every answer. It only shows; the AI already has what it asked for. */
 function seen({ tool, input }: Call, out: any) {
-  if (!card.peek() || away) { lines.value = []; queue.length = 0; title.value = ''; mine.value = -1; }
+  if (!card.peek() || (!aiNow.peek().working && !aiNow.peek().calm)) { lines.value = []; queue.length = 0; title.value = ''; mine.value = -1; }
   clearTimeout(away);
   clearTimeout(still);
   away = undefined;
   card.value = true;
-  aiNow.value = { ...aiNow.peek(), working: true };
+  aiNow.value = { ...aiNow.peek(), working: true, calm: false };
+  // Between two steps it may be thinking, waiting or finished: the app can't know which. So the light stays, calmer, for a minute and a half.
   still = setTimeout(() => {
-    aiNow.value = { ...aiNow.peek(), working: false };
-    away = setTimeout(() => { card.value = link.stopped.value; away = undefined; }, 7000);
+    aiNow.value = { ...aiNow.peek(), working: false, calm: !link.stopped.value && aiNow.peek().at === 'on' };
+    away = setTimeout(rest, aiNow.peek().calm ? 90_000 : 7000);
   }, 2000);
   if (typeof input.say === 'string') title.value = input.say.slice(0, 120);
   if (out?.ok === false) return tell(`Not done: ${refusal(out)}`, true);
@@ -89,7 +92,7 @@ function seen({ tool, input }: Call, out: any) {
 export const link = createLink(tools, (c, out) => quietly(() => seen(c, out)));
 
 // ---- connecting
-effect(() => { const { at, name, paired } = link.state.value; const was = aiNow.peek(); aiNow.value = { ...was, at, name, paired, working: at === 'on' && was.working }; if (at === 'on' && was.at !== 'on') news.value = { k: 'ai' }; if (at === 'ask') aiOpen.value = true; });
+effect(() => { const { at, name, paired } = link.state.value; const was = aiNow.peek(); aiNow.value = { ...was, at, name, paired, working: at === 'on' && was.working, calm: at === 'on' && was.calm }; if (at !== 'on' && was.calm) { clearTimeout(away); away = setTimeout(rest, 7000); } if (at === 'on' && was.at !== 'on') news.value = { k: 'ai' }; if (at === 'ask') aiOpen.value = true; });
 addEventListener('focus', () => { void link.look(); });
 void link.look();
 /** Only while the panel waits, and ten minutes at most. */
@@ -150,12 +153,12 @@ const Panel = () => <section id="ai-panel" class="surface g2 pop" aria-label="AI
 
 // ---- the card, the marks in the plan and the light around it
 function Card() {
-  const side = setting('workspace.panelSide') === 'left' ? 'right' : 'left', stopped = link.stopped.value, { working, name } = aiNow.value, all = lines.value;
+  const side = setting('workspace.panelSide') === 'left' ? 'right' : 'left', stopped = link.stopped.value, { working, calm, name } = aiNow.value, all = lines.value;
   return <section id="ai-card" class="surface g2 pop" role="status" style={{ [side]: isOpen('nav') ? 'calc(var(--panel-w) + 24px)' : '16px' }}>
     <b>{stopped ? 'Stopped' : title.value || name}</b>
-    <ul>{all.map((l, i) => <li key={l.n} class={`${working && i === all.length - 1 ? 'now' : ''} ${l.bad ? 'bad' : ''}`}>{l.text}</li>)}</ul>
+    <ul>{all.map((l, i) => <li key={l.n} class={`${working && i === all.length - 1 ? 'now' : ''} ${l.bad ? 'bad' : ''}`}>{l.text}</li>)}{calm && !stopped && <li class="rest">Waiting for its next step</li>}</ul>
     <div class="pair">
-      <button class="act g2" onClick={() => { link.stop(!stopped); if (stopped) card.value = false; }}>{stopped ? 'Allow again' : 'Stop'}</button>
+      <button class="act g2" onClick={() => { link.stop(!stopped); rest(); }}>{stopped ? 'Allow again' : 'Stop'}</button>
       {mine.value === rev.value && mine.value > 0 && <button class="act g2" onClick={() => { const r = tools.undo({ rev: app.store.rev }); if (r.ok) { tell(r.note ?? ''); mine.value = -1; } else run(call('edit.undo')); }}>Undo</button>}
     </div>
   </section>;
@@ -186,16 +189,41 @@ function Marked({ of }: { of: Marks }) {
 }
 
 function Glow() {
-  const c = useRef<HTMLCanvasElement>(null), glow = useRef<ReturnType<typeof makeGlow> | null>(null), on = aiNow.value.working;
+  const c = useRef<HTMLCanvasElement>(null), glow = useRef<ReturnType<typeof makeGlow> | null>(null), { working, calm } = aiNow.value, on = working || calm, colour = setting('motion.waves');
   useEffect(() => { quietly(() => { glow.current = makeGlow(c.current!, () => mode() === 'dark'); }); return () => glow.current?.end(); }, []);
-  useEffect(() => { glow.current?.aim(on ? 0.85 : 0); document.documentElement.classList.toggle('aion', on); return () => document.documentElement.classList.remove('aion'); }, [on]);
+  useEffect(() => { glow.current?.aim(working ? 0.85 : calm ? 0.5 : 0); const c = document.documentElement.classList; c.toggle('aion', on); c.toggle('aicalm', calm); return () => c.remove('aion', 'aicalm'); }, [working, calm, colour]);
   return <canvas ref={c} id="ai-glow" aria-hidden="true" />;
+}
+
+/** Every box that is open gets the light along its edge. A ring of its own lies over each, so a panel can scroll and a style can decorate its box. */
+const BOXES = ['tl', 'top', 'bot', 'nav', 'nav-strip', 'panel', 'props-strip', 'ai-card'];
+function Rings() {
+  const all = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const was: string[] = [];
+    let id = 0;
+    const follow = () => {
+      BOXES.forEach((b, i) => {
+        const el = document.getElementById(b), r = el?.getBoundingClientRect(), now = r && r.width ? `${r.x - 1},${r.y - 1},${r.width + 2},${r.height + 2}` : '';
+        if (now === was[i]) return;
+        was[i] = now;
+        const s = (all.current!.children[i] as HTMLElement).style, [x, y, w, h] = now.split(',');
+        s.display = now ? '' : 'none';
+        if (now) { s.transform = `translate(${x}px,${y}px)`; s.width = `${w}px`; s.height = `${h}px`; s.borderRadius = getComputedStyle(el!).borderRadius; }
+      });
+      id = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => cancelAnimationFrame(id);
+  }, []);
+  return <div ref={all} aria-hidden="true">{BOXES.map((b) => <i key={b} class="ring g2" style={{ display: 'none' }} />)}</div>;
 }
 
 export function Ai() {
   return <>
     {marks.value && <Marked of={marks.value} />}
     {moves() && aiNow.value.at === 'on' && <Glow />}
+    {moves() && (aiNow.value.working || aiNow.value.calm) && <Rings />}
     {card.value && !aiOpen.value && <Card />}
     {aiOpen.value && <Panel />}
   </>;

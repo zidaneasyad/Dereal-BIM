@@ -1851,6 +1851,8 @@ export interface SettingKeys {
   /** Added (T66). Motion of the interface, and the pixel light beside the project name: alive = always there, quiet = only when it has something to say. */
   'motion.on': boolean;
   'motion.light': 'alive' | 'quiet' | 'off';
+  /** Added (T67). Colour of the waves while an AI works. own = the colour of the theme. */
+  'motion.waves': 'own' | 'dusk' | 'grey';
   'units.length': 'mm' | 'cm' | 'm';
   'units.decimals': 0 | 1 | 2 | 3;
   'backdrop.look': 'off' | 'dots' | 'lines';

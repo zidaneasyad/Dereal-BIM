@@ -80,7 +80,11 @@ export function SettingsPanel() {
     </Section>
     <Section id="s.motion" title="Motion" open>
       <OnOff k="motion.on" label="Motion" />
-      {setting('motion.on') && <Row label="Pixel light"><Choose k="motion.light" label="Pixel light" list={words(['alive', 'Alive'], ['quiet', 'Quiet'], ['off', 'Off'])} /></Row>}
+      {setting('motion.on') && <>
+        <Row label="Pixel light"><Choose k="motion.light" label="Pixel light" list={words(['alive', 'Alive'], ['quiet', 'Quiet'], ['off', 'Off'])} /></Row>
+        <Row label="AI waves"><Choose k="motion.waves" label="AI waves" list={words(['own', 'Theme'], ['dusk', 'Dusk'], ['grey', 'Grey'])} /></Row>
+        <i class="waves" aria-hidden="true" />
+      </>}
     </Section>
     <Section id="s.units" title="Units" short={`${unit}, ${setting('units.decimals')} decimals`} open>
       {/* Another unit brings its own decimals, so no millimetre is hidden unless I ask. */}

@@ -21,6 +21,7 @@ const defs: readonly SettingInfo[] = [
   def('workspace.autoGroup', 'yes-no', true),
   def('motion.on', 'yes-no', true),
   choice('motion.light', 'alive', ['alive', 'quiet', 'off']),
+  choice('motion.waves', 'own', ['own', 'dusk', 'grey']),
   choice('units.length', 'mm', ['mm', 'cm', 'm']),
   choice('units.decimals', 0, [0, 1, 2, 3]),
   choice('backdrop.look', 'dots', ['off', 'dots', 'lines']),
