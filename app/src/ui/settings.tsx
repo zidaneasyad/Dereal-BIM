@@ -41,22 +41,22 @@ function Accent() {
 
 /** Pointing at a theme shows it in the whole app, a click keeps it, Esc or leaving goes back. */
 function Themes() {
-  const at = setting('theme'), [skins, show] = useState<{ readonly [id: string]: Skin | null }>({});
+  const at = setting('theme'), plain = at === 'light' || at === 'dark', [skins, show] = useState<{ readonly [id: string]: Skin | null }>({});
   const look = (id: string) => void wear(id, false), back = () => void wear(session.settings.get('theme'));
   useEffect(() => {
     void Promise.all(Object.keys(THEMES).map(async (id) => [id, await skinOf(id)] as const)).then((l) => show(Object.fromEntries(l)));
     return back;
   }, []);
   return <>
-    <div class="row"><Seg label="Theme" value={at} again="surprise" list={words(['light', 'Light'], ['dark', 'Dark'], ['surprise', 'Surprise me'])}
+    <div class="row"><Seg label="Theme" value={plain ? at : 'surprise'} again="surprise" list={words(['light', 'Light'], ['dark', 'Dark'], ['surprise', 'Surprise me'])}
       set={(v) => wipe(async () => { if (v === 'surprise') surprise(); put('theme', v); await wear(v); })} /></div>
-    <div class="thms" role="group" aria-label="Styles" onPointerLeave={back}>{Object.entries(THEMES).map(([id, { name }]) => {
+    {!plain && <div class="thms" role="group" aria-label="Styles" onPointerLeave={back}>{Object.entries(THEMES).map(([id, { name }]) => {
       const skin = skins[id];
       return <button key={id} class={`thm g2 ${at === id ? 'on' : ''}`} aria-label={name} aria-pressed={at === id} onPointerEnter={() => look(id)} onFocus={() => look(id)} onBlur={back} onClick={() => put('theme', id)}>
         <span class="piece" data-skin={id}>{skin && ['wall', 'door', 'stair'].map((n) => <span key={n} class={`slot ${n === 'door' ? 'run' : ''}`}><Icon name={n} of={skin} /></span>)}</span>
         <span>{name}</span>
       </button>;
-    })}</div>
+    })}</div>}
     <Accent />
   </>;
 }

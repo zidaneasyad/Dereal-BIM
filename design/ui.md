@@ -90,7 +90,7 @@ The gear, or `Ctrl+,`. Settings use the same panel place as everything else, so 
 | Group | Settings | Starts as |
 |---|---|---|
 | **Workspace** | Top dock, bottom dock, properties, navigator, panel side, size (compact, normal), auto-group | All open, left, normal, on |
-| **Theme** | Light, dark, surprise me (another style at every start and every click); below it the styles | Light |
+| **Theme** | Light, dark, surprise me (another style at every start and every click); the styles are folded behind it and open while one is worn | Light |
 | **Motion** | Motion on or off; pixel light alive, quiet or off | On, alive |
 | **Units** | Length in mm, cm or m; decimals; angles are in degrees | mm, 0 |
 | **Background grid** | Off, dots or lines; spacing; strength; snap to it | Dots, 1000, mid, off |

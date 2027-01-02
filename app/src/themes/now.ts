@@ -29,7 +29,7 @@ export const another = (not: string | null, ids = Object.keys(THEMES), chance = 
 };
 /** Surprise me: what it wears today, and what was already drawn for the next start. */
 let today: string | null = null, next: string | null = null;
-export const surprise = (): void => { today = another(actual('surprise')); };
+export const surprise = (): void => { today = another(THEMES[worn.value.id] ? worn.value.id : actual('surprise')); };
 /** The look behind a setting. */
 export function actual(id: string): string {
   if (id !== 'surprise') return id;
