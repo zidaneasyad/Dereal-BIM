@@ -314,7 +314,7 @@ function emptyDrawingMenu(worldPt: Pt | null): CtxItem[] {
   ]);
 
   const viewGroup: CtxItem[] = [
-    ...(session.selection.value.length ? [{ label: 'Zoom to selection', key: 'J', run: () => { leave(); fit(); } }] : []),
+    ...(session.selection.value.length ? [{ label: 'Zoom to selection', key: 'P', run: () => { leave(); fit(); } }] : []),
     { label: 'Zoom to all', key: 'Shift+Home', run: () => { leave(); fit(true); } },
     { label: 'Send to layout', sub: layoutSubmenu([{ kind: 'current' }]) },
     ...(inPlan.value && !inSection.value ? [{ label: 'Trace', key: 'Alt+F2', on: !!session.view.value.traceOn, run: toggleTrace }] : []),
@@ -332,7 +332,7 @@ function sheetMenu(sheet: SheetRecord, placed: PlacedView | null): CtxItem[] {
         sections.value.map((sc) => ({ label: sc.name, run: () => addViewToOpenSheet({ kind: 'section', id: sc.id }, sheet) })),
         views.value.map((v) => ({ label: v.name, run: () => addViewToOpenSheet({ kind: 'view', id: v.id }, sheet) })),
       ]) }],
-      [{ label: 'Zoom to all', key: 'J', run: () => fit() }],
+      [{ label: 'Zoom to all', key: 'P', run: () => fit() }],
     ]);
   }
   chosen.value = placed.key;

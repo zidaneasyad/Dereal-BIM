@@ -38,7 +38,7 @@ function table(): Key[] {
     ...k('Shift+F3', '3D from below', lookBelow),
     ...k('F4', 'Isometric, next corner', () => look('iso')),
     ...k('Shift+F4', 'Isometric from below', () => look('iso', true)),
-    ...k('J', 'Zoom to the selection, or to all', () => { leave(); fit(); }),
+    ...k('P', 'Zoom to the selection, or to all', () => { leave(); fit(); }),
     ...k('Home', 'Zoom to the selection, or to all', () => { leave(); fit(); }),
     ...k('Shift+Home', 'Zoom to all', () => { leave(); fit(true); }),
     ...k('Ctrl+PageUp', 'Storey above', () => nav.call((n) => n.stepStory(1))),
