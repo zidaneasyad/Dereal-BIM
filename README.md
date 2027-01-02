@@ -2,7 +2,7 @@
 
 A BIM drawing app that runs in your browser, on your own computer. Draw with real walls, doors, slabs, roofs and stairs, see them in 3D and in section, put them on layouts and make a PDF.
 
-**The whole app is 453 KB.** Not the installer, not the first part: everything, compressed. Smaller than one photo from a phone.
+**The whole app is 755 KB.** Not the installer, not the first part: everything, compressed. Smaller than one photo from a phone.
 
 ![Perspective section through a timber hall, with every beam, chair and soil layer](design/screenshots/section-perspective.jpg)
 
@@ -15,8 +15,8 @@ A BIM drawing app that runs in your browser, on your own computer. Draw with rea
 | | |
 |---|---|
 | The model above | 2,707 elements, in a project file of **61 KB** |
-| The app, complete | **453 KB** compressed, 1.4 MB unpacked |
-| What loads before you can draw | **204 KB** |
+| The app, complete | **755 KB** compressed, with two themes and their lettering. 2.1 MB unpacked |
+| What loads before you can draw | **314 KB** |
 | Account, server, subscription | None |
 
 *An AI built this model with the app's own commands. The app itself starts empty.*
@@ -30,6 +30,7 @@ A BIM drawing app that runs in your browser, on your own computer. Draw with rea
 - **Layouts and PDF** with several views at their own scale, title block, north arrow and scale bar.
 - **Click, move, click.** No hold and drag. Keys and terms are close to Archicad's.
 
+- **Has a mood.** Light, dark, Brutalist, Nusantara, or Surprise me. A small pixel light beside the project name reacts to what you do; it can be switched off.
 - **3D on a layout is a drawing, not a picture:** real lines, cut faces with hatches, thinner and lighter with distance.
 
 Not there yet: DXF and IFC, tables, and working together on one file: **one person at a time per project**. It's made for a desktop with a mouse, not for a phone.
@@ -61,7 +62,7 @@ Not there yet: DXF and IFC, tables, and working together on one file: **one pers
 
 **Change:** move `Ctrl+D`, rotate `Ctrl+E`, mirror `Ctrl+M`, multiply `Ctrl+U`, stretch `Ctrl+H`, split `Ctrl+K`, trim and extend `Ctrl+J`, offset `Ctrl+I`, add or take away an area, add, round or chamfer a corner, curve an edge, group `Ctrl+G`. With `Shift` as well, move, rotate and mirror keep the original.
 
-**Look:** plan `F2`, 3D `F3`, isometric `F4`, fit `Home`, snap `Q`. Pan with the middle mouse button; with `Shift` it turns the 3D view.
+**Look:** plan `F2`, 3D `F3`, isometric `F4`, zoom to the selection or to everything `P`, snap `Q`. Pan with the middle mouse button; with `Shift` it turns the 3D view.
 
 **Organise:** storeys, layers (**add your own** in the layer list at the bottom, click a name to rename it) and layer combinations, drawing styles, materials and wall build-ups, favourites, saved views, layouts, publisher sets.
 
@@ -70,7 +71,7 @@ Not there yet: DXF and IFC, tables, and working together on one file: **one pers
 | | |
 |---|---|
 | Runs in | Chrome or Edge, on a desktop |
-| Size | 204 KB for the first download, 453 KB for everything (compressed) |
+| Size | 314 KB for the first download, 755 KB for everything (compressed) |
 | Server, account | None |
 | Units | Millimetres, kept to 0.1 mm |
 | Project file | `.dbim`, with automatic earlier versions |
