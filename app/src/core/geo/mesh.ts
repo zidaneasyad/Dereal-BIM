@@ -24,7 +24,7 @@ export function bendsOf(m: Mesh): (a: number, b: number) => boolean {
 export const flatsOfMesh = (m: Mesh): MeshFlat[] => { const smooth = bendsOf(m); return m.faces.flatMap((f): MeshFlat[] => {
   const n = normalOf(m, f), ring = f.map((i, k) => ({ p: point(m, i), ...(smooth(i, f[(k + 1) % f.length]!) && { soft: true }) }));
   if (Math.hypot(...n) < 1) return [];
-  return m.sheet ? [{ n, rings: [ring] }, { n: [-n[0], -n[1], -n[2]], rings: [[...ring].reverse()] }] : [{ n, rings: [ring] }];
+  return m.sheet ? [{ n, rings: [ring] }, { n: [-n[0], -n[1], -n[2]], rings: [ring.map((_, i) => { const k = ring.length - 1 - i, soft = ring[(k + ring.length - 1) % ring.length]!.soft; return { p: ring[k]!.p, ...(soft && { soft: true }) }; })] }] : [{ n, rings: [ring] }];
 }); };
 /** The outlines where side() is zero, flattened by flat(). Tubes that are open at an end close over it. */
 export function cutMesh(m: Mesh, side: (p: P3) => number, flat: (p: P3) => Pt): Pt[][] {

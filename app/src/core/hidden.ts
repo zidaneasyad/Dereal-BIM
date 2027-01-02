@@ -1072,6 +1072,8 @@ export function computeHidden(
     front: number;
     back: number;
     soft: boolean;
+    way?: boolean;
+    fold?: true;
     seam?: boolean;
     fine?: boolean;
     cut: boolean;
@@ -1102,11 +1104,13 @@ export function computeHidden(
       // After the cut: what is cut shows its own material.
       if (s.paint) faces = faces.map((f) => (f.cut ? f : { ...f, mat: surfaceAt(s, f.n[0], f.n[1], f.n[2], f.rings[0]!) }));
 
-      const edgeMap = new Map<string, EdgeRec>();
+      const edgeMap = new Map<string, EdgeRec>(), shell = s.solid === 'mesh' && !!s.sheet && !!s.built;
       for (const f of faces) {
         const p0 = f.rings[0]?.[0]?.p;
         if (!p0 || f.inner) continue;
         const isFront = proj.frontFacing(f.n, p0);
+        // Of something open and built only the sides that are seen count; where it folds away they turn against each other.
+        if (!isFront && shell) continue;
         const pk = planeKeyOf(f.n, p0);
 
         const sides: (readonly [V3, V3])[] = f.rings.flatMap(r => r.map((v, i) => [v, r[(i + 1) % r.length]!] as const));
@@ -1128,6 +1132,7 @@ export function computeHidden(
               if (!rec.arc && v.arc) rec.arc = v.arc;
             }
             if (isFront) {
+              if (shell) { const way = ka < kb; if (rec.way === undefined) rec.way = way; else if (rec.way === way) rec.fold = true; }
               rec.front++;
               if (!rec.n1) { rec.n1 = f.n; rec.pk1 = pk; }
               else if (!rec.n2) { rec.n2 = f.n; rec.pk2 = pk; }
@@ -1175,6 +1180,7 @@ export function computeHidden(
         if (rec.seam && !rec.cut) { const a = ptKey(rec.a3), b = ptKey(rec.b3), key = a < b ? `${a}|${b}` : `${b}|${a}`; seams.set(key, seams.has(key) || rec.front > 1 ? null : { rec, idx }); continue; }
         let kind: HiddenLine['kind'] | null = null;
         if (rec.cut && rec.front >= 1) kind = 'cut';
+        else if (shell && (rec.front === 1 || (rec.fold && rec.front === 2))) kind = rec.fine ? 'edge' : 'silhouette';
         else if (rec.front >= 1 && rec.back >= 1) kind = rec.fine ? 'edge' : 'silhouette';
         else if (rec.front >= 2 && !rec.soft && (!rec.n1 || !rec.n2 || dot3(rec.n1, rec.n2) < 0.999)) kind = 'edge';
         // The rim of a mark on a surface.

@@ -105,6 +105,14 @@ export function begin(app: App) {
   listen();
   tips();
   addEventListener('resize', () => { size.value = [innerWidth, innerHeight]; });
+  // Files dropped anywhere are imported; without this the browser would leave the app to show them.
+  addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+  addEventListener('drop', (e) => {
+    if (!e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    const entries = [...e.dataTransfer.items].flatMap((i) => i.webkitGetAsEntry() ?? []);
+    if (entries.length && !atHome.value) library.call((l) => l.dropped(entries));
+  });
   // The browser's own page zoom would blur the drawing.
   addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
   // Never show the browser's own context menu outside text fields.

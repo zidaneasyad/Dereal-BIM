@@ -1,7 +1,7 @@
 import { batch, computed, effect, signal, Signal, type ReadonlySignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import type { App } from '../app-types';
-import type { AnyRecord, ArgValue, CommandCall, Deg, ElementRecord, Grip, Id, LayerComboRecord, LayerRecord, MasterRecord, Mm, PublisherRecord, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, TransferPart, ViewRecord, ViewState, Watchable } from '../contracts';
+import type { AnyRecord, ArgValue, CommandCall, DataRecord, Deg, ElementRecord, Grip, Id, LayerComboRecord, LayerRecord, MasterRecord, Mm, PublisherRecord, RunResult, SettingKey, SettingKeys, SheetRecord, StoryRecord, TransferPart, ViewRecord, ViewState, Watchable } from '../contracts';
 import { outer } from '../core/group';
 import { allLooks } from '../core/looks';
 import { sum } from '../core/num';
@@ -44,7 +44,7 @@ export const cutting = signal(false);
 export const cutChosen = signal<number | null>(null);
 /** The page of the library that is open, after the pages that led to it. It shares the seat of the settings, so everything that closes those closes it. */
 /** pick:<kind> shows its types and parts by picture. */
-export type Page = 'composites' | 'materials' | `pick:${string}` | `scheme:${string}` | Id;
+export type Page = 'composites' | 'materials' | 'import' | `pick:${string}` | `scheme:${string}` | Id;
 export const pages = signal<readonly Page[]>([]);
 export const inLibrary = computed(() => gear.value && pages.value.length > 0);
 export const openLibrary = (page: Page) => batch(() => { menu.value = null; pages.value = [page]; gear.value = true; });
@@ -186,6 +186,10 @@ export const combo = computed(() => {
 // ───────────── doing things
 
 export const has = (cmd: string) => app.commands.specs.has(cmd);
+/** The pictures on materials, by what they hold. */
+export const pictures = computed(() => { rev.value; return new Map(dataFor('picture').map((r) => [r.name!, String(r.set.data)] as const)); });
+/** What was read from files for one kind of element, or the pictures. */
+export const dataFor = (what: string) => [...app.store.project.records.values()].filter((r): r is DataRecord => r.k === 'data' && (r as DataRecord).for === what);
 export const call = (cmd: string, args: { readonly [arg: string]: ArgValue } = {}): CommandCall => ({ cmd, args });
 
 /** Model commands finish before this returns, so the screen answers in the same frame. */

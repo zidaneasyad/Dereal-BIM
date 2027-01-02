@@ -1,12 +1,13 @@
 /** Object: a block of furniture or sanitary ware. Its shape point is its middle; angle is where its front faces. */
-import type { LayerRecord, Loop, ModelView, ModuleSpec, Piece, PlanItem, Pt, ResolvedElement, Solid, StoryRecord } from '../../contracts';
+import type { DataRecord, LayerRecord, Loop, ModelData, ModelView, ModuleSpec, Piece, PlanItem, Pt, ResolvedElement, Solid, StoryRecord } from '../../contracts';
+import { bodiesOf } from '../../core/body';
 import { checkSet, model } from '../../core/command/list';
 import { no, piecesOf } from '../../core/edit/transform';
 import { band } from '../../core/geo/band';
 import { boxOf } from '../../core/geo/region';
 import { isPt } from '../../core/where';
 import { ensureDefaults } from '../../library/start';
-import { BLOCKS, GROUPS, type Shape } from './blocks';
+import { BLOCKS, GROUPS, type Block, type Shape } from './blocks';
 
 const KIND = 'object';
 /** How far beyond the block a face may be and still catch it; and how far behind the face the click may fall. */
@@ -37,8 +38,20 @@ function wheel(loop: Loop, low: number, high: number, mat: string): Solid {
 }
 const turned = (l: Loop): Loop => [...l].reverse().map(p => ({ a: p.b, b: p.a, turn: -p.turn }));
 
-function shapeOf(el: ResolvedElement) {
-  const s = el.shape as { at: Pt; angle?: number }, set = el.set, block = BLOCKS[String(set.block)]!;
+/** One read from a file that isn't here any more stays as an empty box with a cross. */
+const GONE: Block = { group: '', size: [600, 600], parts: (w, d) => [[0, 0, w, d, 0], [0, 0, w, 0], [0, d, w, d]] };
+const own = new WeakMap<object, Block & { readonly model: ModelData }>();
+type Data = (id: string) => DataRecord | null | undefined;
+function blockOf(id: string, data: Data): Block & { readonly model?: ModelData } {
+  if (BLOCKS[id]) return BLOCKS[id]!;
+  const m = data(id)?.set as unknown as ModelData | undefined;
+  if (!m?.bodies) return GONE;
+  let b = own.get(m);
+  if (!b) own.set(m, b = { group: '', size: [m.size[0], m.size[1]], parts: () => [], model: m });
+  return b;
+}
+function shapeOf(el: ResolvedElement, data: Data) {
+  const s = el.shape as { at: Pt; angle?: number }, set = el.set, block = blockOf(String(set.block), data);
   const w = (set.width as number) || block.size[0], d = (set.depth as number) || block.size[1];
   const r = (s.angle ?? 0) * Math.PI / 180, c = Math.cos(r), n = Math.sin(r);
   // Local x points to the front, so the shared mirror (which only changes the angle) stays right.
@@ -59,9 +72,12 @@ function shapeOf(el: ResolvedElement) {
     };
   });
   const corners = [at(-d / 2, -w / 2), at(d / 2, -w / 2), at(d / 2, w / 2), at(-d / 2, w / 2)];
+  const m = block.model, solid = parts.filter(p => p.z1 !== undefined), [ku, kv] = m ? [w / m.size[0], d / m.size[1]] : [1, 1];
   return {
-    at: s.at, block, parts, corners, back: at(-d / 2, 0), outline: piecesOf({ pts: corners }, true),
-    offset: set.offset as number, low: Math.min(...parts.map(p => p.z1 === undefined ? Infinity : p.z0)), height: Math.max(...parts.map(p => p.z1 ?? 0)),
+    at: s.at, block, parts, corners, back: at(-d / 2, 0), outline: piecesOf({ pts: corners }, true), model: m,
+    /** A place of a body from a file: across, and from the back. */
+    put: (u: number, v: number): Pt => at(v * kv - d / 2, set.flip ? w / 2 - u * ku : u * ku - w / 2),
+    offset: set.offset as number, low: m || !solid.length ? 0 : Math.min(...solid.map(p => p.z0)), height: m ? m.size[2] : Math.max(0, ...solid.map(p => p.z1!)),
   };
 }
 
@@ -120,7 +136,7 @@ const spec: ModuleSpec = {
   kind: KIND, name: 'Object', version: 1, api: 1, base: 'point', shapeRule: {}, idPrefix: 'ob', labelPrefix: 'OB', defaultLayer: 'l-furnitur',
   offers: ['footprint', 'volume'],
   settings: [
-    { key: 'block', type: 'choice', choices: Object.keys(BLOCKS), initial: 'single-bed', group: 'shape', pictured: { groups: GROUPS } },
+    { key: 'block', type: 'choice', choices: Object.keys(BLOCKS), initial: 'single-bed', group: 'shape', allowOwnData: true, pictured: { groups: GROUPS } },
     // 0 = the block's own size.
     { key: 'width', type: 'mm', zero: 'Own size', initial: 0, min: 0, max: 8000, group: 'shape' },
     { key: 'depth', type: 'mm', zero: 'Own size', initial: 0, min: 0, max: 8000, group: 'shape' },
@@ -128,12 +144,17 @@ const spec: ModuleSpec = {
     { key: 'offset', type: 'mm', initial: 0, min: -3000, max: 30000, group: 'position', rises: true },
   ],
   place(el, ask) {
-    const g = shapeOf(el), z0 = ask.story.level + g.offset;
+    const g = shapeOf(el, ask.data), z0 = ask.story.level + g.offset;
     return { box: boxOf(g.outline), z: [z0 + g.low, z0 + g.height], bounds: g.outline, offers: { footprint: { region: [g.outline], z: z0 } } };
   },
   build(el, placed, _joined, ask) {
-    const g = shapeOf(el), z0 = ask.story.level + g.offset;
-    const volume: Solid[] = g.parts.flatMap((p): Solid[] => {
+    const g = shapeOf(el, ask.data), z0 = ask.story.level + g.offset;
+    // Like a plant, a body from a file is shown whole in a section or not at all: most are shells, which make no sense when cut.
+    const volume: Solid[] = g.model ? bodiesOf(g.model).map((b): Solid => {
+      const pts: number[] = [];
+      for (let i = 0; i < b.at.length; i += 3) pts.push(...g.put(b.at[i]!, b.at[i + 1]!), z0 + b.at[i + 2]!);
+      return { solid: 'mesh', mat: b.mat, at: pts, faces: el.set.flip ? b.back : b.faces, built: true, smooth: true, fine: true, whole: g.at, ...(b.sheet && { sheet: true as const }) };
+    }) : g.parts.flatMap((p): Solid[] => {
       if (!p.solid) return [];
       const mat = p.more.mat ?? 'm-kayu';
       if (p.more.wheel) return [wheel(p.loop, z0 + p.z0, z0 + p.z1!, mat)];
@@ -150,8 +171,14 @@ const spec: ModuleSpec = {
     };
   },
   plan(el, _placed, _joined, cut, ask) {
-    const g = shapeOf(el), base = ask.story.level + g.offset, first = base + g.low > cut.z;
+    const g = shapeOf(el, ask.data), base = ask.story.level + g.offset, first = base + g.low > cut.z;
     const lines: PlanItem[] = [], white: PlanItem[] = [];
+    if (g.model) {
+      const row = (l: readonly number[], closed = false) => { const pts: Pt[] = []; for (let i = 0; i < l.length; i += 2) pts.push(g.put(l[i]!, l[i + 1]!)); return piecesOf({ pts }, closed); };
+      if (!first) for (const l of g.model.white) white.push({ t: 'fill', fill: 'white', mat: g.model.bodies[0]?.mat ?? 'm-kayu', region: [row(l, true)], over: true });
+      for (const l of g.model.lines) lines.push({ t: 'line', pieces: row(l), pen: first ? 'above' : 'skin', over: true, when: 'fine' });
+      for (const l of g.model.outline) lines.push({ t: 'line', pieces: row(l), pen: first ? 'above' : 'edge', over: true });
+    }
     g.parts.forEach((p) => {
       if (p.more.hidden) return;
       const above = p.solid ? base + p.z0 > cut.z : first, when = p.more.fine && { when: 'fine' as const };
@@ -179,7 +206,7 @@ const spec: ModuleSpec = {
       const story = a.story as string ?? [...look.store.project.records.values()].find(r => r.k === 'story')?.id;
       ensureDefaults(tx, spec);
       const own = (look.store.get(`d-${KIND}`) as { set?: Record<string, string | number> } | undefined)?.set;
-      const block = BLOCKS[String(set.block ?? own?.block ?? 'single-bed')]!;
+      const block = blockOf(String(set.block ?? own?.block ?? 'single-bed'), (id) => look.store.get(id) as DataRecord | undefined);
       const half: [number, number] = [(Number(set.width ?? own?.width) || block.size[0]) / 2, (Number(set.depth ?? own?.depth) || block.size[1]) / 2];
       for (const p of points) {
         const by = a.turn as number ?? 0, given = a.angle as number | undefined, fit = against(look, p, half, story, given === undefined ? { by } : { kept: (given + by) % 360 });

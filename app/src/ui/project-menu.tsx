@@ -33,6 +33,7 @@ export function openProject(by: Element) {
         {has('file.save') && <Option name="Save now" k="Ctrl+S" run={saveFile} />}
         {has('file.save') && <Option name="Download copy" run={downloadCopy} />}
         {has('library.composite') && <Option name="Composites and materials" run={() => openLibrary('composites')} />}
+        {has('library.model') && <Option name="Import" run={() => openLibrary('import')} />}
         {import.meta.env.DEV && <><div class="hr" /><Option name="Test: 50 quick changes" run={test50Changes} /></>}
         <Files title="Projects" list={files.value.others} words={nameOf} />
         <Files title="Earlier versions, open as a copy" list={files.value.copies} words={timeOf} />

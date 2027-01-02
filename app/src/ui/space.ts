@@ -23,7 +23,7 @@ export * from './cuts';
 import { extras, type Action } from './palette';
 import { measureUi } from './later';
 import { hoverAgain, model, mouse } from './stage';
-import { app, call, cutChosen, cutting, inPlan, inSection, labelOf, live, onSheet, palette, rev, say, session, setting, show, size, toolId } from './state';
+import { app, call, cutChosen, cutting, inPlan, inSection, labelOf, live, onSheet, palette, pictures, rev, say, session, setting, show, size, toolId } from './state';
 import { itemOf, syringePreview } from './tools';
 
 export const visibleBoxes = (ids?: readonly Id[]): (readonly [Box, number, number])[] => {
@@ -490,6 +490,7 @@ function paint() {
     const how: SceneLook = {
       sky: g('scene.sky'), skyColour: g('scene.skyColour'), ground: g('scene.ground'), groundColour: g('scene.groundColour'), groundLevel: g('scene.groundLevel'), shadows: g('scene.shadows'),
       colourOf: (mat) => (app.store.get(mat) as MaterialRecord | undefined)?.colour ?? '#dddddd',
+      pictureOf: (mat) => { const p = (app.store.get(mat) as MaterialRecord | undefined)?.picture, src = p && pictures.value.get(p.hash); return src ? { src, size: p.size ?? [1000, 1000] } : null; },
     };
     scene.show(view, ids, now, how);
     shown = true;

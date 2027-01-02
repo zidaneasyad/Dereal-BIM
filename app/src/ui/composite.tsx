@@ -17,9 +17,9 @@ const realPx = (hatch: HatchId, own?: HatchRecord, size?: readonly [number] | re
   return 48 / Math.max(1, base);
 };
 /** The lines of a hatch in a band of w x h at height y. */
-export function hatchLines(hatch: HatchId, y: number, h: number, w: number, opts?: HatchOptions): string {
+export function hatchLines(hatch: HatchId, y: number, h: number, w: number, opts?: HatchOptions, record?: HatchRecord): string {
   let p = '';
-  const own = hatch.startsWith('h-') ? app.store.get(hatch) as HatchRecord | undefined : undefined;
+  const own = record ?? (hatch.startsWith('h-') ? app.store.get(hatch) as HatchRecord | undefined : undefined);
   if (hatch === 'studs') for (let x = 14; x < w; x += 36) p += `M${x} ${y}v${h}M${x + 5} ${y}v${h}`;
   // The real hatch, upside down because the screen counts from the top.
   else for (const [a, b, c, d] of paint([[[[0, 0], [w, 0]], [[w, 0], [w, h]], [[w, h], [0, h]], [[0, h], [0, 0]]].map(([a, b]) => ({ a: a as unknown as Pt, b: b as unknown as Pt, turn: 0 }))], hatch, PX, own, realPx(hatch, own, opts?.size), opts).lines) p += `M${a.toFixed(1)} ${(y + h - b).toFixed(1)}L${c.toFixed(1)} ${(y + h - d).toFixed(1)}`;

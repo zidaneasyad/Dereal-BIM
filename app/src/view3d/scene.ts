@@ -11,6 +11,7 @@ import { capsIn } from './caps';
 import type { Size } from './orbit';
 import { meetPlane, meetUpright, nearest, occluded, project, rayAt, snapSolidEdge, type Hit3, type Lens, type P3, type Snap3 } from './pointer';
 import { groundMode, sky, surroundings, THEME, type Theme } from './surroundings';
+import { NONE, tilesOn } from './tiles';
 
 /** An upright face for the edge lines: the open air is right of a to b. za and zb are [bottom, top] at each end. */
 export interface Upright {
@@ -157,6 +158,7 @@ ColorManagement.enabled = false; // colours show as written, as in the mock
 const world = new Scene();
 // Half a pixel of slope: enough for the edge lines; more lets hidden faces between joined parts shine through.
 const solid = new MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: 0.5, polygonOffsetUnits: 1 });
+const tiles = tilesOn(solid, () => { for (const g of groups) dirty.add(g); if (visible && view && !drafts.size) { update(null); frame(); } });
 const glass = new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.38, depthWrite: false });
 /** What is being placed and isn't there yet. */
 const ghost = new MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.55 });
@@ -247,7 +249,7 @@ function room(o: Mesh | LineSegments, n: number, names: readonly string[]) {
     a.addUpdateRange(0, n * 3);
     a.needsUpdate = true;
     return a.array as Float32Array;
-  }) as [Float32Array, Float32Array, Float32Array];
+  }) as [Float32Array, Float32Array, Float32Array, Float32Array];
 }
 /** Joins the elements of one group into its two buffers. */
 function fill(g: Group, from: ReadonlyMap<Id, Shape>) {
@@ -255,7 +257,7 @@ function fill(g: Group, from: ReadonlyMap<Id, Shape>) {
   for (const id of g.ids) box.union(from.get(id)!.box);
   for (const glassy of [0, 1] as const) {
     const list = [...g.ids].map((id) => ({ id, bodies: from.get(id)!.bodies.filter((b) => (b.mat === GLASS ? 1 : 0) === glassy) })), mesh = g.meshes[glassy];
-    const [pos, nor, col] = room(mesh, list.reduce((n, { bodies }) => bodies.reduce((m, b) => m + b.pos.length / 3, n), 0), ['position', 'normal', 'color']);
+    const [pos, nor, col, tile] = room(mesh, list.reduce((n, { bodies }) => bodies.reduce((m, b) => m + b.pos.length / 3, n), 0), ['position', 'normal', 'color', 'tile']);
     let at = 0;
     g.spans[glassy] = list.map(({ id, bodies }) => {
       const start = at / 3, on = selected.has(id);
@@ -268,11 +270,13 @@ function fill(g: Group, from: ReadonlyMap<Id, Shape>) {
         pos.set(b.pos, at);
         nor.set(b.nor, at);
         for (let i = 0; i < b.pos.length; i += 3) (dark && b.nor[i + 2]! > 0.999 ? top : face).toArray(col, at + i);
+        const shows = on || glassy ? NONE : tiles.of(look!.pictureOf?.(b.mat));
+        for (let i = 0; i < b.pos.length; i += 3) tile.set(dark && b.nor[i + 2]! > 0.999 ? NONE : shows, at + i);
         // Three corners are one flat piece, and take the surface of its side.
         if (b.of && !on) for (let i = 0; i < b.pos.length; i += 9) {
           const [x, y, z, x1, y1, z1, x2, y2, z2] = b.pos.slice(i, i + 9) as [number, number, number, number, number, number, number, number, number], ax = x1 - x, ay = y1 - y, az = z1 - z, bx = x2 - x, by = y2 - y, bz = z2 - z;
           const mat = surfaceAt(b.of, ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx, [{ p: [x, y, z] }, { p: [x1, y1, z1] }, { p: [x2, y2, z2] }]);
-          if (mat !== b.mat) for (const k of [0, 3, 6]) own.set(look!.colourOf(mat)).toArray(col, at + i + k);
+          if (mat !== b.mat) { const t = tiles.of(look!.pictureOf?.(mat)); for (const k of [0, 3, 6]) { own.set(look!.colourOf(mat)).toArray(col, at + i + k); tile.set(t, at + i + k); } }
         }
         at += b.pos.length;
       }
@@ -464,7 +468,7 @@ export const scene: SceneApi = {
     await idle();
     // One throwaway triangle, so the shaders are ready before the first switch.
     const g = new BufferGeometry();
-    for (const name of ['position', 'normal', 'color']) g.setAttribute(name, new Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
+    for (const name of ['position', 'normal', 'color', 'tile']) g.setAttribute(name, new Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
     const warm = new Mesh(g, solid);
     warm.castShadow = warm.receiveShadow = true;
     world.add(warm);

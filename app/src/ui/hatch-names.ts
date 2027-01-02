@@ -1,0 +1,7 @@
+/** The hatches there are, by the names I choose them by. */
+import type { HatchId } from '../contracts';
+
+export const CUT: readonly (readonly [HatchId, string])[] = [['none', 'Empty'], ['solid', 'Solid'], ['diagonal', 'Diagonal'], ['cross', 'Cross'], ['concrete', 'Concrete'], ['reinforced', 'Reinforced'], ['brick', 'Brick'], ['lightblock', 'Light block'], ['stone', 'Stone'], ['screed', 'Screed'], ['dots', 'Sand'], ['gravel', 'Gravel'], ['pebbles', 'Pebbles'], ['fill', 'Rubble'], ['earth', 'Earth'], ['clay', 'Clay'], ['wood', 'Wood'], ['endgrain', 'End grain'], ['plywood', 'Plywood'], ['studs', 'Studs'], ['soft', 'Wool'], ['rigid', 'Rigid'], ['steel', 'Steel'], ['glass', 'Glass'], ['water', 'Water'], ['waterproof', 'Waterproof'], ['grass', 'Grass'], ['grey-25', '25 %'], ['grey-50', '50 %'], ['grey-75', '75 %']];
+/** Drawn in the size they have in the building. */
+export const SEEN: typeof CUT = [['f-panel', 'Panels'], ['f-brick', 'Brickwork'], ['f-block', 'Blockwork'], ['f-subway', 'Half bond'], ['f-tile', 'Tile 600'], ['f-tile-small', 'Tile 200'], ['f-hexagon', 'Hexagon'], ['f-plank', 'Boards'], ['f-herringbone', 'Herringbone'], ['f-parquet', 'Parquet'], ['f-paving', 'Paving'], ['f-roof', 'Roof tiles'], ['f-corrugated', 'Corrugated'], ['f-slats', 'Slats'], ['f-mesh', 'Mesh']];
+export const SURFACES: typeof CUT = [['none', 'None'], ...SEEN, ['gravel', 'Gravel'], ['pebbles', 'Pebbles'], ['dots', 'Sand'], ['stone', 'Stone'], ['grass', 'Grass'], ['diagonal', 'Diagonal'], ['cross', 'Cross']];

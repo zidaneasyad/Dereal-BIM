@@ -188,6 +188,25 @@ export interface MaterialRecord {
   /** Picture of the surface, for 3D. Missing file = the colour is used. */
   readonly picture?: AssetRef;
   readonly product?: ProductInfo;
+  readonly credit?: Credit;
+}
+/** Added: where something imported comes from. */
+export interface Credit { readonly source?: string; readonly author?: string; readonly licence?: string }
+/**
+ * Added: a body read from a file, kept once per project as the set of a DataRecord and named by every element that shows it.
+ * In mm: across from 0 (left when you look at it from behind), from its back (0) to its front, up from 0.
+ */
+export interface ModelData {
+  /** Of its content, so the same thing isn't taken in twice. */
+  readonly hash: string;
+  readonly size: readonly [across: Mm, deep: Mm, high: Mm];
+  /** Packed by core/body.ts: points in tenths of a mm, faces as triangles. sheet: not closed, so it is seen from both sides. */
+  readonly bodies: readonly { readonly mat: Id; readonly at: string; readonly faces: string; readonly sheet?: true }[];
+  /** In plan: what is white, its outline, and the lines within. Each a row of x, y, x, y. */
+  readonly white: readonly (readonly Mm[])[];
+  readonly outline: readonly (readonly Mm[])[];
+  readonly lines: readonly (readonly Mm[])[];
+  readonly credit?: Credit;
 }
 /** A file in "BIM Studio/library/assets/", named by its content, so the same picture is stored once. The project only holds this reference. */
 export interface AssetRef {
@@ -214,6 +233,7 @@ export interface HatchRecord {
   /** 'real': mm in the building, such as 600 x 600 tiles. 'paper': mm on the sheet, such as a material symbol. */
   readonly size: 'real' | 'paper';
   readonly lines: readonly { readonly angle: Deg; readonly from: Pt; readonly spacing: Mm; readonly shift?: Mm; readonly dash?: readonly Mm[] }[];
+  readonly credit?: Credit;
 }
 /**
  * A saved view in the View Map. It always names its layer combination and drawing style, so a view is never "custom".
@@ -891,6 +911,8 @@ export interface SettingDef {
   readonly choices?: readonly string[];
   /** With type 'choice': also accepts user-defined HatchRecord ids ("h-..."). */
   readonly allowOwnHatch?: true;
+  /** With type 'choice': also accepts the id ("x...") of a DataRecord that is for this element. */
+  readonly allowOwnData?: true;
   /** 'end': the value is [atStart, atEnd]. 'side': [left, right]. Reverse, mirror and split then handle it without the module's help. */
   readonly per?: 'end' | 'side';
   /** The value is an object by part name, such as { "edge.2": ... }. Mirror and plus and minus area then keep it at the right part, and it isn't copied to other elements. */
@@ -1905,6 +1927,8 @@ export interface SceneLook {
   /** Where the sun stands. Left out = a fixed pleasant light. Later worked out from the location, date and time. */
   readonly sun?: Orbit;
   colourOf(mat: Id): string;
+  /** Added: the picture on a material and its real size. Nothing = its colour. */
+  pictureOf?(mat: Id): { readonly src: string; readonly size: readonly [Mm, Mm] } | null;
 }
 /** A plane that opens the live 3D view. */
 export interface SceneCut {

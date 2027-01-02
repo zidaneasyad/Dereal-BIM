@@ -1,5 +1,5 @@
 /** The pictures of the type window: a type or part built by its own command in a scratch drawing, then drawn small in plan and in 3D. */
-import type { ArgValue, CommandCall, HatchRecord, Id, Json, Kind, MaterialRecord, Mesh, ModuleHost, Pictured, PlanItem, Pt, Settings, Solid } from '../contracts';
+import type { AnyRecord, ArgValue, CommandCall, HatchRecord, Id, Json, Kind, MaterialRecord, Mesh, ModuleHost, Pictured, PlanItem, Pt, Settings, Solid } from '../contracts';
 import { createCommands } from '../core/command/run';
 import { createDerive } from '../core/derive';
 import { computeHidden } from '../core/hidden';
@@ -14,8 +14,9 @@ const url = (svg: string) => `data:image/svg+xml,${encodeURIComponent(svg)}`;
 type P3 = readonly [number, number, number];
 
 /** The element on its own, or in a short corner of two walls when it needs something to sit in. */
-function build(host: ModuleHost, kind: Kind, set: Settings) {
-  const spec = host.modules.get(kind)!, store = createStore(emptyProject('picture'), (k) => host.modules.get(k)), derive = createDerive(store, host);
+function build(host: ModuleHost, kind: Kind, set: Settings, extra: readonly AnyRecord[]) {
+  const empty = emptyProject('picture'), project = extra.length ? { ...empty, records: new Map([...empty.records, ...extra.map((r) => [r.id, r] as const)]) } : empty;
+  const spec = host.modules.get(kind)!, store = createStore(project, (k) => host.modules.get(k)), derive = createDerive(store, host);
   const commands = createCommands(store, derive, host, () => null);
   const run = (cmd: string, args: { readonly [k: string]: ArgValue }) => { const r = commands.run([{ cmd, args }] as CommandCall[], { by: 'user' }); return r.ok ? r.created.map((c) => c.id) : []; };
   const walls: Id[] = spec.base === 'hole' ? [[[0, 5000], [0, 0]], [[0, 0], [8000, 0]]].flatMap((path) => run('wall.draw', { path: path as unknown as ArgValue })) : [];
@@ -43,8 +44,8 @@ function frame([x0, y0, x1, y1]: readonly [number, number, number, number], insi
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x0 - pad} ${y0 - pad} ${x1 - x0 + 2 * pad} ${y1 - y0 + 2 * pad}"><g ${paint} stroke-linejoin="round" stroke-linecap="round">${inside.replaceAll('<path ', '<path vector-effect="non-scaling-stroke" ')}</g></svg>`;
 }
 
-export function picture(host: ModuleHost, kind: Kind, set: Settings, { closeUp, behind }: Pictured = {}): Pictures | null {
-  const made = build(host, kind, set);
+export function picture(host: ModuleHost, kind: Kind, set: Settings, { closeUp, behind }: Pictured = {}, extra: readonly AnyRecord[] = []): Pictures | null {
+  const made = build(host, kind, set, extra);
   if (!made) return null;
   const { store, derive, id, walls } = made, d = derive.of(id)!;
   const [bx0, by0, bx1, by1] = d.placed.box, pad = Math.max(bx1 - bx0, by1 - by0) * 0.08 + 100;
@@ -61,7 +62,7 @@ export function picture(host: ModuleHost, kind: Kind, set: Settings, { closeUp, 
   // Openings are seen from the side they open to; a corner window from outside its corner; what stands alone from the front right.
   const around = d.placed.also ? 225 : walls.length ? ((set.side ?? d.placed.box[3] > 60) === 'right' ? 300 : 60) : 300;
   const orbit = { around: behind ? around + 180 : around, up: walls.length ? 20 : 32 }, ax = axes(orbit);
-  if (meshes.length && meshes.length === solids.length) return { plan, view: url(painted(meshes, ax)) };
+  if (!extra.length && meshes.length && meshes.length === solids.length) return { plan, view: url(painted(meshes, ax)) };
   const z = d.placed.z, centre: Pt = [(bx0 + bx1) / 2, (by0 + by1) / 2], centreZ = (z[0] + z[1]) / 2;
   const drawn = computeHidden([{ id, solids }], { mode: 'iso', orbit, centre, centreZ, scale: 1, size: [1e6, 1e6] });
   let box: [number, number, number, number] = [drawn.box[0], -drawn.box[3], drawn.box[2], -drawn.box[1]];
@@ -77,7 +78,8 @@ export function picture(host: ModuleHost, kind: Kind, set: Settings, { closeUp, 
 // ───────────── made when first seen, then kept
 
 const kept = new Map<string, Pictures | null>();
-export const keyOf = (kind: Kind, set: Settings) => `${kind}|${JSON.stringify(Object.entries(set as { readonly [k: string]: Json }).sort())}`;
+/** extra: records it can't do without, such as a body read from a file. */
+export const keyOf = (kind: Kind, set: Settings, extra: readonly AnyRecord[] = []) => `${extra.map((r) => (r as { set?: Settings }).set?.hash ?? r.id)}${kind}|${JSON.stringify(Object.entries(set as { readonly [k: string]: Json }).sort())}`;
 export const known = (key: string) => kept.get(key);
 const waiting: (() => void)[] = [];
 const idle = (fn: () => void) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 200 }) : requestAnimationFrame(fn));
@@ -87,12 +89,12 @@ function next() {
   if (waiting.length) idle(next);
 }
 /** done is called once, with the pictures. The answer takes it out of the line again. */
-export function want(host: ModuleHost, kind: Kind, set: Settings, how: Pictured | undefined, done: () => void): () => void {
-  const key = keyOf(kind, set);
+export function want(host: ModuleHost, kind: Kind, set: Settings, how: Pictured | undefined, done: () => void, extra: readonly AnyRecord[] = []): () => void {
+  const key = keyOf(kind, set, extra);
   const job = () => {
     if (!kept.has(key)) {
       if (kept.size > 300) kept.delete(kept.keys().next().value!);
-      try { kept.set(key, picture(host, kind, set, how)); } catch (e) { console.error(e); kept.set(key, null); }
+      try { kept.set(key, picture(host, kind, set, how, extra)); } catch (e) { console.error(e); kept.set(key, null); }
     }
     done();
   };

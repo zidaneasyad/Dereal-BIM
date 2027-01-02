@@ -161,7 +161,7 @@ function edgesOf(faces: readonly Face[], thin: readonly (readonly [V, V])[]): Ed
     const onLine = new Map<number, typeof own>();
     if (list.length > 1) for (const e of own) { const k = lineOf(e), l = onLine.get(k); if (l) l.push(e); else onLine.set(k, [e]); }
     for (const e of own) {
-      if (e.soft) { const a = place(e.p), b = place(e.q), key = a < b ? a + b : b + a; soft.set(key, soft.has(key) ? null : e); continue; }
+      if (e.soft) { const a = place(e.p), b = place(e.q), key = a < b ? a + b : b + a; const was = soft.get(key); soft.set(key, was === undefined || (was && place(was.p) === a) ? e : null); continue; }
       const gone: [number, number][] = [];
       const k = list.length > 1 ? lineOf(e) : 0;
       if (list.length > 1) for (const at of [k - 1, k, k + 1]) for (const o of onLine.get(at) ?? []) {

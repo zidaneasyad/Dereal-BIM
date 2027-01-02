@@ -145,7 +145,7 @@ const EDITABLE = new Set(['mm', 'deg', 'number', 'count', 'choice', 'yes-no', 't
 function Control({ def, value, set, tag, kind }: { def: SettingDef; value: Json | null; set(v: Json): boolean; tag?: string; kind?: Kind }) {
   // Chosen by picture, in its window.
   if (kind && def.pictured && def.type === 'choice') return <button class={`fld g2 ${value === null ? 'various' : ''}`} aria-label={word(def.key)} onPointerEnter={() => { void library.fetch(); }} onClick={() => openLibrary(`pick:${kind}`)}>
-    <span class="nm">{value === null ? 'Various' : word(String(value))}</span><Icon name="chev" small /></button>;
+    <span class="nm">{value === null ? 'Various' : def.allowOwnData && !def.choices!.includes(String(value)) ? (app.store.get(String(value)) as { name?: string } | undefined)?.name ?? 'Missing' : word(String(value))}</span><Icon name="chev" small /></button>;
   const label = word(def.key) + (tag ? `, ${tag}` : '');
   const n = typeof value === 'number' ? value : null, t = value === null ? null : String(value);
   switch (def.type) {

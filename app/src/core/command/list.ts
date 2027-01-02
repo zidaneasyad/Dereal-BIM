@@ -62,7 +62,7 @@ export function checkSet(spec: ModuleSpec, set: Settings): Refusal | void {
     for (const x of (d.per ? v : [v]) as Json[]) {
       if (number && (typeof x !== 'number' || !Number.isFinite(x))) return no('bad-argument', `${key} must be a number.`);
       if (number && ((x as number) < (d.min ?? -Infinity) || (x as number) > (d.max ?? Infinity))) return no('out-of-range', `${key} must be from ${d.min ?? 'any'} to ${d.max ?? 'any'}. ${x} is outside that.`);
-      if (d.type === 'choice' && !d.choices!.includes(x as string) && !(d.allowOwnHatch && typeof x === 'string' && x.startsWith('h-'))) return no('bad-argument', `${key} must be one of: ${d.choices!.join(', ')}.`);
+      if (d.type === 'choice' && !d.choices!.includes(x as string) && !(typeof x === 'string' && ((d.allowOwnHatch && x.startsWith('h-')) || (d.allowOwnData && /^x\d+$/.test(x))))) return no('bad-argument', `${key} must be one of: ${d.choices!.join(', ')}.`);
       if (d.type === 'yes-no' && typeof x !== 'boolean') return no('bad-argument', `${key} must be true or false.`);
     }
   }
@@ -600,13 +600,38 @@ export function sharedCommands({ look: base, run, setStyle }: Deps): CommandSpec
         if ((used.length || direct.length) && (!a.replaceBy || a.replaceBy === m.id)) return no('in-use', `${m.name} is used in ${[...used.map(c => c.name), ...(direct.length ? [`${direct.length} element${direct.length === 1 ? '' : 's'} or defaults`] : [])].join(', ')}. Name another material in "replaceBy".`);
         for (const c of used) put(tx, { ...c, skins: c.skins.map(s => s.mat === m.id ? { ...s, mat: a.replaceBy } : s) });
         for (const r of direct) put(tx, { ...r, set: Object.fromEntries(Object.entries(r.set).map(([k, v]) => [k, v === m.id ? a.replaceBy : v])) } as unknown as AnyRecord);
+        // A body read from a file names its materials inside. Without another one it keeps its place and shows plain.
+        if (a.replaceBy) for (const r of all<DataRecord>(look, 'data')) { const bodies = r.set.bodies as readonly { readonly mat: Id }[] | undefined; if (bodies?.some(b => b.mat === m.id)) put(tx, { ...r, set: { ...r.set, bodies: bodies.map(b => b.mat === m.id ? { ...b, mat: a.replaceBy } : b) as unknown as Json } }); }
         return tx.remove(m.id);
       }
-      const merged: Record<string, unknown> = { ...m, ...a.values, k: 'material', id: m.id };
-      for (const k of ['surface', 'surfaceSize', 'surfaceDir']) if (merged[k] === null || merged[k] === undefined) delete merged[k];
+      const { pictureData, ...values } = (a.values ?? {}) as Args, merged: Record<string, unknown> = { ...m, ...values, k: 'material', id: m.id };
+      for (const k of ['surface', 'surfaceSize', 'surfaceDir', 'picture', 'credit']) if (merged[k] === null || merged[k] === undefined) delete merged[k];
       const v = merged as unknown as MaterialRecord;
       if (!v.name || !Number.isFinite(v.priority) || !/^#[0-9a-f]{6}$/i.test(v.colour)) return no('bad-argument', 'A material needs a name, a priority as a number and a colour like #c98a6b.');
       put(tx, v);
+      // The picture itself goes along once, however many materials show it.
+      if (pictureData && v.picture && !all<DataRecord>(look, 'data').some(r => r.for === 'picture' && r.name === v.picture!.hash)) put(tx, { k: 'data', id: tx.newId('x'), for: 'picture', name: v.picture.hash, set: { data: pictureData } });
+    }),
+    // A body read from a file, for the element in "for". Its parts get a material each, unless one with that name and colour is there.
+    model('library.model', 'do:choice=add|edit|delete item:text for?:text values?:settings', (tx, a, look) => {
+      const r = a.do === 'add' ? { k: 'data', id: tx.newId('x'), for: a.for ?? '', name: a.item, set: {} } as DataRecord : find<DataRecord>(look, 'data', a.item);
+      if (failed(r)) return r;
+      if (a.do === 'delete') {
+        const n = [...look.store.project.records.values()].filter(e => 'set' in e && e.set && Object.values(e.set).includes(r.id)).length;
+        return n ? no('in-use', `${r.name} stands in the project ${n === 1 ? 'once' : `${n} times`}, or is what new ones start with. Delete or change those first.`) : tx.remove(r.id);
+      }
+      const { name = r.name, parts = [], bodies, ...rest } = (a.values ?? {}) as Args, known = all<MaterialRecord>(look, 'material');
+      if (a.do === 'add' && !(Array.isArray(bodies) && Array.isArray(rest.size) && rest.size.length === 3)) return no('bad-argument', 'A body needs a size (across, deep, high) and bodies.');
+      const mats = (parts as { name: string; colour: string; glass?: boolean }[]).map((p): Id => {
+        if (p.glass) return 'm-kaca';
+        const title = `${name}: ${p.name}`, old = known.find(m => m.name === title && m.colour === p.colour);
+        if (old) return old.id;
+        const m = { k: 'material', id: tx.newId('m'), name: freeName(title, known.map(x => x.name)), priority: 500, hatch: 'none', colour: p.colour } as MaterialRecord;
+        known.push(m);
+        put(tx, m);
+        return m.id;
+      });
+      put(tx, { ...r, name, set: { ...r.set, ...rest, ...(bodies && { bodies: (bodies as { part: number }[]).map(({ part, ...b }) => ({ ...b, mat: mats[part] ?? 'm-kayu' })) as unknown as Json }) } });
     }),
     // A hatch of my own. material: gets it at once, in the same step. slot: 'hatch' (default) or 'surface'.
     model('library.hatch', 'do:choice=add|edit|delete item:text values?:settings material?:material slot?:choice=hatch|surface', (tx, a, look) => {

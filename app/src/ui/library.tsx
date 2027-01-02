@@ -7,11 +7,13 @@ import { readPat, type Loaded } from '../draw/pat';
 import { patternOf } from '../draw/patterns';
 import { Section, add, composites, copyOf, free, hatchLines, thick } from './composite';
 import { Field, Num, Option, Row, Seg } from './fields';
+import { CUT, SEEN, SURFACES as SURFACE_CHOICES } from './hatch-names';
 import { Icon } from './icons';
 import './library.css';
+import { Import } from './import';
 import { SchemeList, schemeBack } from './scheme';
 import { TypeList, picturedKinds } from './types';
-import { app, boxFrom, call, gear, menu, pages, rev, run, say, selected, session, show, toggleMenu, type Page } from './state';
+import { app, boxFrom, call, gear, menu, pages, pictures, rev, run, say, selected, session, show, toggleMenu, type Page } from './state';
 import { lastSettings, nameOfKind, pickSettings } from './tools';
 
 // ───────────── where I am
@@ -158,10 +160,6 @@ function Composite({ c }: { c: CompositeRecord }) {
 
 // ───────────── materials
 
-const CUT: readonly (readonly [HatchId, string])[] = [['none', 'Empty'], ['solid', 'Solid'], ['diagonal', 'Diagonal'], ['cross', 'Cross'], ['concrete', 'Concrete'], ['reinforced', 'Reinforced'], ['brick', 'Brick'], ['lightblock', 'Light block'], ['stone', 'Stone'], ['screed', 'Screed'], ['dots', 'Sand'], ['gravel', 'Gravel'], ['pebbles', 'Pebbles'], ['fill', 'Rubble'], ['earth', 'Earth'], ['clay', 'Clay'], ['wood', 'Wood'], ['endgrain', 'End grain'], ['plywood', 'Plywood'], ['studs', 'Studs'], ['soft', 'Wool'], ['rigid', 'Rigid'], ['steel', 'Steel'], ['glass', 'Glass'], ['water', 'Water'], ['waterproof', 'Waterproof'], ['grass', 'Grass'], ['grey-25', '25 %'], ['grey-50', '50 %'], ['grey-75', '75 %']];
-/** Drawn in the size they have in the building. */
-const SEEN: typeof CUT = [['f-panel', 'Panels'], ['f-brick', 'Brickwork'], ['f-block', 'Blockwork'], ['f-subway', 'Half bond'], ['f-tile', 'Tile 600'], ['f-tile-small', 'Tile 200'], ['f-hexagon', 'Hexagon'], ['f-plank', 'Boards'], ['f-herringbone', 'Herringbone'], ['f-parquet', 'Parquet'], ['f-paving', 'Paving'], ['f-roof', 'Roof tiles'], ['f-corrugated', 'Corrugated'], ['f-slats', 'Slats'], ['f-mesh', 'Mesh']];
-const SURFACE_CHOICES: typeof CUT = [['none', 'None'], ...SEEN, ['gravel', 'Gravel'], ['pebbles', 'Pebbles'], ['dots', 'Sand'], ['stone', 'Stone'], ['grass', 'Grass'], ['diagonal', 'Diagonal'], ['cross', 'Cross']];
 const own = computed(() => { rev.value; return [...app.store.project.records.values()].filter((r): r is HatchRecord => r.k === 'hatch').sort((a, b) => a.name.localeCompare(b.name)); });
 const widest = (h: HatchRecord) => Math.max(...h.lines.map((l) => l.spacing));
 /** One pattern goes in at once. A file with many shows their names first. */
@@ -245,6 +243,15 @@ function Material({ m }: { m: MaterialRecord }) {
         <span class="cs-nm">{surfaceId === 'none' ? 'None' : labelOf(surfaceId)}</span>
       </button>
     </div>
+    {m.picture && <div class="surf-opts">
+      <Row label="Picture"><img class="tile" alt={m.picture.name} src={pictures.value.get(m.picture.hash)} /><button class="act g2" onClick={() => edit(m, { picture: undefined })}>Remove</button></Row>
+      <Row label="Real size">
+        <Num label="Picture width" value={m.picture.size?.[0] ?? 1000} min={10} max={20000} step={50} set={(w) => { const [a, b] = m.picture!.size ?? [1000, 1000]; return edit(m, { picture: { ...m.picture!, size: [w, Math.round(b * w / a)] } }); }} />
+        <span class="cap">×</span>
+        <Num label="Picture height" value={m.picture.size?.[1] ?? 1000} min={10} max={20000} step={50} set={(h) => edit(m, { picture: { ...m.picture!, size: [m.picture!.size?.[0] ?? 1000, h] } })} />
+      </Row>
+    </div>}
+    {m.credit && <p class="cap">{[m.credit.source, m.credit.author, m.credit.licence].filter(Boolean).join(' · ')}</p>}
     {slot === 'surface' && surfaceId !== 'none' && <div class="surf-opts">
       {surfW > 0 && <Row label="Size">
         <Num label="Surface width" value={surfW} min={10} max={5000} step={10} set={(w) => setSize(w, m.surfaceSize?.[1] ?? (surfUnit && surfUnit[0] !== surfUnit[1] ? surfUnit[1] : undefined))} />
@@ -278,8 +285,8 @@ function Material({ m }: { m: MaterialRecord }) {
 function List({ page }: { page: Page }) {
   const flip = (p: Page) => { pages.value = [...pages.value.slice(0, -1), p]; };
   return <div class="lib">
-    <div class="row"><Seg label="Library" value={page} set={flip} list={[{ v: 'composites', name: 'Composites' }, { v: 'materials', name: 'Materials' }]} /></div>
-    {page === 'composites' ? <>
+    <div class="row"><Seg label="Library" value={page} set={flip} list={[{ v: 'composites', name: 'Composites' }, { v: 'materials', name: 'Materials' }, { v: 'import', name: 'Import' }]} /></div>
+    {page === 'import' ? <Import /> : page === 'composites' ? <>
       <button class="add g2" onClick={() => born(add('composite', free('New composite', composites.value), { for: ['wall'], skins: [{ mat: materials.value[0]!.id, t: 100, role: 'core' }] }))}>New composite</button>
       {composites.value.map((c) => <button key={c.id} class="cmp g2" data-row={c.id} onClick={() => go(c.id)}><Section c={c} /><span class="t"><span class="nm">{c.name}</span><b>{show(thick(c))}</b></span></button>)}
     </> : <>
@@ -289,9 +296,10 @@ function List({ page }: { page: Page }) {
   </div>;
 }
 
+export { dropped } from './import';
 export function LibraryPanel() {
   rev.value;
-  const page = pages.value.at(-1)!, r = app.store.get(page) as CompositeRecord | MaterialRecord | undefined, list = page === 'composites' || page === 'materials';
+  const page = pages.value.at(-1)!, r = app.store.get(page) as CompositeRecord | MaterialRecord | undefined, list = page === 'composites' || page === 'materials' || page === 'import';
   const types = page.startsWith('pick:') && picturedKinds().includes(page.slice(5)) ? page.slice(5) : null;
   const parts = page.startsWith('scheme:') && app.host.modules.get(page.slice(7))?.scheme ? page.slice(7) : null;
   const gone = !list && !types && !parts && !r;
