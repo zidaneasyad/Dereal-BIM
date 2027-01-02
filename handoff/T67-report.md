@@ -15,7 +15,7 @@ Branch `review/d1`. Commits: `4a876e2` theme cards, `156496b` the six tools, `57
 
 - `contracts.ts`: `say?` added to `AiTools.run`. Nothing changed.
 - `core/where.ts` and `core/command/run.ts`: pointing by meaning is active only while an AI call runs. The hand points as before.
-- Every module now has an `about.ts`. A new one without it fails a test.
+- Every module now has an `about.ts`. A new one without it fails a test. Another test holds `src/ai/` and the helper to naming no element, except the kinds that are ordinary words too: text, line, object, grid.
 - First download 316.8 KB, was 315.4 KB after part A.
 
 ## The name, Dereal BIM

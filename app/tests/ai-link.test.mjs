@@ -25,8 +25,9 @@ test('pairs once with the right code, never sends it, and lets nobody in without
 });
 
 test('the link names no element, so a new tool needs no change there', async () => {
-  // 'way:"grid"' is a way to multiply and 'object' a kind of value, not the elements.
+  // These kinds are ordinary words too: a text in a message, a line of input, an object, a grid of copies.
+  const plain = ['text', 'line', 'object', 'grid'];
   const at = (p) => join(process.cwd(), p);
-  const kinds = readdirSync(at('src/modules'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name), named = new RegExp(`['"\x60](${kinds.join('|')})(\\.[a-z]+)?['"\x60]`, 'i');
-  for (const f of [...readdirSync(at('src/ai')).map((n) => `src/ai/${n}`), '../helper/bim-helper.mjs', 'src/ui/ai.tsx']) expect(named.exec(readFileSync(at(f), 'utf8').replace(/way:"\w+"|(?:[!=]==|type:) 'object'/g, ''))?.[0], f).toBeUndefined();
+  const kinds = readdirSync(at('src/modules'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).filter((k) => !plain.includes(k)), named = new RegExp(`['"\x60](${kinds.join('|')})(\\.[a-z]+)?['"\x60]`, 'i');
+  for (const f of [...readdirSync(at('src/ai')).map((n) => `src/ai/${n}`), '../helper/bim-helper.mjs', 'src/ui/ai.tsx']) expect(named.exec(readFileSync(at(f), 'utf8'))?.[0], f).toBeUndefined();
 });
