@@ -40,6 +40,8 @@ T6 doesn't exist.
 
 **After T63: [T64](T64.md), eight themes** with their own icons. The look is decided in [design/themes/moodboard.html](../design/themes/moodboard.html).
 
+**Now: [T66](T66.md), motion, the pixel light and Surprise me.** Approved on the test page [design/motion/motion.html](../design/motion/motion.html). The other six themes of T64 wait for the user.
+
 **Later, not now: [T65](T65.md):** exploded isometric, sun, land with cut and fill, walking, people and their space. Its first rule counts for every task from now on: AI first, then the screen.
 
 **Before building something new, look whether BimCraft has solved it:** see "Parts from others" in [design/future-tools.md](../design/future-tools.md). Take only what is listed there.

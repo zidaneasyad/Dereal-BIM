@@ -1,0 +1,510 @@
+<!doctype html><html lang="en" data-theme="dark" data-feel="tactile"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>BIM Studio: motion test</title>
+<style>
+/* Design tokens for Personal Web BIM.
+   The app links this file as it is. ui.md explains the reasons.
+   Theme: <html data-theme="light|dark">. Without the attribute, the system setting decides. */
+
+:root {
+  color-scheme: light;
+
+  /* ---------- Type: nothing to download ---------- */
+  --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --text-s: 11.5px;     /* shortcut letters, secondary values */
+  --text-m: 13px;       /* everything else in the interface */
+  --text-l: 15px;       /* panel title, project name */
+  --line-s: 16px;
+  --line-m: 18px;
+  --line-l: 20px;
+  --weight: 400;
+  --weight-strong: 600;
+
+  /* ---------- Space: steps of 4 ---------- */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+
+  /* ---------- Fixed sizes ---------- */
+  --edge: 16px;          /* distance of the panel from the window edge */
+  --dock-edge: 8px;      /* distance of both docks from the window edge */
+  --dock-top-h: 44px;    /* tools */
+  --dock-top-shut: 30px;
+  --dock-bottom-h: 36px; /* story, scale, layers, style, snap, guides */
+  --dock-bottom-shut: 26px;
+  --dock-btn: 34px;
+  --panel-w: 272px;
+  --row-h: 32px;
+  --field-h: 28px;
+  --popover-w: 248px;
+  --icon: 20px;
+  --icon-small: 16px;
+  --handle: 9px;
+  --hit: 8px;            /* how far from a line a click still counts */
+
+  /* ---------- Corners ---------- */
+  --corner-k: 1;         /* becomes 1.4 where smooth corners work, see below */
+  --r-surface: calc(14px * var(--corner-k));   /* dock, panel, popover */
+  --r-control: calc(8px * var(--corner-k));    /* buttons, menu rows */
+  --r-field: calc(6px * var(--corner-k));      /* fields, small chips */
+
+  /* ---------- Motion: one short move, then stillness ---------- */
+  --t-fast: 90ms;        /* hover, press */
+  --t-move: 160ms;       /* panel, popover, dock change */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --travel: 6px;
+
+  /* ---------- Line weights on screen, in CSS px at 100% zoom or closer ---------- */
+  --lw-cut: 1.7px;       /* 0.50 on paper */
+  --lw-edge: 1px;        /* 0.25 on paper */
+  --lw-fine: .6px;       /* 0.13 on paper */
+  --lw-select: 1.7px;
+  --lw-guide: 1px;
+
+  /* ---------- Interface colours ---------- */
+  --canvas: #fafaf9;
+  --surface: #ffffff;
+  --surface-line: #e2e2e0;
+  --divider: #ececea;
+  --ink: #1c1c1e;                 /* text */
+  --ink-2: #5d5d62;               /* labels, quiet text */
+  --ink-off: #a9a9ad;             /* disabled only, never for text that must be read */
+  --hover: #f1f1ef;
+  --pressed: #e6e6e3;
+  --field: #f3f3f1;
+  --field-hover: #ebebe8;
+
+  --accent: #2354d8;              /* cetak biru: selection, preview, running tool, focus */
+  --accent-press: #1b43b0;
+  --on-accent: #ffffff;
+  --accent-soft: #e6ecfc;
+  --accent-ink: var(--accent);    /* text and icons in the accent colour, on a surface */
+  --r-tiny: 4px;                  /* labels and small pictures */
+  --paper: #ffffff;               /* a sheet of paper, in every theme */
+  --knob: #ffffff;
+  --stage: #f2f2f4;               /* behind a model in the import window */
+  --icon-accent: currentColor;    /* the part of a theme's icon with a colour of its own */
+  --icon-accent-run: currentColor;
+  --tool: var(--ink);             /* the icons of the docks */
+  --icon-w: 1.7;                  /* width, ends and corners of an icon's line */
+  --icon-cap: round;
+  --icon-join: round;
+  --ground: var(--canvas);        /* under words that stand on the drawing or on the home page */
+  --title: var(--weight-strong) var(--text-l) var(--font);   /* the home page */
+  --title-gap: normal;
+
+  --warn: #bf2f1c;                /* something no longer fits */
+  --warn-soft: #fceae6;
+
+  --shadow-surface: 0 0 0 .5px rgb(20 20 30 / .06), 0 1px 2px rgb(20 20 30 / .05), 0 10px 28px rgb(20 20 30 / .09);
+  --focus-ring: 0 0 0 2px var(--accent);
+
+  /* ---------- Drawing colours: DED hitam-putih ---------- */
+  --d-cut: #161617;               /* outline of anything cut */
+  --d-edge: #45454a;              /* edges seen, not cut */
+  --d-fine: #8b8b91;              /* surface patterns, swings, furniture */
+  --d-hatch: #55555b;             /* hatch lines inside a cut */
+  --d-core: #ececea;              /* tint under the core hatch */
+  --d-plaster: #ffffff;
+  --d-solid: #232325;             /* solid poche: concrete, and walls at 1:100 */
+  --d-floor: #ffffff;             /* inside of rooms */
+  --d-axis: #8b8b91;
+  --d-text: #1c1c1e;
+  --d-text-2: #5d5d62;
+  --d-dot: #d3d3d0;               /* background grid */
+
+  --d-select: var(--accent);
+  --d-select-soft: #dfe7fc;
+  --d-select-hatch: #7d99e8;
+  --d-handle: #ffffff;
+  --d-ref: #d9730d;                /* the line a selected or new wall was drawn by */
+  --d-warn: var(--warn);
+
+  --switch-off: #c9c9c6;
+
+  /* ---------- 3D and isometric ---------- */
+}
+
+/* ---------- Dark ---------- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #1f1f21;
+  --surface: #2b2b2e;
+  --surface-line: #3e3e42;
+  --divider: #39393d;
+  --ink: #f2f2f0;
+  --ink-2: #b0b0b5;
+  --ink-off: #6b6b70;
+  --hover: #363639;
+  --pressed: #424246;
+  --field: #37373b;
+  --field-hover: #404045;
+
+  --accent: #86a6ff;
+  --accent-press: #a5bdff;
+  --on-accent: #101a36;
+  --accent-soft: #303c5e;
+
+  --warn: #ff9482;
+  --warn-soft: #4b2b26;
+
+  --shadow-surface: 0 0 0 .5px rgb(0 0 0 / .5), 0 1px 2px rgb(0 0 0 / .3), 0 12px 32px rgb(0 0 0 / .38);
+
+  --d-cut: #f4f4f2;
+  --d-edge: #b9b9bd;
+  --d-fine: #7d7d83;
+  --d-hatch: #a2a2a7;
+  --d-core: #38383b;
+  --d-plaster: #262628;
+  --d-solid: #dededb;
+  --d-floor: #252527;
+  --d-axis: #808086;
+  --d-text: #f2f2f0;
+  --d-text-2: #b0b0b5;
+  --d-dot: #3a3a3e;
+  --d-select-soft: #2f3b5e;
+  --d-select-hatch: #6b86d2;
+  --d-handle: #1f1f21;
+  --d-ref: #ffb35c;
+
+  --switch-off: #5c5c62;
+
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --canvas: #1f1f21;
+    --surface: #2b2b2e;
+    --surface-line: #3e3e42;
+    --divider: #39393d;
+    --ink: #f2f2f0;
+    --ink-2: #b0b0b5;
+    --ink-off: #6b6b70;
+    --hover: #363639;
+    --pressed: #424246;
+    --field: #37373b;
+    --field-hover: #404045;
+
+    --accent: #86a6ff;
+    --accent-press: #a5bdff;
+    --on-accent: #101a36;
+    --accent-soft: #303c5e;
+
+    --warn: #ff9482;
+    --warn-soft: #4b2b26;
+
+    --shadow-surface: 0 0 0 .5px rgb(0 0 0 / .5), 0 1px 2px rgb(0 0 0 / .3), 0 12px 32px rgb(0 0 0 / .38);
+
+    --d-cut: #f4f4f2;
+    --d-edge: #b9b9bd;
+    --d-fine: #7d7d83;
+    --d-hatch: #a2a2a7;
+    --d-core: #38383b;
+    --d-plaster: #262628;
+    --d-solid: #dededb;
+    --d-floor: #252527;
+    --d-axis: #808086;
+    --d-text: #f2f2f0;
+    --d-text-2: #b0b0b5;
+    --d-dot: #3a3a3e;
+    --d-select-soft: #2f3b5e;
+    --d-select-hatch: #6b86d2;
+    --d-handle: #1f1f21;
+    --d-ref: #ffb35c;
+
+    --switch-off: #5c5c62;
+
+  }
+}
+
+/* ---------- Interface size: compact (Settings, Workspace) ---------- */
+:root[data-size="compact"] {
+  --text-s: 11px;
+  --text-m: 12px;
+  --text-l: 14px;
+  --line-m: 16px;
+  --line-l: 18px;
+  --dock-top-h: 38px;
+  --dock-top-shut: 28px;
+  --dock-bottom-h: 32px;
+  --dock-bottom-shut: 26px;
+  --dock-btn: 30px;
+  --panel-w: 248px;
+  --row-h: 28px;
+  --field-h: 24px;
+  --popover-w: 228px;
+  --icon: 18px;
+  --icon-small: 15px;
+}
+
+/* ---------- G2 corners ----------
+   Put class="g2" on every rounded thing and set its radius with a token above.
+   Browsers without corner-shape show the ordinary round corner at the smaller radius. */
+@supports (corner-shape: superellipse(1.6)) {
+  :root { --corner-k: 1.4; }
+  .g2 { corner-shape: superellipse(1.6); }
+}
+
+/* ---------- Less motion when the system asks for it ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :root { --t-fast: 0ms; --t-move: 0ms; --travel: 0px; }
+}
+
+:root{--k:1;--t-press:calc(70ms*var(--k));--t-slide:calc(190ms*var(--k));--t-open:calc(200ms*var(--k));--sink:1px;--skirt:0px;--rim:#cfcfcb;--out:cubic-bezier(.2,.7,.2,1);--spring:cubic-bezier(.3,1.5,.5,1)}
+:root[data-theme=dark]{--rim:#121213}
+[data-feel=tactile]{--sink:2px;--skirt:2px}
+*{box-sizing:border-box;margin:0}body{font:var(--text-m)/var(--line-m) var(--font);color:var(--ink);background:var(--canvas);overflow:hidden;user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:default}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}.i .l{stroke-width:1.2}.i .x{fill:currentColor;stroke:none}
+#stage{position:fixed;inset:0;width:100%;height:100%;display:block}
+.surface{position:fixed;background:var(--surface);border:1px solid var(--surface-line);border-radius:14px;box-shadow:var(--shadow-surface)}
+.dock{display:flex;align-items:center;gap:2px;padding:4px}
+#top{top:8px;left:50%;transform:translateX(-50%);height:46px}#bot{bottom:8px;left:50%;transform:translateX(-50%);gap:8px;height:44px}
+#proj{top:8px;left:16px;height:46px;gap:10px;padding:0 12px;font-weight:600}#proj canvas{display:block}
+.slots{display:flex;gap:2px;position:relative}
+.slot{width:36px;height:36px;display:grid;place-items:center;border-radius:8px;position:relative;z-index:1}
+.slot .i{transition:translate var(--t-press) var(--out),scale var(--t-press) var(--out)}
+.slot:hover:not(.on){background:var(--hover)}.slot.on{color:var(--on-accent)}
+.press .slot:active .i{translate:0 var(--sink);scale:.93}
+/* the mark that slides: its two edges travel at different speeds */
+.pill{position:absolute;top:0;bottom:0;border-radius:8px;background:var(--accent)}
+.slide .pill{transition:left var(--tl,0s) var(--out),right var(--tr,0s) var(--out)}
+/* a key: sinks by its own edge */
+.key{height:30px;padding:0 12px;border-radius:8px;background:var(--surface);box-shadow:0 0 0 1px var(--surface-line),0 var(--skirt) 0 1px var(--rim);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+[data-theme=dark] .key{background:#414146;--surface-line:#55555b}
+.press .key{transition:translate var(--t-press) var(--out),box-shadow var(--t-press) var(--out)}
+.key:hover{background:var(--hover)}[data-theme=dark] .key:hover{background:#4a4a50}
+.press .key:active{translate:0 var(--sink);box-shadow:0 0 0 1px var(--surface-line),0 0 0 1px var(--rim)}
+:root:not(.press) .key:active{background:var(--pressed)}
+.key.main{background:var(--accent);color:var(--on-accent);box-shadow:0 0 0 1px var(--accent-press),0 var(--skirt) 0 1px var(--accent-press)}[data-theme=dark] .key.main{background:var(--accent)}
+.seg{display:flex;position:relative;background:var(--field);border-radius:8px;padding:2px;box-shadow:inset 0 0 0 1px var(--divider)}
+.seg button{flex:1;min-width:38px;height:26px;padding:0 9px;border-radius:6px;position:relative;z-index:1;color:var(--ink-2);white-space:nowrap}.seg button span{display:block}
+.press .seg button span{transition:translate var(--t-press) var(--out)}.press .seg button:active span{translate:0 1px}
+.seg .on{color:var(--ink)}.seg .pill{top:2px;bottom:2px;border-radius:6px;background:var(--surface);box-shadow:0 0 0 .5px var(--surface-line),0 1px 2px rgb(0 0 0/.2)}[data-theme=dark] .seg .pill{background:#4a4a50}
+.sw{width:38px;height:22px;border-radius:11px;background:var(--switch-off);position:relative;flex:none;margin-left:auto}.sw::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:9px;background:var(--knob);box-shadow:0 1px 2px rgb(0 0 0/.35)}
+.sw[aria-checked=true]{background:var(--accent)}.sw[aria-checked=true]::after{left:18px}
+.slide .sw{transition:background var(--t-slide)}.slide .sw::after{transition:left var(--t-slide) var(--spring),width var(--t-press)}
+.press .sw:active::after{width:22px}.press .sw[aria-checked=true]:active::after{left:14px}
+.side{width:264px;top:64px;max-height:calc(100vh - 130px);overflow:auto;scrollbar-width:none}
+#panel{left:16px;visibility:hidden;opacity:0;translate:-10px 0}#panel.open{visibility:visible;opacity:1;translate:0 0}
+.dockmove #panel{transition:opacity var(--t-open) var(--out),translate var(--t-open) var(--out),visibility var(--t-open)}
+#ctl{right:16px}
+.hd{display:flex;align-items:center;width:100%;height:38px;padding:0 14px;font-weight:600;text-align:left;border-top:1px solid var(--divider)}.hd:first-child{border:0}.hd .i{width:14px;height:14px;margin-left:auto;color:var(--ink-2);rotate:90deg}.hd[aria-expanded=false] .i{rotate:0deg}
+.fold{display:grid;grid-template-rows:1fr}.fold.shut{grid-template-rows:0fr;visibility:hidden}.fold>div{overflow:hidden;min-height:0}
+.unfold .fold{transition:grid-template-rows var(--t-open) var(--out),visibility var(--t-open)}.unfold .hd .i{transition:rotate var(--t-open) var(--out)}
+.row{display:flex;align-items:center;gap:8px;min-height:34px;padding:0 14px;color:var(--ink-2)}.row>.seg{margin-left:auto;flex:none}.row .seg button{min-width:54px;padding:0 10px}#pal button{min-width:0!important;padding:0 6px!important}#ctl{display:flex;flex-direction:column}.ord{order:-1;border-bottom:1px solid var(--divider)}#ref button{min-width:0;padding:0 8px}.row.b{padding-bottom:10px}.row small{font-size:11.5px}
+.keys{display:grid;grid-template-columns:1fr 1fr;gap:9px 8px;padding:4px 14px 16px}
+.num{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--ink)}.num .key{width:26px;padding:0;height:24px}
+.roll{display:flex;height:20px;overflow:hidden;font-variant-numeric:tabular-nums;line-height:20px;min-width:40px;justify-content:flex-end}.roll i{font-style:normal;display:block;width:1ch;white-space:pre}.roll b{display:block;font-weight:400;white-space:pre-line}
+.numbers .roll b{transition:translate calc(220ms*var(--k)) var(--out)}
+.in{animation:in calc(150ms*var(--k)) var(--out) backwards;animation-delay:calc(var(--n)*13ms*var(--k))}@keyframes in{from{opacity:0;translate:0 7px}}
+/* an AI has the model: one line of words, and the tide behind it */
+.wave{position:fixed;left:0;bottom:0;width:100%;height:210px;pointer-events:none}
+@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}
+.surface::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;pointer-events:none;z-index:3;opacity:0;transition:opacity calc(400ms*var(--k));background:conic-gradient(from var(--a),transparent 0 38%,rgb(var(--w1)),rgb(var(--w2)),rgb(var(--w3)),transparent 88%);mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.boxes .surface{transition:box-shadow calc(400ms*var(--k))}.boxes.aion .surface{box-shadow:var(--shadow-surface),0 0 26px rgb(var(--w1)/.34)}
+.boxes.aion .surface::after{opacity:1;animation:orbit calc(3.4s*var(--k)) linear infinite}.boxes.aion #ctl::after{animation-delay:-1.1s}.boxes.aion #bot::after{animation-delay:-2s}.boxes.aion #proj::after{animation-delay:-2.7s}
+@keyframes orbit{to{--a:360deg}}
+#proj,#bot{overflow:hidden}
+#ai{display:grid;grid-template-columns:0fr;visibility:hidden;opacity:0;margin-right:-8px}#ai.open{grid-template-columns:1fr;visibility:visible;opacity:1;margin-right:0}
+#ai{transition:grid-template-columns var(--t-open) var(--out),opacity var(--t-open),visibility var(--t-open),margin var(--t-open)}
+#ai>div{overflow:hidden;min-width:0;display:flex;align-items:center;gap:10px;white-space:nowrap}#ai p{padding-left:8px;width:212px;overflow:hidden;text-overflow:ellipsis}#ai .key{height:26px;margin:2px 2px 4px 0}
+#log{left:16px;visibility:hidden;opacity:0;translate:-10px 0;transition:opacity var(--t-open),translate var(--t-open) var(--out),visibility var(--t-open);padding:12px 14px 14px;width:236px}#log.open{visibility:visible;opacity:1;translate:0 0}
+#log q{display:block;font-weight:600;quotes:none;margin-bottom:4px}#log ol{list-style:none;padding:0}#log li{padding:5px 0 0 16px;color:var(--ink-2);position:relative;animation:in calc(220ms*var(--k)) var(--out)}
+#log li::before{content:"";position:absolute;left:0;top:11px;width:7px;height:7px;border-radius:4px;background:var(--ink-off)}#log li.now{color:var(--ink)}#log li.now::before{background:var(--accent)}#log li.bad::before{background:var(--d-ref)}
+@media(max-width:1180px){#top{left:calc(50% + 62px)}}
+/* the pixel light lies folded beside the project name until there is something to say */
+#light{display:grid;grid-template-columns:0fr;opacity:0;margin-left:-10px}#light.open{grid-template-columns:1fr;opacity:1;margin-left:0}#light>div{overflow:hidden;min-width:0}
+#light{transition:grid-template-columns var(--t-open) var(--out),opacity var(--t-open),margin var(--t-open)}
+#say{position:fixed;left:50%;bottom:62px;translate:-50% 0;color:var(--ink-2);font-size:12px;pointer-events:none;text-align:center;white-space:nowrap}
+::view-transition-old(root){animation:none}::view-transition-new(root){animation:wipe calc(480ms*var(--k)) cubic-bezier(.5,0,.15,1)}::view-transition-group(root){animation-duration:calc(480ms*var(--k))}
+@keyframes wipe{from{clip-path:polygon(0 0,0 0,-35% 100%,-35% 100%)}to{clip-path:polygon(0 0,135% 0,100% 100%,-35% 100%)}}
+</style></head><body>
+<canvas id="stage" aria-label="Test drawing"></canvas>
+<div id="proj" class="surface dock"><span>Motion test</span><div id="light"><div><canvas id="chip" aria-hidden="true" title=""></canvas></div></div></div>
+<div id="top" class="surface dock"><div class="slots" id="tools"></div></div>
+<div id="panel" class="surface side"></div><div id="ctl" class="surface side"></div>
+<div id="say" role="status"></div>
+<canvas class="wave" aria-hidden="true"></canvas><div id="log" class="surface side"><q></q><ol></ol></div>
+<div id="bot" class="surface dock"><div id="ai"><div><p></p><button class="key">Stop</button></div></div><div class="seg" id="view"></div><div class="seg" id="theme"></div></div>
+<script>
+const P={"select":"<path d=\"M7.9 17.6a1.2 1.2 0 0 0 2.2.3l2.1-3.1 4.9 4.9a1.07 1.07 0 0 0 1.5 0l1.1-1a1.07 1.07 0 0 0 0-1.6l-4.9-4.9 3.1-2a1.2 1.2 0 0 0-.3-2.3L4 4z\"/>","measure":"<rect class=\"h\" x=\"2.5\" y=\"7.5\" width=\"19\" height=\"9\" rx=\"1.5\"/><path class=\"l\" d=\"M6.5 7.5v4M10 7.5v2.5M13.5 7.5v4M17 7.5v2.5\"/>","wall":"<path class=\"l\" d=\"M4 10l6-6M4 16.5L16.5 4M5 20l5-5M14 10l6-5.5\"/><path class=\"h\" d=\"M3.5 3.5h17v7h-10v10h-7z\"/>","door":"<path class=\"l\" d=\"M7.5 5A12 12 0 0 1 18 17\"/><rect class=\"x\" x=\"1.5\" y=\"16.5\" width=\"5\" height=\"4\" rx=\".5\"/><rect class=\"x\" x=\"17.5\" y=\"16.5\" width=\"5\" height=\"4\" rx=\".5\"/><path class=\"h\" d=\"M7.5 18.5V5\"/>","window":"<rect class=\"x\" x=\"1.5\" y=\"8\" width=\"4.5\" height=\"8\" rx=\".5\"/><rect class=\"x\" x=\"18\" y=\"8\" width=\"4.5\" height=\"8\" rx=\".5\"/><path class=\"l\" d=\"M6 8.7h12M6 15.3h12\"/><path class=\"l\" d=\"M6 12h12\"/>","column":"<path class=\"l\" d=\"M12 2v4M12 18v4M2 12h4M18 12h4\"/><rect class=\"x\" x=\"7.5\" y=\"7.5\" width=\"9\" height=\"9\" rx=\".8\"/>","beam":"<path class=\"l\" d=\"M8 9.5h2M11.3 9.5h2M14.5 9.5h1.5M8 14.5h2M11.3 14.5h2M14.5 14.5h1.5\"/><rect class=\"x\" x=\"2\" y=\"9\" width=\"5\" height=\"6\" rx=\".6\"/><rect class=\"x\" x=\"17\" y=\"9\" width=\"5\" height=\"6\" rx=\".6\"/>","slab":"<path class=\"h\" d=\"M12 5.5L21.5 11 12 16.5 2.5 11zM2.5 11v2.5L12 19l9.5-5.5V11\"/>","roof":"<path class=\"l\" d=\"M6 13v7M18 13v7M6 20h12\"/><path class=\"h\" d=\"M2 13.5L12 5l10 8.5M2 13.5v-3L12 2l10 8.5v3\"/>","stair":"<path class=\"l\" d=\"M7.5 6v3.5M7.5 14.5V18M11.5 6v3.5M11.5 14.5V18M15.5 6v3.5M15.5 14.5V18\"/><path class=\"h\" d=\"M21 6H3.5v12H21\"/><path d=\"M6 12h14M17.5 9.5L20 12l-2.5 2.5\"/>","zone":"<path class=\"h\" d=\"M8.5 20.5h-5v-17h17v17h-5\"/><path d=\"M8 10h8M9.5 14h5\"/>","object":"<path d=\"M5 11a2 2 0 0 1 2 2v2h10v-2a2 2 0 1 1 4 0v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2zM5 11V6a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v5M6 19v2M18 19v2\"/>","move":"<path d=\"M18 9l3 3-3 3M15 12h6M6 9l-3 3 3 3M3 12h6M9 18l3 3 3-3M12 15v6M15 6l-3-3-3 3M12 3v6\"/>","rotate":"<path d=\"M19.95 11a8 8 0 1 0-.5 4m.5 5v-5h-5\"/>","mirror":"<path class=\"l\" d=\"M12 3v3M12 9v1.5M12 13.5V15M12 18v3\"/><path d=\"M16 7v10h5zM8 7v10H3z\"/>","split":"<path d=\"M10.5 8.5H2.5v7H8M16 8.5h5.5v7h-8\"/><path class=\"l\" d=\"M15 3L9 21\"/>","pick":"<path class=\"l\" d=\"M4 20l2-5 6.5-6.5 3 3L9 18z\"/><path class=\"h\" d=\"M11.5 6.5l6 6\"/><path class=\"x\" d=\"M14.2 6.8l3-3a2.2 2.2 0 0 1 3.1 3.1l-3 3z\"/>","syringe":"<path class=\"l\" d=\"M3.5 20.5l4-4\"/><path class=\"h\" d=\"M6.5 14.5l8-8 3 3-8 8z\"/><path class=\"l\" d=\"M11.5 9.5l3 3M16 8l3-3M17.5 3.5l3 3M9.5 11.5l1.5 1.5M11.5 9.5l1.5 1.5\"/>","trash":"<path d=\"M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3\"/>","chev":"<path d=\"M9 6l6 6-6 6\"/>"};
+const $=q=>document.querySelector(q),R=document.documentElement,ico=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+let K=1;const calm=matchMedia('(prefers-reduced-motion: reduce)');
+const MOVES={press:'Buttons sink',slide:'Marks and switches slide',unfold:'Sections unfold',dockmove:'Dock and panel change',tilt:'2D tilts into 3D',numbers:'Numbers roll',land:'Placed things land',wipe:'Theme wipes across',pixels:'Pixel light',tide:'Soft glow while an AI works',boxes:'Boxes light up for the AI',see:'Show what the AI reads'};
+const on=Object.fromEntries(Object.keys(MOVES).map(k=>[k,true]));
+const has=k=>on[k]&&!calm.matches;
+const flags=()=>{for(const k in on)R.classList.toggle(k,has(k));R.style.setProperty('--k',K)};
+const css=n=>getComputedStyle(R).getPropertyValue(n).trim();
+// ---- the sliding mark
+function mark(box,anim=true){const b=box.querySelector('.on');let p=box.querySelector('.pill');if(!b){p?.remove();return}
+ if(!p){p=document.createElement('div');p.className='pill';box.append(p);anim=false}
+ const l=b.offsetLeft,r=box.clientWidth-l-b.offsetWidth,right=l>(parseFloat(p.style.left)||0);
+ const f=anim?120*K+'ms':'0s',s=anim?210*K+'ms':'0s';p.style.setProperty('--tl',right?s:f);p.style.setProperty('--tr',right?f:s);p.style.left=l+'px';p.style.right=r+'px'}
+function seg(el,items,now,pick){el.innerHTML=items.map(([v,t])=>`<button data-v="${v}" aria-pressed="${v===now}" class="${v===now?'on':''}"><span>${t}</span></button>`).join('');
+ el.onclick=e=>{const b=e.target.closest('button');if(!b||b.classList.contains('on'))return;const go=()=>{for(const x of el.querySelectorAll('button')){x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b)}mark(el)};if(pick(b.dataset.v,go)!==false)go()};requestAnimationFrame(()=>mark(el,false))}
+// ---- drawing: one small plan that can stand up
+const cv=$('#stage'),g=cv.getContext('2d'),W=9000,D=6000,T=200,P0=5200;let MID=P0,H=3000,tool='select',chosen=-1,cols=[],zoom=1;
+
+const rect=(a,b,c,d)=>[[a,b],[c,b],[c,d],[a,d]],plan=()=>{walls=[[0,0,W,T],[W-T,0,W,D],[0,D-T,W,D],[0,0,T,D],[MID,T,MID+T,D-T]];rooms=[rect(T,T,MID,D-T),rect(MID+T,T,W-T,D-T)]};let walls,rooms;plan();
+const CAM={plan:{yaw:0,pitch:Math.PI/2,q:0,z:1},'3d':{yaw:-.62,pitch:.5,q:1/30000,z:.74},iso:{yaw:-Math.PI/4,pitch:.6155,q:0,z:.74}};
+const fx={see:0,ghost:0,chk:0},want={see:0,ghost:0,chk:0};let ghosts=[];let cam={...CAM.plan},from,to='plan',t0=0,lands=[],frame=0;
+const ease=t=>1-(1-t)**3,ask=()=>{frame||=requestAnimationFrame(paint)};
+function proj(x,y,z){const s=Math.min(Math.max(innerWidth-660,420),innerHeight*.95)/W*zoom*cam.z,c=Math.cos(cam.yaw),n=Math.sin(cam.yaw),X=x-W/2,Y=y-D/2,a=X*c-Y*n,b=X*n+Y*c,d=b*Math.cos(cam.pitch)+z*Math.sin(cam.pitch),k=s/(1-d*cam.q);
+ return[innerWidth/2+a*k,innerHeight/2+(b*Math.sin(cam.pitch)-z*Math.cos(cam.pitch)+H*.35*Math.cos(cam.pitch))*k]}
+const path=(pts)=>{pts.forEach((p,i)=>g[i?'lineTo':'moveTo'](...p));g.closePath()};
+function paint(now){frame=0;const dpr=devicePixelRatio||1;if(cv.width!==innerWidth*dpr||cv.height!==innerHeight*dpr){cv.width=innerWidth*dpr;cv.height=innerHeight*dpr}
+ if(from){const t=Math.min(1,(now-t0)/(300*K)),e=ease(t),b=CAM[to];for(const k in cam)cam[k]=from[k]+(b[k]-from[k])*e;if(t===1)from=null;else ask()}
+ for(const k in fx){const d=want[k]-fx[k];if(Math.abs(d)>.004){fx[k]+=d*(has('see')?.13/K:1);ask()}else fx[k]=want[k]}
+ g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,innerWidth,innerHeight);g.lineJoin='round';
+ const dark=R.dataset.theme==='dark',ink=css('--d-cut'),fine=css('--d-fine'),acc=css('--accent'),up=Math.cos(cam.pitch);
+ // dots of the plan, gone when it stands
+ if(up<.5){g.globalAlpha=1-up*2;g.fillStyle=css('--d-dot');for(let x=-6000;x<=W+6000;x+=1000)for(let y=-4000;y<=D+4000;y+=1000){const p=proj(x,y,0);g.fillRect(p[0]-.7,p[1]-.7,1.4,1.4)}g.globalAlpha=1}
+ g.beginPath();path(rect(0,0,W,D).map(p=>proj(...p,0)));g.fillStyle=css('--d-floor');g.fill();
+ const faces=[],side=(poly,flip,sel)=>poly.forEach((p,i)=>{const q=poly[(i+1)%poly.length],dx=q[0]-p[0],dy=q[1]-p[1],l=Math.hypot(dx,dy);let nx=dy/l,ny=-dx/l;if(flip){nx=-nx;ny=-ny}const c=Math.cos(cam.yaw),n=Math.sin(cam.yaw);if((nx*n+ny*c)*up<=.001)return;const my=((p[0]+q[0])/2-W/2)*n+((p[1]+q[1])/2-D/2)*c;faces.push({p,q,d:my,s:nx,sel})});
+ if(up>.01){side(rect(0,0,W,D));faces.forEach(f=>f.d+=1e6);rooms.forEach(r=>side(r,true));cols.forEach(c=>side(rect(c.x-200,c.y-200,c.x+200,c.y+200)));
+  faces.sort((a,b)=>a.d-b.d).forEach(f=>{g.beginPath();path([proj(...f.p,0),proj(...f.q,0),proj(...f.q,H),proj(...f.p,H)]);const v=(dark?74:226)+f.s*(dark?16:14);g.fillStyle=`rgb(${v},${v},${v+2})`;g.globalAlpha=1-.8*fx.see;g.fill();g.globalAlpha=1;g.strokeStyle=ink;g.lineWidth=.8;g.stroke()})}
+ g.beginPath();path(rect(0,0,W,D).map(p=>proj(...p,H)));rooms.forEach(r=>path(r.map(p=>proj(...p,H))));g.fillStyle=css('--d-core');g.fill('evenodd');g.strokeStyle=ink;g.lineWidth=1.7;g.stroke();
+ if(chosen>=0){g.beginPath();path(rect(...walls[chosen]).map(p=>proj(...p,H)));g.fillStyle=css('--d-select-soft');g.fill();g.strokeStyle=acc;g.lineWidth=1.8;g.stroke()}
+ for(const c of cols){g.beginPath();path(rect(c.x-200,c.y-200,c.x+200,c.y+200).map(p=>proj(...p,H)));g.fillStyle=css('--d-solid');g.fill();g.strokeStyle=ink;g.lineWidth=1.5;g.stroke()}
+ notes(acc);
+ lands=lands.filter(l=>{const t=(now-l.t)/(260*K);if(t>=1)return false;const e=ease(Math.max(0,t)),r=200+520*(1-e);g.beginPath();path(rect(l.x-r,l.y-r,l.x+r,l.y+r).map(p=>proj(...p,0)));g.globalAlpha=.25+.75*e;g.strokeStyle=acc;g.lineWidth=1+1.4*e;g.stroke();g.globalAlpha=1;return true});if(lands.length)ask()}
+const word3=(t,p,a,c,bg)=>{g.globalAlpha=a;g.font='11px Consolas,monospace';const w=g.measureText(t).width;if(bg){g.fillStyle=bg;g.beginPath();g.roundRect(p[0]-w/2-5,p[1]-9,w+10,18,5);g.fill()}g.fillStyle=c;g.textAlign='center';g.textBaseline='middle';g.fillText(t,p[0],p[1]+.5);g.globalAlpha=1};
+const line3=(a,b,al,c,dash=[])=>{g.globalAlpha=al;g.beginPath();g.moveTo(...a);g.lineTo(...b);g.setLineDash(dash);g.strokeStyle=c;g.lineWidth=1.2;g.stroke();g.setLineDash([]);g.globalAlpha=1};
+function notes(acc){const on=css('--on-accent'),am=css('--d-ref'),ink2=css('--ink-2');
+ if(fx.see>.01){walls.forEach((w,i)=>{g.beginPath();path(rect(...w).map(p=>proj(...p,H)));g.globalAlpha=.3*fx.see;g.fillStyle=acc;g.fill();g.globalAlpha=fx.see;g.strokeStyle=acc;g.lineWidth=1.4;g.stroke();g.globalAlpha=1;word3('W-00'+(i+1),proj((w[0]+w[2])/2,(w[1]+w[3])/2,H),fx.see,on,acc)});
+  for(const[x,y]of[[0,0],[W,0],[W,D],[0,D]]){const p=proj(x,y,H),q=proj(W/2,D/2,H),l=Math.hypot(p[0]-q[0],p[1]-q[1]);word3(x+', '+y,[p[0]+(p[0]-q[0])/l*34,p[1]+(p[1]-q[1])/l*20],fx.see,ink2)}}
+ if(fx.ghost>.01)for(const c of ghosts){const k=c.bad?am:acc,b=rect(c.x-200,c.y-200,c.x+200,c.y+200),a=fx.ghost;for(const z of[0,3500]){g.beginPath();path(b.map(p=>proj(...p,z)));g.globalAlpha=(c.bad?.45:.2)*a;g.fillStyle=k;g.fill();g.globalAlpha=a;g.setLineDash([4,3]);g.strokeStyle=k;g.lineWidth=1.3;g.stroke();g.setLineDash([]);g.globalAlpha=1}
+   b.forEach(p=>line3(proj(...p,0),proj(...p,3500),a,k,[4,3]));if(c.bad)word3('in W-005',(q=>[q[0],q[1]-16])(proj(c.x,c.y,3500)),a,'#fff',am);
+   else{const y0=c.y<D/2?T:D-T,x0=T;for(const[q,t]of[[[x0,c.y],c.x-200-T],[[c.x,y0],Math.abs(c.y-y0)-200]]){if(t>1500)continue;const A=proj(c.x,c.y,0),B=proj(...q,0);line3(A,B,a*.8,k)}}}
+ if(fx.chk>.01)for(const[a,b,t]of[[[1900,1500],[3500,1500],'1600'],[[1700,1700],[1700,4300],'2600'],[[3900,1500],[MID,1500],MID-3900+'']]){const A=proj(...a,0),B=proj(...b,0);line3(A,B,fx.chk,acc);word3(t,[(A[0]+B[0])/2,(A[1]+B[1])/2],fx.chk,on,acc)}}
+function look(v){to=v;if(has('tilt')){from={...cam};t0=performance.now()}else{from=null;cam={...CAM[v]}}ask();react(spr(V[v],16),900);hint()}
+const skip=()=>{if(from){from=null;cam={...CAM[to]};ask()}};
+cv.onwheel=e=>{skip();zoom=Math.min(2.5,Math.max(.4,zoom*(e.deltaY<0?1.1:1/1.1)));ask();react((x,y)=>y===3&&x>3&&x<4+zoom/2.5*33||y>1&&y<5&&x===4+Math.round(zoom/2.5*33)?1:0,450)};
+cv.onpointerdown=e=>{skip();const o=proj(0,0,0),u=proj(1000,0,0),v=proj(0,1000,0);
+ if(to!=='plan')return;const x=(e.clientX-o[0])/(u[0]-o[0])*1000,y=(e.clientY-o[1])/(v[1]-o[1])*1000;
+ if(tool==='column'){const c={x:Math.round(x/100)*100,y:Math.round(y/100)*100};cols.push(c);if(has('land'))lands.push({...c,t:performance.now()});ask();cols.length%8?react(DOES.column,600):react(spr(TEMPLE,9),2600,AMB());return}
+ if(tool!=='select')return;const i=[4,0,1,2,3].find(i=>{const[a,b,c,d]=walls[i];return x>a-150&&x<c+150&&y>b-150&&y<d+150})??-1;choose(i)};
+// ---- docks
+const DRAW=['select','measure','wall','door','window','column','beam','slab','roof','stair','zone','object'],EDIT=['select','move','rotate','mirror','split','pick','syringe','trash'];
+const nice=s=>s[0].toUpperCase()+s.slice(1);
+function docks(move){const list=chosen<0?DRAW:EDIT,el=$('#tools');el.innerHTML=list.map((n,i)=>`<button class="slot ${n===tool?'on':''} ${move&&has('dockmove')?'in':''}" style="--n:${i}" data-n="${n}" aria-label="${nice(n)}" title="${nice(n)}">${ico(n)}</button>`).join('');mark(el,false)}
+$('#tools').onclick=e=>{const b=e.target.closest('.slot');if(!b)return;if(chosen>=0){if(b.dataset.n==='select')choose(-1);return}tool=b.dataset.n;if(DOES[tool])react(DOES[tool],1100);for(const x of $('#tools').querySelectorAll('.slot'))x.classList.toggle('on',x===b);mark($('#tools'));hint()};
+function choose(i){if(i>=0){$('#log').classList.remove('open');if(ai)return}const was=chosen;chosen=i;ask();if((was<0)!==(i<0)){docks(true);$('#panel').classList.toggle('open',i>=0)}if(i>=0&&i!==was){const[a,b,c,d]=walls[i];react(say((Math.max(c-a,d-b)/1000).toFixed(1)+'M'),1100)}hint()}
+const hint=()=>{$('#say').textContent=ai?'':calm.matches?'Windows has “Animation effects” turned off, so nothing moves here.':to!=='plan'?'Scroll or click skips the tilt':tool==='column'?'Click in the plan to put down columns':chosen>=0?'Esc lets go of the wall':'Click a wall to select it, or take the Column tool'};
+addEventListener('keydown',e=>{if(e.key!=='Escape')return;if(ai)key.click();else if(chosen>=0)choose(-1);else if(tool!=='select')$('[data-n=select]').click()});
+// ---- numbers
+function roll(el,v){const s=String(v).padStart(5,' ');if(!el.children.length)el.innerHTML=[...s].map(()=>`<i><b> \n0\n1\n2\n3\n4\n5\n6\n7\n8\n9</b></i>`).join('');[...s].forEach((c,i)=>el.children[i].firstChild.style.translate=`0 ${-(c===' '?0:+c+1)*20}px`)}
+// ---- folds
+document.addEventListener('click',e=>{const h=e.target.closest('.hd[aria-expanded]');if(h){const o=h.getAttribute('aria-expanded')!=='true';h.setAttribute('aria-expanded',o);h.nextElementSibling.classList.toggle('shut',!o)}const s=e.target.closest('.sw');if(s){const v=s.getAttribute('aria-checked')!=='true';s.setAttribute('aria-checked',v);s.onflip?.(v)}});
+const fold=(t,inner,open=true)=>`<button class="hd" aria-expanded="${open}">${t}${ico('chev')}</button><div class="fold ${open?'':'shut'}"><div>${inner}</div></div>`;
+const sw=(id,t,v)=>`<div class="row"><span>${t}</span><button class="sw" role="switch" aria-checked="${v}" aria-label="${t}" data-id="${id}"></button></div>`;
+$('#panel').innerHTML=fold('Wall',`<div class="row"><span>Height</span><div class="num"><button class="key" data-d="-250" aria-label="Lower">−</button><div class="roll"></div><button class="key" data-d="250" aria-label="Higher">+</button></div></div><div class="row b"><span>Reference</span><div class="seg" id="ref"></div></div>`)+fold('Connections',sw('a','Link top',true)+sw('b','Under roof',false)+sw('c','Joins neighbours',true))+fold('Build-up','<div class="row"><span>Brick 150, plastered</span></div><div class="row b"><span>Plaster wraps the end</span></div>',false);
+roll($('.roll'),H);$('#panel').addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(b){H=Math.min(6000,Math.max(500,H+ +b.dataset.d));roll($('.roll'),H);ask();react(say(H===6000?'TALL':String(H)),1000,ACC())}});
+seg($('#ref'),[['o','Outside'],['m','Middle'],['i','Inside']],'o',()=>{});
+// ---- pixel light: dots or squares that only run while something happens
+const FONT={0:'e8c6b58c62e',1:'',};
+const GL={A:['01110','10001','10001','11111','10001','10001','10001'],D:['11110','10001','10001','10001','10001','10001','11110'],E:['11111','10000','10000','11110','10000','10000','11111'],F:['11111','10000','10000','11110','10000','10000','10000'],P:['11110','10001','10001','11110','10000','10000','10000'],S:['01111','10000','10000','01110','00001','00001','11110'],V:['10001','10001','10001','10001','10001','01010','00100'],'%':['11001','11010','00010','00100','01000','01011','10011'],L:['10000','10000','10000','10000','10000','10000','11111'],T:['11111','00100','00100','00100','00100','00100','00100'],M:['10001','11011','10101','10101','10001','10001','10001'],'.':['00000','00000','00000','00000','00000','00000','00100'],'?':['01110','10001','00001','00110','00100','00000','00100'],'✓':['00000','00001','00010','10100','01000','00000','00000'],'!':['00100','00100','00100','00100','00100','00000','00100'],0:['01110','10001','10011','10101','11001','10001','01110'],1:['00100','01100','00100','00100','00100','00100','01110'],2:['01110','10001','00001','00110','01000','10000','11111'],3:['11110','00001','00001','01110','00001','00001','11110'],4:['00010','00110','01010','10010','11111','00010','00010'],5:['11111','10000','11110','00001','00001','10001','01110'],6:['01110','10000','10000','11110','10001','10001','01110'],7:['11111','00001','00010','00100','01000','01000','01000'],8:['01110','10001','10001','01110','10001','10001','01110'],9:['01110','10001','10001','01111','00001','00001','01110'],' ':Array(7).fill('00000')};
+let shape='dot';
+class Pix{constructor(c,w,h,s){Object.assign(this,{c,w,h,s,v:new Float32Array(w*h),n:new Float32Array(w*h).map(()=>Math.random())});this.f=null;this.end=0;c.style.width=w*s+'px';c.style.height=h*s+'px';this.draw()}
+ text(s,x0,y0){return(x,y)=>{const i=Math.floor((x-x0)/6),c=(x-x0)%6;if(x<x0||i>=s.length||c>4||y<y0||y>y0+6)return 0;return GL[s[i]]?.[y-y0]?.[c]==='1'?1:0}}
+ run(f,ms,col,then){this.f=f;this.col=col;this.t=performance.now();this.ms=ms*K;this.then=then;if(!has('pixels')){this.ms=ms;this.v.fill(0)}this.go||=requestAnimationFrame(n=>this.step(n))}
+ step(now){this.go=0;const t=(now-this.t)/this.ms,a=.22/Math.max(1,K*.6);let busy=false;for(let y=0;y<this.h;y++)for(let x=0;x<this.w;x++){const i=y*this.w+x,to=this.f&&t<1?this.f(x,y,t,this.n[i]):this.rest?this.rest(x,y):0,d=to-this.v[i];this.v[i]=has('pixels')?this.v[i]+d*(d>0?Math.min(1,a*2.2):a*(.5+this.n[i])):to;if(Math.abs(to-this.v[i])<.01)this.v[i]=to;else busy=true}
+  this.draw();if(t>=1&&this.f){this.f=null;this.col=null;const n=this.then;this.then=null;n?.()}if(busy||this.f)this.go||=requestAnimationFrame(n=>this.step(n))}
+ hold(f){this.rest=f;if(!this.f)this.ms=1;this.go||=requestAnimationFrame(n=>this.step(n))}
+ draw(){const{c,w,h,s}=this,d=devicePixelRatio||1,x=c.getContext('2d');c.width=w*s*d;c.height=h*s*d;x.scale(d,d);const off=css('--ink'),r=s*.36;for(let j=0;j<h;j++)for(let i=0;i<w;i++){const v=this.v[j*w+i],X=i*s+s/2,Y=j*s+s/2;for(const[al,co]of[[.1,off],[v,this.col||off]]){if(!al)continue;x.globalAlpha=Math.min(1,al);x.fillStyle=co;x.beginPath();shape==='dot'?x.arc(X,Y,r,0,7):x.rect(X-r*1.08,Y-r*1.08,r*2.16,r*2.16);x.fill()}}}}
+const chip=new Pix($('#chip'),41,7,3.4);
+const col=(d,l)=>R.dataset.theme==='dark'?d:l,RED=()=>col('#ff4a36','#d92a18'),INK=()=>css('--ink'),ACC=()=>css('--accent'),AMB=()=>css('--d-ref');
+const shine=(...steps)=>{$('#light').classList.add('open');const next=()=>{const s=steps.shift();if(s)chip.run(...s,next);else settle()};next()};
+const sweep=(x,y,t)=>Math.max(0,1-Math.abs(x-(t*1.3-.15)*41)/5);
+const spr=(rows,x0,y0=0)=>(x,y)=>rows[y-y0]?.[x-x0]==='#'?1:0,say=(s,x0=Math.round((41-s.length*6+1)/2))=>chip.text(s,x0,0);
+// what it knows how to draw
+const SUN=['#..#..#','.#...#.','..###..','#.###.#','..###..','.#...#.','#..#..#'],MOON=['..###..','.##....','##.....','##.....','##.....','.##....','..###..'];
+const V={plan:['.........','#########','#...#...#','#...#...#','#...#...#','#########','.........'],'3d':['...#######','..#.....##','.#.....#.#','#######..#','#.....#.#.','#.....##..','#######...'],iso:['....#....','..##.##..','##..#..##','#.##.##.#','#...#...#','..##.##..','....#....']};
+const TEMPLE=['..........###..........','.......###...###.......','....###.........###....','#######################','.#.#..#..#..#..#..#.#..','.#.#..#..#..#..#..#.#..','#######################'];
+const near=(x,y,a,b,c,d)=>{const u=c-a,v=d-b,q=Math.max(0,Math.min(1,((x-a)*u+(y-b)*v)/(u*u+v*v||1)));return Math.hypot(x-a-u*q,y-b-v*q)<.62?1:0};
+const DOES={ // each tool does its own job, once
+ wall:(x,y,t)=>y>1&&y<6&&x>5&&x<6+t*1.5*29&&!((y===3&&x%4===1)||(y===5&&x%4===3))?1:0,
+ column:(x,y,t)=>Math.max(Math.abs(x-20),Math.abs(y-3))<=Math.min(2,t*8)?1:Math.max(Math.abs(x-20),Math.abs(y-3))===Math.round(3+t*9)?.5:0,
+ door:(x,y,t)=>{const a=Math.min(1,t*1.6)*1.15;return near(x,y,17,6,17+6*Math.sin(a),6-6*Math.cos(a))||(y===6&&(x<17&&x>9||x>23&&x<32)?1:0)},
+ window:(x,y,t)=>(y===2||y===4)&&Math.abs(x-20)<t*14?1:y>0&&y<6&&(x>4&&x<8||x>32&&x<36)?.8:0,
+ beam:(x,y,t)=>(y<2&&x>9&&x<10+t*1.6*22?1:0)||(y>1&&(x===10||x===11||x===29||x===30)?.6:0),
+ slab:(x,y,t)=>y>4&&Math.abs(x-20)<t*22?1:0,
+ roof:(x,y,t)=>y===Math.round(Math.abs(x-20)*.45)&&Math.abs(x-20)<t*20?1:0,
+ stair:(x,y,t)=>{const k=Math.floor((x-8)/4),go=t*1.25*24+8,h=6-Math.floor((go-8)/4);return x>7&&x<33&&y===6-k?1:Math.round(go)===x&&(y===h-1||y===h-2)?1:0},
+ zone:(x,y,t)=>{const on=(x===8||x===32)&&y<7||(y===0||y===6)&&x>7&&x<33;return on&&(x+y+Math.floor(t*14))%4<2?1:0},
+ object:(x,y)=>spr(['#......','#......','#......','#######','#.....#','#.....#','#.....#'],17)(x,y),
+ measure:(x,y,t)=>x>4&&x<36&&x<5+t*1.5*31&&(y===6||y>(x%5?4:2)&&x%(x%5?1:5)===0&&(x%5===0||x%2))?1:0};
+// at rest it is a pair of eyes: they follow the pointer, blink, fall asleep, and then nothing runs
+let mood='alive',lid=0,ex=0,ey=0,nap=0,blinkT=0,napT=0,walkT=0,taps=[];
+const eyes=(x,y)=>{const X=x-18-Math.round(ex*12);for(const o of[-6,2]){const a=X-o;if(a<0||a>5||y<1||y>6)continue;if(nap||lid)return y===4&&a<5?(nap?.45:1):0;if(a>4||y>5)return 0;if((a===0||a===4)&&(y===1||y===5))return 0;const px=ex>.15?2:1,py=ey>.2?3:2;return a>=px&&a<px+2&&y>=py&&y<py+2?0:1}return 0};
+const alive=()=>mood==='alive'&&has('pixels');
+function settle(){if(alive()){chip.hold((x,y)=>Math.round(eyes(x,y)*100)/100)}else{chip.hold(null);setTimeout(()=>{if(!chip.f&&!alive())$('#light').classList.remove('open')},260*K)}}
+function blink(){clearTimeout(blinkT);blinkT=setTimeout(()=>{if(nap||!alive())return;lid=1;settle();setTimeout(()=>{lid=0;settle();blink()},130)},2200+Math.random()*3800)}
+function awake(){if(!alive())return;if(nap){nap=0;settle()}clearTimeout(napT);clearTimeout(walkT);if(!blinkT)blink();napT=setTimeout(()=>{clearTimeout(blinkT);blinkT=0;if(ai||!alive())return;const h=new Date().getHours(),late=h>=23||h<5;nap=1;
+  shine(...(late?[[say('SLEEP?'),1800,INK()]]:[]),[(x,y,t)=>{const u=(t*3)%1,i=Math.floor(t*3),X=30+Math.round(u*5),Y=5-Math.round(u*5);return Math.max(eyes(x,y),spr(['###','.#.','###'],X,Y-1)(x,y)*(1-u*.7))},4200,INK()]);
+  walkT=setTimeout(()=>{if(nap&&alive())shine([(x,y,t)=>{const X=Math.round(t*50)-5,k=Math.floor(t*40)%2;return spr(['.#.','.#.','###','.#.',k?'#.#':'.#.'],X,2)(x,y)||(y===6&&x<X&&x%6===1?.35:0)},5200,INK()])},9000)},12000)}
+addEventListener('pointermove',e=>{if(!alive())return;const a=Math.round(Math.max(-1,Math.min(1,(e.clientX-180)/(innerWidth-180)*2-1))*10)/10,b=Math.round(Math.max(-1,Math.min(1,e.clientY/innerHeight*2-.7))*3)/3;if(a!==ex||b!==ey||nap){ex=a;ey=b;if(!chip.f)settle()}awake()});
+const react=(f,ms=900,c=INK())=>{if(alive()&&!ai){awake();shine([f,ms,c])}};
+function save(){shine([sweep,520,INK()],[say('✓'),700,ACC()])}
+function fail(){shine([(x,y,t)=>Math.floor(t*6)%2?0:say('!')(x,y)||(x<12||x>28?.55:0),1300,RED()])}
+function publish(){shine([(x,y,t)=>Math.abs(x-20)<=t*24&&Math.abs(x-20)>t*24-6?1:0,420,AMB()], // opens from the middle, as the lights of a car do
+ [(x,y,t,n)=>{const q=Math.min(1,t*1.04);if(x>=15)return chip.text(String(Math.round(q*100)).padStart(3,' ')+'%',17,0)(x,y);const e=q*15;return x<e-3?.85:x<e?1-n*.5:0},1900,AMB()],
+ [(x,y,t,n)=>t<n*.25?0:chip.text('PDF ✓',6,0)(x,y),1200,INK()])}
+function life(){let a=Uint8Array.from({length:287},()=>Math.random()<.38),at=0;shine([(x,y,t)=>{const k=Math.floor(t*70);if(k!==at){at=k;a=a.map((c,i)=>{const X=i%41,Y=(i/41)|0;let n=0;for(let q=-1;q<2;q++)for(let w=-1;w<2;w++)if(q||w)n+=a[((Y+q+7)%7)*41+(X+w+41)%41];return n===3||c&&n===2?1:0})}return a[y*41+x]},9000,ACC()])}
+$('#chip').onclick=()=>{const n=performance.now();taps=[...taps.filter(t=>n-t<1600),n];if(taps.length>4){taps=[];life()}else react((x,y,t)=>{const X=x-18-Math.round(ex*12);for(const o of[-6,2]){const a=X-o;if(y===3-(a===2?1:a===1||a===3?0:-1)&&a>=0&&a<5)return 1}return 0},600)};
+// ---- the wave: calculated for every pixel on the graphics card, no picture anywhere
+const wc=$('.wave'),gl=wc.getContext('webgl',{premultipliedAlpha:true,antialias:false});let lvl=0,aim=0,kick=0,tt=0,last=0,tid=0,palette='print',U={};
+const PAL={print:['35 84 216','70 140 255','170 220 255'],dusk:['104 52 214','235 80 140','255 176 96'],mono:['96 96 106','150 150 160','225 225 232']};
+if(gl){const sh=(t,c)=>{const o=gl.createShader(t);gl.shaderSource(o,c);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));return o},pr=gl.createProgram();
+ gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
+ gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`precision highp float;uniform vec2 R;uniform float T,L,K,D;uniform vec3 A,B,C;
+float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+void main(){vec2 u=gl_FragCoord.xy/R.xy;float x=gl_FragCoord.x/R.y,y=u.y;
+ float a=n(vec2(x*.34-T*.07,T*.06)),b=n(vec2(x*.52+T*.05,7.+T*.08)),top=L*(.34+.34*a+.12*b);
+ float e=pow(clamp(1.-y/max(top,.001),0.,1.),1.7)*smoothstep(0.,.15,L);
+ vec3 c=mix(mix(A,B,smoothstep(.2,.8,b)),C,smoothstep(.55,1.,a)*.45*(1.-y));
+ float k=e*mix(.5,.62,D),g=(h(gl_FragCoord.xy+fract(T))-.5)/110.*step(.002,e);
+ gl_FragColor=vec4(clamp(c*k+g*k,0.,1.),clamp(k+g,0.,1.));}`));
+ gl.linkProgram(pr);gl.useProgram(pr);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.bindAttribLocation(pr,0,'p');gl.vertexAttribPointer(gl.getAttribLocation(pr,'p'),2,gl.FLOAT,false,0,0);for(const k of'RTLKDABC')U[k]=gl.getUniformLocation(pr,k)}
+function paints(){PAL[palette].forEach((c,i)=>{R.style.setProperty('--w'+(i+1),c);if(gl)gl.uniform3fv(U['ABC'[i]],c.split(' ').map(v=>v/255))})}
+function tide(now){tid=0;const dt=Math.min(.05,(now-last)/1000)/K;last=now;tt+=dt;lvl+=(aim-lvl)*Math.min(1,dt*2);kick*=Math.exp(-dt*1.6);
+ const d=Math.min(2,devicePixelRatio||1),W2=Math.round(innerWidth*d),H2=Math.round(210*d);if(wc.width!==W2||wc.height!==H2){wc.width=W2;wc.height=H2}
+ const run=has('tide')&&(aim>.01||lvl>.004);if(gl){gl.viewport(0,0,W2,H2);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);if(run){gl.uniform2f(U.R,W2,H2);gl.uniform1f(U.T,tt);gl.uniform1f(U.L,lvl);gl.uniform1f(U.K,kick);gl.uniform1f(U.D,R.dataset.theme==='dark'?1:0);gl.drawArrays(gl.TRIANGLES,0,3)}}
+ if(run)tid=requestAnimationFrame(tide);else lvl=0}
+const wake=()=>{if(!tid){last=performance.now();tid=requestAnimationFrame(tide)}};
+// ---- an AI works by asking and answering: read, think, try, act at once, check
+let ai=0,before;const word=$('#ai p'),key=$('#ai .key'),log=$('#log ol');
+const wait=ms=>new Promise(ok=>setTimeout(ok,ms*K));
+const glide=(get,set,to,ms)=>new Promise(ok=>{const a=get(),t=performance.now();const f=n=>{const q=Math.min(1,(n-t)/(ms*K));set(Math.round(a+(to-a)*ease(q)));ask();q<1?requestAnimationFrame(f):ok()};requestAnimationFrame(f)});
+const LAMP={find:[(x,y,t)=>{const p=(t*9)%1*46-3;return x<p&&x>p-5?1-(p-x)/6:0},9e3],think:[(x,y,t)=>{const i=[14,20,26].indexOf(x-x%2);return y>2&&y<5&&i>=0?.25+.75*Math.max(0,Math.sin(t*60-i*.9)):0},9e3],dry:[(x,y,t)=>{const X=x%10,o=(X===2||X===6)&&y>0&&y<6||(y===1||y===5)&&X>1&&X<7;return o&&(X+y+Math.floor(t*40))%3?.9:0},9e3],run:[(x,y,t)=>{const X=x%10;return X>1&&X<7&&y>0&&y<6&&t>.02?1:0},5e3],check:[(x,y,t)=>y===6?x<t*130?.5:0:GL['✓'][y]?.[x%10-2]==='1'&&x<t*130?1:0,5e3]};
+const lamp=k=>{if(has('pixels'))shine([LAMP[k][0],LAMP[k][1],ACC()])};
+function step(t,bad){log.querySelector('.now')?.classList.remove('now');const li=document.createElement('li');li.className='now'+(bad?' bad':'');li.textContent=t;log.append(li);return li}
+async function control(){if(ai)return;const run=ai=performance.now(),on=()=>ai===run;choose(-1);before={cols:[...cols],MID,H};cols=[];log.innerHTML='';$('#log q').textContent='“Four columns in the big room, clear of the walls. Ceiling at 3.5 m.”';
+ $('#log').classList.add('open');$('#ai').classList.add('open');R.classList.add('aion');key.textContent='Stop';hint();
+ const phase=(w,l,k)=>{word.textContent=w;aim=l;wake();lamp(k)};
+ phase('Reading the model',.7,'find');let li=step('Reading the walls');await wait(650);if(!on())return;want.see=1;ask();li.textContent='Read 5 walls';await wait(2100);if(!on())return;
+ phase('Thinking',.4,'think');await wait(1900);if(!on())return;want.see=.0;
+ phase('Trying it, nothing is placed yet',.75,'dry');ghosts=[1700,5100].flatMap(x=>[1500,4500].map(y=>({x,y,bad:false})));li=step('Trying 4 columns');want.ghost=1;ask();await wait(1000);if(!on())return;
+ ghosts.forEach(c=>c.bad=c.x+200>MID);ask();li.textContent='2 columns stand in a wall';li.classList.add('bad');await wait(1900);if(!on())return;
+ phase('Thinking',.4,'think');step('Moved them clear');ghosts.forEach(c=>{if(c.bad)glide(()=>c.x,v=>{c.x=v;c.bad=v+200>MID},3700,420)});await wait(1500);if(!on())return;
+ phase('Placing 4 columns, height 3500',1,'run');li=step('Placing');const t=performance.now();cols=ghosts.map(({x,y})=>({x,y}));if(has('land'))lands.push(...cols.map(c=>({...c,t})));want.ghost=0;glide(()=>H,v=>{H=v},3500,300).then(()=>roll($('.roll'),H));ask();await wait(700);if(!on())return;li.textContent='Placed 4 columns, walls to 3500';await wait(900);if(!on())return;
+ phase('Checking its own work',.5,'check');li=step('Checking');want.chk=1;ask();await wait(900);if(!on())return;li.textContent='Checked, all clear';await wait(1700);if(on())end('Done: 4 columns, height 3500')}
+function end(t){ai=0;aim=0;want.see=want.ghost=want.chk=0;ask();R.classList.remove('aion');word.textContent=t;key.textContent='Undo';log.querySelector('.now')?.classList.remove('now');save();hint();const me=before;setTimeout(()=>{if(!ai&&before===me){$('#ai').classList.remove('open');$('#log').classList.remove('open')}},9000)}
+key.onclick=()=>{if(ai)return end('Stopped');({cols,MID,H}=before);plan();roll($('.roll'),H);ask();$('#ai').classList.remove('open');$('#log').classList.remove('open')};
+// ---- what you can choose
+$('#ctl').innerHTML=fold('Feel','<div class="row"><span>Buttons</span><div class="seg" id="feel"></div></div><div class="row b"><span>Speed</span><div class="seg" id="speed"></div></div>')+fold('Pixel light','<div class="row b"><span>Shape</span><div class="seg" id="shape"></div></div><div class="row b"><span>Mood</span><div class="seg" id="home"></div></div><div class="keys"><button class="key" data-do="save">Save</button><button class="key" data-do="publish">Publish PDF</button><button class="key" data-do="fail" style="grid-column:span 2">Problem</button></div>')+'<div class="ord">'+fold('How an AI works','<div class="keys" style="grid-template-columns:1fr;padding-bottom:12px"><button class="key main" data-do="control">Let an AI draw</button></div><div class="row"><span>Colours</span></div><div class="row b"><div class="seg" id="pal" style="flex:1"></div></div>')+'</div>'+fold('Switch each one off',Object.entries(MOVES).map(([k,t])=>sw(k,t,true)).join(''),false)+'<div class="keys" style="grid-template-columns:1fr;padding-top:12px;border-top:1px solid var(--divider)"><button class="key" data-do="copy">Copy my choices</button></div>';
+seg($('#feel'),[['quiet','Quiet'],['tactile','Tactile']],'tactile',v=>{R.dataset.feel=v});
+seg($('#speed'),[['1','Normal'],['4','Slow']],'1',v=>{K=+v;flags()});
+seg($('#shape'),[['dot','Dots'],['sq','Squares']],'dot',v=>{shape=v;chip.draw()});
+seg($('#home'),[['alive','Alive'],['quiet','Quiet']],'alive',v=>{mood=v;if(v==='alive'){$('#light').classList.add('open');nap=0;settle();awake()}else settle()});
+seg($('#pal'),[['print','Blueprint'],['dusk','Dusk'],['mono','Grey']],'print',v=>{palette=v;paints()});
+for(const s of $('#ctl').querySelectorAll('.sw'))s.onflip=v=>{on[s.dataset.id]=v;flags()};
+const DO={save,publish,fail,control,copy(){const t=`Motion choices: buttons ${R.dataset.feel}, pixels ${shape==='dot'?'dots':'squares'}, light ${mood}, wave colours ${palette}. Keep: ${Object.keys(on).filter(k=>on[k]).map(k=>MOVES[k]).join(', ')||'nothing'}. Leave out: ${Object.keys(on).filter(k=>!on[k]).map(k=>MOVES[k]).join(', ')||'nothing'}.`;navigator.clipboard.writeText(t).then(()=>{$('#say').textContent='Copied. Paste it in the chat.';save()},()=>{$('#say').textContent=t})}};
+$('#ctl').addEventListener('click',e=>{const b=e.target.closest('[data-do]');if(b)DO[b.dataset.do]()});
+seg($('#view'),[['plan','2D'],['3d','3D'],['iso','Iso']],'plan',look);
+seg($('#theme'),[['dark','Dark'],['light','Light']],'dark',(v,go)=>{const set=()=>{R.dataset.theme=v;go();cancelAnimationFrame(frame);paint(performance.now());chip.col=null;chip.draw();react(spr(v==='light'?SUN:MOON,17),1100)};if(has('wipe')&&document.startViewTransition){document.startViewTransition(set);return false}set();return false});
+addEventListener('resize',ask);calm.addEventListener('change',()=>{flags();hint()});flags();paints();docks();ask();hint();$('#light').classList.add('open');settle();awake();
+</script></body></html>
